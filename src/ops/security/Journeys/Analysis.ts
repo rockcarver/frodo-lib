@@ -1,3 +1,4 @@
+import { securityWireHash } from '../ReadHash';
 import {
   boundedSecurityText,
   securityOwnMember,
@@ -20,6 +21,8 @@ export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
 const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
 const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
+/** The node type whose outcomes are the choices it offers, so that a renamed choice is another outcome id. */
+const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
 /** The node type that finds the account by an attribute of what the requester gave. */
 export const IDENTIFY_USER_NODE_TYPE = 'IdentifyExistingUserNode';
 /** The node type that collects attributes from the requester. */
@@ -151,6 +154,8 @@ export interface SessionGateLimits {
   maxPageChildren: number;
   /** The most outcomes of one Page Node, stored or wired, that are followed; a page with more is opaque. */
   maxPageOutcomes: number;
+  /** The most wires of the ways of a journey that a record says; a journey with more says none. */
+  maxWires: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -161,12 +166,15 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxTextLength: 80,
   maxPageChildren: 500,
   maxPageOutcomes: 2_000,
+  maxWires: 2_000,
 });
 
 export interface SessionGateOptions {
   /** Classify a node type; the table of known types when left out. A type that the function does not know must be opaque. */
   classify?: (nodeType: string) => Readonly<NodeClassificationRow>;
   limits?: Partial<SessionGateLimits>;
+  /** Say in each record which wires lie on a way to Success that no gate stops (`wires` and `labels`). Nothing else of a record depends on it. */
+  ways?: boolean;
 }
 
 /** One journey as the security checks read it. */
@@ -194,6 +202,20 @@ export interface SessionGateRecord {
   path: string[];
   /** The number of nodes of the journey that the analysis treats as opaque. */
   opaqueNodes: number;
+  /**
+   * The wires that lie on a way from the entry to Success that no gate stops,
+   * whatever the rating of the way, each as a digest, in order: a node, one of
+   * its outcomes and the node that the outcome leads to (the choices of a
+   * Choice Collector are not told apart), and the way in to the first node.
+   * They are a set, so that they are the same whichever way the search found
+   * first. Absent when there is no such way, and when the search could not
+   * follow every way or the journey has more of them than it says.
+   */
+  wires?: string[];
+  /** What each of the wires is called, as a step of the path is, by its digest. */
+  labels?: Record<string, string>;
+  /** A digest of each thing that was read of this journey and of those that it evaluates; the journeys source adds it. */
+  read?: Record<string, string>;
 }
 
 type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
@@ -402,6 +424,8 @@ interface Analysis {
   way?: string[];
   /** What the search was answered for each inner journey, so that a path can be walked again as it was searched. */
   children?: ReadonlyMap<string, Analysis>;
+  /** The wires of the ways, and what each is called; only a search with the link rules of all paths says them. */
+  wires?: ReadonlyMap<string, string>;
 }
 
 /** A path to walk again, and what its inner journeys were answered when they were searched. */
@@ -420,6 +444,45 @@ const lower = (value: unknown): string => String(value).toLowerCase();
 
 /** The rating of the checks' ladder that is the risk medium: an account that is created, and a gate condition that leads to Success. */
 const MEDIUM_RATING = 3;
+
+/**
+ * The journeys that evaluate each journey as an inner journey: by a node of the
+ * journey or a node inside one of its pages whose configuration names it.
+ *
+ * @internal
+ * @param journeys - The journeys, by name.
+ * @param configs - The configurations of the nodes, by id.
+ * @returns The names of the callers of each journey that has any.
+ */
+export function securityJourneyCallers(
+  journeys: ReadonlyMap<string, SessionGateJourney>,
+  configs: ReadonlyMap<string, SessionGateNode>
+): Map<string, Set<string>> {
+  const callers = new Map<string, Set<string>>();
+  for (const [name, journey] of journeys)
+    for (const [id, reference] of Object.entries(journey.nodes ?? {})) {
+      const holders = [
+        { id, type: reference?.nodeType },
+        ...(
+          (PAGE_NODE_TYPES.includes(reference?.nodeType)
+            ? configs.get(id)?.nodes
+            : undefined) ?? []
+        ).map((child) => ({ id: child._id, type: child.nodeType })),
+      ];
+      for (const holder of holders) {
+        const tree = configs.get(holder.id)?.tree;
+        if (
+          holder.type === INNER_TREE_NODE_TYPE &&
+          typeof tree === 'string' &&
+          tree !== name
+        ) {
+          if (!callers.has(tree)) callers.set(tree, new Set());
+          callers.get(tree).add(name);
+        }
+      }
+    }
+  return callers;
+}
 
 /**
  * Decide, for every journey of a realm, whether it can issue a session without
@@ -501,29 +564,14 @@ export function analyzeSessionGates(
   const text = (value: unknown): string =>
     boundedSecurityText(String(value ?? '')).slice(0, limits.maxTextLength);
 
-  const callers = new Map<string, Set<string>>();
-  for (const [name, journey] of journeys)
-    for (const [id, reference] of Object.entries(journey.nodes ?? {})) {
-      const holders = [
-        { id, type: reference?.nodeType },
-        ...(
-          (PAGE_NODE_TYPES.includes(reference?.nodeType)
-            ? configs.get(id)?.nodes
-            : undefined) ?? []
-        ).map((child) => ({ id: child._id, type: child.nodeType })),
-      ];
-      for (const holder of holders) {
-        const tree = configs.get(holder.id)?.tree;
-        if (
-          holder.type === INNER_TREE_NODE_TYPE &&
-          typeof tree === 'string' &&
-          tree !== name
-        ) {
-          if (!callers.has(tree)) callers.set(tree, new Set());
-          callers.get(tree).add(name);
-        }
-      }
-    }
+  /** A step of a path: the node that is left and the outcome that leaves it. */
+  const stepLabel = (
+    reference: SessionGateNodeReference,
+    outcome: string
+  ): string =>
+    `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`;
+
+  const callers = securityJourneyCallers(journeys, configs);
 
   // A journey is judged with the link rules. Where the link of an inner journey does not cover the journey that evaluates
   // it, the inner journey is judged without them, which is how it was judged before there were any: no less, and no more
@@ -1118,7 +1166,11 @@ export function analyzeSessionGates(
     const retyped = new Set<string>();
     let unheld = false;
     const unproven = new Set<string>();
-    const seen = new Set<string>();
+    // the states of the search, numbered, the state that each step of the trail stands at, and the steps that arrive at
+    // Success with no gate in the way: what the wires of the ways are made of
+    const seen = new Map<string, number>();
+    const stateOf: number[] = [];
+    const open: number[] = [];
     const children = new Map<string, Analysis>();
     let sawDoubt = false;
     const pending: number[] = [];
@@ -1158,6 +1210,7 @@ export function analyzeSessionGates(
           unheld ||= state.link.unheld;
           continue;
         }
+        open.push(index);
         // a doubt anywhere on the path wins over a custom gate: the path is possible (review), never probably gated (info)
         const category = state.doubt
           ? 'possible'
@@ -1199,8 +1252,11 @@ export function analyzeSessionGates(
         ...(mailed ? [linkKey(state.link)] : []),
       ].join('|');
       const reference = references.get(state.id);
-      if (seen.has(key) || !reference) continue;
-      seen.add(key);
+      const known = seen.get(key);
+      stateOf[index] = known ?? seen.size;
+      if (known !== undefined) continue;
+      seen.set(key, stateOf[index]);
+      if (!reference) continue;
       const members = membersOf(state.id, reference);
       const opaque = members.some(({ row }) => row.nodeClass === 'opaque');
       // An opaque node whose outcomes look like a decision decides. That is probably a gate (info) only when nothing on the
@@ -1379,7 +1435,7 @@ export function analyzeSessionGates(
           deny: state.deny || edge === 'deny',
           link,
           parent: index,
-          label: `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`,
+          label: stepLabel(reference, outcome),
           outcome,
           steps: state.steps + 1,
         });
@@ -1407,6 +1463,67 @@ export function analyzeSessionGates(
         `[${labels.length - head - tail} steps not shown]`,
         ...labels.slice(labels.length - tail),
       ];
+    };
+
+    /**
+     * The wires that lie on a way to an arrival that counts: the edges of the
+     * search walked back from those arrivals, so that every way counts and not
+     * only the one that was found first.
+     */
+    const wiresOfWays = (): Map<string, string> | undefined => {
+      if (!open.length) return undefined;
+      // the states that lead to each state, and those that lead to an arrival
+      const before: number[][] = [];
+      for (let index = 1; index < trail.length; index++) {
+        const state = stateOf[index];
+        if (state !== undefined)
+          (before[state] ??= []).push(stateOf[trail[index].parent]);
+      }
+      const leading = new Set<number>();
+      for (const index of open)
+        if (trail[index].parent >= 0) leading.add(stateOf[trail[index].parent]);
+      // a set that is added to while it is walked: what is added is walked too
+      for (const state of leading)
+        for (const from of before[state] ?? []) leading.add(from);
+
+      const arrivals = new Set(open);
+      const wires = new Map<
+        string,
+        { from: string; outcome: string | null; to: string; label: string }
+      >();
+      for (let index = 0; index < trail.length; index++) {
+        if (!arrivals.has(index) && !leading.has(stateOf[index])) continue;
+        const { id: to, parent, outcome, label } = trail[index];
+        if (parent < 0) {
+          const first = references.get(to);
+          wires.set('', {
+            from: '',
+            outcome: null,
+            to,
+            label: `[entry]${first ? `${text(first.displayName)}[${text(first.nodeType)}]` : ''}`,
+          });
+          continue;
+        }
+        const from = trail[parent].id;
+        const choice = membersOf(from, references.get(from)).some(
+          ({ type }) => type === CHOICE_COLLECTOR_NODE_TYPE
+        );
+        const told = choice ? null : outcome;
+        const key = JSON.stringify([from, told, to]);
+        const held = wires.get(key);
+        // of the choices that lead to one node, the label of the first by name
+        if (!held || label < held.label)
+          wires.set(key, { from, outcome: told, to, label });
+      }
+      if (wires.size > limits.maxWires) return undefined;
+      return new Map(
+        [...wires.values()]
+          .map(({ from, outcome, to, label }): [string, string] => [
+            securityWireHash(from, outcome, to),
+            label,
+          ])
+          .sort(([left], [right]) => (left < right ? -1 : 1))
+      );
     };
 
     const chosen =
@@ -1469,6 +1586,11 @@ export function analyzeSessionGates(
       unproven,
       way,
       children,
+      // never of a search that was cut short, or of one path, or without the link rules: none of them holds every way
+      wires:
+        options.ways && rules && !held && !truncated
+          ? wiresOfWays()
+          : undefined,
     };
   }
 
@@ -1512,6 +1634,8 @@ export function analyzeSessionGates(
     const result = mailedBelow.has(name)
       ? standing(journey, analyze(name, [], false), analyze(name, []))
       : analyze(name, []);
+    // the ways are those of the rules, also where the record keeps the path that there was before them
+    const { wires } = analyze(name, []);
     return {
       _id: name,
       enabled: journey.enabled !== false,
@@ -1527,6 +1651,9 @@ export function analyzeSessionGates(
       callers: callers.get(name)?.size ?? 0,
       path: result.path,
       opaqueNodes: result.opaqueNodes,
+      ...(wires
+        ? { wires: [...wires.keys()], labels: Object.fromEntries(wires) }
+        : {}),
     };
   });
 }
