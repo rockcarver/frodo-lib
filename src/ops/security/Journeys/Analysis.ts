@@ -877,8 +877,9 @@ export function analyzeSessionGates(
 
   /**
    * Whether there is a way from the entry of a journey to Success that passes no
-   * gate, finds no account by a lookup and makes none, so that the journey can
-   * succeed and still hold an account that was there before it. `keeping` are
+   * gate and finds no account by a lookup, so that the journey can succeed and
+   * still hold an account that was there before it. An account that is made on
+   * the way does not undo that. `keeping` are
    * the journeys that are taken to be able to.
    */
   const succeedsKeeping = (
@@ -901,8 +902,6 @@ export function analyzeSessionGates(
           edgeClass(id, reference, outcome) === 'pass' ||
           (reference.nodeType === IDENTIFY_USER_NODE_TYPE &&
             lower(outcome) !== 'false') ||
-          (reference.nodeType === CREATE_OBJECT_NODE_TYPE &&
-            lower(outcome) === 'created') ||
           (reference.nodeType === INNER_TREE_NODE_TYPE &&
             lower(outcome) === 'true' &&
             journeys.has(tree) &&
@@ -1284,6 +1283,8 @@ export function analyzeSessionGates(
               state.od ||
               state.doubt);
           const judged = uncovered ? analyze(tree, stack, false) : child;
+          // an inner journey that is judged without the link rules claims no wrong wire of an attempt before it
+          if (uncovered) link = { ...link, failed: false };
           if (lower(outcome) === 'true') {
             // an inner journey that depends on a link but is not gated as a whole: the paths through it depend on it too
             if (

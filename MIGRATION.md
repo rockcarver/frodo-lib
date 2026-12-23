@@ -2768,10 +2768,10 @@ releases missed):
   - a failed outcome of a gate that only leads into a journey that is gated by a
     link is no longer `journey.gate-outcome-reaches-success`;
   - the failed outcome of an inner journey that is gated by a link is now the
-    wrong wire of a gate, as for a gated inner journey, when the journey can fail
-    and no bound link is passed after it, so that a journey
-    that wires it to Success can rise to
-    `journey.gate-outcome-reaches-success` (`critical`).
+    wrong wire of a gate, as for a gated inner journey, when the journey can
+    fail, no bound link is passed after it and no inner journey run later on the
+    way is judged as without these rules, so that a journey that wires it to
+    Success can rise to `journey.gate-outcome-reaches-success` (`critical`).
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability

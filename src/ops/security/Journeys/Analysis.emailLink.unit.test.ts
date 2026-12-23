@@ -1197,8 +1197,9 @@ describe('a retry around a journey that a link gates', () => {
     expect(await reportOf(again(failsAfterLink('matrix-pw')))).toBe('clean');
   });
 
-  it('is a finding when the journey can succeed with the account that a failed attempt left', async () => {
-    expect(await reportOf(again(logsInOrMails))).toBe(WRONG_WIRE);
+  it('keeps the finding that the journey had, and claims no wrong wire, when it can succeed with what a failed attempt left', async () => {
+    const data = again(logsInOrMails);
+    expect(await reportOf(data)).toBe(NO_SUBJECT);
   });
 
   it('is a wrong wire when the failed outcome leads to Success, and no finding when it leads to Failure', async () => {
@@ -1372,17 +1373,17 @@ describe('a retry around a journey that a link gates', () => {
       'clean',
     ],
     [
-      'makes an account',
+      'makes an account, which does not undo what the first attempt found',
       {
         none: suspends('mail', 'make'),
         make: node('CreateObjectNode', { CREATED: SUCCESS }),
       },
-      'clean',
+      NO_SUBJECT,
     ],
     [
       'evaluates a journey that can keep the account',
       { none: evaluates('matrix-keeps', SUCCESS) },
-      WRONG_WIRE,
+      NO_SUBJECT,
     ],
   ] as [string, Record<string, Part>, string][])(
     'judges a retry by whether the way that finds no account %s',
@@ -1427,7 +1428,7 @@ describe('a retry around a journey that a link gates', () => {
         }),
         failsAfterLink('matrix-pw')
       );
-      expect(await reportOf(data)).toBe(WRONG_WIRE);
+      expect(await reportOf(data)).toBe(NOT_GATED);
     }
   );
 
@@ -1450,7 +1451,7 @@ describe('a retry around a journey that a link gates', () => {
         failsAfterLink('matrix-pw'),
         failsAfterLink('matrix-other-pw')
       );
-      expect(await reportOf(data)).toBe(WRONG_WIRE);
+      expect(await reportOf(data)).toBe(NO_SUBJECT);
     }
   );
 
