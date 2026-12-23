@@ -368,9 +368,9 @@ function parseFileSetText(
  * Read a JSON file of a file set and fill its placeholders: the values that the state holds (and, only when the state's
  * switch is on, the variables of the process) and `BASE64:` values, and the escaped `\\${` stays as it was written. A
  * placeholder that stands inside a string of the file is filled with the value as the content of that string, so a quote, a
- * backslash, a newline or JSON text in a value arrive as they are and cannot add a member; a placeholder that stands for a whole
- * value, written without quotes, is replaced by the value as it is. A value is not read again for placeholders. A
- * placeholder that has no value fails with an error that names the placeholder and never shows a value.
+ * backslash, a newline or JSON text in a value arrive as they are and cannot add a member to the file; a placeholder that
+ * stands for a whole value, written without quotes, is replaced by the value as it is. A value is not read again for
+ * placeholders. A placeholder that has no value fails with an error that names the placeholder and never shows a value.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
