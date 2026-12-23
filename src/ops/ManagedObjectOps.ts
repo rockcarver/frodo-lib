@@ -1366,11 +1366,12 @@ function ownTextMember(holder: object, name: string): string | undefined {
   return held && typeof held.value === 'string' ? held.value : undefined;
 }
 
-/** The entries of a list that has no hole and nothing but its entries, or undefined: a list is read by its own places only. */
+/**
+ * The entries of a list that holds a plain value in every place of its own, or undefined: a hole, a getter and what is not a
+ * list give none. Only the places are read, never the prototype chain, and the first place without a value ends the reading.
+ */
 function entriesOfWholeList(value: unknown): unknown[] | undefined {
-  if (!Array.isArray(value) || Object.keys(value).length !== value.length) {
-    return undefined;
-  }
+  if (!Array.isArray(value)) return undefined;
   const entries: unknown[] = [];
   for (let index = 0; index < value.length; index++) {
     const held = ownPlainMember(value, String(index));

@@ -1144,6 +1144,30 @@ describe('the push of the service objects', () => {
     expect(outcomes).toEqual([]);
   });
 
+  it('writes the types in ordinal order whatever order the reader lists them in', async () => {
+    const tenant = writingTenant();
+    const inner = readerOf({
+      [`${FOLDER}/alpha_user/a.json`]: file('a'),
+      [`${FOLDER}/bravo_user/b.json`]: file('b'),
+      [`${FOLDER}/Zion_user/x.json`]: file('x'),
+    });
+    const reader: FileSetReader = {
+      async listDirectory(path) {
+        const entries = await inner.listDirectory(path);
+        return path === FOLDER ? [...entries].reverse() : entries;
+      },
+      readFile: (path) => inner.readFile(path),
+    };
+
+    await pushServiceObjectsConfig({ reader, state: tenant.state });
+
+    expect(puts(tenant).map(({ path }) => path)).toEqual([
+      '/openidm/managed/Zion_user/x',
+      '/openidm/managed/alpha_user/a',
+      '/openidm/managed/bravo_user/b',
+    ]);
+  });
+
   it('never asks the reader for a folder whose name is not one name', async () => {
     const tenant = writingTenant();
     const listed: string[] = [];
