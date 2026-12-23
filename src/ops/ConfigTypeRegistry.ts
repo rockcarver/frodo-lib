@@ -14,6 +14,7 @@ import {
   softwarePublishersConfigType,
 } from './AgentOps';
 import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
+import { circlesOfTrustConfigType } from './CirclesOfTrustOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
 import { connectorDefinitionsConfigType } from './ConnectorOps';
@@ -86,5 +87,6 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   connectorDefinitionsConfigType,
   agentsConfigType,
   connectorMappingsConfigType,
+  circlesOfTrustConfigType,
   aiAgentsConfigType,
 ];

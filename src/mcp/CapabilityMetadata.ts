@@ -907,6 +907,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'service.pushCorsConfig': { excluded: true },
   'authn.journey.pullJourneys': { excluded: true },
   'authn.journey.pushJourneys': { excluded: true },
+  'saml2.circlesOfTrust.pullCirclesOfTrustConfig': { excluded: true },
+  'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

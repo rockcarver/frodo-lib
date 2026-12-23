@@ -118,6 +118,9 @@ function tenantWith(
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
+      // the push of the circles of trust reads the SAML2 providers that the realm has
+      'GET /am/json/realms/root/realms/alpha/realm-config/saml2?*':
+        listAnswer(),
       // the push of the journeys lists the journeys that the realm has, and the answer to the write of a journey is the journey
       'GET /am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/trees?*':
         listAnswer(),
@@ -413,6 +416,13 @@ const ROWS: Row[] = [
       [`realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`]:
         '// the text of the file\n',
     }),
+  },
+  {
+    key: 'saml-circles-of-trust',
+    engine: 'list in every realm',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: inFolder('realms/alpha/realm-config/saml/COT', (name) => name),
   },
   {
     key: 'oauth-issuers',
