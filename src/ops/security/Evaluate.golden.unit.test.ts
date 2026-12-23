@@ -772,6 +772,10 @@ const GOLDEN: Record<string, string> = {
     'e617bc93a8b69b7838e6',
   'journey.custom-gate-undeclared: a gated journey is clean':
     '69267df616ef284ac701',
+  'journey.email-link-not-bound: a path past a link that is not bound is a finding':
+    '8f5772a31ab685c1b153',
+  'journey.email-link-not-bound: a journey whose link is bound is clean':
+    'fa19117623917db832b7',
   'authn.demo-key-alias: the demo key alias is a finding':
     'a979852672b94c520c37',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',

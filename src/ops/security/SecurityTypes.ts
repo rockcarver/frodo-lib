@@ -677,7 +677,7 @@ export interface SecurityScope {
   subjects?: readonly string[];
   /**
    * The ids of the checks that the caller evaluates. No source narrows by it
-   * today: the `journeys` source gives the nine checks of its family one
+   * today: the `journeys` source gives the ten checks of its family one
    * analysis, and every check needs all of it.
    */
   checks?: readonly string[];

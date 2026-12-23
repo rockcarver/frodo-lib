@@ -5,7 +5,7 @@
  *
  * The definition of done of the scoped read of the journeys source: for every journey of both recorded corpora of the
  * library, and for made-up realms, the record that a read for that journey alone makes equals the record of the full read,
- * the finding that each of the nine journey checks makes of it equals the finding of the full read, and the scoped read
+ * the finding that each of the ten journey checks makes of it equals the finding of the full read, and the scoped read
  * makes fewer requests where gates lie outside the journeys that it evaluates. A unit test: the readers are injected, no
  * tenant, no recording is written.
  */
@@ -48,7 +48,7 @@ async function read(
   return { ...result, log: counting.log, reads: nodeReadsOf(counting.log) };
 }
 
-/** The findings that the nine journey checks make of the records. */
+/** The findings that the ten journey checks make of the records. */
 async function findingsOf(records: SessionGateRecord[]) {
   const result = await runSecurityChecks({
     checks: JOURNEY_CHECKS,
@@ -86,7 +86,7 @@ const typesOf = (world: JourneysWorld): Map<string, string> => {
 async function compareAll(world: JourneysWorld) {
   const full = await read(world);
   const fullFindings = await findingsOf(full.records);
-  expect(JOURNEY_CHECKS).toHaveLength(9);
+  expect(JOURNEY_CHECKS).toHaveLength(10);
   const counts = { full: full.reads.length, scoped: [] as number[] };
   let widened = 0;
   let skipping = 0;
@@ -96,7 +96,7 @@ async function compareAll(world: JourneysWorld) {
     expect(scoped.records).toEqual(
       full.records.filter((record) => record._id === name)
     );
-    // the findings of the nine checks: id, fingerprint, risk, evidence, title and plans, all of them
+    // the findings of the ten checks: id, fingerprint, risk, evidence, title and plans, all of them
     const findings = await findingsOf(scoped.records);
     expect(findings).toEqual(
       fullFindings.filter((finding) => finding.subject.id === name)
@@ -119,7 +119,7 @@ async function compareAll(world: JourneysWorld) {
 describe('the scoped read of the journeys source equals the full read', () => {
   describe.each(RECORDED_CORPORA)('over $name', (corpus) => {
     // the node reads were not recorded: as recorded, each one fails, which is how the corpus is read today
-    it('as recorded, for every journey: the record and the finding of each of the nine checks', async () => {
+    it('as recorded, for every journey: the record and the finding of each of the ten checks', async () => {
       const world = recordedWorld(corpus);
       const { fullFindings, counts } = await compareAll(world);
       expect(fullFindings.length).toBeGreaterThanOrEqual(0);

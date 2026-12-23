@@ -2732,7 +2732,49 @@ releases missed):
   `frodo.security.checks.validate` reports that one problem and nothing else of
   the check. To migrate a layer, put the object in a list and give it
   `"level": 1`. The bundled checks are lists already, with one entry each, and
-  their catalogue version is `2026-12-18`.
+  the catalogue version that made them lists is `2026-12-18`.
+- **A link that an Email Suspend node mails can count as a gate, and a new check
+  reports the links that cannot be shown bound.** The journey checks of the
+  security scan (`frodo.security`, experimental) took an Email Suspend node with
+  the object lookup off for no gate at all. It is now a gate when its link is
+  bound to the account by value: it goes to the address by which Identify
+  Existing User found the account, and nothing on the way can change that
+  address or choose another account. No check of a journey without a gate then
+  reports that journey for this link: `journey.session-not-gated`,
+  `journey.session-not-gated-no-subject`, `journey.open-registration-session` (a
+  registration whose address the link verifies and that asks for no user name),
+  `journey.session-bound-ungated` and `journey.inner-journey-directly-callable`
+  stop reporting it, and the journey that calls it. Where the binding cannot be
+  shown, the journey is reported by the new check `journey.email-link-not-bound`
+  (risk review, verdict `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
+  requester chooses the account or the address (a user name is asked for, the
+  address is asked for again after a lookup found an account, or the account is
+  found by another value that was typed) keeps the finding that it had, also
+  when an account is made afterwards: a registration that asks for a user name
+  between the link and the creation stays an open registration. A finding that
+  stays keeps its path and verdict, and so its fingerprint, where that path is
+  still open; where the link closes it, the finding shows another path and a
+  baseline reports it as `reopened`. The new check has ids of its own, so a
+  baseline that accepted one of the old findings does not cover it, and a run
+  that fails from high risk can now pass for such a journey. In a realm with an
+  Email Suspend node the journeys source reads the lookups and the attribute
+  collectors in a last pass, within the same limit of one by one reads. The
+  catalogue version is `2026-12-22`.
+  Other findings of journeys with such a link change too, downwards and upwards:
+  - a `review` or `info` finding for a node that cannot be judged, on a path
+    after a bound link that a found account stands behind, is gone: the link is
+    the gate there. After a link whose lookup found no account it stays, unless
+    an account is made after that node;
+  - a journey whose worst path was past the link now shows its next worst one,
+    for example a gate that cannot be verified, an open registration or a gate
+    condition instead of a `critical` finding;
+  - a failed outcome of a gate that only leads into a journey that is gated by a
+    link is no longer `journey.gate-outcome-reaches-success`;
+  - the failed outcome of an inner journey that is gated by a link is now the
+    wrong wire of a gate, as for a gated inner journey, when the journey can
+    fail, no bound link is passed after it and no inner journey run later on the
+    way is judged as without these rules, so that a journey that wires it to
+    Success can rise to `journey.gate-outcome-reaches-success` (`critical`).
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
@@ -3024,8 +3066,29 @@ releases missed):
     never from its name.
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
-  - The value of a variable is taken literally, quotes, newlines and JSON text
-    included, where the command filled it into the JSON text of the file without
+  - A push fills the placeholders of a file before anything of it is read, so a
+    placeholder can stand without quotes for a whole value
+    (`"valueBase64": ${ESV_A}`) and can make the `_id` (`esv-${ENV}-url`), as
+    with the command. The filled `_id` is checked like any other. Earlier 5.0.0
+    prereleases with this push refused both.
+  - A value that stands without quotes has to be one JSON value (a text in
+    quotes, for instance) and stand where a value stands, a member name cannot
+    hold a placeholder, and once the placeholders are filled no object of a file
+    may write a member name twice (the command took the later one without a
+    word). The command put any text in, so a value could add or replace a member
+    (the `_id` too), name one or follow a value; such a file is now an error of
+    its own and nothing is sent for it.
+  - A file is read when its name ends in `.json` in any letter case, as the
+    command read it (earlier 5.0.0 prereleases with this push read the lower-case
+    ending only). Two files whose names differ only in the case of the ending are
+    both errors, so that neither is picked without a word.
+  - A folder whose name ends in `.json` is passed over without a word (the
+    command reported it as a file that it could not read).
+  - Of two files that hold one `_id` the first in the order of the paths is
+    written and the later one fails (the command wrote the later one without a
+    word).
+  - A value that stands inside a string is taken literally, quotes, newlines and
+    JSON text included, where the command filled it into the JSON text of the file without
     escaping: a breaking change for a value that was escaped by hand (see the
     entry about values inside a string above).
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
