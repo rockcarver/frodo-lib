@@ -7,12 +7,19 @@ import {
 } from '../../NodeOps';
 import {
   analyzeSessionGates,
+  ATTRIBUTE_COLLECTOR_NODE_TYPE,
+  IDENTIFY_USER_NODE_TYPE,
   SESSION_GATE_READ_TYPES,
   type SessionGateJourney,
   type SessionGateNode,
   type SessionGateRecord,
 } from '../Journeys/Analysis';
 import { classifyNodeType } from '../Journeys/NodeClassification';
+import {
+  securityOwnMember,
+  securityOwnText,
+  securityOwnTexts,
+} from '../Safety';
 import type { SecurityScope } from '../SecurityTypes';
 import { securityReadFailure } from './Cause';
 import { nodesOfClosure, scopeOfJourneys } from './JourneyClosure';
@@ -119,7 +126,11 @@ function toNode(node: unknown): SessionGateNode | undefined {
         ),
       })),
     tree: typeof config.tree === 'string' ? config.tree : undefined,
-    objectLookup: config.objectLookup === true,
+    // what decides whether an email link is bound to the account: the node's own data only
+    objectLookup: securityOwnMember(config, 'objectLookup') === true,
+    identityAttribute: securityOwnText(config, 'identityAttribute'),
+    emailAttribute: securityOwnText(config, 'emailAttribute'),
+    attributesToCollect: securityOwnTexts(config, 'attributesToCollect'),
   };
 }
 
@@ -150,6 +161,18 @@ const needsOwnRead = (nodeType: string): boolean =>
 const mayBeSkipped = (nodeType: string): boolean =>
   !SESSION_GATE_READ_TYPES.includes(nodeType) && isGate(nodeType);
 
+/** Whether the configuration of a node of this type says by which attributes an account is found and given. */
+const saysWhoIsAsked = (nodeType: string): boolean =>
+  nodeType === IDENTIFY_USER_NODE_TYPE ||
+  nodeType === ATTRIBUTE_COLLECTOR_NODE_TYPE;
+
+/** Whether a journey has an Email Suspend node, whose link may be bound to the account by value. */
+const hasEmailLink = (journey: SessionGateJourney): boolean =>
+  Object.values(journey.nodes ?? {}).some(
+    (reference) =>
+      classifyNodeType(reference.nodeType).nodeClass === 'gate-suspend'
+  );
+
 /**
  * The nodes that the bulk node read lacks and whose configuration the analysis
  * needs: every such node that a journey names, and the nodes inside a page that
@@ -159,7 +182,8 @@ function lackingNodes(
   journeys: SessionGateJourney[],
   known: Map<string, SessionGateNode>,
   versions: Map<string, string>,
-  planned: ReadonlySet<string> = NONE
+  planned: ReadonlySet<string> = NONE,
+  needs: (nodeType: string) => boolean = needsOwnRead
 ): NodeToRead[] {
   const lacking = new Map<string, NodeToRead>();
   const want = (id: string, nodeType: string, version?: string) => {
@@ -167,7 +191,7 @@ function lackingNodes(
       !known.has(id) &&
       !planned.has(id) &&
       !lacking.has(id) &&
-      needsOwnRead(nodeType)
+      needs(nodeType)
     )
       lacking.set(id, {
         id,
@@ -268,7 +292,9 @@ export interface JourneysReadCoverage {
    * given): a statement about the realm, not about the subjects, and false when
    * no subject was read (the realm lists none of them: nothing was planned).
    * The nodes beyond the limit are opaque, in the order in which a full read
-   * lists them. The plan is the one of the full read, whether the read is scoped
+   * lists them, but for the lookups and the collectors that are read last for an
+   * email link: one that is beyond the limit is not opaque, and the link of its
+   * journey is not proven. The plan is the one of the full read, whether the read is scoped
    * or not, so a scoped record is the one the full read makes also then. It does
    * not say that a subject has such a node, and a record counts a node beyond
    * the limit and a node whose read failed alike, in `opaqueNodes`.
@@ -285,6 +311,10 @@ export interface JourneysReadCoverage {
  * beyond the limit, is never skipped: it is opaque to the analysis, which counts
  * it in the record of the journey and never counts it as a gate. This differs
  * from the export of journeys, which fails as a whole on a node it cannot read.
+ * In a realm with an Email Suspend node a last pass reads the lookups and the
+ * attribute collectors that are still lacking, within what is left of the limit:
+ * they decide whether the email link is bound to the account, and one that is
+ * not read only leaves a link unproven.
  * The result is derived: configuration of nodes (scripts, secrets) does not
  * leave this function.
  *
@@ -362,8 +392,11 @@ export async function readJourneysSecuritySourceWithCoverage(
   }
 
   const unreadable = new Set<string>();
-  /** Read nodes one by one, a few at a time; a node that cannot be read is opaque. */
-  const readAll = async (nodes: NodeToRead[]): Promise<void> => {
+  /** Read nodes one by one, a few at a time; a node that cannot be read is noted in `failed`, which makes it opaque when it is `unreadable`. */
+  const readAll = async (
+    nodes: NodeToRead[],
+    failed: Set<string> = unreadable
+  ): Promise<void> => {
     for (let at = 0; at < nodes.length; at += NODE_READ_CONCURRENCY) {
       const batch = nodes.slice(at, at + NODE_READ_CONCURRENCY);
       const settled = await Promise.allSettled(
@@ -380,7 +413,7 @@ export async function readJourneysSecuritySourceWithCoverage(
         const kept =
           result.status === 'fulfilled' ? toNode(result.value) : undefined;
         if (kept && kept._id === batch[index].id) known.set(kept._id, kept);
-        else unreadable.add(batch[index].id);
+        else failed.add(batch[index].id);
       });
     }
   };
@@ -405,11 +438,11 @@ export async function readJourneysSecuritySourceWithCoverage(
       } else now.push(node);
     await readAll(now);
   }
+  // the nodes whose configuration a scoped read needs: those of the journeys that the subjects evaluate, or all of them
+  let inside: Set<string> | undefined;
   if (subjects) {
     const { closure, widened } = scopeOfJourneys(journeys, known, subjects);
-    const inside = widened
-      ? undefined
-      : nodesOfClosure(journeys, known, closure);
+    inside = widened ? undefined : nodesOfClosure(journeys, known, closure);
     const wanted = later.filter(({ id }) => !inside || inside.has(id));
     const wantedIds = new Set(wanted.map(({ id }) => id));
     for (const { id } of later) if (!wantedIds.has(id)) unreadable.add(id);
@@ -417,6 +450,24 @@ export async function readJourneysSecuritySourceWithCoverage(
     coverage.widened = widened;
     coverage.nodeReadsSkipped = later.length - wanted.length;
     await readAll(wanted);
+  }
+  // a last pass, only in a realm that sends an email link: the lookups and the collectors decide whether a link is bound to
+  // the account. It comes after every other read, so that it never takes one from the gates, and a node that it does not
+  // read is not opaque: the link of its journey is then not proven, and the journey keeps the verdict it would have
+  if (journeys.some(hasEmailLink)) {
+    const wanted = lackingNodes(
+      journeys,
+      known,
+      versions,
+      NONE,
+      saysWhoIsAsked
+    ).filter(({ id }) => !unreadable.has(id));
+    const allowed = wanted.slice(0, Math.max(0, maxNodeReads - reads));
+    if (allowed.length < wanted.length) coverage.capReached = true;
+    reads += allowed.length;
+    const now = allowed.filter(({ id }) => !inside || inside.has(id));
+    coverage.nodeReadsSkipped += allowed.length - now.length;
+    await readAll(now, new Set());
   }
   coverage.nodeReads = reads - coverage.nodeReadsSkipped;
   const records = analyzeSessionGates({

@@ -252,7 +252,12 @@ const PIN_ROWS = 91;
  * one line that says why it is not pinned. A slice that adds a golden case adds
  * its line here and never touches `PIN`.
  */
-const ADDED_LATER: Record<string, string> = {};
+const ADDED_LATER: Record<string, string> = {
+  'journey.email-link-not-bound: a path past a link that is not bound is a finding':
+    'the check of an email link that is not bound came after the table was written',
+  'journey.email-link-not-bound: a journey whose link is bound is clean':
+    'the check of an email link that is not bound came after the table was written',
+};
 
 describe('what names a finding does not depend on its mitigation', () => {
   it('has a digest for every golden case that existed, loses no row, and lists every case that came later', () => {

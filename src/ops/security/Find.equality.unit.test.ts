@@ -258,7 +258,7 @@ describe('every finding of the recorded corpora of journeys is found by its id',
   };
 
   it.each(worlds)('%s', async (_name, world) => {
-    // the full scan: the read of every journey, and the nine checks over it
+    // the full scan: the read of every journey, and the ten checks over it
     const fullReaders = countingReaders(world);
     const fullRead = await readJourneysSecuritySourceWithCoverage(
       { state },

@@ -566,8 +566,8 @@ describe('a finding whose subject is an element of a list', () => {
         complete: true,
       },
     ]);
-    expect(result.searched.pairs).toBe(9 * JOURNEYS.length);
-    expect(result.searched.checks).toHaveLength(9);
+    expect(result.searched.pairs).toBe(10 * JOURNEYS.length);
+    expect(result.searched.checks).toHaveLength(10);
     expect(result.complete).toBe(true);
     // one list read for the realm, however many checks use it, and nothing else
     expect(spies.journeys).toHaveBeenCalledTimes(1);
@@ -718,7 +718,7 @@ describe('a finding whose subject is an element of a list', () => {
       {},
       spies.dependencies
     );
-    expect(result.searched.pairs).toBe(9);
+    expect(result.searched.pairs).toBe(10);
     expect(result.read[0].subjects).toBe(1);
     const constant = {
       ...journeyCheck,
@@ -761,7 +761,7 @@ describe('a list that cannot be used', () => {
   const expectUnreadable = (result: SecurityLocateResult, error?: RegExp) => {
     expect(result.status).toBe('not-found');
     expect(result.complete).toBe(false);
-    expect(result.unsearched).toHaveLength(9);
+    expect(result.unsearched).toHaveLength(10);
     expect(result.searched.pairs).toBe(0);
     expect(result.read).toHaveLength(1);
     expect(result.read[0]).toMatchObject({
@@ -841,7 +841,7 @@ describe('a list that cannot be used', () => {
       complete: false,
     });
     expect(result.complete).toBe(false);
-    expect(result.searched.pairs).toBe(18);
+    expect(result.searched.pairs).toBe(20);
     // what is there is still searched
     expect(
       (await locate(idOf(journeyCheck, 'zion'), {}, answered({ ids })))
@@ -875,7 +875,7 @@ describe('a list that cannot be used', () => {
     );
     expect(first.status).toBe('found');
     expect(first.read[0]).toMatchObject({ subjects: 3, complete: false });
-    expect(first.searched.pairs).toBe(27);
+    expect(first.searched.pairs).toBe(30);
     expect(first.complete).toBe(false);
     const beyond = await locate(
       idOf(journeyCheck, 'four'),
@@ -1021,7 +1021,7 @@ describe('a list that cannot be used', () => {
     });
     const without = await locate(typed, {}, {});
     expect(without.status).toBe('not-found');
-    expect(without.unsearched).toHaveLength(9);
+    expect(without.unsearched).toHaveLength(10);
     expect(without.complete).toBe(false);
     // a lister that is not a function, and one that is a member of the prototype
     expect(
@@ -1193,10 +1193,10 @@ describe('the bounds of a search', () => {
     expect(none.complete).toBe(false);
     const all = await locate(
       typed,
-      { limits: { pairs: 90 } },
+      { limits: { pairs: 100 } },
       spies().dependencies
     );
-    expect(all.searched.pairs).toBe(90);
+    expect(all.searched.pairs).toBe(100);
     expect(all.status).toBe('found');
     expect(all.complete).toBe(true);
   });
@@ -1205,7 +1205,7 @@ describe('the bounds of a search', () => {
     const two = dependencies({ journeys: ids, realms: ['/alpha', '/bravo'] });
     const result = await locate(
       typed,
-      { realm: undefined, limits: { pairs: 90 } },
+      { realm: undefined, limits: { pairs: 100 } },
       two.dependencies
     );
     expect(result.searched.realms).toEqual(['/alpha']);
@@ -1291,7 +1291,7 @@ describe('the bounds of a search', () => {
       spy.dependencies
     );
     expect(result.status).toBe('found');
-    expect(result.searched.pairs).toBe(900_000);
+    expect(result.searched.pairs).toBe(1_000_000);
     expect(result.complete).toBe(true);
     expect(Date.now() - started).toBeLessThan(60_000);
   });

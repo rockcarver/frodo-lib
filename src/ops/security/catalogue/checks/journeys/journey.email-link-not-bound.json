@@ -1,0 +1,66 @@
+{
+  "id": "journey.email-link-not-bound",
+  "family": "JRN",
+  "title": "Journey {element._id} relies on an email link that is not bound to the subject",
+  "name": "Email link is not bound to the subject",
+  "risk": "review",
+  "explanation": "The journey can be called directly and has a path from its entry node to Success on which the only proof of the requester is a link that an Email Suspend node sends by mail without looking the account up. The node mails the address that the journey holds, and the analysis cannot show that this is the address of the account that the session is for: no Identify Existing User node looked the account up by that same attribute, or a node on the path could change the address or the account. The requester has to receive the mail to continue, so this is not a path without any proof, but it may not be a proof for the account.",
+  "riskRationale": "Control of a mailbox proves who the requester is only when the mailbox belongs to the account of the session. The analysis can show neither that it does nor that it does not, so the finding asks for a review. A path on which the requester chooses the account or the address (a user name is asked for, the address is asked for again after a lookup found an account, or the account is found by another value that the requester gave) keeps the rating of a path without a gate.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "EMAIL_LINK_NOT_BOUND"}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "identitySource", "callers"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Check that the link goes to the address of the account. Turn on object lookup on the Email Suspend node, so that it mails the address that is stored on the account, or find the account with Identify Existing User by the same attribute that the node mails, with nothing in between that can change the address or the account. If the journey is only a part of another journey, set it to inner tree only, after checking that nothing calls it by name.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "console": "Journeys > <journey>",
+        "docs": []
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a path past a link that is not bound is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "EMAIL_LINK_NOT_BOUND", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["EmailSuspendNode[EmailSuspendNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a journey whose link is bound is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

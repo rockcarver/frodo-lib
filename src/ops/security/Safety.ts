@@ -104,6 +104,59 @@ export function securityOwnMember(value: unknown, member: string): unknown {
 }
 
 /**
+ * The text that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no text, an
+ * empty one, and a value that throws when it is asked (a revoked proxy).
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The text, or `undefined`.
+ */
+export function securityOwnText(
+  value: unknown,
+  member: string
+): string | undefined {
+  try {
+    const text = securityOwnMember(value, member);
+    return typeof text === 'string' && text !== '' ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The list of texts that an object holds itself as data. `undefined` when the
+ * member is not a dense list of texts that can be read: a hole, a getter (never
+ * called), an entry that is not a text and a value that throws when it is asked
+ * (a revoked proxy) all make it unreadable, so that a list that cannot be read
+ * is never taken for a shorter one.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns A copy of the list, or `undefined`.
+ */
+export function securityOwnTexts(
+  value: unknown,
+  member: string
+): string[] | undefined {
+  try {
+    const list = securityOwnMember(value, member);
+    if (!Array.isArray(list)) return undefined;
+    const texts: string[] = [];
+    for (let index = 0; index < list.length; index++) {
+      const entry = securityOwnMember(list, String(index));
+      if (typeof entry !== 'string') return undefined;
+      texts.push(entry);
+    }
+    return texts;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Whether an object has a member itself. The test that stands where `'name' in
  * object` stood: it asks the object only, never its prototype chain, and it
  * narrows a union like `in` does.

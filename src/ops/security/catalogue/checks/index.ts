@@ -3,6 +3,7 @@ import authnDemoKeyAlias from './authn-settings/authn.demo-key-alias.json' with 
 import authnLockoutDisabled from './authn-settings/authn.lockout-disabled.json' with { type: 'json' };
 import authnTreeCookieNotHttponly from './authn-settings/authn.tree-cookie-not-httponly.json' with { type: 'json' };
 import journeyCustomGateUndeclared from './journeys/journey.custom-gate-undeclared.json' with { type: 'json' };
+import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.json' with { type: 'json' };
 import journeyGateConditionReachesSuccess from './journeys/journey.gate-condition-reaches-success.json' with { type: 'json' };
 import journeyGateOutcomeReachesSuccess from './journeys/journey.gate-outcome-reaches-success.json' with { type: 'json' };
 import journeyInnerJourneyDirectlyCallable from './journeys/journey.inner-journey-directly-callable.json' with { type: 'json' };
@@ -46,4 +47,5 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeyGateConditionReachesSuccess,
   journeySessionGateUnverifiable,
   journeyCustomGateUndeclared,
+  journeyEmailLinkNotBound,
 ] as unknown as SecurityCheck[];
