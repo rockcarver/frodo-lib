@@ -146,6 +146,7 @@ jest.unstable_mockModule('./Saml2Ops', () => ({
 }));
 jest.unstable_mockModule('./ScriptOps', () => ({
   // imported by the module under test and not used by these tests
+  readScripts: jest.fn(),
   splitScriptsConfig: jest.fn(),
   getLibraryScriptNames: unused,
   readScript: unused,

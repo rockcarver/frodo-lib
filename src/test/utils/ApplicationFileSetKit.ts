@@ -49,9 +49,6 @@ const b64u = (text: string): string => Buffer.from(text).toString('base64url');
 /** The route of the list of the applications of a realm; its query starts the same way whatever the fields are. */
 export const APPLICATIONS = (realm: string) =>
   `GET /openidm/managed/${realm}_application?_queryFilter=true*`;
-/** The route of the query of an application by its name. */
-export const APPLICATION_BY_NAME = (realm: string) =>
-  `GET /openidm/managed/${realm}_application?_queryFilter=name*`;
 /** The route of the read of one application. */
 export const APPLICATION = (realm: string, id: string) =>
   `GET /openidm/managed/${realm}_application/${id}?*`;
@@ -70,15 +67,15 @@ export const PROVIDER = (realm: string, location: string, entityId: string) =>
 /** The route of the metadata of a provider. */
 export const METADATA = (realm: string, entityId: string) =>
   `GET /am/saml2/jsp/exportmetadata.jsp?entityid=${encodeURIComponent(entityId)}&realm=${realm}`;
+/** The route of the list of the scripts of a realm. */
+export const SCRIPTS = (realm: string) =>
+  `GET ${amRealm(realm)}/scripts?_queryFilter=true`;
 /** The route of the read of one script. */
 export const SCRIPT = (realm: string, id: string) =>
   `GET ${amRealm(realm)}/scripts/${id}`;
 /** The route of the list of the circles of trust of a realm. */
 export const CIRCLES = (realm: string) =>
   `GET ${amRealm(realm)}/realm-config/federation/circlesoftrust?_queryFilter=true`;
-/** The route of the read of one circle of trust. */
-export const CIRCLE = (realm: string, id: string) =>
-  `GET ${amRealm(realm)}/realm-config/federation/circlesoftrust/${id}`;
 /** The route of the query of every connector definition. */
 export const CONNECTORS =
   "GET /openidm/config?_queryFilter=_id%20sw%20'provisioner.openicf'";
@@ -105,20 +102,14 @@ export function readRoutes(
   const routes: Record<string, Route> = {
     [REALMS_ROUTE]: realmsAnswer('/', ...Object.keys(input.applications)),
   };
-  const mappings: any[] = [];
+  // a tenant holds a mapping once, however many applications name it
+  const held = new Map<string, any>();
   const connectors = new Map<string, unknown>();
   for (const [realm, contents] of Object.entries(input.applications)) {
     const apps = contents as any[];
     routes[APPLICATIONS(realm)] = listAnswer(
       ...apps.map(({ record }) => record)
     );
-    routes[APPLICATION_BY_NAME(realm)] = ({ path }) => {
-      const filter = decodeURIComponent(path.split('_queryFilter=')[1]);
-      const name = /name eq '(.*?)'(&|$)/.exec(filter)?.[1];
-      return listAnswer(
-        ...apps.map(({ record }) => record).filter((r) => r.name === name)
-      );
-    };
     const providers = new Map<string, any>();
     for (const {
       record,
@@ -137,7 +128,9 @@ export function readRoutes(
         routes[CONNECTOR(connector._id.split('/')[1])] = { data: connector };
         connectors.set(connector._id, connector);
       }
-      mappings.push(...(ofApplication ?? []));
+      for (const mapping of ofApplication ?? []) {
+        held.set(mapping._id, mapping);
+      }
     }
     const stubs = [...providers.values()].map(stubOf);
     routes[STUBS(realm)] = listAnswer(...stubs);
@@ -151,15 +144,14 @@ export function readRoutes(
       routes[PROVIDER(realm, location, config.entityId)] = { data: config };
       routes[METADATA(realm, config.entityId)] = { data: metadata.join('\n') };
     }
+    routes[SCRIPTS(realm)] = listAnswer(...(input.scripts[realm] ?? []));
     for (const script of input.scripts[realm] ?? []) {
       routes[SCRIPT(realm, script._id)] = { data: script };
     }
     const circles = input.circlesOfTrust[realm] ?? [];
     routes[CIRCLES(realm)] = listAnswer(...circles);
-    for (const circle of circles) {
-      routes[CIRCLE(realm, circle._id)] = { data: circle };
-    }
   }
+  const mappings = [...held.values()];
   // the `sync` configuration holds no `_id` and no `syncAfter` of a mapping; a mapping configuration holds no `mapping/` id
   routes[SYNC] = {
     data: {

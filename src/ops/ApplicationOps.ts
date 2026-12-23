@@ -46,7 +46,6 @@ import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
   importCirclesOfTrust,
-  readCircleOfTrust,
   readCirclesOfTrust,
   splitCirclesOfTrustConfig,
   updateCircleOfTrust,
@@ -103,7 +102,12 @@ import {
 } from './internal/FileSetEngine';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
 import { copyOfPlainData } from './internal/PlainData';
-import { isObject, shownInNotice } from './internal/SecretReferences';
+import {
+  checksumOf,
+  ESV_NAME_LIMIT,
+  isObject,
+  shownInNotice,
+} from './internal/SecretReferences';
 import {
   createManagedObject,
   deleteManagedObject,
@@ -149,6 +153,7 @@ import {
 import {
   getLibraryScriptNames,
   readScript,
+  readScripts,
   splitScriptsConfig,
 } from './ScriptOps';
 
@@ -492,9 +497,9 @@ export type Application = {
     applicationName: string
   ): Promise<ApplicationStatusChangeResult>;
   /**
-   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, and the folders of those types are not owned. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<NAME>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm and `<NAME>` the name of the application, in upper case with each run of other characters than letters and digits as one underscore. Two applications that give one variable are told by a `notice` finding. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), a script and a circle of trust once for each realm, and the mappings are listed once, however many applications use them. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<NAME>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm and `<NAME>` the name of the application, in upper case. A realm folder of letters and digits and a name of letters, digits and hyphens stay readable (each hyphen is an underscore); any other realm or name, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and name, so that two realms and names do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
-   * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is not read, the application is read by its id (`readApplication`) or found by its name. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
+   * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is read as for all of them, and only the selected application is read further, so that the folders and variables that two applications would share are decided as in a pull of all of them. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and the findings
    */
   pullApplicationsConfig(
@@ -3890,6 +3895,7 @@ export type ApplicationContentProblem = {
  * @property {unknown} connector Optional. The connector definition that `connectorId` names
  * @property {unknown[]} mappings Optional. The mappings that `mappingNames` names
  * @property {ApplicationContentProblem[]} problems Optional. Why something of the application could not be read: each is a finding, and the folder of the application is not owned
+ * @property {boolean} notSelected Optional. True for an application of the realm that a narrowed read did not select: only its record is looked at, for the folders and variables that two applications would share, and nothing of it is written or said
  */
 export type ApplicationContents = {
   record: unknown;
@@ -3899,6 +3905,7 @@ export type ApplicationContents = {
   connector?: unknown;
   mappings?: unknown[];
   problems?: ApplicationContentProblem[];
+  notSelected?: boolean;
 };
 
 /** The members of an application record that its file does not hold: its id and revisions, who has access to it and its glossary. */
@@ -4077,12 +4084,42 @@ function recordFileText(record: Record<string, unknown>): string {
   });
 }
 
-/** A part of the name of a variable: in upper case, with each run of other characters than letters and digits as one underscore. */
-function variablePartOf(text: string): string {
-  return text
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
+/**
+ * The name of the variable that stands for a secret of the OAuth2 client of an application, `APP_<REALM>_<NAME>_<SUFFIX>`. A
+ * realm folder of letters and digits and a name of letters, digits and hyphens stay readable: they are written in upper case,
+ * each hyphen as an underscore. Any other realm or name, and a variable that would be longer than `ESV_NAME_LIMIT`
+ * characters, ends with the checksum of the exact realm folder and name, so that two realms and names do not give one variable
+ * (`Zion HR`, `Zion.HR` and `Zion-HR` give three). Two names that differ only in case give one variable when they are readable,
+ * which `splitApplicationsConfig` refuses. The variable depends on the realm and the name only, never on what else is read.
+ * @param {string} realmFolder the folder of the realm
+ * @param {string} name the name of the application
+ * @param {'CLIENT_SECRET' | 'JWKSET'} suffix what the variable stands for
+ * @param {(text: string, length: number) => string} checksum Optional. The checksum function; a test gives another one to make two names meet
+ * @returns {string} the name of the variable
+ */
+export function applicationVariableName(
+  realmFolder: string,
+  name: string,
+  suffix: 'CLIENT_SECRET' | 'JWKSET',
+  checksum: (text: string, length: number) => string = checksumOf
+): string {
+  if (/^[A-Za-z0-9]+$/.test(realmFolder) && /^[A-Za-z0-9-]+$/.test(name)) {
+    const readable = `APP_${realmFolder}_${name}_${suffix}`
+      .toUpperCase()
+      .replace(/-/g, '_');
+    if (readable.length <= ESV_NAME_LIMIT) return readable;
+  }
+  const words = (text: string) =>
+    text
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+  // the checksum ends the variable, and a readable one ends with its suffix, so the two forms never meet
+  const tail = `_${suffix}_${checksum(`${realmFolder}\u0000${name}`, 8).toUpperCase()}`;
+  const start = ['APP', words(realmFolder), words(name)]
+    .filter(Boolean)
+    .join('_');
+  return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
 }
 
 /** Whether an OAuth2 client is confidential, and so has a secret. */
@@ -4104,22 +4141,24 @@ const isHeld = (value: unknown): boolean =>
  * @param {Record<string, unknown>} client the client, as plain data
  * @param {string} name the name of the application, which names the variables
  * @param {string} realmFolder the folder of the realm, which names the variables
+ * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables
  * @returns {{ content: string; notices: string[]; variables: string[] }} the text of the file, what was replaced, and the variables that it names
  */
 function clientFileOf({
   client,
   name,
   realmFolder,
+  checksum,
 }: {
   client: Record<string, unknown>;
   name: string;
   realmFolder: string;
+  checksum?: (text: string, length: number) => string;
 }): { content: string; notices: string[]; variables: string[] } {
   const data = escapePlaceholders(toPlainShape(client).value) as Record<
     string,
     unknown
   >;
-  const prefix = `APP_${variablePartOf(realmFolder)}_${variablePartOf(name)}`;
   const notices: string[] = [];
   const variables: string[] = [];
   let holdsPassword = isHeld(ownMemberOf(data, 'userpassword'));
@@ -4130,14 +4169,20 @@ function clientFileOf({
     holdsPassword = true;
   }
   if (holdsPassword || isConfidentialClient(client)) {
-    const variable = `${prefix}_CLIENT_SECRET`;
+    const variable = applicationVariableName(
+      realmFolder,
+      name,
+      'CLIENT_SECRET',
+      checksum
+    );
     data.userpassword = `\${${variable}}`;
     variables.push(variable);
     notices.push(
       `OAuth2 client: The secret is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name`
     );
   }
-  for (const redacted of redactKeySets(data, name, `${prefix}_JWKSET`)) {
+  const keySet = applicationVariableName(realmFolder, name, 'JWKSET', checksum);
+  for (const redacted of redactKeySets(data, name, keySet)) {
     variables.push(redacted.variable);
     notices.push(`OAuth2 client: ${redactedKeySetNotice(redacted)}`);
   }
@@ -4251,6 +4296,8 @@ function filesOfApplication({
   realm,
   realmFolder,
   connectors,
+  twin,
+  checksum,
 }: {
   checked: CheckedApplication;
   content: unknown;
@@ -4258,6 +4305,8 @@ function filesOfApplication({
   realm: string;
   realmFolder: string;
   connectors: ReturnType<typeof splitConnectorFileTexts>;
+  twin: boolean;
+  checksum?: (text: string, length: number) => string;
 }): {
   files: VirtualFile[];
   problems: ApplicationContentProblem[];
@@ -4299,13 +4348,27 @@ function filesOfApplication({
             'OAuth2 client: it is not the one that ssoEntities.oidcId names',
         });
       } else {
-        const file = clientFileOf({ client, name: checked.name, realmFolder });
-        files.push({
-          path: `${base}/oauth2-client.json`,
-          content: file.content,
+        const file = clientFileOf({
+          client,
+          name: checked.name,
+          realmFolder,
+          checksum,
         });
-        notices.push(...file.notices);
-        variables.push(...file.variables);
+        if (twin && file.variables.length > 0) {
+          // no reference is written for either of two names that differ only in case
+          problems.push({
+            kind: 'refused',
+            message:
+              'OAuth2 client: it is not written: another application of the realm has this name but for its case, and both would share the variable of the secret',
+          });
+        } else {
+          files.push({
+            path: `${base}/oauth2-client.json`,
+            content: file.content,
+          });
+          notices.push(...file.notices);
+          variables.push(...file.variables);
+        }
       }
     }
   }
@@ -4376,19 +4439,21 @@ function filesOfApplication({
     if (mappings !== undefined) {
       const list = Array.isArray(mappings) ? mappings : [];
       const found = checked.mappingNames.flatMap((name) => {
-        const mapping = list.find(
+        // a name can be that of a mapping of the `sync` configuration and of a mapping configuration: the split says so
+        const named = list.filter(
           (entry) => isObject(entry) && ownMemberOf(entry, 'name') === name
-        ) as Record<string, unknown> | undefined;
-        if (mapping === undefined) return [];
-        // a file has no revision, and a mapping of the `sync` configuration has no id of its own
-        const written = { ...mapping };
-        delete written._rev;
-        if (textMemberOf(written, '_id').startsWith('sync/')) {
-          delete written._id;
-        }
-        return [written];
+        ) as Record<string, unknown>[];
+        if (named.length === 0) absent = true;
+        return named.map((mapping) => {
+          // a file has no revision, and a mapping of the `sync` configuration has no id of its own
+          const written = { ...mapping };
+          delete written._rev;
+          if (textMemberOf(written, '_id').startsWith('sync/')) {
+            delete written._id;
+          }
+          return written;
+        });
       });
-      if (found.length < checked.mappingNames.length) absent = true;
       const split = splitMappingsIntoFolder({
         mappings: found,
         folder: `${base}/mappings`,
@@ -4431,6 +4496,7 @@ function splitApplicationsOfRealm({
   partial,
   connectors,
   variables,
+  checksum,
 }: {
   contents: unknown[];
   realm: string;
@@ -4438,6 +4504,7 @@ function splitApplicationsOfRealm({
   partial: boolean;
   connectors: ReturnType<typeof splitConnectorFileTexts>;
   variables: Map<string, string>;
+  checksum?: (text: string, length: number) => string;
 }): {
   files: VirtualFile[];
   ownedFolders: string[];
@@ -4450,18 +4517,33 @@ function splitApplicationsOfRealm({
     .map((content) => {
       const record = partOf(content, 'record');
       const checked: CheckedApplication | RefusedApplication = record.hostile
-        ? { refusal: 'the record of the application is not plain data' }
+        ? {
+            refusal: 'the record of the application is not plain data',
+            name: nameOfRecord(content),
+          }
         : checkApplicationRecord(record.value);
-      return { content, record: record.value, checked };
+      const selected = partOf(content, 'notSelected').value !== true;
+      return { content, record: record.value, checked, selected };
     })
     .sort((one, other) => byNameThenId(one.record, other.record));
+  // the spellings of each name but for case, over every application of the realm, selected or not
+  const spellings = new Map<string, Set<string>>();
+  for (const { checked } of applications) {
+    if ('refusal' in checked) continue;
+    const folded = checked.name.toLowerCase();
+    spellings.set(
+      folded,
+      (spellings.get(folded) ?? new Set()).add(checked.name)
+    );
+  }
   const claimed = new Map<string, { id: string; base: string }>();
   const owned = new Set<string>();
   // the findings of a selection say the name of the application that they are about
   const named = (name: string) => (partial ? { name } : {});
   let allWritten = true;
-  for (const { content, checked } of applications) {
+  for (const { content, checked, selected } of applications) {
     if ('refusal' in checked) {
+      if (!selected) continue;
       findings.push(
         checked.name === undefined
           ? {
@@ -4483,6 +4565,9 @@ function splitApplicationsOfRealm({
     const key = sameOnAnyFileSystem(checked.folder);
     const first = claimed.get(key);
     if (first !== undefined) {
+      // one folder for two applications is owned for neither
+      owned.delete(first.base);
+      if (!selected) continue;
       findings.push({
         kind: 'collision',
         id,
@@ -4490,13 +4575,13 @@ function splitApplicationsOfRealm({
         firstId: first.id,
         message: 'another application has the same folder name',
       });
-      // one folder for two applications is owned for neither
-      owned.delete(first.base);
       allWritten = false;
       continue;
     }
     const base = `${folderOfRealm}/${checked.folder}`;
     claimed.set(key, { id, base });
+    // one that was not selected only takes its folder
+    if (!selected) continue;
     const application = filesOfApplication({
       checked,
       content,
@@ -4504,6 +4589,8 @@ function splitApplicationsOfRealm({
       realm,
       realmFolder,
       connectors,
+      twin: (spellings.get(checked.name.toLowerCase())?.size ?? 0) > 1,
+      checksum,
     });
     files.push(...application.files);
     findings.push(
@@ -4544,6 +4631,77 @@ function splitApplicationsOfRealm({
   };
 }
 
+/** The name that a record holds itself, for the finding about a record that cannot be read as plain data. */
+function nameOfRecord(content: unknown): string | undefined {
+  try {
+    const record = ownPlainMember(content as object, 'record')?.value;
+    const name = ownPlainMember(record as object, 'name')?.value;
+    return typeof name === 'string' && name !== '' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The files of the scripts, or of the circles of trust, that the applications use. They are named over every object of the realm,
+ * as the pull of their type names them, so that a file of one is never written where that pull writes the file of another: what
+ * the split of all of them refuses, or finds to have the name of another, is not written. The findings are the ones about an
+ * object that is used.
+ * @returns {{ files: VirtualFile[]; findings: PullFinding[] }} the files and the findings
+ */
+function splitSharedObjects({
+  realms,
+  used,
+  all,
+  split,
+  words,
+}: {
+  realms: string[];
+  used: Record<string, unknown[]>;
+  all?: Record<string, unknown[]>;
+  split: (byRealm: Record<string, unknown[]>) => PullResult;
+  words: string;
+}): { files: VirtualFile[]; findings: PullFinding[] } {
+  const usedOf = realms.flatMap((realm): [string, unknown[]][] => {
+    const list = ownMemberOf(used, realm);
+    return Array.isArray(list) && list.length > 0 ? [[realm, list]] : [];
+  });
+  const idOf = (realm: string, entry: unknown) =>
+    `${realmFolderIfName(realm)}/${textMemberOf(entry, '_id')}`;
+  const whole = split(
+    Object.fromEntries(
+      usedOf.map(([realm, list]) => {
+        const every = all ? ownMemberOf(all, realm) : undefined;
+        return [realm, Array.isArray(every) ? every : list];
+      })
+    )
+  );
+  const ids = new Set(
+    usedOf.flatMap(([realm, list]) => list.map((entry) => idOf(realm, entry)))
+  );
+  const about = whole.findings.filter(
+    ({ id, firstId }) => ids.has(id) || ids.has(firstId)
+  );
+  const left = new Set(
+    about.filter(({ kind }) => kind !== 'notice').map(({ id }) => id)
+  );
+  const written = split(
+    Object.fromEntries(
+      usedOf.map(([realm, list]) => [
+        realm,
+        list.filter((entry) => !left.has(idOf(realm, entry))),
+      ])
+    )
+  );
+  return {
+    files: written.fileSet.files,
+    findings: about.map((finding) => ({
+      ...finding,
+      message: `${words}: ${finding.message}`,
+    })),
+  };
+}
+
 /**
  * The connector definitions of every application, one for each id, for the one split that names the references of their secrets.
  */
@@ -4567,22 +4725,31 @@ function connectorsOf(applications: Record<string, unknown>): unknown[] {
  * @param {Record<string, ApplicationContents[]>} applications what was read of the applications of each realm, by the name of the realm
  * @param {Record<string, unknown[]>} scripts Optional. The scripts that the applications of each realm use, as `readScript` gives them
  * @param {Record<string, unknown[]>} circlesOfTrust Optional. The circles of trust of the providers of the applications of each realm
+ * @param {Record<string, unknown[]>} allScripts Optional. Every script of each realm: the files of the scripts that are used are named over all of them, as `pullScriptsConfig` names them. Default: the ones that are used
+ * @param {Record<string, unknown[]>} allCirclesOfTrust Optional. Every circle of trust of each realm, for the same reason. Default: the ones that are used
  * @param {unknown[]} connectorDefinitions Optional. Every connector definition of the tenant: the references of the secrets of the connectors are named over all of them, as `pullConnectorDefinitionsConfig` names them, so that the names do not depend on which applications are split. Default: the definitions of the applications that are given
  * @param {boolean} partial Optional. True when the read was narrowed to some applications: the set then owns no folder of a realm, only folders of applications, and a finding about an application says its `name`. Default: false
+ * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables; a test gives another one to make two names meet
  * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<name of the application>`, `<realm folder>/<id>` for a script or a circle of trust)
  */
 export function splitApplicationsConfig({
   applications,
   scripts = {},
   circlesOfTrust = {},
+  allScripts,
+  allCirclesOfTrust,
   connectorDefinitions,
   partial = false,
+  checksum,
 }: {
   applications: Record<string, ApplicationContents[]>;
   scripts?: Record<string, unknown[]>;
   circlesOfTrust?: Record<string, unknown[]>;
+  allScripts?: Record<string, unknown[]>;
+  allCirclesOfTrust?: Record<string, unknown[]>;
   connectorDefinitions?: unknown[];
   partial?: boolean;
+  checksum?: (text: string, length: number) => string;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -4624,37 +4791,32 @@ export function splitApplicationsConfig({
       partial,
       connectors,
       variables,
+      checksum,
     });
     files.push(...split.files);
     ownedFolders.push(...split.ownedFolders);
     findings.push(...split.findings);
   }
   // the folders of the scripts and of the circles of trust are not owned: the set holds only the ones that applications use
-  const ofRealms = (byRealm: Record<string, unknown[]>) =>
-    Object.fromEntries(
-      realms.flatMap((realm) => {
-        const list = ownMemberOf(byRealm, realm);
-        return Array.isArray(list) ? [[realm, list]] : [];
-      })
-    );
-  const shared: [string, PullResult][] = [
-    [
-      'a script that an application uses',
-      splitScriptsConfig({ scripts: ofRealms(scripts) }),
-    ],
-    [
-      'a circle of trust that an application uses',
-      splitCirclesOfTrustConfig({ circles: ofRealms(circlesOfTrust) }),
-    ],
+  const shared = [
+    splitSharedObjects({
+      realms,
+      used: scripts,
+      all: allScripts,
+      split: (byRealm) => splitScriptsConfig({ scripts: byRealm }),
+      words: 'a script that an application uses',
+    }),
+    splitSharedObjects({
+      realms,
+      used: circlesOfTrust,
+      all: allCirclesOfTrust,
+      split: (byRealm) => splitCirclesOfTrustConfig({ circles: byRealm }),
+      words: 'a circle of trust that an application uses',
+    }),
   ];
-  for (const [words, split] of shared) {
-    files.push(...split.fileSet.files);
-    findings.push(
-      ...split.findings.map((finding) => ({
-        ...finding,
-        message: `${words}: ${finding.message}`,
-      }))
-    );
+  for (const split of shared) {
+    files.push(...split.files);
+    findings.push(...split.findings);
   }
   return { fileSet: buildFileSet({ files, ownedFolders }), findings };
 }
@@ -4686,14 +4848,17 @@ function readingOnce(
   };
 }
 
-/** The reads of objects that the applications of a tenant can share, and what was read of the objects that a realm shares. */
+/**
+ * The reads that the applications can share: each list is read once (the connector definitions and the mappings for the pull,
+ * the scripts and the circles of trust for each realm), and the objects of a realm that applications use are kept.
+ */
 type SharedReads = {
   connectors: (id: string) => Promise<ReadAnswer>;
   mappings: (id: string) => Promise<ReadAnswer>;
-  script: (id: string) => Promise<ReadAnswer>;
-  circleOfTrust: (id: string) => Promise<ReadAnswer>;
-  scripts: Map<string, unknown>;
-  circles: Map<string, unknown>;
+  allScripts: (id: string) => Promise<ReadAnswer>;
+  allCirclesOfTrust: (id: string) => Promise<ReadAnswer>;
+  usedScripts: Map<string, unknown>;
+  usedCircles: Map<string, unknown>;
 };
 
 /**
@@ -4728,52 +4893,50 @@ function problemOfReference(
 
 /**
  * Read what one application is made of, with the state set to its realm: its references, each object that it owns, and the
- * scripts and circles of trust that it shares with others, each of which is read once. Nothing is read for a record that is
- * refused, and nothing is read for an object that does not exist.
+ * scripts and circles of trust that it shares with others, which are taken from the list of them. Nothing is read for a record
+ * that is refused or is not plain data, and no object that does not exist is read.
  * @returns {Promise<ApplicationContents>} what was read, with the problems; the shared objects are added to `reads`
  */
 async function readApplicationContents({
   listed,
-  reread,
   reads,
   state,
 }: {
   listed: unknown;
-  reread: boolean;
   reads: SharedReads;
   state: State;
 }): Promise<ApplicationContents> {
   const problems: ApplicationContentProblem[] = [];
   const contents: ApplicationContents = { record: listed, problems };
+  // the split says why a record is refused, or is not plain data
+  if (partOf(contents, 'record').hostile) return contents;
   const checked = checkApplicationRecord(listed);
-  // the split says why the record is refused
   if ('refusal' in checked) return contents;
-  let record = checked.record;
-  if (reread) {
-    const id = textMemberOf(record, '_id');
-    if (!isNameOfRequest(id)) {
-      problems.push({
-        kind: 'refused',
-        message: 'its id is not one name that a request can have',
-      });
+  const id = textMemberOf(checked.record, '_id');
+  if (!isNameOfRequest(id)) {
+    problems.push({
+      kind: 'refused',
+      message: 'its id is not one name that a request can have',
+    });
+    return contents;
+  }
+  let record: Record<string, unknown>;
+  try {
+    const read = await readApplication({ applicationId: id, state });
+    const again = partOf({ record: read }, 'record').hostile
+      ? { refusal: 'the record of the application is not plain data' }
+      : checkApplicationRecord(read);
+    if ('refusal' in again) {
+      problems.push({ kind: 'refused', message: again.refusal });
       return contents;
     }
-    try {
-      const again = checkApplicationRecord(
-        await readApplication({ applicationId: id, state })
-      );
-      if ('refusal' in again) {
-        problems.push({ kind: 'refused', message: again.refusal });
-        return contents;
-      }
-      record = again.record;
-    } catch (error) {
-      problems.push({
-        kind: 'unreadable',
-        message: `it could not be read from the tenant${statusWords(error)}`,
-      });
-      return contents;
-    }
+    record = again.record;
+  } catch (error) {
+    problems.push({
+      kind: 'unreadable',
+      message: `it could not be read from the tenant${statusWords(error)}`,
+    });
+    return contents;
   }
   let references: ApplicationReferences;
   try {
@@ -4853,39 +5016,61 @@ async function readApplicationContents({
         unreadable(reference, `mappings: they ${answer.reason}`);
         continue;
       }
-      const mapping = (answer.value as unknown[]).find(
+      // a name can be that of two mappings, one of each store: both are kept, and the split says which is written
+      const named = (answer.value as unknown[]).filter(
         (entry) =>
           isObject(entry) && ownMemberOf(entry, 'name') === reference.id
       );
-      if (mapping !== undefined) (contents.mappings ??= []).push(mapping);
+      if (named.length > 0) (contents.mappings ??= []).push(...named);
     }
   }
 
   const shared = [
-    { kind: 'script', read: reads.script, found: reads.scripts },
-    { kind: 'circleOfTrust', read: reads.circleOfTrust, found: reads.circles },
+    {
+      type: 'script',
+      plural: 'scripts',
+      read: reads.allScripts,
+      used: reads.usedScripts,
+    },
+    {
+      type: 'circleOfTrust',
+      plural: 'circles of trust',
+      read: reads.allCirclesOfTrust,
+      used: reads.usedCircles,
+    },
   ] as const;
-  for (const { kind, read, found } of shared) {
-    for (const reference of references.references) {
-      // every tenant has the default scripts
-      if (reference.kind !== kind || reference.isDefault === true) continue;
-      if (failed.has(keyOf(reference))) continue;
-      const label = REFERENCE_KIND_LABELS[kind];
-      if (!isNameOfRequest(reference.id)) {
-        problems.push({
-          kind: 'refused',
-          message: `the id of a ${label} that it uses is not one name that a request can have`,
-        });
-        continue;
-      }
-      const answer = await read(reference.id);
-      if ('reason' in answer) {
+  for (const { type, plural, read, used } of shared) {
+    const wanted = references.references.filter(
+      (reference) =>
+        reference.kind === type &&
+        // every tenant has the default scripts
+        reference.isDefault !== true &&
+        !failed.has(keyOf(reference))
+    );
+    if (wanted.length === 0) continue;
+    const answer = await read('');
+    const list =
+      'value' in answer && Array.isArray(answer.value)
+        ? (answer.value as unknown[])
+        : undefined;
+    if (list === undefined) {
+      problems.push({
+        kind: 'unreadable',
+        message: `the ${plural} ${'reason' in answer ? answer.reason : 'could not be read from the tenant'}`,
+      });
+      continue;
+    }
+    for (const reference of wanted) {
+      const found = list.find(
+        (entry) => textMemberOf(entry, '_id') === reference.id
+      );
+      if (found === undefined) {
         problems.push({
           kind: 'unreadable',
-          message: `the ${label} '${shownInNotice(reference.id)}' ${answer.reason}`,
+          message: `the ${REFERENCE_KIND_LABELS[type]} '${shownInNotice(reference.id)}' does not exist`,
         });
       } else {
-        found.set(reference.id, answer.value);
+        used.set(reference.id, found);
       }
     }
   }
@@ -4893,9 +5078,10 @@ async function readApplicationContents({
 }
 
 /**
- * The applications of the current realm that a pull reads: each of the list, or the one that was selected, by its id (read) or by
- * its name (found by a query).
- * @returns {Promise<{ records: unknown[] } | { finding: PullFinding }>} the records, or why there is none for the selection
+ * The applications of the current realm: every record of the list, and which of them the pull reads, which is each of them or the
+ * one that was selected by its id or by its name. A selected pull reads the list too, so that the folders and the variables that
+ * two applications would share are decided as in a pull of all of them.
+ * @returns {Promise<{ records: unknown[]; isRead: (record: unknown) => boolean } | { finding: PullFinding }>} the records, or why there is none for the selection
  */
 async function applicationsOfRealm({
   selector,
@@ -4905,59 +5091,47 @@ async function applicationsOfRealm({
   selector: ObjectSelector | undefined;
   realmFolder: string;
   state: State;
-}): Promise<{ records: unknown[] } | { finding: PullFinding }> {
-  if (selector === undefined) {
-    const records = await readApplications({ state });
-    if (!Array.isArray(records)) {
-      throw new FrodoError(
-        'Error reading the applications: the answer of the tenant holds no list'
-      );
-    }
-    return { records };
+}): Promise<
+  | { records: unknown[]; isRead: (record: unknown) => boolean }
+  | { finding: PullFinding }
+> {
+  const records: unknown[] = await readApplications({ state });
+  if (!Array.isArray(records)) {
+    throw new FrodoError(
+      'Error reading the applications: the answer of the tenant holds no list'
+    );
   }
+  if (selector === undefined) return { records, isRead: () => true };
   const id = ownMemberOf(selector, 'id') as string | undefined;
-  if (id !== undefined) {
-    try {
-      return {
-        records: [await readApplication({ applicationId: id, state })],
-      };
-    } catch (error) {
-      return {
-        finding: {
-          kind: 'unreadable',
-          id: `${realmFolder}/${id}`,
-          message: isNotFoundError(error)
-            ? 'the realm has no object with this id'
-            : `the application could not be read from the tenant${statusWords(error)}`,
-        },
-      };
-    }
-  }
-  const name = ownMemberOf(selector, 'name') as string;
-  const found = keepExactMatches(
-    await queryApplications({
-      filter: `name eq '${escapeFilterValue(name, "'")}'`,
-      state,
-    }),
-    name,
-    (application) => application.name
+  const name = ownMemberOf(selector, 'name') as string | undefined;
+  const matches = records.filter((record) =>
+    id !== undefined
+      ? textMemberOf(record, '_id') === id
+      : textMemberOf(record, 'name') === name
   );
-  if (found.length === 1) return { records: found };
+  if (matches.length === 1) {
+    return { records, isRead: (record) => record === matches[0] };
+  }
+  const word = id !== undefined ? 'id' : 'name';
+  const message =
+    matches.length === 0
+      ? `the realm has no object with this ${word}`
+      : `more than one application of the realm has this ${word}`;
   return {
-    finding: {
-      kind: 'unreadable',
-      name,
-      message:
-        found.length === 0
-          ? `the realm has no object with this name (in the realm ${realmFolder})`
-          : `more than one application of the realm ${realmFolder} has this name`,
-    },
+    finding:
+      id !== undefined
+        ? { kind: 'unreadable', id: `${realmFolder}/${id}`, message }
+        : {
+            kind: 'unreadable',
+            name,
+            message: `${message} (in the realm ${realmFolder})`,
+          },
   };
 }
 
 /**
  * Pull the applications (see `Application.pullApplicationsConfig` of the facade): for every realm that is visited, list the
- * applications (or read the selected one), read each with what it names, and split what was read with `splitApplicationsConfig`.
+ * applications, read each one (or the selected one) with what it names, and split what was read with `splitApplicationsConfig`.
  * @param {object} options the options
  * @param {string} options.realm Optional. The one realm to pull; every realm of the deployment when it is left out
  * @param {ObjectSelector} options.select Optional. `{ id }` or `{ name }` of the one application to pull. It counts only when the options hold it themselves
@@ -5021,6 +5195,8 @@ export async function pullApplicationsConfig(options: {
   const applications: [string, ApplicationContents[]][] = [];
   const scripts: [string, unknown[]][] = [];
   const circlesOfTrust: [string, unknown[]][] = [];
+  const allScripts: [string, unknown[]][] = [];
+  const allCirclesOfTrust: [string, unknown[]][] = [];
   const findings: PullFinding[] = [];
   for (const visit of visits) {
     const realmFolder = realmFolderIfName(visit);
@@ -5029,15 +5205,21 @@ export async function pullApplicationsConfig(options: {
       applications.push([visit, []]);
       continue;
     }
+    let everyScript: unknown[] = [];
+    let everyCircle: unknown[] = [];
     const reads: SharedReads = {
       connectors,
       mappings,
-      script: readingOnce((scriptId) => readScript({ scriptId, state })),
-      circleOfTrust: readingOnce((cotId) =>
-        readCircleOfTrust({ cotId, state })
-      ),
-      scripts: new Map(),
-      circles: new Map(),
+      allScripts: readingOnce(async () => {
+        everyScript = await readScripts({ state });
+        return everyScript;
+      }),
+      allCirclesOfTrust: readingOnce(async () => {
+        everyCircle = await readCirclesOfTrust({ entityProviders: [], state });
+        return everyCircle;
+      }),
+      usedScripts: new Map(),
+      usedCircles: new Map(),
     };
     try {
       await inRealm({
@@ -5056,18 +5238,20 @@ export async function pullApplicationsConfig(options: {
           const contents: ApplicationContents[] = [];
           for (const record of [...listed.records].sort(byNameThenId)) {
             contents.push(
-              await readApplicationContents({
-                listed: record,
-                // a record that was selected by its id was just read
-                reread: selectedId === undefined,
-                reads,
-                state,
-              })
+              listed.isRead(record)
+                ? await readApplicationContents({
+                    listed: record,
+                    reads,
+                    state,
+                  })
+                : { record, notSelected: true }
             );
           }
           applications.push([visit, contents]);
-          scripts.push([visit, [...reads.scripts.values()]]);
-          circlesOfTrust.push([visit, [...reads.circles.values()]]);
+          scripts.push([visit, [...reads.usedScripts.values()]]);
+          circlesOfTrust.push([visit, [...reads.usedCircles.values()]]);
+          allScripts.push([visit, everyScript]);
+          allCirclesOfTrust.push([visit, everyCircle]);
         },
       });
     } catch (error) {
@@ -5082,6 +5266,8 @@ export async function pullApplicationsConfig(options: {
     applications: Object.fromEntries(applications),
     scripts: Object.fromEntries(scripts),
     circlesOfTrust: Object.fromEntries(circlesOfTrust),
+    allScripts: Object.fromEntries(allScripts),
+    allCirclesOfTrust: Object.fromEntries(allCirclesOfTrust),
     connectorDefinitions,
     partial: selector !== undefined,
   });

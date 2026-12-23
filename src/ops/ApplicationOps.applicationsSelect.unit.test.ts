@@ -3,18 +3,21 @@
  *
  *        npm run test:only -- src/ops/ApplicationOps.applicationsSelect
  *
- * The pull of one application (`pullApplicationsConfig(realm?, select?)`): the application is read by its id or found by its
- * name, the list of the applications is not read, the set owns the folder of that application only, and a selection that is
- * refused sends no request.
+ * The pull of one application (`pullApplicationsConfig(realm?, select?)`): the list of the applications is read as for all of
+ * them, only the selected one is read further, its folder and variables are decided as in a pull of all of them, the set owns
+ * the folder of that application only, and a selection that is refused sends no request.
  *
  * Hermetic: made-up applications of the sample data, a tenant that is an axios adapter; no tenant, no recording.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { routedTenant, type Route } from '../test/utils/AgentFamilyKit';
+import {
+  listAnswer,
+  routedTenant,
+  type Route,
+} from '../test/utils/AgentFamilyKit';
 import {
   APPLICATION,
-  APPLICATION_BY_NAME,
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
   CLIENT,
@@ -48,7 +51,7 @@ const listRead = (seen: string[], realm: string) =>
   seen.filter((line) => line.startsWith(APPLICATIONS(realm).slice(0, -1)));
 
 describe('a pull of one application by its id', () => {
-  it('reads the application once and not the list, and gives its files with the files that it shares', async () => {
+  it('reads the list and only the selected application, and gives its files with the files that it shares', async () => {
     const tenant = tenantWith();
 
     const result = await pullApplicationsConfig({
@@ -57,12 +60,12 @@ describe('a pull of one application by its id', () => {
       state: tenant.state,
     });
 
-    expect(listRead(tenant.seen(), 'alpha')).toEqual([]);
+    expect(listRead(tenant.seen(), 'alpha')).toHaveLength(1);
     expect(
-      lines(tenant.seen()).filter(
-        (line) => line === `GET /openidm/managed/alpha_application/${PORTAL}`
+      lines(tenant.seen()).filter((line) =>
+        line.startsWith('GET /openidm/managed/alpha_application/')
       )
-    ).toHaveLength(1);
+    ).toEqual([`GET /openidm/managed/alpha_application/${PORTAL}`]);
     expect(failures(result)).toEqual([]);
     expect(paths(result)).toEqual([
       `${ALPHA}/Zion Portal/application.json`,
@@ -79,10 +82,7 @@ describe('a pull of one application by its id', () => {
   });
 
   it('tells of each realm that has no application with the id', async () => {
-    const tenant = tenantWith({
-      [APPLICATION('alpha', 'missing')]: { status: 404 },
-      [APPLICATION('bravo', 'missing')]: { status: 404 },
-    });
+    const tenant = tenantWith();
 
     const result = await pullApplicationsConfig({
       select: { id: 'missing' },
@@ -104,7 +104,7 @@ describe('a pull of one application by its id', () => {
     expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
   });
 
-  it('tells of an application that cannot be read', async () => {
+  it('tells of an application that cannot be read, and does not own its folder', async () => {
     const tenant = tenantWith({
       [APPLICATION('alpha', PORTAL)]: { status: 500 },
     });
@@ -118,10 +118,12 @@ describe('a pull of one application by its id', () => {
     expect(result.findings).toEqual([
       {
         kind: 'unreadable',
-        id: `alpha/${PORTAL}`,
-        message: 'the application could not be read from the tenant (HTTP 500)',
+        id: 'alpha/Zion Portal',
+        name: 'Zion Portal',
+        message: 'it could not be read from the tenant (HTTP 500)',
       },
     ]);
+    expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
   it('sends no request for an id that is not one name', async () => {
@@ -138,7 +140,7 @@ describe('a pull of one application by its id', () => {
 });
 
 describe('a pull of one application by its name', () => {
-  it('asks for the name, and reads what it names', async () => {
+  it('reads the list and what the named application is made of', async () => {
     const tenant = tenantWith();
 
     const result = await pullApplicationsConfig({
@@ -147,7 +149,7 @@ describe('a pull of one application by its name', () => {
       state: tenant.state,
     });
 
-    expect(listRead(tenant.seen(), 'alpha')).toEqual([]);
+    expect(listRead(tenant.seen(), 'alpha')).toHaveLength(1);
     expect(failures(result)).toEqual([]);
     expect(paths(result).map((path) => path.split('/')[3])).toEqual(
       Array(6).fill('Zion HR')
@@ -155,12 +157,10 @@ describe('a pull of one application by its name', () => {
     expect(result.fileSet.ownedFolders).toEqual([`${ALPHA}/Zion HR`]);
   });
 
-  it('keeps only an application whose name is the name, character for character', async () => {
+  it('takes only an application whose name is the name, character for character', async () => {
     const [, , hr] = sampleInput().applications.alpha as any[];
     const tenant = tenantWith({
-      [APPLICATION_BY_NAME('alpha')]: {
-        data: { result: [{ ...hr.record, name: 'zion hr' }] },
-      },
+      [APPLICATIONS('alpha')]: listAnswer({ ...hr.record, name: 'zion hr' }),
     });
 
     const result = await pullApplicationsConfig({
@@ -182,9 +182,10 @@ describe('a pull of one application by its name', () => {
   it('tells of a name that more than one application has', async () => {
     const [, , hr] = sampleInput().applications.alpha as any[];
     const tenant = tenantWith({
-      [APPLICATION_BY_NAME('alpha')]: {
-        data: { result: [hr.record, { ...hr.record, _id: 'second' }] },
-      },
+      [APPLICATIONS('alpha')]: listAnswer(hr.record, {
+        ...hr.record,
+        _id: 'second',
+      }),
     });
 
     const result = await pullApplicationsConfig({
@@ -197,23 +198,78 @@ describe('a pull of one application by its name', () => {
       {
         kind: 'unreadable',
         name: 'Zion HR',
-        message: 'more than one application of the realm alpha has this name',
+        message:
+          'more than one application of the realm has this name (in the realm alpha)',
       },
     ]);
   });
+});
 
-  it('writes a name that holds a quote into the filter as text', async () => {
-    const tenant = tenantWith();
+describe('a selection among applications whose folders are one', () => {
+  const record = (_id: string, name: string) => ({ _id, name });
+  const twins = [
+    record('one', 'HR/ Payroll'),
+    record('two', 'HR: Payroll'),
+    record('three', 'Zion'),
+  ];
+  const tenantOfTwins = () =>
+    routedTenant({
+      ...readRoutes(),
+      [APPLICATIONS('alpha')]: listAnswer(...twins),
+      ...Object.fromEntries(
+        twins.map((twin) => [APPLICATION('alpha', twin._id), { data: twin }])
+      ),
+    });
+  const pull = (select?: ObjectSelector) =>
+    pullApplicationsConfig({
+      realm: 'alpha',
+      select,
+      state: tenantOfTwins().state,
+    });
+
+  it.each([{ id: 'two' }, { name: 'HR: Payroll' }])(
+    'writes nothing into the folder of another, as the pull of all of them: %j',
+    async (select) => {
+      const all = await pull();
+
+      const result = await pull(select);
+
+      const collision = all.findings.filter(({ kind }) => kind === 'collision');
+      expect(collision).toHaveLength(1);
+      expect(result.findings).toEqual([
+        { ...collision[0], name: 'HR: Payroll' },
+      ]);
+      expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+    }
+  );
+
+  it('writes the first of them and does not own the folder, as the pull of all of them', async () => {
+    const result = await pull({ id: 'one' });
+
+    expect(paths(result)).toEqual([`${ALPHA}/HR_ Payroll/application.json`]);
+    expect(result.fileSet.ownedFolders).toEqual([]);
+    expect(result.findings).toEqual([]);
+  });
+
+  it('owns the folder of an application that shares it with no other', async () => {
+    const result = await pull({ id: 'three' });
+
+    expect(result.fileSet.ownedFolders).toEqual([`${ALPHA}/Zion`]);
+  });
+
+  it('reads nothing of the applications that were not selected', async () => {
+    const tenant = tenantOfTwins();
 
     await pullApplicationsConfig({
       realm: 'alpha',
-      select: { name: "a' or true or name eq 'b" },
+      select: { id: 'three' },
       state: tenant.state,
     });
 
-    expect(decodeURIComponent(tenant.seen()[0])).toContain(
-      "name eq 'a\\' or true or name eq \\'b'"
-    );
+    expect(lines(tenant.seen())).toEqual([
+      'GET /openidm/managed/alpha_application',
+      'GET /openidm/managed/alpha_application/three',
+    ]);
   });
 });
 

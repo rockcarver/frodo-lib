@@ -8,7 +8,8 @@
  * share written once, no secret in any file, and a finding for whatever is not in the set.
  *
  * Hermetic: made-up applications of the sample data, a tenant that is an axios adapter; no tenant, no recording. The golden
- * folder is read, nothing is written. Its files were derived from the rules, not from this code.
+ * folder is read, nothing is written. Its files were derived from the rules, not from this code: they do not show that the
+ * files are the files of any other program.
  */
 import { frodo } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
@@ -19,10 +20,9 @@ import {
 } from '../test/utils/AgentFamilyKit';
 import {
   APPLICATION,
-  APPLICATION_BY_NAME,
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
-  CIRCLE,
+  CIRCLES,
   CLIENT,
   CONNECTOR,
   CONNECTORS,
@@ -32,6 +32,7 @@ import {
   SAMPLE_SECRETS,
   sampleInput,
   SCRIPT,
+  SCRIPTS,
   STUB_QUERY,
   STUBS,
   SYNC,
@@ -214,7 +215,9 @@ describe('the split of the applications', () => {
     }
     expect(
       textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`]
-    ).toContain('"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET}"');
+    ).toContain(
+      '"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E}"'
+    );
   });
 
   it.each([
@@ -269,7 +272,7 @@ describe('the split of the applications', () => {
     const keySetOf = (result: PullResult) =>
       JSON.parse(textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`])
         .signEncOAuth2ClientConfig.jwkSet;
-    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET}');
+    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E}');
     expect(everythingIn(held)).not.toContain('sample-private-part');
     expect(keySetOf(kept)).toContain('sample-modulus');
   });
@@ -289,7 +292,7 @@ describe('the split of the applications', () => {
   it('names the variables with the folder of the realm, so that two realms never share one', () => {
     const contents = [
       {
-        record: record('Zion App', { ssoEntities: { oidcId: 'zion' } }),
+        record: record('Zion-App', { ssoEntities: { oidcId: 'zion' } }),
         client: confidential('zion'),
       },
     ];
@@ -312,24 +315,6 @@ describe('the split of the applications', () => {
         message.includes('another application')
       )
     ).toEqual([]);
-  });
-
-  it('tells by a notice when two applications give one variable', () => {
-    const result = split(
-      ['Zion App', 'zion-app'].map((name, place) => ({
-        record: record(name, { ssoEntities: { oidcId: `zion-${place}` } }),
-        client: confidential(`zion-${place}`),
-      }))
-    );
-
-    expect(
-      result.findings
-        .filter(({ message }) => message.includes('another application'))
-        .map(({ kind, id, message }) => [kind, id, message.split(' ')[2]])
-    ).toEqual([
-      ['notice', 'alpha/zion-app', 'APP_ALPHA_ZION_APP_CLIENT_SECRET'],
-    ]);
-    expect(failures(result)).toEqual([]);
   });
 
   it('holds identical files for an object that two applications name', () => {
@@ -479,6 +464,54 @@ describe('what is not in the set of a split', () => {
       expect(result.fileSet.ownedFolders).toEqual([]);
     }
   );
+
+  it('does not write a connector whose id is not the one named, although the definitions hold the named one', () => {
+    const result = split(
+      [
+        {
+          ...hr,
+          connector: { ...hr.connector, _id: 'provisioner.openicf/another' },
+        },
+      ],
+      { connectorDefinitions: [hr.connector] }
+    );
+
+    expect(failures(result)).toEqual([
+      {
+        kind: 'refused',
+        id: 'alpha/Zion HR',
+        message: 'connector: it is not the one that connectorId names',
+      },
+    ]);
+    expect(result.fileSet.files.map(({ path }) => path)).not.toContain(
+      `${ALPHA}/Zion HR/connector.json`
+    );
+    expect(result.fileSet.ownedFolders).toEqual([]);
+  });
+
+  it('writes the legacy mapping of a name that both stores have, and says that the other is left out', () => {
+    const [legacy, fresh] = hr.mappings as any[];
+    const twin = { ...fresh, name: legacy.name, _id: `mapping/${legacy.name}` };
+
+    const result = split([{ ...hr, mappings: [legacy, fresh, twin] }]);
+
+    expect(failures(result)).toEqual([
+      {
+        kind: 'refused',
+        id: 'alpha/Zion HR',
+        message:
+          'mappings: a mapping of the sync configuration has the same name: it is written, and the mapping configuration is not',
+      },
+    ]);
+    expect(
+      JSON.parse(
+        textsOf(result)[
+          `${ALPHA}/Zion HR/mappings/${legacy.name}/${legacy.name}.json`
+        ]
+      )
+    ).not.toHaveProperty('_id');
+    expect(result.fileSet.ownedFolders).toEqual([]);
+  });
 
   it('keeps the first of two applications whose folders are one, and owns the folder of neither', () => {
     const result = split([
@@ -765,8 +798,9 @@ describe('the pull of the applications', () => {
 
     const count = (route: string) =>
       tenant.seen().filter((line) => line === route).length;
-    // one read by the references of each of the two applications, and one for what they share
-    expect(count(SCRIPT('alpha', sampleInput().scripts.alpha[0]._id))).toBe(3);
+    // one read by the references of each of the two applications, and one list of the scripts for what they share
+    expect(count(SCRIPT('alpha', sampleInput().scripts.alpha[0]._id))).toBe(2);
+    expect(count(SCRIPTS('alpha'))).toBe(1);
     expect(count(CONNECTOR('zionhr'))).toBe(2);
     expect(count(CONNECTORS)).toBe(1);
     expect(count(SYNC)).toBe(3);
@@ -789,7 +823,6 @@ describe('the pull of the applications', () => {
     };
     const tenant = tenantOf([named], {
       [CONNECTORS]: listAnswer(...definitions),
-      [APPLICATION_BY_NAME('alpha')]: listAnswer(named.record),
     });
 
     const result = await pullApplicationsConfig({
@@ -867,7 +900,8 @@ describe('the pull of the applications', () => {
       PROVIDER('alpha', 'hosted', 'https://matrix.example.com/saml2'),
       'Matrix SSO',
     ],
-    ['a circle of trust', CIRCLE('alpha', 'zion-circle'), 'Matrix SSO'],
+    ['the list of circles of trust', CIRCLES('alpha'), 'Matrix SSO'],
+    ['the list of scripts', SCRIPTS('alpha'), 'Zion Portal'],
     ['a connector', CONNECTOR('zionhr'), 'Zion HR'],
     ['the connector definitions', CONNECTORS, 'Zion HR'],
     ['the mappings', SYNC, 'Zion HR'],
@@ -977,9 +1011,15 @@ describe('the pull of the applications', () => {
           },
         },
       },
-      Object.fromEntries(
-        scripts.map((script) => [SCRIPT('alpha', script._id), { data: script }])
-      ),
+      {
+        [SCRIPTS('alpha')]: listAnswer(...scripts),
+        ...Object.fromEntries(
+          scripts.map((script) => [
+            SCRIPT('alpha', script._id),
+            { data: script },
+          ])
+        ),
+      },
     ];
   };
 
@@ -991,14 +1031,14 @@ describe('the pull of the applications', () => {
   });
 
   it('writes a library script that a script of the client requires, and no default script', async () => {
-    const [content, routes] = scriptedClient([
-      script('main', {
-        script: Buffer.from("require('zion-library');").toString('base64'),
-      }),
-    ]);
+    const main = script('main', {
+      script: Buffer.from("require('zion-library');").toString('base64'),
+    });
+    const [content, routes] = scriptedClient([main]);
     const library = script('library', { name: 'zion-library' });
     const tenant = tenantOf([content], {
       ...routes,
+      [SCRIPTS('alpha')]: listAnswer(main, library),
       [`GET /am/json/realms/root/realms/alpha/scripts?*`]: {
         data: { result: [library], resultCount: 1 },
       },
@@ -1035,7 +1075,7 @@ describe('the pull of the applications', () => {
     expect(without.fileSet.ownedFolders).toEqual([ALPHA]);
   });
 
-  it('does not read a script whose id is not one name again, and tells of it', async () => {
+  it('does not read a script whose id is not one name again, and writes no file for it', async () => {
     const [content, routes] = scriptedClient([script('a/b')]);
     const tenant = tenantOf([content], routes);
 
@@ -1048,15 +1088,15 @@ describe('the pull of the applications', () => {
     expect(
       tenant.seen().filter((line) => line.endsWith('/scripts/a/b'))
     ).toHaveLength(1);
-    expect(failures(result)).toEqual([
-      {
-        kind: 'refused',
-        id: 'alpha/Zion Portal',
-        message:
-          'the id of a script that it uses is not one name that a request can have',
-      },
+    expect(failures(result)).toMatchObject([
+      { kind: 'refused', id: 'alpha/a/b' },
     ]);
-    expect(result.fileSet.ownedFolders).toEqual([]);
+    expect(failures(result)[0].message).toContain(
+      'a script that an application uses: '
+    );
+    expect(
+      result.fileSet.files.filter(({ path }) => path.includes('/scripts/'))
+    ).toEqual([]);
   });
 
   it('does not tell of the glossary, request forms and request types of governance, which are not pulled', async () => {

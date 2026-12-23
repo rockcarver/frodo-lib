@@ -26,5 +26,5 @@
   "signEncOAuth2ClientConfig": {
     "jwkSet": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\"}]}"
   },
-  "userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET}"
+  "userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E}"
 }
