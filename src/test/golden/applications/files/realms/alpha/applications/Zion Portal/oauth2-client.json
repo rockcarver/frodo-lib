@@ -24,7 +24,7 @@
     "validateScopeScript": "a1000000-0000-4000-8000-000000000001"
   },
   "signEncOAuth2ClientConfig": {
-    "jwkSet": "${APP_ALPHA_ZION_PORTAL_JWKSET}"
+    "jwkSet": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\"}]}"
   },
   "userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET}"
 }

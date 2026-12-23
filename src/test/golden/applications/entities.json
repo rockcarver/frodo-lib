@@ -74,7 +74,7 @@
           "signEncOAuth2ClientConfig": {
             "jwkSet": {
               "inherited": false,
-              "value": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\", \"d\": \"sample-private-part\"}]}"
+              "value": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\"}]}"
             }
           },
           "lastModifiedDate": "2026-01-01T00:00:00.000Z",

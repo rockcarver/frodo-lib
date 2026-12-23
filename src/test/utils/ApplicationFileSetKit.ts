@@ -42,7 +42,6 @@ export const SAMPLE_SECRETS = [
   'sample-basic-value',
   'sample-clear-secret-zion',
   'c2FtcGxlLWNpcGhlcg==',
-  'sample-private-part',
 ];
 
 const b64u = (text: string): string => Buffer.from(text).toString('base64url');

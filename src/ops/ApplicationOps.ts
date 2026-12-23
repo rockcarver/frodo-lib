@@ -42,7 +42,6 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { isRequestSegment } from '../utils/RequestPathUtils';
 import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
@@ -3938,9 +3937,9 @@ type CheckedApplication = {
 /** Why an application record is not used: a sentence that holds no value of it, and its name when it has one. */
 type RefusedApplication = { refusal: string; name?: string };
 
-/** Whether an id is one name that a request can have, and is not a placeholder. */
+/** Whether an id is one name that a request can have, and is not a placeholder: the contract of an id of a file set. */
 const isNameOfRequest = (value: string): boolean =>
-  isRequestSegment(value) && !value.includes('${');
+  refusalOfListId(value, '') === undefined;
 
 /** Whether a value can be the name of a mapping, which names a folder of the file set. */
 const isMappingName = (value: unknown): value is string =>

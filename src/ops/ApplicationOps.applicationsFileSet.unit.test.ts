@@ -245,6 +245,35 @@ describe('the split of the applications', () => {
     }
   );
 
+  it('writes a placeholder for a key set that holds private key material, and keeps a public one', () => {
+    const [oidc] = sampleInput().applications.alpha as any[];
+    // made-up text in the place of a private member of a key
+    const jwkSet = {
+      inherited: false,
+      value: JSON.stringify({
+        keys: [{ kty: 'RSA', e: 'AQAB', n: 'x', d: 'sample-private-part' }],
+      }),
+    };
+
+    const held = split([
+      {
+        ...oidc,
+        client: {
+          ...oidc.client,
+          signEncOAuth2ClientConfig: { jwkSet },
+        },
+      },
+    ]);
+    const kept = split([oidc]);
+
+    const keySetOf = (result: PullResult) =>
+      JSON.parse(textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`])
+        .signEncOAuth2ClientConfig.jwkSet;
+    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET}');
+    expect(everythingIn(held)).not.toContain('sample-private-part');
+    expect(keySetOf(kept)).toContain('sample-modulus');
+  });
+
   it('writes no password placeholder for a public client that has none', () => {
     const result = splitApplicationsConfig(sampleInput());
 
