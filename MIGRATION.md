@@ -3072,10 +3072,12 @@ releases missed):
     with the command. The filled `_id` is checked like any other. Earlier 5.0.0
     prereleases with this push refused both.
   - A value that stands without quotes has to be one JSON value (a text in
-    quotes, for instance) and stand where a value stands, and a file writes
-    `_id` once. The command put any text in, so a value could add or replace a
-    member (the `_id` too), stand for a member name or follow a value; such a
-    file is now an error of its own and nothing is sent for it.
+    quotes, for instance) and stand where a value stands, a member name cannot
+    hold a placeholder, and once the placeholders are filled no object of a file
+    may write a member name twice (the command took the later one without a
+    word). The command put any text in, so a value could add or replace a member
+    (the `_id` too), name one or follow a value; such a file is now an error of
+    its own and nothing is sent for it.
   - A file is read when its name ends in `.json` in any letter case, as the
     command read it (earlier 5.0.0 prereleases with this push read the lower-case
     ending only). Two files whose names differ only in the case of the ending are

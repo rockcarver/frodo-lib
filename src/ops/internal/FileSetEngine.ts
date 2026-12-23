@@ -362,7 +362,8 @@ function parseFileSetText(
   path: string,
   state: State,
   fillValues?: Record<string, string>,
-  formatOutsideString?: (value: string, placeholder: string) => string
+  formatOutsideString?: (value: string, placeholder: string) => string,
+  checkFilled?: (resolved: string) => void
 ): object {
   // the check of the ESVs that the object names is told which placeholders the file wrote before they are filled
   noteEsvNamesWrittenInFile({ text: content, state });
@@ -372,11 +373,14 @@ function parseFileSetText(
     fillValues,
     formatOutsideString
   );
+  let data: object;
   try {
-    return parseExportJson(resolved);
+    data = parseExportJson(resolved);
   } catch (error) {
     throw new FrodoError(`Error parsing JSON from ${path}`, notJson(error));
   }
+  checkFilled?.(resolved);
+  return data;
 }
 
 /**
@@ -1301,7 +1305,7 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
  * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
  * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type has one source
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
- * @property {boolean} fillBeforeRead Optional. For a push of a type whose files may hold placeholders anywhere: the placeholders of a file are filled before anything of it is looked at, so that a placeholder can stand without quotes for a whole value and can make the `_id`. A value that stands without quotes is one JSON value and stands where a value stands, and the file writes `_id` once, so that a value can never add, remove or replace a member of the file, name one or follow a value. The filled `_id` is checked as any id is (one that holds `${` once it is filled is refused). Default: false: a file has to be JSON as it is written, and its `_id` is never filled from a placeholder
+ * @property {boolean} fillBeforeRead Optional. For a push of a type whose files may hold placeholders anywhere: the placeholders of a file are filled before anything of it is looked at, so that a placeholder can stand without quotes for a whole value and can make the `_id`. A value that stands without quotes is one JSON value and stands where a value stands, no member name holds a placeholder, and once filled no object writes a member name twice, so that a value can never add, remove or replace a member of the file, name one or follow a value. The filled `_id` is checked as any id is (one that holds `${` once it is filled is refused). Default: false: a file has to be JSON as it is written, and its `_id` is never filled from a placeholder
  * @property {boolean} anyCaseJsonEnding Optional. For a push of a type whose files are read whatever the letter case of the ending `.json`: two names of one folder that differ in the letter case of the ending only are both errors, so that neither is picked without a word. Default: false: only names that end in `.json`
  * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
  */
@@ -1797,32 +1801,50 @@ export function splitList(
   return { fileSet, findings: [...unreadable, ...aboutSelected] };
 }
 
-/** The names of the members of the object that a text of JSON is, each as often as the text writes it. */
-function memberNamesOf(json: string): string[] {
-  const names: string[] = [];
-  let depth = 0;
-  // every string (with the colon that makes it a name) and every bracket, in the order of the text
+/**
+ * The names of the members of every object of a text that is JSON, decoded: one list for each object, at any depth, with each
+ * name as often as the object writes it. A parser keeps the last of a name that is written twice, without a word.
+ * @param {string} json the text, which is JSON
+ * @returns {string[][]} the names, one list for each object
+ */
+function memberNamesOf(json: string): string[][] {
+  const objects: string[][] = [];
+  const open: string[][] = [];
+  // every string (with the colon that makes it a name) and every brace, in the order of the text
   for (const [token, colon] of json.matchAll(
-    /"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?|[{}[\]]/g
+    /"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?|[{}]/g
   )) {
-    if (token === '{' || token === '[') depth++;
-    else if (token === '}' || token === ']') depth--;
-    else if (colon !== undefined && depth === 1) {
-      names.push(JSON.parse(token.slice(0, -colon.length)));
+    if (token === '{') {
+      const names: string[] = [];
+      objects.push(names);
+      open.push(names);
+    } else if (token === '}') {
+      open.pop();
+    } else if (colon !== undefined) {
+      open[open.length - 1].push(JSON.parse(token.slice(0, -colon.length)));
     }
   }
-  return names;
+  return objects;
 }
 
 /**
- * Check what a file writes itself, for a type whose placeholders are filled before the file is read: every placeholder that
- * stands for a whole value stands where a value stands (the text is JSON with each of them read as `null`, so none names a
- * member or follows a value), and `_id` is written once. No value of the state reaches the check.
+ * Check a file of a type whose placeholders are filled before the file is read, so that no value of the state adds or names a
+ * member of it:
+ * - as the file is written, every placeholder that stands for a whole value stands where a value stands (the text is JSON with
+ *   each of them read as `null`, so none names a member or follows a value), and no member name holds a placeholder, whatever
+ *   the name is written with. No value of the state reaches this check;
+ * - once filled, no object writes a member name twice, at any depth: a parser would keep the last one without a word.
  * @param {string} text the text of the file, whose filled form was read
+ * @param {string} resolved the filled text, which is JSON
  * @param {string} path the path of the file
- * @throws {FrodoError} if a placeholder stands where no value can stand, or `_id` is written more than once
+ * @throws {FrodoError} if the file breaks one of the rules; the message names the path, never a name or a value
  */
-function assertPlaceholdersStandForValues(text: string, path: string): void {
+function assertPlaceholdersAddNoMember(
+  text: string,
+  resolved: string,
+  path: string
+): void {
+  // the text as it is written: a placeholder inside a string stays, one for a whole value is read as `null`
   const written = resolvePlaceholders({
     content: text,
     lookup: () => '',
@@ -1836,8 +1858,21 @@ function assertPlaceholdersStandForValues(text: string, path: string): void {
       `The file ${path} holds a placeholder without quotes that does not stand where a value stands.`
     );
   }
-  if (memberNamesOf(written).filter((name) => name === '_id').length > 1) {
-    throw new FrodoError(`The file ${path} writes _id more than once.`);
+  if (
+    memberNamesOf(written).some((names) =>
+      names.some((name) => name.includes(PLACEHOLDER_OPENER))
+    )
+  ) {
+    throw new FrodoError(
+      `The file ${path} holds a placeholder in the name of a member.`
+    );
+  }
+  if (
+    memberNamesOf(resolved).some((names) => new Set(names).size < names.length)
+  ) {
+    throw new FrodoError(
+      `The file ${path} writes a member name twice in one object once its placeholders are filled.`
+    );
   }
 }
 
@@ -1896,8 +1931,9 @@ function otherSpellingsOf(names: string[]): Map<string, string[]> {
  *    held before (a value that closes the string and adds another `_id` would otherwise make the id of the file).
  * 4. The id is a text that is not empty, and is an id of the type (see {@link ListSpec}).
  * With `fillBeforeRead` (see {@link ListSpec}) steps 1 and 3 are not taken: the placeholders are filled first, so that they can
- * make the `_id` and stand for whole values; a value for a whole value is one JSON value ({@link oneJsonValueIn}), and what the
- * file writes itself is checked for that ({@link assertPlaceholdersStandForValues}).
+ * make the `_id` and stand for whole values; a value for a whole value is one JSON value ({@link oneJsonValueIn}), and neither
+ * the file as it is written nor its filled text may let a placeholder add or name a member
+ * ({@link assertPlaceholdersAddNoMember}).
  * @param {string} text the text of the file
  * @param {string} path the path of the file
  * @param {string | null} idPrefix what the id of the type looks like
@@ -1935,9 +1971,11 @@ function objectOfListFile(
     path,
     state,
     fillValuesOf?.({ text, state }),
-    fillBeforeRead ? oneJsonValueIn(path) : undefined
+    fillBeforeRead ? oneJsonValueIn(path) : undefined,
+    fillBeforeRead
+      ? (resolved) => assertPlaceholdersAddNoMember(text, resolved, path)
+      : undefined
   ) as unknown;
-  if (fillBeforeRead) assertPlaceholdersStandForValues(text, path);
   if (!isRawJson) {
     throw new FrodoError(
       `The file ${path} is not JSON until its placeholders are filled, so its _id cannot be checked.`

@@ -1863,6 +1863,8 @@ describe('pushVariablesConfig', () => {
 
     const NOT_ONE = 'whose value is not one JSON value';
     const NO_PLACE = 'does not stand where a value stands';
+    const IN_A_NAME = 'holds a placeholder in the name of a member';
+    const TWICE = 'writes a member name twice in one object';
     // a file that writes `"_id": "esv-a"` itself (or a form of it) never writes another variable, and a value never adds,
     // replaces or names a member, whatever it holds: each row is one file and its values
     it.each([
@@ -1888,13 +1890,91 @@ describe('pushVariablesConfig', () => {
         'a second _id that a placeholder writes',
         '{ "_id": "esv-a", "_id": ${REST}, "valueBase64": "x" }',
         { REST: '"esv-evil"' },
-        'writes _id more than once',
+        TWICE,
       ],
       [
         'a second _id written with an escape',
         '{ "_id": "esv-a", "\\u005fid": ${REST}, "valueBase64": "x" }',
         { REST: '"esv-evil"' },
-        'writes _id more than once',
+        TWICE,
+      ],
+      [
+        'a member name that a placeholder makes',
+        '{ "_id": "esv-a", "${K}": "esv-evil", "valueBase64": "x" }',
+        { K: '_id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that a placeholder makes a part of',
+        '{ "_id": "esv-a", "_${K}": "esv-evil", "valueBase64": "x" }',
+        { K: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name with an escape before the placeholder',
+        '{ "_id": "esv-a", "\\u005f${K}": "esv-evil", "valueBase64": "x" }',
+        { K: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder, with a value without quotes',
+        '{ "_id": "esv-a", "${K}": ${V}, "valueBase64": "x" }',
+        { K: '_id', V: '"esv-evil"' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder after a form of the _id',
+        '{ "_id": "esv-${ENV}", "${K}": "esv-evil" }',
+        { ENV: 'dev', K: '_id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that would replace a value the file writes',
+        '{ "_id": "esv-a", "valueBase64": "literal", "${K}": "esv-evil" }',
+        { K: 'valueBase64' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a Base64 placeholder',
+        '{ "_id": "esv-a", "${BASE64:K}": "esv-evil" }',
+        { K: b64('_id') },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that would take the written _id away',
+        '{ "_i${A}": "x", "_${B}": "esv-evil", "_id": "esv-a" }',
+        { A: 'dx', B: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder below the first depth',
+        '{ "_id": "esv-a", "extra": { "${K}": 1 } }',
+        { K: 'esv-evil' },
+        IN_A_NAME,
+      ],
+      [
+        'a name written twice below the first depth',
+        '{ "_id": "esv-a", "extra": [{ "a": 1, "a": 2 }], "valueBase64": "x" }',
+        {},
+        TWICE,
+      ],
+      [
+        'a member other than _id written twice',
+        '{ "_id": "esv-a", "valueBase64": "literal", "valueBase64": "esv-evil" }',
+        {},
+        TWICE,
+      ],
+      [
+        'a whole value that holds a name twice',
+        '{ "_id": "esv-a", "extra": ${V} }',
+        { V: '{ "a": "esv-evil", "a": 2 }' },
+        TWICE,
+      ],
+      [
+        'a text that is one placeholder, whose value writes _id twice',
+        '${DOC}',
+        { DOC: '{ "_id": "esv-a", "_id": "esv-evil", "valueBase64": "x" }' },
+        TWICE,
       ],
       [
         'a whole value that adds a member',
@@ -1954,11 +2034,11 @@ describe('pushVariablesConfig', () => {
       }
     );
 
-    it('counts only the `_id` of the file itself: one of a member below it, or in a text, is not a second one', async () => {
+    it('takes a name once in each object: the same name in another object, or in a text, is not a second one', async () => {
       const { outcomes } = await push(
         {
           [`${FOLDER}/a.json`]:
-            '{ "_id": "esv-a", "extra": [{ "_id": "inner", "text": "\\"_id\\": {" }], "valueBase64": "x" }',
+            '{ "_id": "esv-a", "extra": [{ "_id": "inner", "text": "\\"_id\\": {" }, { "_id": "inner" }], "valueBase64": "x" }',
         },
         {}
       );
