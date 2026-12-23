@@ -1,0 +1,14 @@
+{
+  "_id": "oauth2Scopes",
+  "applicationType": "iPlanetAMWebAgentService",
+  "createdBy": "id=sample,ou=user,ou=am-config",
+  "creationDate": 1767225600000,
+  "description": "Scopes",
+  "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+  "lastModifiedDate": 1767312000000,
+  "name": "oauth2Scopes",
+  "resourceComparator": null,
+  "resourceTypeUuids": [
+    "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
+  ]
+}

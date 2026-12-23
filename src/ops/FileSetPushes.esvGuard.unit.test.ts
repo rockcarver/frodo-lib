@@ -9,9 +9,9 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the nine pushes that
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the eleven pushes that
  * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes,
- * the journeys, the CORS configuration, the variables and the telemetry exporters). The scripts are the one type whose push checks the text of the script and no other member (as the
+ * the journeys, the CORS configuration, the variables, the telemetry exporters, the authorization policies and the SAML2 providers). The scripts are the one type whose push checks the text of the script and no other member (as the
  * commands did): their row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
@@ -394,6 +394,21 @@ const ROWS: Row[] = [
       [`telemetry/otlp/${name}.json`]: json({
         id: name,
         type: 'HTTP',
+        ...members,
+      }),
+    }),
+  },
+  {
+    // the authorization policies are three sorts of object in three steps, and the push has its own loop: the row is of the resource
+    // types, which are the first step and do not stop one another (the sets and the policies have their cases in the type's own tests)
+    key: 'authz-policies',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/authorization/resource-types/${name}.json`]: json({
+        uuid: name,
+        name,
         ...members,
       }),
     }),
