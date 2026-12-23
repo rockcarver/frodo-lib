@@ -434,6 +434,19 @@ describe('splitIgaWorkflowsConfig', () => {
     ]);
   });
 
+  it('takes no script out of a step that is not a script task', () => {
+    const approval = scriptStep('s', { type: 'approvalTask' });
+
+    const result = splitOf([workflow('a', { steps: [approval] })]);
+
+    expect(result.paths.filter((path) => path.endsWith('.js'))).toEqual([]);
+    expect(
+      JSON.parse(
+        result.contentOf('iga/workflows/a/steps/Check - s/Check - s.json')!
+      ).scriptTask.script
+    ).toBe('done();');
+  });
+
   it('writes a workflow without steps, and a step that has no script as its JSON only', () => {
     const none = workflow('a');
     delete none.steps;
@@ -573,6 +586,44 @@ describe('mergeIgaWorkflowsConfig', () => {
     expect(reads[0].object?.steps).toEqual([{ name: 's' }]);
   });
 
+  it('reads the folders in the order of their names, whatever order the reader lists them in', async () => {
+    const inner = readerOf({
+      ...workflowFiles('a', held('a'), {
+        s: { json: { name: 's' } },
+        t: { json: { name: 't' } },
+      }),
+      ...workflowFiles('b', held('b')),
+    });
+    const reader: FileSetReader = {
+      readFile: (path) => inner.readFile(path),
+      listDirectory: async (path) =>
+        (await inner.listDirectory(path))?.reverse(),
+    };
+
+    const reads = await mergeIgaWorkflowsConfig({
+      reader,
+      state: tenantWith().state,
+    });
+
+    expect(reads.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(reads[0].object?.steps).toEqual([{ name: 's' }, { name: 't' }]);
+  });
+
+  it('reads no file for a step that is not a script task, whatever its script holds', async () => {
+    const step = {
+      name: 's',
+      type: 'approvalTask',
+      scriptTask: { script: { file: 'nothing.js' } },
+    };
+
+    const reads = await mergeIgaWorkflowsConfig({
+      reader: readerOf(workflowFiles('a', held('a'), { s: { json: step } })),
+      state: tenantWith().state,
+    });
+
+    expect(reads[0].object?.steps).toEqual([step]);
+  });
+
   it('gives nothing for a file set without the folder of the workflows', async () => {
     const tenant = tenantWith();
 
@@ -613,6 +664,8 @@ describe('mergeIgaWorkflowsConfig', () => {
       listDirectory: async (path) => [
         ...((await inner.listDirectory(path)) ?? []),
         { name: '..', isDirectory: true },
+        // a name of more bytes than a file name can hold
+        { name: 'z'.repeat(300), isDirectory: true },
       ],
       readFile: async (path) => {
         asked.push(path);
@@ -630,6 +683,7 @@ describe('mergeIgaWorkflowsConfig', () => {
     );
     // the steps of `a` are refused for the same reason
     expect(reads[1].error?.message).toContain('iga/workflows/a/steps');
+    expect(reads[2].error?.message).toContain('more than 255 bytes');
     expect(asked).toEqual(['iga/workflows/a/a.json']);
   });
 });

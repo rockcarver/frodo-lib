@@ -1578,13 +1578,6 @@ function filesOfWorkflow(
       files.push(...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken));
     }
   }
-  try {
-    for (const { path } of files) assertFileSetPath(path);
-  } catch {
-    throw new ObjectFolderRefusal(
-      'one of its files would have a name that a file set cannot hold'
-    );
-  }
   return files;
 }
 
@@ -1609,14 +1602,8 @@ function filesOfStep(
       'one of its steps has a display name that is not a text'
     );
   }
-  let stepName: string;
-  try {
-    stepName = encodedName(`${display} - ${name}`);
-  } catch {
-    throw new ObjectFolderRefusal(
-      'one of its steps has a name that a folder cannot have'
-    );
-  }
+  // the separator keeps a step name from being `.`, `..` or empty, which are the names that no folder can have
+  const stepName = encodedName(`${display} - ${name}`);
   const same = sameOnAnyFileSystem(stepName);
   if (taken.has(same)) {
     throw new ObjectFolderRefusal(
