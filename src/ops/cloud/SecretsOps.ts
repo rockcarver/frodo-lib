@@ -302,7 +302,7 @@ export type Secret = {
     activeOnly?: boolean
   ): Promise<PullResult>;
   /**
-   * Push the ESV secrets from a file set: read the `.json` files of the folder `esvs/secrets` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each secret, one after the other in the order of the ids. A value is the `valueBase64` of the file after the fill, as text, and is encoded on its way out as the encoding of the secret needs it: for `generic` it is written as base64, and for `pem`, `base64hmac` and `base64aes` a value that is encoded already is kept. The id of a secret is the `_id` that its file holds, never the name of the file. The list of the secrets is read once, when there is a file to write: a secret that the tenant does not hold is created with the first version of its file, and with its `description`, `encoding` and `useInPlaceholders`, and each further version is written as a new version, as is each version of a secret that the tenant holds, in the order of the numbers, so that the last one is the active version afterwards. The `status` of a version is not sent (a disabled version is written as a new enabled one), and the description, the encoding and the flags of a secret that the tenant holds are not changed. The tenant makes no new version for a value that equals the newest one, so a second push of a file with one version changes nothing, while a file with several versions writes each of them again. A push never deletes a secret, and deletes versions only with `prune`: before anything is written for a secret that the tenant holds, its old versions are deleted for good, every version but the active one, the disabled ones and those destroyed already (`findSecretsConfigVersionsToPrune` lists them beforehand); a delete that fails is the error of that secret, nothing is written for it, and its outcome says which versions were deleted. A file that cannot be used (it is not JSON once its placeholders are filled, a placeholder has no value, the `_id` is no id or is the id of another file, it holds no `_id` of its own, a `description` or an `encoding` that is not a text, a `useInPlaceholders` that is not true or false, or no version with a value: neither `valueBase64` nor `versions`, an empty `valueBase64`, or a version without a number of its own or without a value) is the error of its own outcome, nothing is sent for it, and the other secrets are written. Before a secret is created, its description is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): one that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A value is never read for them, and every usable file of the push counts as held for that check. A list of secrets that is cut does not say whether a secret that it does not hold exists, so that secret is not written and is the error of its outcome. A failed write keeps a copy of its error without the request and without what the tenant answered to it: the bearer token and the value are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say what was done for each secret. Given a selection (`{ id }`), only the file that holds that `_id` is used, whatever it is called: nothing is read, checked or written for another secret, and a file that cannot be used is left alone (`skipped`) when the selected secret is in another file. When no file holds it and none failed, the push gives one outcome with an error.
+   * Push the ESV secrets from a file set: read the `.json` files of the folder `esvs/secrets` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each secret, one after the other in the order of the ids. A value is the `valueBase64` of the file after the fill, as text, and is encoded on its way out as the encoding of the secret needs it: for `generic` it is written as base64, and for `pem`, `base64hmac` and `base64aes` a value that is encoded already is kept. The id of a secret is the `_id` that its file holds, never the name of the file. The list of the secrets is read once, when there is a file to write: a secret that the tenant does not hold is created with the first version of its file, and with its `description`, `encoding` and `useInPlaceholders`, and each further version is written as a new version, as is each version of a secret that the tenant holds, in the order of the numbers, so that the last one is the active version afterwards. A secret is created with `createSecret` and every other version is written with `createVersionOfSecret`. When a write fails after another version of the same secret was written, what was written stays: a version of the file that is not its last one, which can be one that the tenant had disabled when the file was pulled, can be the active version until a push succeeds; the error of the outcome says that the secret was partly written, `created` and `versions` say what was written, and pushing again writes every version and ends with the last one. A request that got no answer may have been carried out all the same. The `status` of a version is not sent (a disabled version is written as a new enabled one), and the description, the encoding and the flags of a secret that the tenant holds are not changed. The tenant makes no new version for a value that equals the newest one, so a second push of a file with one version changes nothing, while a file with several versions writes each of them again. A push never deletes a secret, and deletes versions only with `prune`: before anything is written for a secret that the tenant holds, its old versions are deleted for good with `deleteVersionOfSecret`, those that `pruneVersionsOfSecret` with `keepLoaded` false and `keepDeactivated` true deletes: every version but the active one, the disabled ones and those destroyed already (`findSecretsConfigVersionsToPrune` lists them beforehand). The versions are read with the checks of a pull, and nothing is deleted or written for a secret whose versions cannot be read, or whose read (`readSecret`) names no active version that is a text and one of the versions that are not destroyed. A delete that fails is the error of that secret, nothing is written for it, and its outcome says which versions were deleted. A file that cannot be used (it is not JSON once its placeholders are filled, a placeholder has no value, the `_id` is no id, is the id of another file, or makes a placeholder that is not made of capital letters, digits and underscores or that the `_id` of another file makes too, it holds no `_id` of its own, a `description` or an `encoding` that is not a text, a `useInPlaceholders` that is not true or false, or no version with a value: neither `valueBase64` nor `versions`, an empty `valueBase64`, or a version without a number of its own or without a value) is the error of its own outcome, nothing is sent for it, and the other secrets are written. Before a secret is created, its description is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): one that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A value is never read for them, and every usable file of the push counts as held for that check. A list of secrets that is cut does not say whether a secret that it does not hold exists, so that secret is not written and is the error of its outcome. A secret that the tenant does not hold is not created either when another secret of the tenant has its placeholder, as a pull gives a file for one of the two only. A failed write keeps a copy of its error without the request and without what the tenant answered to it: the bearer token and the value are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say what was done for each secret. Given a selection (`{ id }`), only the file that holds that `_id` is used, whatever it is called: nothing is read, checked or written for another secret, and a file that cannot be used is left alone (`skipped`) when the selected secret is in another file. When no file holds it and none failed, the push gives one outcome with an error.
    * @param {FileSetReader} reader the reader of the file set
    * @param {ObjectSelector} select Optional. The secret to push, as `{ id }`; every secret when it is left out
    * @param {boolean} prune Optional. True to delete the old versions of each secret that the tenant holds before its versions are written. Default: false
@@ -315,7 +315,7 @@ export type Secret = {
     prune?: boolean
   ): Promise<SecretsPushOutcome[]>;
   /**
-   * Find the versions that `pushSecretsConfig` with `prune` would delete, without deleting or writing anything: read the files of the folder `esvs/secrets` as the push reads them (with their placeholders filled, so that a file the push cannot use is not one of the plan), read the list of the secrets once, and then, for each file of a secret that the tenant holds, the secret and its versions. The versions are those that the push would delete: every version but the active one, the disabled ones and those destroyed already. A file that cannot be used, and a secret whose versions cannot be read, is the error of its outcome and does not stop the others.
+   * Find the versions that `pushSecretsConfig` with `prune` would delete, without deleting or writing anything: read the files of the folder `esvs/secrets` as the push reads them (with their placeholders filled, so that a file the push cannot use is not one of the plan), read the list of the secrets once, and then, for each file of a secret that the tenant holds, the secret (`readSecret`) and its versions (`readVersionsOfSecret`). The versions are those that the push would delete: every version but the active one, the disabled ones and those destroyed already, each with its number, `status` and `loaded` only. A file that cannot be used, a secret whose versions cannot be read with the checks of a pull, and a secret whose read names no active version that is one of them, is the error of its outcome, has nothing in the plan and does not stop the others.
    * @param {FileSetReader} reader the reader of the file set
    * @param {ObjectSelector} select Optional. The secret to look at, as `{ id }`; every secret when it is left out
    * @returns {Promise<SecretsPrunePlan>} what the prune keeps, the versions that it would delete for each secret, and one outcome for each file
@@ -1593,49 +1593,51 @@ export async function pruneVersionsOfSecret({
   resultCallback?: ResultCallback<VersionOfSecretSkeleton>;
   state: State;
 }): Promise<VersionOfSecretSkeleton[]> {
-  return deleteOldVersions({
-    secretId,
-    keepLoaded,
-    keepDeactivated,
-    resultCallback,
-    deleted: [],
-    state,
-  });
-}
-
-/**
- * The work of `pruneVersionsOfSecret`, which also adds the number of each version that was deleted to `deleted`, as it is
- * deleted, so that a caller knows what is gone when a later delete fails.
- */
-async function deleteOldVersions({
-  secretId,
-  keepLoaded,
-  keepDeactivated,
-  resultCallback,
-  deleted,
-  state,
-}: {
-  secretId: string;
-  keepLoaded: boolean;
-  keepDeactivated: boolean;
-  resultCallback?: ResultCallback<VersionOfSecretSkeleton>;
-  deleted: string[];
-  state: State;
-}): Promise<VersionOfSecretSkeleton[]> {
-  let indicatorId;
   try {
     debugMessage({
       message: `SecretsOps.pruneVersionsOfSecret: start`,
       state,
     });
     const secret = await readSecret({ secretId, state });
-    const pruned = [];
     const versions = selectVersionsToPrune({
       secret,
       versions: await readVersionsOfSecret({ secretId, state }),
       keepLoaded,
       keepDeactivated,
     });
+    const pruned = await deleteSelectedVersions({
+      secretId,
+      versions,
+      resultCallback,
+      state,
+    });
+    debugMessage({ message: `SecretsOps.pruneVersionsOfSecret: end`, state });
+    return pruned;
+  } catch (error) {
+    throw new FrodoError(`Error pruning versions of secret ${secretId}`, error);
+  }
+}
+
+/**
+ * Delete the versions of a secret that were selected for it, one after the other, with a progress indicator. The number of each
+ * version that was deleted is added to `deleted` as it is deleted, so that a caller knows what is gone when a later delete fails.
+ */
+async function deleteSelectedVersions({
+  secretId,
+  versions,
+  resultCallback,
+  deleted,
+  state,
+}: {
+  secretId: string;
+  versions: VersionOfSecretSkeleton[];
+  resultCallback?: ResultCallback<VersionOfSecretSkeleton>;
+  deleted?: string[];
+  state: State;
+}): Promise<VersionOfSecretSkeleton[]> {
+  let indicatorId;
+  try {
+    const pruned = [];
     indicatorId = createProgressIndicator({
       total: versions.length,
       message: `Pruning versions of secret ${secretId}...`,
@@ -1648,7 +1650,7 @@ async function deleteOldVersions({
         _deleteVersionOfSecret,
         { secretId, version: v.version, state }
       );
-      if (result !== null) deleted.push(v.version);
+      if (result !== null) deleted?.push(v.version);
       pruned.push(result);
       updateProgressIndicator({
         id: indicatorId,
@@ -1661,7 +1663,6 @@ async function deleteOldVersions({
       message: `Pruned ${versions.length} versions from secret ${secretId}.`,
       state,
     });
-    debugMessage({ message: `SecretsOps.pruneVersionsOfSecret: end`, state });
     return pruned;
   } catch (error) {
     if (indicatorId) {
@@ -1672,7 +1673,7 @@ async function deleteOldVersions({
         state,
       });
     }
-    throw new FrodoError(`Error pruning versions of secret ${secretId}`, error);
+    throw error;
   }
 }
 
@@ -1744,11 +1745,19 @@ const SECRET_FILE_MEMBERS = [
 /** The members of an entry of the list that a split reads: `activeVersion` orders the versions and is not written. */
 const SECRET_ENTRY_MEMBERS = [...SECRET_FILE_MEMBERS, 'activeVersion'] as const;
 
-/** The members of a version that a split reads: nothing else of it can reach a file. */
-const VERSION_MEMBERS = ['version', 'status'] as const;
+/** The members of a version that are read: nothing else of it can reach a file, the plan of a prune or a request. */
+const VERSION_MEMBERS = ['version', 'status', 'loaded'] as const;
 
-/** A version of a secret as a split reads it. */
-type SecretVersionRead = { number: number; status: string };
+/**
+ * A version of a secret as it is read from the answer of the tenant: its number, the number as the tenant wrote it (a text, which
+ * goes into the path of a delete), its status, and whether it is loaded.
+ */
+type SecretVersionRead = {
+  number: number;
+  version: string;
+  status: string;
+  loaded: boolean;
+};
 
 /** Why the versions of a secret cannot be written to its file. */
 type SecretVersionsProblem = {
@@ -1797,18 +1806,16 @@ function versionNumberOf(value: unknown): number | undefined {
 }
 
 /**
- * The versions of one secret that its file holds, in the order of their numbers: the destroyed ones are left out, and the version
- * that the tenant has active comes last. When the active version is not one of them (there is none, it cannot be read, or it is
- * destroyed), the newest version that is not disabled comes last, with a notice; a secret that has no such version cannot be
- * written then. Only the members `version` and `status` of an entry are read, as plain values of the entry itself.
+ * The versions that the tenant answered for one secret, or why they cannot be read: the answer is no list, a place of the list
+ * holds no entry that can be read, an entry has no number and status, or two entries have the same number. Only the members
+ * `version`, `status` and `loaded` of an entry are read, as plain values of the entry itself. The split of a pull and the prune
+ * of a push read the versions of a secret with this.
  * @param {unknown} answer what the tenant answered for the versions of the secret
- * @param {unknown} activeVersion the active version of the secret, as the list of the secrets has it
- * @returns {{ versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem} the versions, with a sentence when the last one is not one that the tenant named, or why they cannot be written
+ * @returns {{ versions: SecretVersionRead[] } | SecretVersionsProblem} every version, destroyed ones too, in the order of the answer
  */
-function versionsOfSecretAnswer(
-  answer: unknown,
-  activeVersion: unknown
-): { versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem {
+function readVersionsAnswer(
+  answer: unknown
+): { versions: SecretVersionRead[] } | SecretVersionsProblem {
   if (answer === undefined) {
     return { kind: 'unreadable', message: 'its versions could not be read' };
   }
@@ -1829,8 +1836,8 @@ function versionsOfSecretAnswer(
   const read: SecretVersionRead[] = [];
   for (const entry of list.entries) {
     const copy = copyOfOwnMembers(entry, VERSION_MEMBERS);
-    const number =
-      copy === null ? undefined : versionNumberOf(ownMemberOf(copy, 'version'));
+    const version = copy === null ? undefined : ownMemberOf(copy, 'version');
+    const number = versionNumberOf(version);
     const status = copy === null ? undefined : ownMemberOf(copy, 'status');
     if (number === undefined || typeof status !== 'string') {
       return {
@@ -1839,7 +1846,12 @@ function versionsOfSecretAnswer(
           'one of its versions has no number and status that can be read',
       };
     }
-    read.push({ number, status });
+    read.push({
+      number,
+      version: String(version),
+      status,
+      loaded: ownMemberOf(copy, 'loaded') === true,
+    });
   }
   if (new Set(read.map(({ number }) => number)).size !== read.length) {
     return {
@@ -1847,6 +1859,25 @@ function versionsOfSecretAnswer(
       message: 'two of its versions have the same number',
     };
   }
+  return { versions: read };
+}
+
+/**
+ * The versions of one secret that its file holds, in the order of their numbers: the destroyed ones are left out, and the version
+ * that the tenant has active comes last. When the active version is not one of them (there is none, it cannot be read, or it is
+ * destroyed), the newest version that is not disabled comes last, with a notice; a secret that has no such version cannot be
+ * written then. The answer is read by `readVersionsAnswer`.
+ * @param {unknown} answer what the tenant answered for the versions of the secret
+ * @param {unknown} activeVersion the active version of the secret, as the list of the secrets has it
+ * @returns {{ versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem} the versions, with a sentence when the last one is not one that the tenant named, or why they cannot be written
+ */
+function versionsOfSecretAnswer(
+  answer: unknown,
+  activeVersion: unknown
+): { versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem {
+  const checked = readVersionsAnswer(answer);
+  if (Object.hasOwn(checked, 'kind')) return checked as SecretVersionsProblem;
+  const read = (checked as { versions: SecretVersionRead[] }).versions;
   const versions = read
     .filter(({ status }) => status !== 'DESTROYED')
     .sort((a, b) => a.number - b.number);
@@ -2194,6 +2225,14 @@ function secretOfFile(
     problem: `The file ${path} holds ${what}.`,
   });
   if (!Object.hasOwn(object, '_id')) return holds('no _id of its own');
+  // a pull writes no file for such an id, so a push creates no secret under it
+  if (
+    !SECRET_PLACEHOLDER_NAME.test(secretPlaceholderName(object._id as string))
+  ) {
+    return holds(
+      'an _id whose placeholder is not made of capital letters, digits and underscores'
+    );
+  }
   const secret: Record<string, unknown> = { _id: object._id };
   for (const [member, words] of SECRET_TEXT_MEMBERS) {
     const value = ownMemberOf(object, member);
@@ -2226,7 +2265,9 @@ function secretOfFile(
  * value or an id that the file holds: it is not JSON once its placeholders are filled, a placeholder has no value, the id is not
  * an id or is the id of another file, the file holds no `_id` of its own, `description` or `encoding` is there and is not a text,
  * `useInPlaceholders` is there and is not true or false, or it holds no version with a value: neither `valueBase64` nor
- * `versions`, an empty `valueBase64`, or a version without a number of its own or without a value.
+ * `versions`, an empty `valueBase64`, or a version without a number of its own or without a value. A file is refused too, as a
+ * pull would give no file back, when its id makes no placeholder of capital letters, digits and underscores, and when its id
+ * makes the placeholder of the id of another file (the id that sorts first keeps it).
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {ObjectSelector} options.select Optional. The secret to use, as `{ id }`; every file when it is left out. It counts only when the options hold it themselves
@@ -2251,7 +2292,7 @@ export async function mergeSecretsConfig(options: {
     state,
     select: selector,
   });
-  return reads.map((read) => {
+  const merged = reads.map((read): ListRead => {
     const object = ownMemberOf(read, 'object') as
       Record<string, unknown> | undefined;
     if (ownMemberOf(read, 'error') !== undefined || object === undefined) {
@@ -2272,6 +2313,41 @@ export async function mergeSecretsConfig(options: {
           object: (checked as { secret: Record<string, unknown> }).secret,
         };
   });
+  return refuseSharedPlaceholders(merged, selector !== undefined);
+}
+
+/**
+ * Refuse the later of two files whose secrets have one placeholder, as a pull gives a file for one of them only: the id that
+ * sorts first keeps it. A push would fill the two secrets from one value.
+ * @param {ListRead[]} reads the files that were merged
+ * @param {boolean} selecting whether a selection was given, so that the file that is refused is one of the selected secret
+ * @returns {ListRead[]} the reads, in the same order, with the error in the place of the later file
+ */
+function refuseSharedPlaceholders(
+  reads: ListRead[],
+  selecting: boolean
+): ListRead[] {
+  const owners = new Map<string, string>();
+  const refused = new Map<ListRead, ListRead>();
+  for (const read of reads
+    .filter((candidate) => ownMemberOf(candidate, 'error') === undefined)
+    .sort((a, b) => compareOrdinal(a.id, b.id))) {
+    const name = secretPlaceholderName(read.id);
+    const owner = owners.get(name);
+    if (owner === undefined) {
+      owners.set(name, read.path);
+    } else {
+      refused.set(read, {
+        id: read.path,
+        path: read.path,
+        error: new FrodoError(
+          `The file ${read.path} holds an _id whose placeholder is the placeholder of the secret of the file ${owner}.`
+        ),
+        ...(selecting ? { selected: true } : {}),
+      });
+    }
+  }
+  return reads.map((read) => refused.get(read) ?? read);
 }
 
 /** A secret as the merge gives it: the members of its file, with its versions in the order of their numbers. */
@@ -2446,11 +2522,63 @@ function heldSecretsOf(page: unknown): {
 }
 
 /**
- * Whether the tenant holds a secret.
+ * The versions that a push with `prune` deletes of one secret, from one read of the secret and one of its versions. The push and
+ * the preview of its prune both take them from here. The versions are read with the checks of a pull, and nothing is selected
+ * unless the answers say which version is the active one: the read of the secret has to name an active version that is a text and
+ * is one of the versions that are not destroyed. Of each version only its number, its status and whether it is loaded are kept.
+ * @param {object} options the options
+ * @param {string} options.secretId the id of the secret
+ * @param {State} options.state the state
+ * @returns {Promise<VersionOfSecretSkeleton[]>} the versions to delete, in the order of the answer
+ * @throws {FrodoError} if a read fails or its answer cannot be used; nothing is deleted then
+ */
+async function versionsToPruneOfSecret({
+  secretId,
+  state,
+}: {
+  secretId: string;
+  state: State;
+}): Promise<VersionOfSecretSkeleton[]> {
+  const secret = await readSecret({ secretId, state });
+  const checked = readVersionsAnswer(
+    await readVersionsOfSecret({ secretId, state })
+  );
+  if (Object.hasOwn(checked, 'kind')) {
+    throw new FrodoError(
+      `Nothing was deleted: ${(checked as SecretVersionsProblem).message}.`
+    );
+  }
+  const { versions } = checked as { versions: SecretVersionRead[] };
+  const activeVersion = answeredText(secret, 'activeVersion');
+  if (
+    !versions.some(
+      ({ version, status }) =>
+        version === activeVersion && status !== 'DESTROYED'
+    )
+  ) {
+    throw new FrodoError(
+      'Nothing was deleted: the read of the secret names no active version that is one of its versions.'
+    );
+  }
+  return selectVersionsToPrune({
+    secret: { activeVersion },
+    versions: versions.map(
+      ({ version, status, loaded }) =>
+        ({ version, status, loaded }) as VersionOfSecretSkeleton
+    ),
+    keepLoaded: PUSH_PRUNE_KEEP_LOADED,
+    keepDeactivated: PUSH_PRUNE_KEEP_DEACTIVATED,
+  });
+}
+
+/**
+ * Whether the tenant holds a secret. A secret that it does not hold is one that a push creates, which is refused when the list
+ * does not say that it is absent, or when another secret of the tenant has its placeholder (a pull gives a file for one of the
+ * two only).
  * @param {object} held what the tenant holds, as `heldSecretsOf` gives it
  * @param {string} id the id of the secret
  * @returns {boolean} true if the list holds it
- * @throws {FrodoError} if the list does not hold it and is not the whole list, which does not say whether the secret exists
+ * @throws {FrodoError} if the list does not hold it and is not the whole list, which does not say whether the secret exists, or holds a secret with the same placeholder
  */
 function holdsSecret(
   held: ReturnType<typeof heldSecretsOf>,
@@ -2460,6 +2588,16 @@ function holdsSecret(
   if (!held.complete) {
     throw new FrodoError(
       'The list of the secrets of the tenant is cut, so it cannot be told whether the secret exists. Nothing was written.'
+    );
+  }
+  const name = secretPlaceholderName(id);
+  if (
+    [...held.activeVersions.keys()].some(
+      (other) => secretPlaceholderName(other) === name
+    )
+  ) {
+    throw new FrodoError(
+      'The placeholder of the secret is the placeholder of another secret of the tenant, so a pull would give a file for one of them only. Nothing was written.'
     );
   }
   return false;
@@ -2698,25 +2836,41 @@ export async function pushSecretsConfig(options: {
       if (prune && exists) {
         report.pruned = [];
         try {
-          await deleteOldVersions({
+          await deleteSelectedVersions({
             secretId: read.id,
-            keepLoaded: PUSH_PRUNE_KEEP_LOADED,
-            keepDeactivated: PUSH_PRUNE_KEEP_DEACTIVATED,
+            versions: await versionsToPruneOfSecret({
+              secretId: read.id,
+              state,
+            }),
             deleted: report.pruned,
             state,
           });
         } catch (failure) {
           // the error holds the request that failed, with its headers (the bearer token)
-          throw withoutRequest(failure);
+          throw withoutRequest(
+            new FrodoError(
+              `Error pruning versions of secret ${read.id}`,
+              failure as Error
+            )
+          );
         }
       }
-      await writeSecretVersions({
-        secret,
-        exists,
-        activeVersion: held.activeVersions.get(read.id),
-        report,
-        state,
-      });
+      try {
+        await writeSecretVersions({
+          secret,
+          exists,
+          activeVersion: held.activeVersions.get(read.id),
+          report,
+          state,
+        });
+      } catch (failure) {
+        if (!report.created && report.versions === undefined) throw failure;
+        // what was written stays, and the version that is active now can be one of the file that is not its last
+        throw new FrodoError(
+          'The secret was partly written: a version of the file that is not its last one can be the active version now. Run the push again.',
+          failure as Error
+        );
+      }
     },
   }).finally(release);
   let next = 0;
@@ -2770,10 +2924,8 @@ export async function findSecretsConfigVersionsToPrune(options: {
       if (holdsSecret(held, read.id)) {
         found.plan.push({
           secretId: read.id,
-          versions: await findVersionsToPrune({
+          versions: await versionsToPruneOfSecret({
             secretId: read.id,
-            keepLoaded: PUSH_PRUNE_KEEP_LOADED,
-            keepDeactivated: PUSH_PRUNE_KEEP_DEACTIVATED,
             state,
           }),
         });

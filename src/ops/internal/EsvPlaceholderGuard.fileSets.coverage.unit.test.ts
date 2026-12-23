@@ -140,7 +140,7 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // a secret is created, and each of its versions written, with the functions of the module, and only a secret that is created
   // sends a text that can name an ESV (its description), so the push is its own
   'ops/cloud/SecretsOps.ts#function pushSecretsConfig': [
-    'deleteOldVersions',
+    'deleteSelectedVersions',
     'writeSecretVersions',
   ],
   // an exporter of telemetry has an `id` and not an `_id`, so the push is its own, and asks for the ESVs of each exporter before

@@ -3580,6 +3580,16 @@ releases missed):
     `useInPlaceholders` that is not true or false, or an `_id`, a `description` or
     an `encoding` that is not a text. The command did some of these after it had
     sent requests.
+  - A push refuses, as a pull gives no file for them, an `_id` whose placeholder is
+    not made of capital letters, digits and underscores, and the later of two
+    files whose ids make one placeholder. A secret that the tenant does not hold
+    is not created when another secret of the tenant has its placeholder.
+  - A write that fails partway through a secret with several versions leaves what
+    was written: a version of the file that is not its last one, which can be one
+    that was disabled when the file was pulled, can be the active version until a
+    push succeeds (the command wrote in the same order). The outcome of the secret
+    says that it was partly written; pushing again ends with the last version. A
+    request that got no answer may have been carried out all the same.
   - A push reads only the `.json` files of the folder (`*.JSON` is not read).
   - Both take an optional `select`, `{ id }`. A selected push uses the file that
     holds that `_id`, whatever it is called (the command chose the file
@@ -3604,7 +3614,9 @@ releases missed):
   - A push takes an optional `prune`, as the command's option to prune did: the
     old versions of a secret that the tenant holds are deleted before its versions
     are written, all but the active one, the disabled ones and the destroyed ones.
-    A file that cannot be used deletes nothing.
+    A file that cannot be used deletes nothing. Unlike the command, the push
+    deletes nothing for a secret whose versions cannot all be read, or whose read
+    names no active version that is one of them.
     `findSecretsConfigVersionsToPrune` lists what that would delete.
 
 **Deprecation**:

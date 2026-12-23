@@ -978,6 +978,199 @@ describe('pushSecretsConfig: the ESVs that a secret names', () => {
   });
 });
 
+describe('pushSecretsConfig: a write that fails after another one of the secret', () => {
+  const create = 'POST /environment/secrets/esv-a/versions?_action=create';
+  /** The message of the error below the error of the outcome. */
+  const said = (outcomes: Awaited<ReturnType<typeof push>>) =>
+    outcomes[0].error?.originalErrors[0].message;
+  /** A tenant whose write of a version fails for one value. */
+  const failsFor = (value: string, initial: Record<string, Held>) => {
+    let number = 1;
+    return secretsTenant(initial, {
+      [create]: ({ body }) =>
+        (body as { valueBase64: string }).valueBase64 === b64(value)
+          ? { status: 500, data: {} }
+          : { data: { version: String((number += 1)), status: 'ENABLED' } },
+    });
+  };
+
+  it.each<[string, Record<string, Held>, object]>([
+    [
+      'the tenant holds',
+      { 'esv-a': heldSecret(['old']) },
+      {
+        versions: [
+          { version: '2', unchanged: false },
+          { version: '3', unchanged: false },
+        ],
+      },
+    ],
+    [
+      'the push creates',
+      {},
+      { created: true, versions: [{ version: '2', unchanged: false }] },
+    ],
+  ])(
+    'says that a secret that %s was partly written and what was written, and a push again ends with the last version',
+    async (_title, initial, written) => {
+      const { tenant, held } = failsFor('three', initial);
+      const files = filesOf(['a', fileOf('esv-a', ['one', 'two', 'three'])]);
+
+      const outcomes = await push(tenant, files);
+
+      expect(told(outcomes)).toEqual([
+        { id: 'esv-a', ...written, failed: true },
+      ]);
+      expect(said(outcomes)).toBe(
+        'The secret was partly written: a version of the file that is not its last one can be the active version now. Run the push again.'
+      );
+      expect(reachableTextOf(outcomes)).not.toContain(b64('three'));
+
+      tenant.route({ [create]: undefined });
+      const again = await push(tenant, files);
+
+      expect(again.filter(({ error }) => error)).toEqual([]);
+      const { versions } = held['esv-a'];
+      expect(versions[versions.length - 1].valueBase64).toBe(b64('three'));
+    }
+  );
+
+  it('says partly written when the first version after the creation of a secret fails', async () => {
+    const { tenant } = failsFor('two', {});
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', ['one', 'two'])])
+    );
+
+    expect(told(outcomes)).toEqual([
+      { id: 'esv-a', created: true, failed: true },
+    ]);
+    expect(said(outcomes)).toContain('partly written');
+  });
+
+  it.each<[string, Record<string, Held>, Record<string, StubAnswer>]>([
+    [
+      'the first version of a secret that the tenant holds',
+      { 'esv-a': heldSecret(['old']) },
+      { [create]: { status: 500, data: {} } },
+    ],
+    [
+      'the creation of a secret',
+      {},
+      { 'PUT /environment/secrets/esv-a': { status: 500, data: {} } },
+    ],
+  ])(
+    'does not say partly written when %s fails',
+    async (_title, initial, override) => {
+      const { tenant } = secretsTenant(initial, override);
+
+      const outcomes = await push(
+        tenant,
+        filesOf(['a', fileOf('esv-a', ['one', 'two'])])
+      );
+
+      expect(told(outcomes)).toEqual([{ id: 'esv-a', failed: true }]);
+      expect(reachableTextOf(outcomes)).not.toContain('partly written');
+    }
+  );
+});
+
+describe('pushSecretsConfig: what an outcome says, and what is held for the ESV check', () => {
+  it('says that the second version of a new secret is unchanged when it is the value of the first', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', ['one', 'one'])])
+    );
+
+    expect(outcomes[0].versions).toEqual([{ version: '1', unchanged: true }]);
+  });
+
+  it('says that a new secret changed also when the tenant names no active version in its answer', async () => {
+    const { tenant } = secretsTenant(
+      {},
+      { 'PUT /environment/secrets/esv-a': { data: {} } }
+    );
+
+    const outcomes = await push(tenant, filesOf(['a', fileOf('esv-a', 'one')]));
+
+    expect(outcomes[0].changed).toBe(true);
+  });
+
+  it('stops counting the secrets of the files as held when the push is over', async () => {
+    const { tenant } = secretsTenant(
+      {},
+      { 'PUT /environment/secrets/esv-z': { status: 500, data: {} } }
+    );
+    await push(tenant, filesOf(['z', fileOf('esv-z', 'one')]));
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', 'one', { description: '&{esv.z}' })])
+    );
+
+    expect(outcomes[0].error?.originalErrors[0]).toMatchObject({
+      code: 'ESV_PLACEHOLDER_UNRESOLVED',
+    });
+  });
+});
+
+describe('pushSecretsConfig: an id that a pull would not give back', () => {
+  it.each(['esv-ü', 'esv.dot', 'esv a'])(
+    'sends nothing for the id %s, whose placeholder is not made of capital letters, digits and underscores',
+    async (id) => {
+      const { tenant } = secretsTenant();
+
+      const outcomes = await push(tenant, filesOf(['a', fileOf(id, 'one')]));
+
+      expect(told(outcomes)).toEqual([
+        { id: 'esvs/secrets/a.json', failed: true },
+      ]);
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it('refuses the later of two files whose ids make one placeholder: the id that sorts first keeps it', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a_b', 'one')], ['b', fileOf('esv-a-b', 'one')])
+    );
+
+    expect(told(outcomes).map(({ id, failed }) => [id, failed])).toEqual([
+      ['esv-a-b', false],
+      ['esvs/secrets/a.json', true],
+    ]);
+    expect(
+      writes(tenant).map(({ method, path }) => `${method} ${path}`)
+    ).toEqual(['PUT /environment/secrets/esv-a-b']);
+  });
+
+  it('does not create a secret whose placeholder another secret of the tenant has, and writes one that the tenant holds', async () => {
+    const { tenant } = secretsTenant({
+      'esv-a-b': heldSecret(['old']),
+      'esv-c-d': heldSecret(['old']),
+      'esv-c_d': heldSecret(['old']),
+    });
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a_b', 'one')], ['c', fileOf('esv-c_d', 'one')])
+    );
+
+    expect(told(outcomes).map(({ id, failed }) => [id, failed])).toEqual([
+      ['esv-a_b', true],
+      ['esv-c_d', false],
+    ]);
+    expect(
+      writes(tenant).map(({ method, path }) => `${method} ${path}`)
+    ).toEqual(['POST /environment/secrets/esv-c_d/versions?_action=create']);
+  });
+});
+
 describe('what a tenant answers to a request that carries a value never reaches a caller', () => {
   const PLAIN = 'sentinel-value-9f3a';
   const ENCODED = b64(PLAIN);
@@ -1209,7 +1402,10 @@ describe('pushSecretsConfig with prune', () => {
       {
         [versionsOfA]: {
           data: {
-            result: [{ version: '3', status: 'ENABLED' }],
+            result: [
+              { version: '5', status: 'ENABLED' },
+              { version: '3', status: 'ENABLED' },
+            ],
             pagedResultsCookie: 'next',
           },
         },
@@ -1223,10 +1419,51 @@ describe('pushSecretsConfig with prune', () => {
       'the list of its versions holds an entry that cannot be read',
       {
         [versionsOfA]: {
-          data: [{ version: '3', status: 'ENABLED' }, null],
+          data: [
+            { version: '5', status: 'ENABLED' },
+            { version: '3', status: 'ENABLED' },
+            null,
+          ],
         },
       },
     ],
+    ...[
+      ['a text', 'two'],
+      ['a number', 2],
+      ['an entry without a version', { status: 'ENABLED' }],
+      ['an entry without a status', { version: '2' }],
+      ['the number of another', { version: '3', status: 'ENABLED' }],
+    ].map(([what, entry]): [string, Record<string, StubAnswer>] => [
+      `its versions hold ${what}`,
+      {
+        [versionsOfA]: {
+          data: [
+            // the active version is there, so that only the check of the entry can refuse the list
+            { version: '5', status: 'ENABLED' },
+            { version: '4', status: 'ENABLED' },
+            { version: '3', status: 'ENABLED' },
+            entry,
+          ],
+        },
+      },
+    ]),
+    ...[
+      ['names no active version', {}],
+      ['names an active version that is a number', { activeVersion: 5 }],
+      ['names an active version that it does not have', { activeVersion: '9' }],
+      ['names a destroyed version as active', { activeVersion: '1' }],
+    ].map(([what, more]): [string, Record<string, StubAnswer>] => [
+      `the read of the secret ${what}`,
+      {
+        'GET /environment/secrets/esv-a': {
+          data: {
+            _id: 'esv-a',
+            encoding: 'generic',
+            ...(more as Record<string, unknown>),
+          },
+        },
+      },
+    ]),
   ])(
     'deletes and writes nothing for a secret when %s, and the preview lists nothing for it',
     async (_title, override) => {
@@ -1307,6 +1544,86 @@ describe('pushSecretsConfig with prune', () => {
       'DELETE /environment/secrets/esv-b/versions/4',
       'DELETE /environment/secrets/esv-b/versions/3',
       'POST /environment/secrets/esv-b/versions?_action=create',
+    ]);
+  });
+
+  it('lists and deletes by the number, status and loaded state only, whatever else an entry holds', async () => {
+    const sentinel = 'sentinel-version-member-55d0';
+    const { tenant } = secretsTenant(
+      { 'esv-a': oldVersions() },
+      {
+        [versionsOfA]: {
+          data: [
+            {
+              version: '5',
+              status: 'ENABLED',
+              valueBase64: b64(sentinel),
+              value: sentinel,
+            },
+            {
+              version: 4,
+              status: 'ENABLED',
+              loaded: true,
+              valueBase64: b64(sentinel),
+              createDate: sentinel,
+            },
+          ],
+        },
+      }
+    );
+    const files = filesOf(['a', fileOf('esv-a', 'six')]);
+
+    const found = await findSecretsConfigVersionsToPrune({
+      reader: readerOf(files),
+      state: tenant.state,
+    });
+    const outcomes = await pruned(tenant, files);
+
+    expect(found.plan).toEqual([
+      {
+        secretId: 'esv-a',
+        versions: [{ version: '4', status: 'ENABLED', loaded: true }],
+      },
+    ]);
+    expect(outcomes[0].pruned).toEqual(['4']);
+    const text = reachableTextOf([found, outcomes]);
+    expect(text).not.toContain(sentinel);
+    expect(text).not.toContain(b64(sentinel));
+  });
+
+  it('does not count a version as deleted that the tenant answers it cannot delete there, and goes on', async () => {
+    const { tenant } = secretsTenant(
+      { 'esv-a': oldVersions() },
+      {
+        'DELETE /environment/secrets/esv-a/versions/4': {
+          status: 403,
+          data: {
+            code: 403,
+            message:
+              'This operation is not available in PingOne Advanced Identity Cloud.',
+          },
+        },
+      }
+    );
+
+    const outcomes = await pruned(
+      tenant,
+      filesOf(['a', fileOf('esv-a', 'six')])
+    );
+
+    expect(told(outcomes)).toEqual([
+      {
+        id: 'esv-a',
+        pruned: ['3'],
+        versions: [{ version: '6', unchanged: false }],
+        changed: true,
+        failed: false,
+      },
+    ]);
+    expect(lines(tenant)).toEqual([
+      'DELETE /environment/secrets/esv-a/versions/4',
+      'DELETE /environment/secrets/esv-a/versions/3',
+      'POST /environment/secrets/esv-a/versions?_action=create',
     ]);
   });
 
