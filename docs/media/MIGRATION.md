@@ -2581,6 +2581,41 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
+- **Breaking change: a push of a file set takes a value inside a string
+  literally.** A placeholder `${NAME}` that stands inside a JSON string of a file
+  is now filled with the value as the content of that string, by every
+  `push…Config` function of the facade. Quotes, backslashes, newlines, control
+  characters and JSON text arrive as they are, and a value can no longer add a
+  member to the file or change its shape. Up to 5.0.0-83 the value was put into
+  the text as it is, so such a value failed the file with `not valid JSON`, was
+  pushed changed with no error (a typed `\n` became a line break), or added a
+  member. The commands of the command line that push file sets behave this way
+  from its next release
+  ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - **What breaks:** a value that somebody escaped by hand to make the old
+    insertion work (a backslash before a quote or before a backslash, a typed
+    `\n`) now arrives with its backslashes, and nothing reports it. Give such a
+    value as the text itself (a key set, `jwkSet`, that was escaped by hand is
+    still read as before). Look for these in particular:
+    - a certificate or a PEM key that is kept on one line with a typed `\n`
+      between its lines: it now arrives as one line that holds `\n`;
+    - a password or a secret whose backslash was doubled by hand: it now arrives
+      with both backslashes.
+  - Only the JSON of the file itself is protected. JSON text or a script that a
+    string of the file holds is the content of that string, so a value can still
+    change that inner text, for example the `X` of
+    `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
+  - A placeholder that stands for a whole value, written without quotes
+    (`"count": ${COUNT}`), is filled as before: the value is put in as it is.
+  - The import of an IDM config object fills a `${NAME}` that is left a second
+    time, for a name that the state holds, as before: one in a script file, and
+    (a known limit) one that the file holds escaped or that a value holds. For
+    the pushes of file sets the value goes in as the content of its string there
+    too.
+  - Not changed: `frodo.utils.readJsonFile` and
+    `frodo.idm.config.importConfigEntities`, which the command line uses today,
+    and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
+    as it is (a known limit).
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
@@ -2941,6 +2976,158 @@ releases missed):
   callback are unchanged. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1204) and
   [the push of a file set takes no per-object result callback](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md).
+
+- New in 5.x: `frodo.cloud.variable.pullVariablesConfig` and
+  `pushVariablesConfig` (the ESV variables, Cloud only). They carry the logic that
+  the config-manager commands of frodo-cli had for the variables, with the files
+  that the commands wrote, `esvs/variables/<id>.json`. Nothing is removed, and the
+  functions differ in these ways, so a command line that moves to them changes
+  with them:
+  - A file never holds the value of a variable. Its member `valueBase64` is the
+    placeholder `${ESV_<ID>}`, the id in capital letters with each `-` written as
+    `_`, and a push fills it from the value that the state holds for that name.
+    The pull sends one request, the list of the variables, and never reads a
+    variable one by one, so it never has a value to write.
+  - A variable without a description gets a file (the command threw for it), and
+    every `${` of a description is escaped, so that a push reads it as text.
+  - A variable that cannot be written is a finding, and the other variables are
+    written: an id that is not one name, a placeholder that is not made of capital
+    letters, digits and underscores, a placeholder that another variable has too
+    (the id that sorts first keeps it), a description or an expression type that
+    is not a text, and an entry that is no object. A list that the tenant cuts (it
+    says that more results remain, or gives a cookie) is one finding, and the file
+    set then owns no folder.
+  - A push reads a variable and writes it only when it differs from the tenant's,
+    so a second push of the same files sends no update (the state option that
+    forces updates sends the update without the read). A variable that the tenant
+    does not hold is created. The id is the `_id` that the file holds and never
+    the name of the file. The outcome is a `PushOutcome` for each variable, which
+    says that it was pushed, skipped or failed; the three words that the command
+    printed (unchanged, updated, pending restart) are not part of it, and nothing
+    is applied or restarted.
+  - A push refuses a variable whose description or other text names an ESV that
+    the tenant does not hold (`&{esv.<name>}` with no default), as every other
+    push of a file set does, unless the state option that allows unresolved ESV
+    placeholders is on. Every usable variable file of the push counts as held for
+    the whole run, also one whose own write then fails or that the check refuses
+    (a full import follows the same rule), so one variable may name another.
+  - A push writes the variables in the order of their ids (the command went in
+    the order of the file names).
+  - A pull gives an id that does not fit in a file name a shortened file name that
+    ends with a checksum of the whole id; a push reads the id from the file,
+    never from its name.
+  - A push refuses a file whose `_id` is not one name that a request path can
+    hold (the command sent whatever `_id` the file held).
+  - The value of a variable is taken literally, quotes, newlines and JSON text
+    included, where the command filled it into the JSON text of the file without
+    escaping: a breaking change for a value that was escaped by hand (see the
+    entry about values inside a string above).
+  - Both functions take an optional `select`, `{ id }`, to narrow the file set or
+    the push to one variable; a name or prefixes are refused.
+
+- New in 5.x: `frodo.saml2.circlesOfTrust.pullCirclesOfTrustConfig` and
+  `pushCirclesOfTrustConfig` (the SAML circles of trust, every realm, every
+  deployment). They carry the logic that the config-manager commands of frodo-cli
+  had for circles of trust, with the files that the commands wrote,
+  `realms/<realm folder>/realm-config/saml/COT/<name>.json`. Nothing is removed,
+  and the functions differ in these ways, so a command line that moves to them
+  changes with them:
+  - A `${` in a text of a circle is written escaped and comes back as typed on a
+    push. The command wrote it raw, and a push tried to fill it.
+  - A circle whose id is no file name (one that holds `C:`) gets an encoded file
+    name (`ABC%3Ax.json`); the command skipped it with a warning when it pulled
+    every circle.
+  - An id that holds `?`, `#` or `%`, or starts with a blank or `;`, is a finding
+    and no request is sent for it; the command put it into the path of a request.
+  - Of two files with one `_id`, or with ids that differ only in case, the first
+    is written and the later one fails; the command wrote one circle for one id
+    and kept the file that it read last.
+  - The circles of a realm are written in the order of their ids; the command
+    wrote them in the order of their files (ids that are whole numbers first).
+  - A file without `_id` now fails; the command asked the tenant to create a
+    circle named `undefined` for it.
+  - A file without `trustedProviders` is written without the member (the command
+    threw for it when the realm had providers), and a file whose
+    `trustedProviders` is not a list of texts fails.
+  - A push reads the SAML2 providers of a realm once, leaves out a member that is
+    no provider of the realm, creates a circle, and only adds to a circle that
+    exists the members that it lacks. Each circle has its own outcome. The realms
+    are visited in the order of their names (the root realm first); the argument
+    `realmOrder` `folder-name` visits them in the order of their folders.
+  - A pull takes an optional `select`, the ids of the circles of trust of each
+    realm: it reads each named circle by its id and lists none.
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a property of a circle (a
+    breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above).
+
+- New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
+  `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
+  logic that the config-manager commands of frodo-cli had for them, with the files
+  that the commands wrote, `telemetry/<category>/<id>.json`, and the same
+  placeholders for the header values, `${TELEMETRY_HEADER_<CATEGORY>_<ID>_<HEADER>}`.
+  Nothing is removed. Both take the category first, `otlp` or `splunk` (all
+  categories when it is left out; another value is refused, where the command
+  found nothing), and an optional `select`, `{ id }`. The functions differ from
+  the commands in these ways:
+  - A secret is never written: an exporter whose `token`, `basicAuth.password` or
+    another member whose name holds a secret is in the clear (not empty, and not a
+    reference `&{name}` or an encrypted value), or whose endpoint holds a user name
+    or a password, gets no file and one finding (the command wrote it as it was).
+    The header values are placeholders, as before. A push sends what the file
+    holds, secrets included.
+  - A pull writes every other `${` of an exporter, in a text or in a member name,
+    as `\${`, so that a push reads it as text (the command wrote it as it was, and
+    its push read it as a placeholder).
+  - An exporter that cannot be written is a finding, and the others are written:
+    an id that is not one name that a request path can hold, a member named
+    `__proto__` (the command dropped such a header without a word), headers that
+    are not an object, a header name that a placeholder cannot hold (a `}`, a
+    `${`, a quote, a backslash, a control character or a line separator), two
+    headers with one placeholder name, or a header whose placeholder another
+    exporter has already. A category that the tenant adds is a notice (the command
+    failed for it). The file set owns the folder `telemetry/<category>` of each
+    category that the answer holds and whose every exporter was written.
+  - An id with a `;` is not one name here: a pull gives no file for it and a push
+    refuses it (the command wrote `a;b.json` and sent its write to `.../a;b`).
+  - A second exporter with the id of another, or with a file name that is the
+    other's on a file system that ignores case, is a `collision` of the pull. Of
+    two with one id the first in the answer is written (the command wrote the later
+    one over it and said nothing); of two ids that differ only in case the one
+    that sorts first is written (the command wrote the one that the answer listed
+    first and failed the other).
+  - The category of a file is its folder, exactly `otlp` or `splunk`: a folder
+    with another name that holds a `.json` file is the error of one outcome, and
+    nothing is sent for it (the command sent its files to that path).
+  - A push refuses a file that holds no `id` of its own (the command wrote it to
+    an exporter named `undefined`), an `id` that is not one name (the command sent
+    a slash or a question mark), and an `id` that a placeholder changed or wrote.
+    The id is the one that the file holds and never the name of the file, and the
+    later of two files of a category with one id fails.
+  - A push needs a file to be JSON as it is written: a placeholder outside a
+    text, such as `"port": ${PORT}`, is refused (the command filled the file first
+    and read it after).
+  - A push refuses a file that holds a member named `__proto__` (the command sent
+    the file without that member and said nothing).
+  - A push refuses an exporter whose text names an ESV that the tenant does not
+    hold (`&{esv.<name>}` with no default), as every other push of a file set
+    does, unless the state option that allows unresolved ESV placeholders is on.
+  - A push writes the exporters of `otlp` before those of `splunk`, each in the
+    order of the ids (the command went in the order of the file names). The
+    outcome of a file is a `PushOutcome` with the id `<category>/<id>`, or the
+    path of a file that could not be used. A tenant that allows one exporter
+    refuses the next, which is the error of its outcome; the others are written.
+  - `select` matches the `id` that a file holds. The command picked the file by
+    its name, `<id>.json`, so a file whose name is not its id is selected by the
+    id in it, not by the name.
+  - A pull gives an id that does not fit in a file name a shortened file name that
+    ends with a checksum of the whole id.
+  - The value of a placeholder inside a string of a file, such as that of a header,
+    is taken literally, where the command filled it into the JSON text of the file
+    without escaping, so such a value can no longer add or replace a member of an
+    exporter, such as `endpoint` (a breaking change for a value that was escaped by
+    hand, see the entry about values inside a string above).
 
 **Deprecation**:
 
