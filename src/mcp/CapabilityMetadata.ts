@@ -915,6 +915,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
   'saml2.entityProvider.pullSaml2ProvidersConfig': { excluded: true },
   'saml2.entityProvider.pushSaml2ProvidersConfig': { excluded: true },
+  // until MCP offers file sets
+  'app.pullApplicationsConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
   'authz.policySet.pullPolicySetsConfig': { excluded: true },
