@@ -1,4 +1,5 @@
 import { FrodoError } from '../FrodoError';
+import { BUILTIN_SECURITY_CHECKS } from './catalogue/checks/index';
 import {
   isSecurityComponent,
   resolveSecurityComponents,
@@ -6,15 +7,18 @@ import {
 } from './Components';
 // a cycle with Identity.ts, safe: both sides use the other only inside functions
 import { securityFindingIdentity, securityRecordIdentity } from './Identity';
-import { securityOwnMember } from './Safety';
+import { securityOwnMember, securityOwnText } from './Safety';
 import type {
   SecurityBaseline,
   SecurityBaselineComparison,
   SecurityBaselineFinding,
+  SecurityComparedFinding,
   SecurityComparisonStatus,
   SecurityComponent,
   SecurityFinding,
   SecurityRisk,
+  SecuritySubject,
+  SecuritySubjectData,
 } from './SecurityTypes';
 
 const RISKS: SecurityRisk[] = [
@@ -31,7 +35,22 @@ const STATUSES: SecurityComparisonStatus[] = [
   'acknowledged',
   'reopened',
   'resolved',
+  'withdrawn',
+  'superseded',
 ];
+
+/** The bundled journey checks: each reports a journey for what it is, so that one can take the place of another. */
+const JOURNEY_CHECKS: ReadonlySet<string> = new Set(
+  BUILTIN_SECURITY_CHECKS.filter((check) => check.read === 'journeys').map(
+    (check) => check.id
+  )
+);
+
+/** The form of a digest and of a wire. */
+const DIGEST = /^[0-9a-f]{16}$/;
+
+/** What a record that no finding is about any more can have become. */
+const GONE_OUTCOMES = ['resolved', 'withdrawn', 'superseded'] as const;
 
 /**
  * Return the canonical form of a realm path. Surrounding white space is
@@ -173,6 +192,67 @@ const RECORDS_OF_ONE_FINDING =
 const FINDING_NOT_FOR_BASELINE =
   'A finding cannot be put in a baseline: it has no component, no check, no id, no subject, or a realm that does not fit its component';
 
+/** A list of digests that is read as data: no hole, no getter, nothing else. */
+function isDigests(value: unknown): value is string[] {
+  if (!Array.isArray(value)) return false;
+  for (let index = 0; index < value.length; index++) {
+    const item = securityOwnMember(value, String(index));
+    if (typeof item !== 'string' || !DIGEST.test(item)) return false;
+  }
+  return true;
+}
+
+/** A map of digests. */
+function isDigestMap(value: unknown): value is Record<string, string> {
+  return (
+    isPlainObject(value) &&
+    Object.keys(value).every((key) => {
+      const item = securityOwnMember(value, key);
+      return typeof item === 'string' && DIGEST.test(item);
+    })
+  );
+}
+
+/**
+ * The first member of a record, of those that say what its journey and its check
+ * were, that is there and cannot be used; undefined when there is none. A
+ * member that is damaged is refused, never read as something else.
+ */
+function damagedMember(entry: object): string | undefined {
+  const ways = securityOwnMember(entry, 'ways');
+  if (
+    ways !== undefined &&
+    !(
+      isPlainObject(ways) &&
+      isNonEmptyText(securityOwnMember(ways, 'fingerprint')) &&
+      isDigests(securityOwnMember(ways, 'wires'))
+    )
+  )
+    return 'ways';
+  const read = securityOwnMember(entry, 'read');
+  if (read !== undefined && !isDigestMap(read)) return 'read';
+  const changed = securityOwnMember(entry, 'changed');
+  if (
+    changed !== undefined &&
+    !(Array.isArray(changed) && changed.every(isNonEmptyText))
+  )
+    return 'changed';
+  const gone = securityOwnMember(entry, 'gone');
+  if (gone !== undefined) {
+    const check = securityOwnMember(gone, 'check');
+    if (
+      !isPlainObject(gone) ||
+      !(GONE_OUTCOMES as readonly unknown[]).includes(
+        securityOwnMember(gone, 'outcome')
+      ) ||
+      !isDay(securityOwnMember(gone, 'date')) ||
+      (check !== undefined && !isNonEmptyText(check))
+    )
+      return 'gone';
+  }
+  return undefined;
+}
+
 /**
  * A copy of a baseline record that is plain data, or undefined when the
  * record is not an object or cannot be copied (a revoked proxy, a getter that
@@ -311,6 +391,11 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
       typeof securityOwnMember(subject, 'id') !== 'string'
     )
       throw new FrodoError(RECORD_WITHOUT_SUBJECT);
+    const damaged = damagedMember(entry);
+    if (damaged)
+      throw new FrodoError(
+        `The member \`${damaged}\` of the baseline record ${id} is not valid`
+      );
   }
   // A record is about one finding, and a finding has one record: the key of a
   // record is a label and never decides, so two records of one identity could
@@ -493,6 +578,15 @@ export interface CompareSecurityBaselineOptions {
   /** Restrict comparison, resolution, and pruning of the records of the component `am` to this realm. A record of another component belongs to no realm and is not touched by it. */
   realm?: string;
   /**
+   * What was read about the subject of each finding, and about each subject of
+   * a record that may be gone, as an evaluation says it. Without it the ways of
+   * no journey are compared, nothing is marked changed, and a record that
+   * holds a digest of what was read is never said to be gone, as it cannot be
+   * told what became of it.
+   * @experimental
+   */
+  subjects?: readonly SecuritySubjectData[];
+  /**
    * The components that the run covered, as a scan reports them (`am`, `idm`;
    * all of them when it is left out). A baseline record of a component that is
    * not named is neither compared with the findings, resolved nor pruned: it is
@@ -515,6 +609,133 @@ function handleOf(finding: SecurityFinding): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What was read about a subject, as it is used: what is there and well formed. */
+interface SubjectRead {
+  wires?: string[];
+  labels?: unknown;
+  branches: boolean;
+  read?: Record<string, string>;
+}
+
+/** The sentence of the refusal of subject data that is no list. */
+const SUBJECTS_NOT_A_LIST = 'The subjects of a comparison are not a list';
+
+/**
+ * The subject data of a comparison, by identity; undefined when none is given.
+ * Two entries of one identity that say different things tell nothing: the
+ * identity has null.
+ */
+function subjectsByIdentity(
+  subjects: unknown
+): Map<string, SubjectRead | null> | undefined {
+  if (subjects === undefined) return undefined;
+  if (!Array.isArray(subjects)) throw new FrodoError(SUBJECTS_NOT_A_LIST);
+  const found = new Map<string, SubjectRead | null>();
+  for (let index = 0; index < subjects.length; index++) {
+    const entry = securityOwnMember(subjects, String(index));
+    const identity = securityRecordIdentity(entry as SecurityBaselineFinding);
+    if (identity === undefined) continue;
+    const wires = securityOwnMember(entry, 'wires');
+    const read = securityOwnMember(entry, 'read');
+    const data: SubjectRead = {
+      ...(isDigests(wires) && wires.length ? { wires: [...wires] } : {}),
+      labels: securityOwnMember(entry, 'labels'),
+      branches: securityOwnMember(entry, 'branches') === true,
+      ...(isDigestMap(read)
+        ? { read: Object.fromEntries(Object.entries(read)) }
+        : {}),
+    };
+    const held = found.get(identity);
+    found.set(
+      identity,
+      held === undefined || (held !== null && stable(held) === stable(data))
+        ? data
+        : null
+    );
+  }
+  return found;
+}
+
+/**
+ * What a record says became of it. A record that was seen after the day it was
+ * marked has been rewritten by a version that does not know the member, and the
+ * mark says nothing any more.
+ */
+function goneOf(
+  record: SecurityBaselineFinding
+): SecurityBaselineFinding['gone'] | undefined {
+  const gone = securityOwnMember(
+    record,
+    'gone'
+  ) as SecurityBaselineFinding['gone'];
+  const seen = securityOwnMember(record, 'lastSeen');
+  return gone && !(typeof seen === 'string' && seen > gone.date)
+    ? gone
+    : undefined;
+}
+
+/** The wires that a record holds, when they belong to the fingerprint that it has. */
+function waysOf(record: SecurityBaselineFinding): string[] | undefined {
+  const ways = securityOwnMember(record, 'ways');
+  return ways !== undefined &&
+    securityOwnMember(ways, 'fingerprint') ===
+      securityOwnMember(record, 'fingerprint')
+    ? (securityOwnMember(ways, 'wires') as string[])
+    : undefined;
+}
+
+/** Whether a finding is of a higher risk than its record. A record whose risk is not one of the six says nothing. */
+function riskRose(
+  record: SecurityBaselineFinding,
+  risk: SecurityRisk
+): boolean {
+  const before = RISKS.indexOf(securityOwnMember(record, 'risk') as never);
+  return before >= 0 && RISKS.indexOf(risk) < before;
+}
+
+/** What a finding or a record is about, whatever check reports it. */
+function aboutOf(item: {
+  component?: unknown;
+  realm?: unknown;
+  subject?: unknown;
+}): string | undefined {
+  return securityRecordIdentity({
+    component: securityOwnMember(item, 'component'),
+    realm: securityOwnMember(item, 'realm'),
+    subject: securityOwnMember(item, 'subject'),
+    check: '',
+  } as SecurityBaselineFinding);
+}
+
+/** The members of a compared finding that a comparison writes. */
+const SAID_BY_A_COMPARISON = [
+  'status',
+  'fails',
+  'reduced',
+  'changed',
+  'newSteps',
+  'supersedes',
+] as const;
+
+/** A finding without what an earlier comparison said of it. */
+function withoutComparison(finding: SecurityFinding): SecurityFinding {
+  const plain = structuredClone(finding) as Partial<SecurityComparedFinding>;
+  for (const member of SAID_BY_A_COMPARISON) delete plain[member];
+  return plain as SecurityFinding;
+}
+
+/** Take into a record what was read now; a way that the record holds under another fingerprint than it has now is dropped. */
+function remember(
+  record: SecurityBaselineFinding,
+  data: SubjectRead | undefined
+): SecurityBaselineFinding {
+  if (data?.wires)
+    record.ways = { fingerprint: record.fingerprint, wires: [...data.wires] };
+  else if (waysOf(record) === undefined) delete record.ways;
+  if (data?.read) record.read = data.read;
+  return record;
 }
 
 /** The record that a run writes for one current finding, and where it came from. */
@@ -616,6 +837,7 @@ export function compareSecurityBaseline(
     realm,
     components,
     metadata = {},
+    subjects,
   } = ownOptions(options);
   assertSecurityRisk(failOn, 'failOn');
   const covered = resolveSecurityComponents(components);
@@ -631,17 +853,17 @@ export function compareSecurityBaseline(
   // The identity and the handle of every finding are read once, from the
   // members that the finding has itself; a finding that has none of them
   // cannot be put in a baseline.
-  const subjects = current.map((finding) => ({
+  const named = current.map((finding) => ({
     finding,
     identity: securityFindingIdentity(finding),
     handle: handleOf(finding),
   }));
-  const identified = subjects.flatMap(({ finding, identity, handle }) =>
+  const identified = named.flatMap(({ finding, identity, handle }) =>
     identity === undefined || handle === undefined
       ? []
       : [{ finding, identity, handle }]
   );
-  if (identified.length !== subjects.length)
+  if (identified.length !== named.length)
     throw new FrodoError(FINDING_NOT_FOR_BASELINE);
   const found = new Map<string, number>();
   for (const { identity } of identified)
@@ -704,7 +926,14 @@ export function compareSecurityBaseline(
   }
   Object.assign(next, meta, { schema: 1 });
 
+  const given = subjectsByIdentity(subjects);
   const planned: PlannedRecord[] = [];
+  const branching: string[] = [];
+  /** The journeys that a bundled journey check reports now and did not before, by what they are about. */
+  const reporting = new Map<
+    string,
+    { check: string; result: SecurityComparedFinding }[]
+  >();
   const findings = identified.map(({ finding, identity, handle }) => {
     const findingRealm = realmOfFinding(finding);
     // Two findings of one identity are matched to no record: which one a
@@ -712,35 +941,89 @@ export function compareSecurityBaseline(
     const ambiguous = (found.get(identity) ?? 0) > 1;
     const held = ambiguous ? undefined : recordOf.get(identity);
     const previous = held?.[1];
+    const data = given?.get(identity) ?? undefined;
+    const returned = previous && goneOf(previous);
+    // the ways are compared when both sides have them; a finding without that is told apart by its fingerprint
+    const recorded = previous && waysOf(previous);
+    const compared = recorded !== undefined && data?.wires !== undefined;
+    const before = new Set(compared ? recorded : []);
+    const now = new Set(compared ? data.wires : []);
+    const added = [...now].filter((wire) => !before.has(wire));
+    const lost = [...before].some((wire) => !now.has(wire));
     let status: SecurityComparisonStatus;
     if (!previous) status = 'new';
-    else if (securityOwnMember(previous, 'fingerprint') !== finding.fingerprint)
-      status = 'reopened';
-    else if (
-      ['acknowledged', 'accepted-risk', 'false-positive'].includes(
+    else {
+      const acknowledging = ACKNOWLEDGING_STATUSES.includes(
         securityOwnMember(previous, 'status') as string
-      )
-    ) {
+      );
       const expiry = securityOwnMember(
         securityOwnMember(previous, 'acknowledgement'),
         'expires'
       );
       status =
-        typeof expiry === 'string' && expiry < date
+        (returned !== undefined && returned.outcome !== 'withdrawn') ||
+        (acknowledging && typeof expiry === 'string' && expiry < date) ||
+        securityOwnMember(previous, 'status') === 'mitigated' ||
+        riskRose(previous, finding.risk) ||
+        (compared
+          ? added.length > 0
+          : securityOwnMember(previous, 'fingerprint') !== finding.fingerprint)
           ? 'reopened'
-          : 'acknowledged';
-    } else if (securityOwnMember(previous, 'status') === 'mitigated')
-      status = 'reopened';
-    else status = 'known';
+          : acknowledging
+            ? 'acknowledged'
+            : 'known';
+    }
+    // what differs from what was read when the finding was accepted stays marked until it is accepted again
+    let changed: string[] = [];
+    if (status === 'acknowledged') {
+      const marked = (securityOwnMember(previous, 'changed') ?? []) as string[];
+      const read = securityOwnMember(previous, 'read') as
+        Record<string, string> | undefined;
+      const differing =
+        read && data?.read
+          ? Object.keys(read).filter(
+              (key) =>
+                securityOwnMember(data.read, key) !==
+                securityOwnMember(read, key)
+            )
+          : [];
+      changed = [...new Set([...marked, ...differing])].sort(byCodeUnit);
+    }
     summary[status]++;
-    const result = {
-      ...structuredClone(finding),
+    const result: SecurityComparedFinding = {
+      ...withoutComparison(finding),
       status,
       fails:
         (status === 'new' || status === 'reopened') &&
         securityRiskAtLeast(finding.risk, failOn),
+      ...(status !== 'reopened' && lost ? { reduced: true } : {}),
+      ...(changed.length ? { changed } : {}),
+      ...(added.length
+        ? {
+            newSteps: added
+              .map((wire) => securityOwnText(data.labels, wire) ?? wire)
+              .sort(byCodeUnit),
+          }
+        : {}),
     };
+    if (
+      !ambiguous &&
+      finding.origin === 'frodo' &&
+      JOURNEY_CHECKS.has(finding.check) &&
+      (status === 'new' ||
+        (returned !== undefined && returned.outcome !== 'withdrawn'))
+    ) {
+      const about = aboutOf(finding);
+      if (!reporting.has(about)) reporting.set(about, []);
+      reporting.get(about).push({ check: finding.check, result });
+    }
 
+    // a record whose digest cannot be made now is left as it is: one request that fails must not drop an acknowledgement
+    const untold =
+      given !== undefined &&
+      previous !== undefined &&
+      securityOwnMember(previous, 'read') !== undefined &&
+      data?.read === undefined;
     if (ambiguous) {
       // nothing is written for it, but it must be a finding that the library
       // could have written, as for any other finding
@@ -757,7 +1040,14 @@ export function compareSecurityBaseline(
         identity,
         handle,
         held: undefined,
-        record: entryFromFinding(finding, date),
+        record: remember(entryFromFinding(finding, date), data),
+      });
+    else if (untold)
+      planned.push({
+        identity,
+        handle,
+        held: held[0],
+        record: structuredClone(held[1]),
       });
     else {
       const updated: SecurityBaselineFinding = {
@@ -771,11 +1061,26 @@ export function compareSecurityBaseline(
       };
       // a record that matched has the realm of the finding, or none when the finding has none
       if (findingRealm !== undefined) updated.realm = findingRealm;
+      delete updated.gone;
+      delete updated.changed;
       if (status === 'reopened') {
         updated.status = 'open';
         delete updated.acknowledgement;
-      }
-      planned.push({ identity, handle, held: held[0], record: updated });
+      } else if (changed.length) updated.changed = changed;
+      if (
+        recorded === undefined &&
+        status === 'acknowledged' &&
+        data?.wires &&
+        data.branches &&
+        JOURNEY_CHECKS.has(finding.check)
+      )
+        branching.push(handle);
+      planned.push({
+        identity,
+        handle,
+        held: held[0],
+        record: remember(updated, data),
+      });
     }
     return result;
   });
@@ -794,25 +1099,74 @@ export function compareSecurityBaseline(
       realmOfRecord(record) === narrowed
     );
   };
-  // A record is resolved when no current finding has its identity, an
+  // A record may be gone when no current finding has its identity, an
   // ambiguous one included: a record that two findings might be about is
-  // neither matched nor resolved.
-  const resolvedEntries = stored.filter(([, record]) => {
+  // neither matched nor gone.
+  const gone: [string, SecurityBaselineFinding][] = [];
+  for (const [key, record] of stored) {
     const identity = securityRecordIdentity(record);
-    return (
-      identity !== undefined &&
-      !found.has(identity) &&
-      (!evaluated ||
-        evaluated.has(securityOwnMember(record, 'check') as string)) &&
-      covers(record)
-    );
-  });
-  const resolved = resolvedEntries.map(([id, record]) => ({
-    id,
-    ...structuredClone(record),
-  }));
-  summary.resolved = resolved.length;
-  const pruned = new Set(prune ? resolvedEntries.map(([key]) => key) : []);
+    const check = securityOwnMember(record, 'check') as string;
+    if (
+      identity === undefined ||
+      found.has(identity) ||
+      (evaluated && !evaluated.has(check)) ||
+      !covers(record)
+    )
+      continue;
+    // what a record was said to be once is not judged again, so that a later change does not make another of it
+    let became = goneOf(record);
+    if (!became) {
+      const read = securityOwnMember(record, 'read') as
+        Record<string, string> | undefined;
+      const data = given?.get(identity);
+      // A record that holds digests is judged only when it is known what is
+      // there now. With no subject data, or with a subject that is there and
+      // has no digest (a read failed), another check can report the journey for
+      // that very reason: the record waits, and nothing takes its place.
+      if (
+        read &&
+        (!given || data === null || (data !== undefined && !data.read))
+      )
+        continue;
+      const by = JOURNEY_CHECKS.has(check)
+        ? (reporting.get(aboutOf(record)) ?? [])
+        : [];
+      if (by.length) {
+        became = {
+          outcome: 'superseded',
+          date,
+          check: by.map((item) => item.check).sort(byCodeUnit)[0],
+        };
+        for (const { result } of by)
+          result.supersedes = [...(result.supersedes ?? []), key].sort(
+            byCodeUnit
+          );
+      } else {
+        // withdrawn when all that was read is as it was; resolved when not, or when the subject is not there
+        const keys = Object.keys(read ?? {});
+        const same =
+          data !== undefined &&
+          keys.length > 0 &&
+          keys.every(
+            (member) =>
+              securityOwnMember(data.read, member) ===
+              securityOwnMember(read, member)
+          );
+        became = { outcome: same ? 'withdrawn' : 'resolved', date };
+      }
+    }
+    gone.push([key, { ...structuredClone(record), gone: became }]);
+  }
+  for (const [, record] of gone) summary[record.gone.outcome]++;
+  // a withdrawn record is kept: what was accepted is good again when a later version reports it
+  const pruned = new Set(
+    prune
+      ? gone
+          .filter(([, record]) => record.gone.outcome !== 'withdrawn')
+          .map(([key]) => key)
+      : []
+  );
+  const marked = new Map(gone);
   const written = new Set(planned.map(({ identity }) => identity));
   const kept = stored
     .filter(
@@ -821,7 +1175,7 @@ export function compareSecurityBaseline(
     )
     .map(([key, record]): [string, SecurityBaselineFinding] => [
       key,
-      structuredClone(record),
+      structuredClone(marked.get(key) ?? record),
     ]);
   next.findings = sortedFindings(fileRecords(planned, kept));
   // The timestamp says when the content changed, so that two scans of an
@@ -843,7 +1197,13 @@ export function compareSecurityBaseline(
   } catch {
     throw new FrodoError(FINDING_NOT_FOR_BASELINE);
   }
-  return { findings, resolved, summary, nextBaseline: next };
+  return {
+    findings,
+    gone: gone.map(([id, record]) => ({ id, ...structuredClone(record) })),
+    branching: branching.sort(byCodeUnit),
+    summary,
+    nextBaseline: next,
+  };
 }
 
 /**
@@ -954,6 +1314,8 @@ export function acceptSecurityBaseline(
       continue;
     if (wanted !== undefined && realmOfRecord(finding) !== wanted) continue;
     finding.status = 'acknowledged';
+    // what changed until now is reviewed with this acceptance
+    delete finding.changed;
     finding.acknowledgement = {
       reason,
       owner,
@@ -971,4 +1333,38 @@ export function acceptSecurityBaseline(
     );
   baseline.findings = sortedFindings(records);
   return baseline;
+}
+
+/**
+ * The check and subject of each record that may turn out gone: one that holds a
+ * digest of what was read and is not marked yet, of a component and realm that
+ * a run covers. An evaluation says what was read of each of them that is still
+ * there.
+ *
+ * @internal
+ * @param baseline - A baseline that was checked.
+ * @param covered - The components of the run, and the realm of its component `am`.
+ * @returns The records, as their check and subject.
+ */
+export function securityBaselineGoneSubjects(
+  baseline: SecurityBaseline | null | undefined,
+  { components, realm }: { components: SecurityComponent[]; realm?: string }
+): { check: string; subject: SecuritySubject }[] {
+  if (baseline === null || baseline === undefined) return [];
+  const narrowed =
+    realm === undefined ? undefined : canonicalSecurityRealm(realm);
+  return ownEntries(recordsOf(checkSecurityBaseline(baseline)))
+    .filter(([, record]) => {
+      const component = securityOwnMember(
+        record,
+        'component'
+      ) as SecurityComponent;
+      return (
+        components.includes(component) &&
+        (component !== 'am' || realmOfRecord(record) === narrowed) &&
+        securityOwnMember(record, 'read') !== undefined &&
+        goneOf(record) === undefined
+      );
+    })
+    .map(([, record]) => ({ check: record.check, subject: record.subject }));
 }

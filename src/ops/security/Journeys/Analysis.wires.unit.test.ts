@@ -268,36 +268,73 @@ describe('the ways of a journey', () => {
 });
 
 describe('the ways and inner journeys', () => {
-  const parent = (own: string = FAILURE) =>
+  const parent = (own: string = FAILURE, taken: string = SUCCESS) =>
     snapshot([
       journey('j', 'c', {
         c: choice({ inner: 'i', own }),
-        i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        i: ref('InnerTreeEvaluatorNode', { true: taken, false: FAILURE }),
       }),
     ]).journeys[0];
-  const child = (nodes: Parameters<typeof journey>[2]) =>
-    journey('child', 'k.u', nodes);
+  const child = (
+    nodes: Parameters<typeof journey>[2],
+    extra: Parameters<typeof journey>[3] = {}
+  ) => journey('child', 'k.u', nodes, extra);
   const gated = child({
     'k.u': username('k.g'),
     'k.g': gate({ True: SUCCESS, False: FAILURE }),
   });
   const open = child({ 'k.u': username(SUCCESS) });
+  /** The inner journey with a second way that no gate stops. */
   const wider = child({
-    'k.u': username('k.m'),
+    'k.u': ref('AccountActiveDecisionNode', { true: SUCCESS, false: 'k.m' }),
     'k.m': ref('MessageNode', { true: SUCCESS }),
+  });
+  const narrow = child({
+    'k.u': ref('AccountActiveDecisionNode', { true: SUCCESS, false: FAILURE }),
   });
   const configs: SessionGateNode[] = [
     config('c', ['inner', 'own']),
     config('i', ['true', 'false'], { tree: 'child' }),
     config('k.g', GATE_OUTCOMES),
   ];
-  const of = (inner: typeof gated, own?: string) =>
-    wiresOf(snapshot([parent(own), inner], configs));
+  const data = (inner: typeof gated, own?: string, taken?: string) =>
+    snapshot([parent(own, taken), inner], configs);
+  const of = (inner: typeof gated, own?: string, taken?: string) =>
+    wiresOf(data(inner, own, taken));
 
-  it('are not changed by an edit of an inner journey that keeps what it lets through', () => {
-    expect(of(wider)).toEqual(of(open));
+  it('hold the ways of an inner journey whose Success leads on to Success, the way into it included', () => {
     expect(of(open)).toEqual(
-      sorted([entry('c'), wire('c', null, 'i'), wire('i', 'true', SUCCESS)])
+      sorted([
+        entry('c'),
+        wire('c', null, 'i'),
+        wire('i', 'true', SUCCESS),
+        entry('k.u'),
+        wire('k.u', 'outcome', SUCCESS),
+      ])
+    );
+    const record = recordOf(data(open));
+    expect(record.labels[wire('k.u', 'outcome', SUCCESS)]).toBe(
+      'child: ValidatedUsernameNode[ValidatedUsernameNode]outcome'
+    );
+  });
+
+  it('gain a wire when a second way is added inside an inner journey, also one that only runs inside others', () => {
+    for (const innerTreeOnly of [false, true]) {
+      const before = of({ ...narrow, innerTreeOnly });
+      const after = of({ ...wider, innerTreeOnly });
+      expect(added(before, after)).toEqual(
+        sorted([
+          wire('k.u', 'false', 'k.m'),
+          wire('k.m', 'true', SUCCESS),
+        ]).sort()
+      );
+      expect(added(after, before)).toEqual([]);
+    }
+  });
+
+  it('do not hold the ways of an inner journey whose Success leads nowhere', () => {
+    expect(of(open, SUCCESS, FAILURE)).toEqual(
+      sorted([entry('c'), wire('c', null, SUCCESS)])
     );
   });
 
@@ -306,9 +343,99 @@ describe('the ways and inner journeys', () => {
     const after = of(open, SUCCESS);
     expect(before).toEqual(sorted([entry('c'), wire('c', null, SUCCESS)]));
     expect(added(before, after)).toEqual(
-      expect.arrayContaining([wire('c', null, 'i'), wire('i', 'true', SUCCESS)])
+      expect.arrayContaining([
+        wire('c', null, 'i'),
+        wire('i', 'true', SUCCESS),
+        wire('k.u', 'outcome', SUCCESS),
+      ])
     );
     expect(added(after, before)).toEqual([]);
+  });
+
+  /** `a` evaluates `b`, which evaluates `c`, which has one way; `b` can also go back to `a`. */
+  const nested = (names: [string, string, string], back: boolean) => {
+    const [a, b, c] = names;
+    const inner = (id: string, onFalse: string = FAILURE) =>
+      ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: onFalse });
+    return snapshot(
+      [
+        journey(a, 'a.i', { 'a.i': inner('a.i') }),
+        journey(b, 'b.i', {
+          'b.i': inner('b.i', back ? 'b.back' : FAILURE),
+          ...(back ? { 'b.back': inner('b.back') } : {}),
+        }),
+        journey(c, 'c.u', { 'c.u': username(SUCCESS) }),
+      ],
+      [
+        config('a.i', ['true', 'false'], { tree: b }),
+        config('b.i', ['true', 'false'], { tree: c }),
+        config('b.back', ['true', 'false'], { tree: a }),
+      ]
+    );
+  };
+
+  it('hold the ways of the inner journeys of an inner journey, whatever the names and also in a cycle', () => {
+    const deep = [entry('c.u'), wire('c.u', 'outcome', SUCCESS)];
+    for (const names of [
+      ['a', 'b', 'c'],
+      ['c', 'b', 'a'],
+      ['b', 'c', 'a'],
+    ] as [string, string, string][]) {
+      for (const back of [false, true]) {
+        const made = nested(names, back);
+        expect(wiresOf(made, names[0])).toEqual(expect.arrayContaining(deep));
+        expect(wiresOf(made, names[1])).toEqual(expect.arrayContaining(deep));
+      }
+      // in the cycle, `a` and `b` each take the other's ways
+      const made = nested(names, true);
+      expect(wiresOf(made, names[1])).toEqual(
+        expect.arrayContaining([entry('a.i'), wire('a.i', 'true', SUCCESS)])
+      );
+    }
+  });
+
+  it('are absent when those of an inner journey cannot all be told, or are too many together', () => {
+    const made = data(wider);
+    expect(recordOf(made).wires.length).toBeGreaterThan(5);
+    expect(recordOf(made, 'j', { maxWires: 5 })).not.toHaveProperty('wires');
+    // the inner journey alone holds more nodes than are followed
+    const long = data(
+      child({
+        'k.u': username('k.m'),
+        'k.m': username('k.n'),
+        'k.n': username(SUCCESS),
+      })
+    );
+    expect(recordOf(long, 'j', { maxNodes: 3 }).wires).toBeDefined();
+    expect(recordOf(long, 'j', { maxNodes: 2 })).not.toHaveProperty('wires');
+  });
+
+  it('are absent when inner journeys are nested deeper than the analysis follows', () => {
+    /** `count` journeys that each evaluate the next; the last one has an open way. */
+    const chain = (count: number) =>
+      snapshot(
+        Array.from({ length: count }, (_, index) =>
+          journey(`c${index}`, `c${index}.n`, {
+            [`c${index}.n`]:
+              index === count - 1
+                ? username(SUCCESS)
+                : ref('InnerTreeEvaluatorNode', { true: SUCCESS }),
+          })
+        ),
+        Array.from({ length: count - 1 }, (_, index) =>
+          config(`c${index}.n`, ['true', 'false'], { tree: `c${index + 1}` })
+        )
+      );
+    const limits = { maxNesting: 3 };
+    expect(recordOf(chain(3), 'c0', limits).wires).toHaveLength(6);
+    expect(recordOf(chain(4), 'c0', limits)).not.toHaveProperty('wires');
+    expect(recordOf(chain(4), 'c1', limits).wires).toHaveLength(6);
+  });
+
+  it('say that they branch when a node on a way leads to more than one, in the journey or in an inner one', () => {
+    expect(recordOf(data(open))).not.toHaveProperty('branches');
+    expect(recordOf(data(wider)).branches).toBe(true);
+    expect(recordOf(data(open, SUCCESS)).branches).toBe(true);
   });
 });
 
@@ -452,7 +579,8 @@ describe('the labels and the limits', () => {
     const data = sample(SUCCESS);
     const [without] = analyzeSessionGates(data);
     expect(without).not.toHaveProperty('wires');
-    const { wires, labels, ...rest } = recordOf(data, 'alpha/Sample');
+    const { wires, labels, branches, ...rest } = recordOf(data, 'alpha/Sample');
+    expect(branches).toBe(true);
     expect(wires.length).toBeGreaterThan(0);
     expect(Object.keys(labels)).toHaveLength(wires.length);
     expect(rest).toEqual(without);

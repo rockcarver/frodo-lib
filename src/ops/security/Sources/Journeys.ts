@@ -46,6 +46,8 @@ const NODE_READ_CONCURRENCY = 8;
 const MAX_SECURITY_READ_JOURNEYS = 1_000;
 /** What a node names when it runs no script. */
 const NO_SCRIPT = '[Empty]';
+/** The digest that stands for a script or a node type that its list does not hold, so that it is told apart from one that it holds. */
+const NOT_LISTED = securityReadHash(null);
 /** The start of the type of a node of Node Designer, whose script is the script of its type. */
 const DESIGNER_NODE_TYPE = 'designer-';
 /** The most subjects that a scope may name; a longer list is refused before anything is read. */
@@ -416,7 +418,8 @@ function evaluatedBy(
  * reads left none for it, or the answer is not data), and none when it needs a
  * list that cannot be read. Such a list, a refusal included, is not a failure
  * of the source, and a debug line names the read. A script or a node type that
- * its list does not hold has no key.
+ * its list does not hold has the digest of nothing, so that one that appears
+ * later is a change.
  */
 async function addReadDigests(
   records: SessionGateRecord[],
@@ -538,13 +541,19 @@ async function addReadDigests(
         }),
       ]);
       const script = scriptNamedBy(configuration);
+      // only an id that the list holds is written into a key: what else stands in its place is not known to be one
       if (script !== undefined)
-        found.push([`script:${script}`, scripts?.get(script)]);
+        found.push(
+          scripts?.has(script)
+            ? [`script:${script}`, scripts.get(script)]
+            : [`script:${securityReadHash(script)}`, NOT_LISTED]
+        );
       // the id of a node type of Node Designer is its name without the prefix, and `-1`
       if (nodeType.startsWith(DESIGNER_NODE_TYPE))
         found.push([
           `nodeType:${nodeType}`,
-          nodeTypes?.get(`${nodeType.slice(DESIGNER_NODE_TYPE.length)}-1`),
+          nodeTypes?.get(`${nodeType.slice(DESIGNER_NODE_TYPE.length)}-1`) ??
+            NOT_LISTED,
         ]);
     }
     digests.set(name, found);
@@ -572,7 +581,11 @@ async function addReadDigests(
         ? undefined
         : securityReadMap([
             ...entries,
-            [`callers:${record._id}`, securityReadHash(callersOf(record._id))],
+            [
+              `callers:${record._id}`,
+              // names can hold an address with a password, which is no part of a digest
+              securityReadHash(callersOf(record._id), { configuration: true }),
+            ],
           ]);
     });
   }

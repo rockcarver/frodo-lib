@@ -72,7 +72,13 @@ async function readLogged(
       JSON.stringify({
         log,
         records: records.map(
-          ({ wires: _wires, labels: _labels, read: _read, ...record }) => record
+          ({
+            wires: _wires,
+            labels: _labels,
+            branches: _branches,
+            read: _read,
+            ...record
+          }) => record
         ),
       })
     )

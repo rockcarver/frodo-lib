@@ -382,21 +382,41 @@ const WRITTEN_BY_AN_EARLIER_SCAN = {
   generatedAt: '2026-12-08T10:00:00.000Z',
 } as unknown as SecurityBaseline;
 
+/** The digests of what the two checks read, by the id of the record. */
+const WHAT_WAS_READ: Record<string, Record<string, string>> = {
+  'SEC-ATH-5A9D4C1D': {
+    'accountlockout.loginFailureCount': '74234e98afe7498f',
+    'accountlockout.loginFailureLockoutMode': 'fcbcf165908dd18a',
+  },
+  'SEC-SES-B998955A': { maxIdleTime: '624b60c58c9d8bfb' },
+};
+
 /** A baseline without the stamp of the tool: the stamp says which files the catalogue was made of, and moves whenever one of them is edited, which says nothing about how a finding is found again. */
 const withoutStamp = (baseline: SecurityBaseline) => {
   const { tool: _tool, ...rest } = baseline;
   return rest;
 };
 
+/** The earlier baseline as a scan writes it now: the same records, each with the digests of what its check read. */
+const withWhatWasRead = (baseline: SecurityBaseline): SecurityBaseline => ({
+  ...baseline,
+  findings: Object.fromEntries(
+    Object.entries(baseline.findings).map(([id, record]) => [
+      id,
+      { ...record, read: WHAT_WAS_READ[id] },
+    ])
+  ),
+});
+
 describe('a baseline that an earlier scan wrote', () => {
-  it('is what a scan writes now, without a baseline to read', async () => {
+  it('is what a scan writes now, without a baseline to read, but for what was read', async () => {
     const first = await scanSecurity(scanOptions);
     expect(withoutStamp(first.nextBaseline)).toEqual(
-      withoutStamp(WRITTEN_BY_AN_EARLIER_SCAN)
+      withoutStamp(withWhatWasRead(WRITTEN_BY_AN_EARLIER_SCAN))
     );
   });
 
-  it('finds every finding again as known, and is written again as it is', async () => {
+  it('finds every finding again as known, and is written again with what was read added', async () => {
     const later = await scanSecurity({
       ...scanOptions,
       baseline: WRITTEN_BY_AN_EARLIER_SCAN,
@@ -410,7 +430,7 @@ describe('a baseline that an earlier scan wrote', () => {
     expect(later.summary.byStatus.new).toBe(0);
     expect(later.summary.byStatus.resolved).toBe(0);
     expect(withoutStamp(later.nextBaseline)).toEqual(
-      withoutStamp(WRITTEN_BY_AN_EARLIER_SCAN)
+      withoutStamp(withWhatWasRead(WRITTEN_BY_AN_EARLIER_SCAN))
     );
   });
 });

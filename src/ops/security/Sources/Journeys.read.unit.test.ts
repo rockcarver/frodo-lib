@@ -200,8 +200,8 @@ describe('what a record says was read', () => {
         check: ref('ValidatedUsernameNode', { outcome: SUCCESS }),
       }),
     };
-    // the way in and one wire for each of the five nodes of `main`
-    expect((await read(worldOf(open))).byName.main.wires).toHaveLength(6);
+    // the way in and one wire for each of the five nodes of `main`, and the two wires of `child`, which it takes
+    expect((await read(worldOf(open))).byName.main.wires).toHaveLength(8);
   });
 
   it('is not changed by a revision, a description, a display name, a position or anything else of the editor', async () => {
@@ -322,6 +322,12 @@ describe('what a record says was read', () => {
     }
   );
 
+  it('does not copy into a key what stands in the place of a script id and is none', async () => {
+    const made = sample();
+    made.nodes.script.script = `password = "${PLANTED}"`;
+    expect(JSON.stringify(await readOf(made))).not.toContain(PLANTED);
+  });
+
   it('has no key for the script of a node that is set to run none', async () => {
     for (const member of ['useScript', 'useFilterScript']) {
       const made = sample();
@@ -333,14 +339,17 @@ describe('what a record says was read', () => {
     expect(Object.keys(await readOf(none))).not.toContain('script:[Empty]');
   });
 
-  it('has no key for a script or a node type that the list does not hold', async () => {
+  it('has the digest of nothing for a script or a node type that the list does not hold, so that one that appears is a change', async () => {
     const made = sample();
     made.scripts = [];
     made.customNodes = [];
-    expect(Object.keys(await readOf(made))).toEqual(
-      MAIN_KEYS.filter(
-        (key) => !key.startsWith('script:') && !key.startsWith('nodeType:')
-      )
+    const read = await readOf(made);
+    // the name of a script that is not listed is not known to be an id: it is digested too
+    const unlisted = `script:${securityReadHash('script-1')}`;
+    expect(read[unlisted]).toBe(securityReadHash(null));
+    expect(read['nodeType:designer-matrix']).toBe(securityReadHash(null));
+    expect(differing(read, await readOf(sample()))).toEqual(
+      ['nodeType:designer-matrix', 'script:script-1', unlisted].sort()
     );
   });
 
@@ -378,7 +387,11 @@ describe('when what was read is worked out', () => {
       subjects: true,
     });
     const finding = result.findings.find((one) => one.subject.id === 'main');
-    expect(result.subjects.get(finding).read).toEqual(record.read);
+    const said = result.subjects.find(
+      (entry) =>
+        entry.check === finding.check && entry.subject.id === finding.subject.id
+    );
+    expect(said.read).toEqual(record.read);
     expect(record.read).toBe(record.read);
   });
 

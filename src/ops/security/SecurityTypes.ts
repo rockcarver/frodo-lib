@@ -584,19 +584,28 @@ export interface SecurityScanResult {
 }
 
 /**
- * What a check read about the subject of one finding, as digests only: what a
- * later comparison needs to tell whether anything changed, and nothing of the
- * configuration itself. Of a journey it is what the journeys source says in its
- * record; of anything else it is a digest of each path of the data that the
- * check names.
+ * What a check read about one subject, as digests only: what a comparison with a
+ * baseline needs to tell whether anything changed, and nothing of the
+ * configuration itself. It names its check and subject as a finding does, also
+ * when the check reports nothing about the subject. Of a journey it is what the
+ * journeys source says in its record; of anything else it is a digest of each
+ * path of the data that the check names. A member that is absent means that it
+ * cannot be told.
  *
- * @internal
+ * @experimental
  */
 export interface SecuritySubjectData {
+  /** The component, check, realm and subject, as a finding has them. */
+  component: SecurityComponent;
+  check: string;
+  realm?: string;
+  subject: SecuritySubject;
   /** The wires of the ways of a journey to Success that no gate stops, each as a digest. */
   wires?: string[];
   /** What each of the wires is called, by its digest. */
   labels?: Record<string, string>;
+  /** True when there is more than one of these ways. */
+  branches?: boolean;
   /** A digest of each thing that was read, by what it is. */
   read?: Record<string, string>;
 }
@@ -633,6 +642,18 @@ export interface SecurityBaselineFinding {
   firstSeen: string;
   lastSeen: string;
   acknowledgement?: SecurityAcknowledgement;
+  /** The wires of the ways of the finding's journey when the record was last written, with the fingerprint that the record had then: they are not compared when the record has another one now. */
+  ways?: { fingerprint: string; wires: string[] };
+  /** A digest of each thing that the check read, as it was when the record was last written. */
+  read?: Record<string, string>;
+  /** Of an acknowledged finding, the keys of `read` that have differed since it was accepted. */
+  changed?: string[];
+  /** Set when no scan reports the finding any more: what became of it, since when, and for a superseded one the check that reports the subject now. */
+  gone?: {
+    outcome: 'resolved' | 'withdrawn' | 'superseded';
+    date: string;
+    check?: string;
+  };
 }
 
 /**
@@ -651,11 +672,25 @@ export interface SecurityBaseline {
 }
 
 export type SecurityComparisonStatus =
-  'new' | 'known' | 'acknowledged' | 'reopened' | 'resolved';
+  | 'new'
+  | 'known'
+  | 'acknowledged'
+  | 'reopened'
+  | 'resolved'
+  | 'withdrawn'
+  | 'superseded';
 
 export interface SecurityComparedFinding extends SecurityFinding {
   status: SecurityComparisonStatus;
   fails: boolean;
+  /** True when some of the ways that the baseline holds are gone and none is new. */
+  reduced?: boolean;
+  /** Of an acknowledged finding, what has changed since it was accepted, by the keys of what was read. */
+  changed?: string[];
+  /** The steps of the ways that the baseline does not hold. */
+  newSteps?: string[];
+  /** The keys of the records that this finding, a new one, takes the place of: another check reported its subject before. */
+  supersedes?: string[];
 }
 
 /**
@@ -666,7 +701,10 @@ export interface SecurityComparedFinding extends SecurityFinding {
  */
 export interface SecurityBaselineComparison {
   findings: SecurityComparedFinding[];
-  resolved: (SecurityBaselineFinding & { id: string })[];
+  /** The records that no finding is about any more, each with what became of it in `gone`: resolved, withdrawn or superseded. */
+  gone: (SecurityBaselineFinding & { id: string })[];
+  /** The ids of the acknowledged journey findings whose record took in its ways in this comparison and has more than one: they were accepted as they are now. */
+  branching: string[];
   summary: Record<SecurityComparisonStatus, number>;
 }
 
@@ -739,6 +777,10 @@ export interface SecurityScanReport {
     byStatus: Record<SecurityComparisonStatus, number>;
   };
   findings: SecurityComparedFinding[];
+  /** The records of the baseline that no finding is about any more, as the comparison lists them; empty when the findings are filtered by id. */
+  gone: SecurityBaselineComparison['gone'];
+  /** As the comparison lists them: the acknowledged journey findings that have more than one way and whose record took in its ways now. */
+  branching: string[];
   failOn: SecurityRisk;
   exitCode: 0 | 1 | 2;
   deploymentValidated: boolean;
