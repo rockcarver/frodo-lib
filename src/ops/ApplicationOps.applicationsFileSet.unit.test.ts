@@ -1075,7 +1075,7 @@ describe('the pull of the applications', () => {
     expect(without.fileSet.ownedFolders).toEqual([ALPHA]);
   });
 
-  it('does not read a script whose id is not one name again, and writes no file for it', async () => {
+  it('sends no request for a script whose id is not one name, says so and writes no file for it', async () => {
     const [content, routes] = scriptedClient([script('a/b')]);
     const tenant = tenantOf([content], routes);
 
@@ -1084,16 +1084,17 @@ describe('the pull of the applications', () => {
       state: tenant.state,
     });
 
-    // the read of the references makes the one request
-    expect(
-      tenant.seen().filter((line) => line.endsWith('/scripts/a/b'))
-    ).toHaveLength(1);
-    expect(failures(result)).toMatchObject([
-      { kind: 'refused', id: 'alpha/a/b' },
-    ]);
-    expect(failures(result)[0].message).toContain(
-      'a script that an application uses: '
+    expect(tenant.seen().filter((line) => line.includes('/scripts/a'))).toEqual(
+      []
     );
+    expect(failures(result)).toEqual([
+      {
+        kind: 'refused',
+        id: `alpha/${(content.record as { name: string }).name}`,
+        message:
+          "the script 'a/b' that overrideOAuth2ClientConfig.validateScopeScript names is not one name that a request can have",
+      },
+    ]);
     expect(
       result.fileSet.files.filter(({ path }) => path.includes('/scripts/'))
     ).toEqual([]);

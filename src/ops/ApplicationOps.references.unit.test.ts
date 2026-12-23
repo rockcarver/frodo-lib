@@ -488,6 +488,29 @@ describe('readApplicationReferences: the scripts', () => {
     expect(result.problems).toEqual([]);
   });
 
+  test.each(['a/b', '..', '../../global-config', '${x}', 'a\u0001b'])(
+    'a script id %j, which is not one name of a request, is reported and never asked for',
+    async (id) => {
+      readOAuth2Client.mockResolvedValue({
+        _id: 'web-client',
+        scripts: { validateScopesScript: id },
+      });
+
+      const result = await readApplicationReferences({
+        applicationId: oidcApp._id,
+        state: state(),
+      });
+
+      expect(readScript).not.toHaveBeenCalled();
+      expect(result.problems).toMatchObject([
+        { kind: 'script', reason: 'unreadable', reference: { id } },
+      ]);
+      expect(result.problems[0].error.message).toContain(
+        'not one name that a request can have'
+      );
+    }
+  );
+
   test('the scripts of a SAML provider are shared, with the field that refers to them', async () => {
     scripts = { 'script-map': script('script-map', 'Attribute mapper') };
     readSaml2Provider.mockImplementation(async ({ entityId }: any) =>

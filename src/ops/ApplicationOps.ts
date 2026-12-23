@@ -3128,6 +3128,18 @@ async function resolveApplicationReferences({
       via: viaOf(via),
     };
     if (!add(reference)) return;
+    // the client or the provider names it: an id that is not one name of a request is never put into the path of one, and no
+    // id at all is left as it was
+    if (scriptId && refusalOfListId(String(scriptId), '') !== undefined) {
+      unreadable(
+        'script',
+        new FrodoError(
+          `The id of a ${realm} script is not one name that a request can have: no request is sent for it`
+        ),
+        reference
+      );
+      return;
+    }
     const script = await attempt(reference, () =>
       readScript({ scriptId, state })
     );
@@ -4915,6 +4927,16 @@ function problemOfReference(
     reference.from === 'require'
       ? 'a script of the application'
       : reference.from;
+  // a script that was never asked for (see `followScript`)
+  if (
+    problem.kind === 'script' &&
+    refusalOfListId(String(reference.id), '') !== undefined
+  ) {
+    return {
+      kind: 'refused',
+      message: `${named} that ${by} names is not one name that a request can have`,
+    };
+  }
   return {
     kind: 'unreadable',
     message:

@@ -3550,6 +3550,12 @@ releases missed):
     reads the list too, and only the selected application after it, so that
     folders and variables are decided as in a pull of all applications.
 
+- `frodo.app.readApplicationReferences`, `validateApplication`,
+  `validateApplications` and the pull of the applications no longer send a
+  request for the id of a script that is not one name (it holds `/`, `..`,
+  `${` or a control character). It is reported as a reference that cannot be
+  read.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
