@@ -768,6 +768,115 @@ export function ownPlainMember(
   return { value: descriptor.value };
 }
 
+/** The value of a member that an entry holds but that is not a plain value of its own (a getter, a member that does not show): nothing that is a text, a boolean or a number. */
+const NOT_A_VALUE: unique symbol = Symbol('not a plain value');
+
+/**
+ * The copy that a split keeps of one entry of an answer: it holds the given members, if the entry holds them as plain values of
+ * its own, and nothing else, so that a value of a secret or a variable, and whatever else the answer holds, can never reach a
+ * file. Only the entry's own members are read, so a changed `Object.prototype` gives it nothing, and the copy has no prototype,
+ * so that nothing is read from one later. A member that is absent, `undefined` or `null` is not in the copy, and one that is
+ * there and is not a plain value holds a symbol, which is no text, boolean or number. Whatever the entry does when it is read (a
+ * getter or a trap that throws, a revoked `Proxy`) makes it an entry that cannot be read.
+ * @param {unknown} entry one entry of the answer of the tenant
+ * @param {readonly string[]} members the names of the members to keep
+ * @returns {Record<string, unknown> | null} the copy, or null when the entry is not an object that can be read
+ */
+export function copyOfOwnMembers(
+  entry: unknown,
+  members: readonly string[]
+): Record<string, unknown> | null {
+  try {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return null;
+    }
+    const copy = Object.create(null) as Record<string, unknown>;
+    for (const member of members) {
+      const held = ownPlainMember(entry, member);
+      if (held === undefined) continue;
+      // an absent value and `null` are the same as no member: the file has none
+      if (held !== null && (held.value === undefined || held.value === null)) {
+        continue;
+      }
+      copy[member] = held === null ? NOT_A_VALUE : held.value;
+    }
+    return copy;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The entries of a list that a tenant answered, as the plain values of the list itself, and how many of its places hold none (a
+ * hole, a getter): a list is not read through its prototype, and a place that cannot be read is counted and never skipped
+ * without a word. A list that is not one, or cannot be read (a revoked `Proxy`, a trap that throws), is none.
+ * @param {unknown} value what the answer holds as the list
+ * @returns {{ entries: unknown[]; missing: number } | undefined} the entries in order, and the number of places without one; undefined when it is no list
+ */
+export function entriesOfList(
+  value: unknown
+): { entries: unknown[]; missing: number } | undefined {
+  try {
+    if (!Array.isArray(value)) return undefined;
+    // the length of a list is a value of its own that does not show among its keys
+    const length = Object.getOwnPropertyDescriptor(value, 'length');
+    const count =
+      length !== undefined && Object.hasOwn(length, 'value')
+        ? length.value
+        : undefined;
+    if (
+      typeof count !== 'number' ||
+      !Number.isSafeInteger(count) ||
+      count < 0
+    ) {
+      return undefined;
+    }
+    // only the places that exist are visited: a list that claims a billion places is not walked
+    const places = Object.keys(value).filter(
+      (key) => /^(?:0|[1-9]\d*)$/.test(key) && Number(key) < count
+    );
+    const entries = places.map((key) => {
+      const held = ownPlainMember(value, key);
+      return held === undefined || held === null ? null : held.value;
+    });
+    return { entries, missing: count - places.length };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the answer of a list says that it holds some of the objects only: it carries a paged results cookie, or says that more
+ * results remain. A read of a list that follows no cookie (it is one request) does not give the whole list then. An answer that
+ * cannot be read is taken for cut.
+ * @param {unknown} page what the tenant answered
+ * @returns {boolean} true if the answer is cut
+ */
+export function isCutAnswer(page: unknown): boolean {
+  try {
+    if (typeof page !== 'object' || page === null) return true;
+    const cookie = ownPlainMember(page, 'pagedResultsCookie');
+    if (cookie === null) return true;
+    if (
+      cookie !== undefined &&
+      cookie.value !== undefined &&
+      cookie.value !== null &&
+      cookie.value !== ''
+    ) {
+      return true;
+    }
+    const remaining = ownPlainMember(page, 'remainingPagedResults');
+    if (remaining === null) return true;
+    return (
+      remaining !== undefined &&
+      typeof remaining.value === 'number' &&
+      remaining.value > 0
+    );
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Copy a list of prefixes: every index below its length has to be a plain value of its own that is a text that is not empty, so a
  * hole, a getter or an entry that is no text refuses the list. The list is read once, and the copy is what is used afterwards.
