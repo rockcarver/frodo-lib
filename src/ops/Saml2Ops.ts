@@ -37,7 +37,11 @@ import {
   safeFileNameUnderscore,
   shownInMessage,
 } from '../utils/FileSetPathUtils';
-import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
+import {
+  buildFileSet,
+  compareOrdinal,
+  type FileSetReader,
+} from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { get } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
@@ -52,6 +56,7 @@ import {
   inRealm,
   ownMemberOf,
   ownNameOf,
+  ownPlainMember,
   readAndSplitRealmList,
   readFileSetJson,
   realmFolderIfName,
@@ -60,6 +65,7 @@ import {
   realmsToVisit,
   refusalOfListId,
   runPerObject,
+  selectionOf,
   splitRealmList,
   statusWords,
   withoutRequest,
@@ -210,13 +216,18 @@ export type Saml2 = {
   /**
    * Pull the SAML2 entity providers of every realm (or of one realm) as a file set. The file set holds one file for each provider, `realms/<realm folder>/realm-config/saml/hosted/<name>.json` or `.../saml/remote/<name>.json`, where the folder of the root realm is `root`, and owns both folders of every realm that was read, also when the realm has no provider. A file holds `config`, the provider as the tenant answers it, and `metadata`, its metadata as `getSaml2ProviderMetadata` reads it, without the blank lines between markup lines (`removeBlankMarkupLines`) and with every tab as four spaces. The name of a file is the entity id with `_` for every character that a file name cannot hold. The pull lists the providers of a realm with `readSaml2ProviderStubs`, one request for each realm, and then reads each provider by its location and id, and its metadata, in the order of the entity ids. The file keeps `_rev`, leaves out the modified properties, has the keys in order and every `${` escaped, so that a push reads it as text. A secret is never written in the clear: a value at a member whose name is that of a secret (`key` is none: it names an entry of a map in a provider), for example the secret of an application of secure attribute exchange (`applicationSecurityConfiguration`) or a password of basic authentication, is written as a reference to an ESV, `&{esv.saml.provider.…}`, with a `notice` finding that names the place and the reference and never the value. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a provider that cannot be read, one whose entity id holds `${` or a control character (no request is sent for it), and one whose file name another provider of the same folder has (the entity id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read (also because the answer is not a page or is cut) is a finding that names its folder, and the other realms are still pulled; it owns no folder. A realm that the deployment does not offer SAML2 providers in is a `notice` finding and owns no folder, the root realm of a Cloud deployment is never read, and a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The id of a finding is `<realm folder>/<entity id>`, and `<realm folder>` for a finding about the realm. The scripts that a provider names are not in the file set. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The entity ids of the providers to read, for each realm; the list is not read, each provider is asked for by its entity id and then read, a realm that it does not name is not read, and the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. An entity id that no provider of the realm has, that more than one has, or that holds `${` or a control character, is a finding for it. A selection that is not an object of lists of texts (a getter, a list with a hole, a revoked `Proxy`) is one `refused` finding and no request is sent; it counts only as a plain value of its own
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
-  pullSaml2ProvidersConfig(realm?: string): Promise<PullResult>;
+  pullSaml2ProvidersConfig(
+    realm?: string,
+    select?: Record<string, string[]>
+  ): Promise<PullResult>;
   /**
    * Push the SAML2 entity providers from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folders `realms/<realm folder>/realm-config/saml/hosted` and `.../remote` through the reader, read every file of them whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each provider with `importSaml2Providers`, without its dependencies (no script is written), the hosted providers before the remote ones, each in the order of the entity ids. A provider is created, a remote one from its metadata and then updated with its configuration, and one that cannot be created, because it exists, is updated, so a second push of the same files sends the same requests. For the same files the requests are those of `importSaml2Providers`, the import that this push replaces. The id of a provider is `config.entityId` and never the name of the file: the request is made for the base64url of the entity id, a file whose `config._id` is another one is refused, and so is an entity id that holds `${`, a control character or a character that is not text, or that its placeholders changed. A remote provider needs its `metadata`, a text; a hosted one does not. Two files of one realm with one entity id, also in the two folders or when the ids differ only in case, are not both pushed: the later one fails and names the earlier one. A file that cannot be used, and a provider that the tenant refuses, are the error of their outcome, and the others are written; no error holds the request that was sent. A provider that names an ESV (`&{esv.<name>}`, which the references of a pull are) that the tenant does not hold is not written. Push the providers before the circles of trust, which take only members that are providers of the realm. The root realm of a Cloud deployment is not visited. The id of an outcome is `<realm folder>/<entity id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @param {Record<string, string[]>} select Optional. The entity ids of the providers to push, for each realm. Only the files of the providers that it names are pushed, and only the realms that it names are read (with `realm`, only that one). A file that cannot be used is the error of its outcome unless every provider that was named for its realm was found in another file, and then its outcome is `skipped`; a provider that no file of its realm holds is an outcome with an error, unless a file of the realm cannot be used. A selection that is not an object of lists of texts is refused, before anything is listed or read; it counts only as a plain value of its own
    * @param {'realm-name' | 'folder-name'} realmOrder Optional. The order in which the realms of the file set are visited when no one realm was asked for: `realm-name` is the order of the names of the realms (the root realm first), which is the default, and `folder-name` is the order of the names of the folders below `realms`
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each provider file, realm by realm
    * @throws {FrodoError} if the reader cannot list the folder `realms`, or `realmOrder` is none of the two orders
@@ -224,6 +235,7 @@ export type Saml2 = {
   pushSaml2ProvidersConfig(
     reader: FileSetReader,
     realm?: string,
+    select?: Record<string, string[]>,
     realmOrder?: 'realm-name' | 'folder-name'
   ): Promise<PushOutcome[]>;
 };
@@ -298,15 +310,25 @@ export default (state: State): Saml2 => {
         state,
       });
     },
-    async pullSaml2ProvidersConfig(realm?: string): Promise<PullResult> {
-      return pullSaml2ProvidersConfig({ realm, state });
+    async pullSaml2ProvidersConfig(
+      realm?: string,
+      select?: Record<string, string[]>
+    ): Promise<PullResult> {
+      return pullSaml2ProvidersConfig({ realm, select, state });
     },
     async pushSaml2ProvidersConfig(
       reader: FileSetReader,
       realm?: string,
+      select?: Record<string, string[]>,
       realmOrder?: RealmOrder
     ): Promise<PushOutcome[]> {
-      return pushSaml2ProvidersConfig({ reader, realm, realmOrder, state });
+      return pushSaml2ProvidersConfig({
+        reader,
+        realm,
+        select,
+        realmOrder,
+        state,
+      });
     },
   };
 };
@@ -786,6 +808,20 @@ async function readMetadataLines({
 }
 
 /**
+ * Ask for the stubs of the providers that have an entity id. The entity id goes into the filter of the query, which can answer
+ * more than the provider that was named: a caller keeps the exact matches.
+ * @param {string} entityId the entity id
+ * @param {State} state the state
+ * @returns {Promise<PagedResult<Saml2ProviderStub>>} what the tenant answers
+ */
+function queryStubsOfEntityId(entityId: string, state: State) {
+  return _queryProviderStubs({
+    filter: `entityId eq '${escapeFilterValue(entityId, "'")}'`,
+    state,
+  });
+}
+
+/**
  *
  * @param {string} entityId Provider entity id
  * @returns {Promise<Saml2ProviderStub>} Promise resolving to a Saml2ExportInterface object.
@@ -802,10 +838,7 @@ export async function readSaml2ProviderStub({
       message: `Saml2Ops.getSaml2ProviderStub: start [entityId=${entityId}]`,
       state,
     });
-    const found = await _queryProviderStubs({
-      filter: `entityId eq '${escapeFilterValue(entityId, "'")}'`,
-      state,
-    });
+    const found = await queryStubsOfEntityId(entityId, state);
     // the entity id goes into the filter of the lookup, which can answer more than the provider that was named
     const stubs = keepExactMatches(
       found.result ?? [],
@@ -1557,6 +1590,48 @@ export async function importSaml2Providers({
   return response;
 }
 
+/**
+ * The ids that a pull or a push of the SAML types was asked for, for each realm, copied once from the selection of the caller.
+ * Only what the selection holds as plain values of its own is read: a getter, a list with a hole, an entry that is no text and a
+ * value that cannot be read are refused. A realm whose list is `undefined` is left out.
+ * @param {unknown} select what the caller gave
+ * @returns {Map<string, string[]> | undefined} the ids of each realm without repeats, or undefined when the selection is refused
+ */
+export function idsOfRealmSelection(
+  select: unknown
+): Map<string, string[]> | undefined {
+  try {
+    if (
+      typeof select !== 'object' ||
+      select === null ||
+      Array.isArray(select)
+    ) {
+      return undefined;
+    }
+    const ids = new Map<string, string[]>();
+    for (const realm of Object.keys(select)) {
+      const held = ownPlainMember(select, realm);
+      if (held === null || held === undefined) return undefined;
+      if (held.value === undefined) continue;
+      const list = held.value;
+      if (!Array.isArray(list)) return undefined;
+      const length = Object.getOwnPropertyDescriptor(list, 'length')
+        ?.value as number;
+      const copy: string[] = [];
+      for (let index = 0; index < length; index++) {
+        const entry = ownPlainMember(list, String(index));
+        if (!entry || typeof entry.value !== 'string') return undefined;
+        copy.push(entry.value);
+      }
+      ids.set(realm, [...new Set(copy)]);
+    }
+    return ids;
+  } catch {
+    // a getter or a trap of the selection threw, or a revoked `Proxy` was given: what it said is not repeated
+    return undefined;
+  }
+}
+
 // ── The SAML2 entity providers as a file set ────────────────────────────────────────────────────────────────────────
 //
 // A type that is visited by realm: two folders of files for each realm, `realms/<realm folder>/realm-config/saml/hosted` and
@@ -1778,17 +1853,87 @@ async function readProviderOfStub({
 }
 
 /**
+ * Read one provider that was named: the stub with exactly its entity id is asked for, and then the provider and its metadata.
+ * An entity id that cannot be put into a request is refused before any.
+ * @param {string} entityId the entity id that was named
+ * @param {State} state the state, which is set to the realm
+ * @returns {Promise<{ provider: unknown } | { failure: RealmObjectFailure }>} the provider as the split takes it, or why it is not read
+ */
+async function readNamedProvider({
+  entityId,
+  state,
+}: {
+  entityId: string;
+  state: State;
+}): Promise<{ provider: unknown } | { failure: RealmObjectFailure }> {
+  const refusal = refusalOfListId(entityId, null);
+  if (refusal) {
+    return {
+      failure: { kind: 'refused', id: entityId, message: refusal.message },
+    };
+  }
+  let stubs: unknown[];
+  try {
+    stubs = keepExactMatches(
+      itemsOfPage<unknown>(
+        await queryStubsOfEntityId(entityId, state),
+        'saml2 entity providers'
+      ),
+      entityId,
+      listedEntityIdOf
+    );
+  } catch (error) {
+    return {
+      failure: {
+        id: entityId,
+        message: `it could not be read from the tenant${statusWords(error)}`,
+      },
+    };
+  }
+  if (stubs.length !== 1) {
+    return {
+      failure: {
+        id: entityId,
+        message:
+          stubs.length === 0
+            ? 'the realm has no object with this id'
+            : 'more than one provider of the realm has this entity id',
+      },
+    };
+  }
+  return readProviderOfStub({ stub: stubs[0], state });
+}
+
+/**
  * What a read of the providers of one realm gives the engine: the list of the realm, and each provider with its metadata, in the
- * order of the entity ids (the order that the command line reads them in). A realm that the deployment does not offer SAML2
- * providers in (its list fails with the code `OPERATION_NOT_AVAILABLE`) answers that it does not offer them.
+ * order of the entity ids (the order that the command line reads them in), or each of the named providers, in the order that they
+ * were named. A realm that the deployment does not offer SAML2 providers in (its list fails with the code
+ * `OPERATION_NOT_AVAILABLE`) answers that it does not offer them.
+ * @param {string[]} ids Optional. The entity ids to read in the realm; the list of the realm is read when it is left out
  * @param {State} state the state, which is set to the realm
  * @returns {Promise<RealmRead>} the providers, and the ones that were not read
  */
 async function readProvidersOfRealm({
+  ids,
   state,
 }: {
+  ids?: string[];
   state: State;
 }): Promise<RealmRead> {
+  const providers: unknown[] = [];
+  const failed: RealmObjectFailure[] = [];
+  const keep = (
+    read: { provider: unknown } | { failure: RealmObjectFailure }
+  ) => {
+    if ('failure' in read) failed.push(read.failure);
+    else providers.push(read.provider);
+  };
+  if (ids !== undefined) {
+    for (const entityId of ids) {
+      keep(await readNamedProvider({ entityId, state }));
+    }
+    return readOfProviders(providers, failed);
+  }
   let stubs: unknown[];
   try {
     stubs = await readSaml2ProviderStubs({ state });
@@ -1802,43 +1947,58 @@ async function readProvidersOfRealm({
     });
     return { offered: false };
   }
-  const providers: unknown[] = [];
-  const failed: RealmObjectFailure[] = [];
   for (const stub of [...stubs].sort((a, b) =>
     compareOrdinal(listedEntityIdOf(a), listedEntityIdOf(b))
   )) {
-    const read = await readProviderOfStub({ stub, state });
-    if ('failure' in read) failed.push(read.failure);
-    else providers.push(read.provider);
+    keep(await readProviderOfStub({ stub, state }));
   }
   return readOfProviders(providers, failed);
 }
 
+/** The reason of a selection that is refused. */
+const SELECTION_REFUSED =
+  'the selection is not an object that holds a list of ids for each realm';
+
 /**
- * Pull the SAML2 entity providers: for every realm that is visited, list the providers, read each one and its metadata (in the
- * realm), and split them. A read of the list that fails is the finding of its realm and gives no file set for it: an empty file
- * set would own the folders, and a caller that cleans an owned folder would remove every provider that it holds.
+ * Pull the SAML2 entity providers: for every realm that is visited, list the providers or ask for the named ones, read each one
+ * and its metadata (in the realm), and split them. A read of the list that fails is the finding of its realm and gives no file set
+ * for it: an empty file set would own the folders, and a caller that cleans an owned folder would remove every provider that it
+ * holds.
  * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The entity ids of the providers to read, for each realm (see the facade method `pullSaml2ProvidersConfig`). It counts only when the options hold it themselves
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings
  */
-export async function pullSaml2ProvidersConfig({
-  realm,
-  state,
-}: {
+export async function pullSaml2ProvidersConfig(options: {
   realm?: string;
+  select?: Record<string, string[]>;
   state: State;
 }): Promise<PullResult> {
+  const { realm, state } = options;
+  const select = selectionOf(options);
+  const ids = select === undefined ? undefined : idsOfRealmSelection(select);
+  if (select !== undefined && ids === undefined) {
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [{ kind: 'refused', message: SELECTION_REFUSED }],
+    };
+  }
   return readAndSplitRealmList({
     realm,
+    selectedRealms: ids === undefined ? undefined : [...ids.keys()],
     // the name that the realm holds itself: one without a name of its own is a finding, and no request is sent for it
     realmNames: async () =>
       (await getRealms({ state })).map((r) => ownNameOf(r) as string),
-    readRealm: () => readProvidersOfRealm({ state }),
+    readRealm: (visit) =>
+      readProvidersOfRealm({
+        ids: ids === undefined ? undefined : (ids.get(visit) ?? []),
+        state,
+      }),
     specOf: saml2ProvidersSpecOf,
     keepRev: true,
     keepModifiedProperties: false,
     afterOverrides: providerAfterOverrides(),
+    partial: ids !== undefined,
     state,
   });
 }
@@ -2118,19 +2278,76 @@ function importDataOfProvider(
 }
 
 /**
+ * The realms that a push of a selection reads: the realms that it names with at least one id, or of them the one that was asked
+ * for, in the order that was asked for.
+ * @param {Map<string, string[]>} ids the ids of each realm
+ * @param {string} realm Optional. The one realm that was asked for
+ * @param {RealmOrder} order Optional. The order of the realms
+ * @returns {string[]} the realms
+ */
+function selectedRealmsOf(
+  ids: Map<string, string[]>,
+  realm?: string,
+  order?: RealmOrder
+): string[] {
+  const sortedBy = (name: string): string =>
+    order === 'folder-name' ? (realmFolderIfName(name) ?? name) : name;
+  return [...ids.keys()]
+    .filter(
+      (name) =>
+        ids.get(name).length > 0 &&
+        (!realm || realm === Constants.DEFAULT_REALM_KEY || name === realm)
+    )
+    .sort((a, b) => compareOrdinal(sortedBy(a), sortedBy(b)));
+}
+
+/** Why a push that was given a selection leaves a file that cannot be used alone. */
+const LEFT_ALONE =
+  'the file cannot be used, and the providers that were selected are in other files of its realm, so this one is left alone';
+
+/**
+ * What a push that was given a selection makes of the files of one realm: the files of the named providers are used. A file whose
+ * entity id could not be told is left alone when every named provider was found in another file; when one was not found and no
+ * file is of an unknown entity id, the realm has an error for it.
+ * @param {ProviderFile[]} files the files of the realm
+ * @param {string[]} wanted the entity ids that were named for the realm
+ * @returns {{ files: ProviderFile[]; skipped: ProviderFile[]; missing: string[] }} the files that are pushed, the ones that are left alone, and the named providers that no file holds
+ */
+function selectProviderFiles(
+  files: ProviderFile[],
+  wanted: string[]
+): { files: ProviderFile[]; skipped: ProviderFile[]; missing: string[] } {
+  const asked = new Set(wanted);
+  const kept = files.filter(
+    (file) => file.entityId === undefined || asked.has(file.entityId)
+  );
+  const found = new Set(kept.map((file) => file.entityId));
+  const missing = wanted.filter((entityId) => !found.has(entityId));
+  const unknown = kept.filter((file) => file.entityId === undefined);
+  return {
+    files:
+      missing.length === 0 ? kept.filter((f) => !unknown.includes(f)) : kept,
+    skipped: missing.length === 0 ? unknown : [],
+    missing: unknown.length === 0 ? missing : [],
+  };
+}
+
+/**
  * Push the SAML2 entity providers: merge the files of the folders of every realm and write each provider, one after the other, with
  * `importSaml2Providers` and without its dependencies, hosted before remote and each in the order of the entity ids. An object
  * that names an ESV is checked before it is written. The push takes no result callback: the outcomes say how it ended.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {Record<string, string[]>} select Optional. The entity ids of the providers to push, for each realm (see the facade method `pushSaml2ProvidersConfig`). It counts only when the options hold it themselves
  * @param {RealmOrder} realmOrder Optional. The order of the realms when no one realm was asked for (see the facade method `pushSaml2ProvidersConfig`). It counts only when the options hold it themselves
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file
- * @throws {FrodoError} if the reader cannot list the folder `realms`, or `realmOrder` is none of the two orders
+ * @throws {FrodoError} if the reader cannot list the folder `realms`, `realmOrder` is none of the two orders, or the selection is refused
  */
 export async function pushSaml2ProvidersConfig(options: {
   reader: FileSetReader;
   realm?: string;
+  select?: Record<string, string[]>;
   realmOrder?: RealmOrder;
   state: State;
 }): Promise<PushOutcome[]> {
@@ -2138,10 +2355,19 @@ export async function pushSaml2ProvidersConfig(options: {
   resetEsvNamesWrittenInFiles(options.state);
   const { reader, realm, state } = options;
   const order = realmOrderOf(options);
+  const select = selectionOf(options);
+  const ids = select === undefined ? undefined : idsOfRealmSelection(select);
+  if (select !== undefined && ids === undefined) {
+    throw new FrodoError(`The push was refused: ${SELECTION_REFUSED}.`);
+  }
   const outcomes: PushOutcome[] = [];
   for (const visit of await realmsToVisit({
-    realm,
-    realmNames: () => realmsOfTree(reader, order),
+    // a selection names the realms that it reads, so the realm that was asked for only narrows them
+    realm: ids === undefined ? realm : undefined,
+    realmNames: async () =>
+      ids === undefined
+        ? await realmsOfTree(reader, order)
+        : selectedRealmsOf(ids, realm, order),
     state,
   })) {
     // a folder that is named like the key of the default realm is no realm: it would set the state to every realm
@@ -2158,7 +2384,11 @@ export async function pushSaml2ProvidersConfig(options: {
       });
       continue;
     }
-    const files = await readProviderFiles({ reader, realmFolder, state });
+    const read = await readProviderFiles({ reader, realmFolder, state });
+    const { files, skipped, missing } =
+      ids === undefined
+        ? { files: read, skipped: [], missing: [] }
+        : selectProviderFiles(read, ids.get(visit) ?? []);
     outcomes.push(
       ...(await inRealm({
         realm: visit,
@@ -2194,6 +2424,13 @@ export async function pushSaml2ProvidersConfig(options: {
               }
             },
           }),
+      })),
+      ...skipped.map((file) => ({ id: file.path, skipped: LEFT_ALONE })),
+      ...missing.map((entityId) => ({
+        id: `${realmFolder}/${entityId}`,
+        error: new FrodoError(
+          'No file of the realm holds the provider that was selected.'
+        ),
       }))
     );
   }

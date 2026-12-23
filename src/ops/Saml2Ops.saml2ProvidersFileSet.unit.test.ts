@@ -43,6 +43,7 @@ import {
   SCOPE_WITH_ESV_READ,
   textsThatFailAfterTheFill,
 } from '../test/utils/FileSetTestKit';
+import { facadeOf } from '../test/utils/ThemesServicesKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { type PushOutcome } from './OpsTypes';
@@ -268,16 +269,37 @@ describe('the descriptor and the facade', () => {
     ).toEqual([]);
   });
 
-  it('calls the module functions with the state of the facade', async () => {
-    const tenant = routedTenant(readRoutes());
-    const own = frodo.saml2.entityProvider;
+  it('passes the realm, the reader and the order of the realms from the facade to the functions of the module', async () => {
+    const pulled = routedTenant(readRoutes());
 
-    // the facade of the library holds its own state, which this tenant does not answer for: the realm fails, and no request of the
-    // tenant of the test is made
-    const result = await own.pullSaml2ProvidersConfig('alpha');
+    const result =
+      await facadeOf(pulled).saml2.entityProvider.pullSaml2ProvidersConfig(
+        'bravo'
+      );
 
-    expect(tenant.seen()).not.toContain(REALMS_ROUTE);
-    expect(Array.isArray(result.findings)).toBe(true);
+    expect(pulled.seen()[0]).toBe(STUBS('bravo'));
+    expect(result.fileSet.files).toHaveLength(1);
+
+    const pushed = goldenTenant();
+    const outcomes = await facadeOf(
+      pushed
+    ).saml2.entityProvider.pushSaml2ProvidersConfig(
+      readerOf(goldenFiles()),
+      'bravo'
+    );
+
+    expect(errorsOf(outcomes)).toEqual([['bravo/matrix-hosted-sp', '']]);
+
+    const ordered = await facadeOf(goldenTenant())
+      .saml2.entityProvider.pushSaml2ProvidersConfig(
+        readerOf(goldenFiles()),
+        undefined,
+        undefined,
+        'sideways' as never
+      )
+      .catch((error: Error) => error.message);
+
+    expect(ordered).toContain('The order of the realms');
   });
 });
 
