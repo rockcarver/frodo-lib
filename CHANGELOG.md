@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-87] - 2026-12-23
+
+### Added
+- Introduced the ability to split and merge ESV secrets as a library file set. This feature includes new methods `splitSecretsConfig` and `mergeSecretsConfig`, which facilitate handling secrets with placeholders for values. These methods are exported from the module only and enhance the management of ESV secrets (#1425).
+
+### Fixed
+- Resolved an issue in `frodo.security` where an Email Suspend node was not counted as a journey gate when its link was bound to the account by value. Now, such a node is recognized as a gate when the account is looked up by the same attribute the node mails (#1420).
+
 ## [v5.0.0-86] - 2026-12-23
 
 ### Added
@@ -3437,6 +3445,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-87]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-86...v5.0.0-87
 [v5.0.0-86]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-85...v5.0.0-86
 [v5.0.0-85]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-84...v5.0.0-85
 [v5.0.0-84]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-83...v5.0.0-84
