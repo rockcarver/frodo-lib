@@ -33,11 +33,13 @@ import { get } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
+import { ownMemberOf } from './internal/FileSetEngine';
 import {
   itemsOfPage,
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
+import { isObject } from './internal/SecretReferences';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { updateScript } from './ScriptOps';
 
@@ -294,9 +296,26 @@ export async function readSaml2ProviderStubs({
 }
 
 /**
+ * The entity id that an entry of the list of providers holds itself. One that only the prototype chain holds is none: the ids of
+ * the providers of a realm decide which members a circle of trust may have.
+ * @param {unknown} stub one entry of the list
+ * @returns {string} the entity id
+ * @throws {FrodoError} if the entry holds no entity id of its own that is a text
+ */
+function entityIdOfStub(stub: unknown): string {
+  const entityId = isObject(stub) ? ownMemberOf(stub, 'entityId') : undefined;
+  if (typeof entityId !== 'string') {
+    throw new FrodoError(
+      'The list of providers holds an entry without an entity id of its own'
+    );
+  }
+  return entityId;
+}
+
+/**
  * Get all SAML2 entity ids. A realm that the deployment does not offer SAML2 providers in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list: a list of entity ids that is empty because the realm refuses is not the list of the realm.
  * @returns {Promise<string[]>} a promise that resolves to an array of saml2 entity ids
- * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers; without a code if the request fails, if the answer is not a page of providers, or if the page says that it is cut
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers; without a code if the request fails, if the answer is not a page of providers, if the page says that it is cut, or if an entry of the list holds no entity id of its own
  */
 export async function readSaml2EntityIds({
   state,
@@ -307,7 +326,7 @@ export async function readSaml2EntityIds({
     return itemsOfPage<Saml2ProviderStub>(
       await _getProviderStubs({ state }),
       'saml2 entity providers'
-    ).map((stub) => stub.entityId);
+    ).map(entityIdOfStub);
   } catch (error) {
     throw wrapFailure(
       `Error reading ${getCurrentRealmName(state) + ' realm'} saml2 entity ids`,
