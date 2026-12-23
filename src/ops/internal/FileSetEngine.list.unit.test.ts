@@ -822,6 +822,80 @@ describe('splitList', () => {
   });
 });
 
+describe('the options of a list for files that a person writes placeholders into', () => {
+  const FILES = {
+    'locales/a.json': JSON.stringify({ _id: 'uilocale/${PART}' }),
+    'locales/b.json': '{ "_id": "uilocale/b", "value": ${WHOLE} }',
+    'locales/c.JSON': JSON.stringify({ _id: 'uilocale/c' }),
+  };
+  const filled = (): State => {
+    const state = stateOf();
+    state.setEnv('PART', 'a');
+    state.setEnv('WHOLE', '"text"');
+    return state;
+  };
+
+  it('are off for a type that names none: an id with a placeholder and a file that is not JSON before the fill are refused, and only `.json` is read', async () => {
+    const reads = await mergeList({
+      ...LOCALES,
+      reader: readerOf(FILES),
+      state: filled(),
+    });
+
+    expect(reads.map(({ path }) => path)).toEqual([
+      'locales/a.json',
+      'locales/b.json',
+    ]);
+    expect(reads[0].error?.message).toContain('placeholder opener');
+    expect(reads[1].error?.message).toContain(
+      'is not JSON until its placeholders are filled'
+    );
+  });
+
+  it('fill before the read and take the ending in any letter case, for the merge and for the merge that writes', async () => {
+    const spec: ListSpec = {
+      ...LOCALES,
+      fillBeforeRead: true,
+      anyCaseJsonEnding: true,
+    };
+    const expected = ['uilocale/a', 'uilocale/b', 'uilocale/c'];
+
+    const reads = await mergeList({
+      ...spec,
+      reader: readerOf(FILES),
+      state: filled(),
+    });
+    const written: string[] = [];
+    await mergeAndWriteList({
+      ...spec,
+      reader: readerOf(FILES),
+      state: filled(),
+      write: async (_, id) => {
+        written.push(id);
+      },
+    });
+
+    expect(reads.map(({ id }) => id)).toEqual(expected);
+    expect(written).toEqual(expected);
+  });
+
+  it('refuse a filled id that does not start with the prefix of the type', async () => {
+    const state = stateOf();
+    state.setEnv('ID', 'other/x');
+
+    const [read] = await mergeList({
+      ...LOCALES,
+      fillBeforeRead: true,
+      reader: readerOf({
+        'locales/a.json': JSON.stringify({ _id: '${ID}' }),
+      }),
+      state,
+    });
+
+    expect(read.error?.message).toContain('does not hold an id of this type');
+  });
+});
+
 describe('mergeList', () => {
   const state = stateOf();
   const read = (

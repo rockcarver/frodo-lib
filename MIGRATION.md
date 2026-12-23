@@ -3066,8 +3066,29 @@ releases missed):
     never from its name.
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
-  - The value of a variable is taken literally, quotes, newlines and JSON text
-    included, where the command filled it into the JSON text of the file without
+  - A push fills the placeholders of a file before anything of it is read, so a
+    placeholder can stand without quotes for a whole value
+    (`"valueBase64": ${ESV_A}`) and can make the `_id` (`esv-${ENV}-url`), as
+    with the command. The filled `_id` is checked like any other. Earlier 5.0.0
+    prereleases with this push refused both.
+  - A value that stands without quotes has to be one JSON value (a text in
+    quotes, for instance) and stand where a value stands, a member name cannot
+    hold a placeholder, and once the placeholders are filled no object of a file
+    may write a member name twice (the command took the later one without a
+    word). The command put any text in, so a value could add or replace a member
+    (the `_id` too), name one or follow a value; such a file is now an error of
+    its own and nothing is sent for it.
+  - A file is read when its name ends in `.json` in any letter case, as the
+    command read it (earlier 5.0.0 prereleases with this push read the lower-case
+    ending only). Two files whose names differ only in the case of the ending are
+    both errors, so that neither is picked without a word.
+  - A folder whose name ends in `.json` is passed over without a word (the
+    command reported it as a file that it could not read).
+  - Of two files that hold one `_id` the first in the order of the paths is
+    written and the later one fails (the command wrote the later one without a
+    word).
+  - A value that stands inside a string is taken literally, quotes, newlines and
+    JSON text included, where the command filled it into the JSON text of the file without
     escaping: a breaking change for a value that was escaped by hand (see the
     entry about values inside a string above).
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
