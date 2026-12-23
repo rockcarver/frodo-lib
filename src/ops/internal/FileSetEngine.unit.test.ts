@@ -898,6 +898,12 @@ describe('readFileSetJson', () => {
     ['a placeholder', '{"${K}": 1}'],
     ['a part of the name', '{"a-${K}": 1}'],
     ['an opener written as a JSON escape', '{"\\u0024{K}": 1}'],
+    // the fill reads `${K}` behind the letter `c`: the name would be a backslash and the value
+    [
+      'a placeholder behind a backslash written as a JSON escape',
+      '{"\\u005c${K}": 1}',
+    ],
+    ['the same in a member below the top', '{"a": [{"x\\u005C${K}": 1}]}'],
     ['a member below the top', '{"a": [{"${K}": 1}]}'],
   ])('refuses %s in the name of a member', async (_what, text) => {
     await expect(read(text, { K: 'zq7x9' })).rejects.toThrow(

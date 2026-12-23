@@ -816,7 +816,7 @@ describe('mergePolicySetsConfig', () => {
     ]);
   });
 
-  it('refuses a file that is not JSON, and one that is JSON only after its placeholders are filled', async () => {
+  it('refuses a file that is not JSON, and takes one that is one placeholder as a whole', async () => {
     const tenant = routedTenant({});
     tenant.state.setEnv('WHOLE', '{"name":"zion"}');
     const [files] = await mergePolicySetsConfig({
@@ -829,45 +829,84 @@ describe('mergePolicySetsConfig', () => {
 
     expect(problems(files.policySets).map(([, message]) => message)).toEqual([
       expect.stringMatching(/^Error parsing JSON from /),
-      `The file ${SET_FILE('alpha', 'zion')} holds a name that its placeholders write or change, which a name never does.`,
+    ]);
+    expect(files.policySets.filter(({ error }) => !error)).toMatchObject([
+      { id: 'zion', object: { name: 'zion' } },
     ]);
   });
 
   it.each([
-    ['a name that a placeholder writes', '{"name":"${N}"}', 'zion'],
+    ['in quotes', '{"name":"${N}"}', 'zion'],
+    ['without quotes', '{"name":${N}}', '"zion"'],
+  ])(
+    'takes the name of a set that a placeholder makes %s',
+    async (_what, content, value) => {
+      const tenant = routedTenant({});
+      tenant.state.setEnv('N', value);
+      const [files] = await mergePolicySetsConfig({
+        reader: readerOf({ [SET_FILE('alpha', 'zion')]: content }),
+        state: tenant.state,
+      });
+
+      expect(files.policySets).toMatchObject([
+        { id: 'zion', object: { name: 'zion' } },
+      ]);
+      expect(files.policySets[0].error).toBeUndefined();
+    }
+  );
+
+  it.each([
     [
-      'a second name that a placeholder makes as the name of a member',
+      'the name of another folder',
+      '{"name":"${N}"}',
+      'matrix',
+      (path: string) =>
+        `The file ${path} holds the name of another folder than the one that it lies in.`,
+    ],
+    [
+      'a name that is not one name',
+      '{"name":"${N}"}',
+      'zion/../x',
+      (path: string) => `The file ${path} holds a name that is not one name.`,
+    ],
+    [
+      'a second name as the name of a member',
       '{"name":"zion","${N}":"matrix"}',
       'name',
+      (path: string) =>
+        `The file ${path} holds a placeholder in the name of a member.`,
     ],
-  ])('refuses %s', async (what, content, value) => {
-    const tenant = routedTenant({});
-    tenant.state.setEnv('N', value);
-    const path = SET_FILE('alpha', 'zion');
-    const [files] = await mergePolicySetsConfig({
-      reader: readerOf({ [path]: content }),
-      state: tenant.state,
-    });
+  ])(
+    'refuses a placeholder that makes %s',
+    async (_what, content, value, message) => {
+      const tenant = routedTenant({});
+      tenant.state.setEnv('N', value);
+      const path = SET_FILE('alpha', 'zion');
+      const [files] = await mergePolicySetsConfig({
+        reader: readerOf({ [path]: content }),
+        state: tenant.state,
+      });
 
-    expect(files.policySets[0].object).toBeUndefined();
-    expect(files.policySets[0].error?.message).toBe(
-      what.endsWith('member')
-        ? `The file ${path} holds a placeholder in the name of a member.`
-        : `The file ${path} holds a name that its placeholders write or change, which a name never does.`
-    );
-  });
+      expect(files.policySets[0].object).toBeUndefined();
+      expect(files.policySets[0].error?.message).toBe(message(path));
+    }
+  );
 
-  it('refuses a uuid of a type that a placeholder writes', async () => {
+  it('takes a uuid of a type that a placeholder makes, and refuses one that is not one name', async () => {
     const tenant = routedTenant({});
-    tenant.state.setEnv('N', 'abc');
     const path = TYPE_FILE('alpha', 't');
-    const [files] = await mergePolicySetsConfig({
-      reader: readerOf({ [path]: '{"uuid":"${N}"}' }),
-      state: tenant.state,
-    });
+    const merge = async (value: string) => {
+      tenant.state.setEnv('N', value);
+      const [files] = await mergePolicySetsConfig({
+        reader: readerOf({ [path]: '{"uuid":"${N}"}' }),
+        state: tenant.state,
+      });
+      return files.resourceTypes[0];
+    };
 
-    expect(files.resourceTypes[0].error?.message).toContain(
-      'holds a uuid that its placeholders write'
+    await expect(merge('abc')).resolves.toMatchObject({ id: 'abc' });
+    expect((await merge('a/b')).error?.message).toBe(
+      `The file ${path} holds a uuid that is not one name.`
     );
   });
 

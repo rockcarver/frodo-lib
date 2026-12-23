@@ -902,19 +902,22 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       });
     });
 
-    it('refuses an `_id` that holds `${`, whether or not the state has a value for the name, and never shows a value', async () => {
-      const withValue = newState();
-      withValue.setEnv('OBJECT_NAME', SENTINEL);
-      const text = fileOf(row.idOf('${OBJECT_NAME}'));
+    it('takes an `_id` that a placeholder makes, and refuses an escaped `${`, which an id never holds', async () => {
+      const state = newState();
+      state.setEnv('OBJECT_NAME', 'fr');
 
-      for (const state of [newState(), withValue]) {
-        const [read] = await merge({ [path('x')]: text }, state);
+      const [filled] = await merge(
+        { [path('x')]: fileOf(row.idOf('${OBJECT_NAME}')) },
+        state
+      );
+      const [escaped] = await merge(
+        { [path('x')]: fileOf(row.idOf('\\${OBJECT_NAME}')) },
+        state
+      );
 
-        expect(read.id).toBe(path('x'));
-        expect(read.error).toBeInstanceOf(Error);
-        expect(everythingOf(read.error)).not.toContain(SENTINEL);
-        expect(messagesOf(read.error)).toContain('placeholder opener');
-      }
+      expect([filled.id, filled.error]).toEqual([row.idOf('fr'), undefined]);
+      expect(escaped.id).toBe(path('x'));
+      expect(messagesOf(escaped.error)).toContain('placeholder opener');
     });
 
     it('refuses the later file of two that hold one id, in the order of the paths, whatever order the reader lists them in', async () => {
@@ -972,7 +975,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       expect(everythingOf(reads[0].error)).not.toContain(row.idOf('other'));
     });
 
-    it('takes a placeholder without quotes for a value, and refuses one that makes the `_id`', async () => {
+    it('takes a placeholder without quotes for a value, and one that makes the whole `_id`', async () => {
       const state = newState();
       state.setEnv('COUNT', '1');
       state.setEnv('WHOLE_ID', JSON.stringify(row.idOf('ko')));
@@ -985,9 +988,11 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         state
       );
 
-      expect(reads.map((read) => read.id)).toEqual([row.idOf('a'), path('y')]);
+      expect(reads.map((read) => read.id)).toEqual([
+        row.idOf('a'),
+        row.idOf('ko'),
+      ]);
       expect(reads[0]).toMatchObject({ object: { x: 1 } });
-      expect(messagesOf(reads[1].error)).toContain('its placeholders changed');
     });
 
     it('does not stop at a file that the reader cannot read: it is the result of its own, with the cause, and the others are read', async () => {
@@ -1133,12 +1138,11 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         }
       );
 
-      it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+      it('refuses a whole file that is one value with an id that is none, with no part of the value in the message', async () => {
         const state = newState();
         restore = holdFillValues(state, mode, {
           [FILL_NAMES.document]: JSON.stringify({
-            _id: row.idOf('a'),
-            z: FILL_SECRET,
+            _id: `${row.idOf(FILL_SECRET)}/x`,
           }),
         });
 
@@ -1147,7 +1151,9 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           state,
         });
 
-        expect(messagesOf(read.error)).toContain('its placeholders changed');
+        expect(messagesOf(read.error)).toContain(
+          'does not hold an id of this type'
+        );
         expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
       });
     }
@@ -1415,9 +1421,9 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         }
       );
 
-      it('shows nothing of an id that is the value of a placeholder, and never sends it', async () => {
+      it('shows nothing of a filled id that is refused, and never sends it', async () => {
         const state = newState();
-        state.setEnv('OBJECT_ID', SENTINEL);
+        state.setEnv('OBJECT_ID', `${SENTINEL}/x`);
         const requests = answer({ data: {} });
         const files: Record<string, string> = {
           [path('placeholder')]: fileOf('${OBJECT_ID}'),

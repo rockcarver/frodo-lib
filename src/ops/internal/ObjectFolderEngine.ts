@@ -540,8 +540,11 @@ function shownIdOf(
 ): string | undefined {
   // nothing can have been filled in a text that holds no `${`
   if (!given.includes('${')) return undefined;
-  // an id that a placeholder without quotes made is `null` as it is written, so the path names the folder
-  const text = (parseAsWritten(given) as Record<string, unknown>)[idProperty];
+  const written = parseAsWritten(given);
+  // a file that is one placeholder as a whole writes no object, and an id that a placeholder without quotes made is `null` as it
+  // is written: in both cases the path names the folder
+  if (!isJsonObject(written)) return path;
+  const text = written[idProperty];
   if (text === id) return undefined;
   return typeof text === 'string' ? text : path;
 }

@@ -898,8 +898,8 @@ describe('mergeTelemetryConfig', () => {
     ['holds a `__proto__` member', '{"id":"zion-a","a":{"__proto__":1}}'],
     ['holds a placeholder without a value', file(otlp('a', { e: '${GONE}' }))],
     [
-      'holds a placeholder as its id',
-      file(otlp('${TELEMETRY_HEADER_OTLP_ZION_A_API_KEY}')),
+      'holds a placeholder that fills to no name as its id',
+      file(otlp('${TELEMETRY_HEADER_OTLP_ZION_A_API_KEY}/x')),
     ],
   ])(
     'makes one failed file, whose id is its path, of a file that %s, and reads the next',
@@ -1452,10 +1452,10 @@ describe.each(['state', 'environment'] as const)(
       }
     );
 
-    it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+    it('refuses a whole file that is one value with an id that is none, with no part of the value in the message', async () => {
       const tenant = pushTenant();
       restore = holdFillValues(tenant.state, mode, {
-        [FILL_NAMES.document]: JSON.stringify({ id: 'a', z: FILL_SECRET }),
+        [FILL_NAMES.document]: JSON.stringify({ id: `a/${FILL_SECRET}` }),
       });
 
       const [read] = await mergeTelemetryConfig({
@@ -1467,7 +1467,7 @@ describe.each(['state', 'environment'] as const)(
         chainOf(read.error)
           .map((e) => (e as Error).message)
           .join('\n')
-      ).toContain('its placeholders changed');
+      ).toContain('holds an id that is not one name');
       expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
     });
   }

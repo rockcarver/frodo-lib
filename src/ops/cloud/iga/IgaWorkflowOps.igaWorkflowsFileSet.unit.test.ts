@@ -950,9 +950,9 @@ describe('pushIgaWorkflowsConfig', () => {
         'not one name',
       ],
       [
-        'holds an id that a placeholder writes',
+        'holds a placeholder that fills to no name as its id',
         workflowFiles('a', held('${ZION_ID}')),
-        'write or change',
+        'holds an id that is not one name',
       ],
       [
         'holds an id that a member of a placeholder writes',
@@ -963,9 +963,9 @@ describe('pushIgaWorkflowsConfig', () => {
         'holds a placeholder in the name of a member',
       ],
       [
-        'holds an id that a placeholder without quotes writes',
+        'holds a placeholder without quotes that fills to no name as its id',
         workflowFiles('a', raw('{"id":${ZION_WHOLE_ID},"mutable":true}')),
-        'write or change',
+        'holds an id that is not one name',
       ],
       [
         'holds a value without quotes that is more than one JSON value',
@@ -1019,9 +1019,9 @@ describe('pushIgaWorkflowsConfig', () => {
       ],
     ])('a workflow that %s', async (_what, files, message) => {
       const tenant = tenantWith();
-      tenant.state.setEnv('ZION_ID', 'filled');
+      tenant.state.setEnv('ZION_ID', 'filled/x');
       tenant.state.setEnv('ZION_MEMBER', 'id');
-      tenant.state.setEnv('ZION_WHOLE_ID', '"filled"');
+      tenant.state.setEnv('ZION_WHOLE_ID', '"filled/x"');
       tenant.state.setEnv('ZION_TWO', 'true,"id":"filled"');
       tenant.state.setEnv('ZION_FILE', 's.js');
 

@@ -350,8 +350,8 @@ export function replaceWithValues(
 /**
  * The data of the text of a JSON file as it is written, before its placeholders are filled: a placeholder that stands for a
  * whole value is read as `null`, a placeholder inside a string and an escaped `\\${` stay as they are. A type that compares what
- * a file says with what it says once filled (an id or a reference that a placeholder never makes) reads it so: a whole value
- * that a placeholder made is then never the value that the file wrote.
+ * a file says with what it says once filled (a reference that a placeholder never makes) reads it so: a whole value that a
+ * placeholder made is then never the value that the file wrote.
  * @param {string} text the text of the file
  * @returns {unknown} the data of the text as it is written
  * @throws {SyntaxError} if the text is not JSON that way, which a text that `readFileSetJson` or `mergeList` has read is
@@ -390,10 +390,28 @@ function memberNamesOf(json: string): string[][] {
 }
 
 /**
- * Check a file of a file set, so that no value of the state adds, removes, replaces or names a member of it:
+ * Whether a member name of a JSON text holds a placeholder. The name is looked at twice, so that neither way of writing hides
+ * one: as the text writes it, which is what the fill reads (in `"\\u005c${X}"` the backslash is written as an escape, and the fill
+ * fills `${X}`), and decoded, whatever it is written with (`"\\u0024{X}"`). An escaped `\\${` is text in both.
+ * @param {string} json the text, which is JSON
+ * @returns {boolean} true if a member name holds a placeholder
+ */
+function hasPlaceholderInAName(json: string): boolean {
+  // every string, with the colon that makes it a name, as the text writes it
+  return [...json.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?/g)].some(
+    ([token, colon]) =>
+      colon !== undefined &&
+      (BARE_PLACEHOLDER_OPENER.test(token) ||
+        BARE_PLACEHOLDER_OPENER.test(JSON.parse(token.slice(0, -colon.length))))
+  );
+}
+
+/**
+ * Check a file of a file set as it is read, so that no value of the state adds, removes, replaces or names a member of it:
  * - as the file is written, every placeholder that stands for a whole value stands where a value stands (the text is JSON with
  *   each of them read as `null`, so none names a member or follows a value), and no member name holds a placeholder, whatever
- *   the name is written with (an escaped `\\${` is text and may stand in a name). No value of the state reaches this check;
+ *   the name is written with (see {@link hasPlaceholderInAName}; an escaped `\\${` is text and may stand in a name). No value of
+ *   the state reaches this check;
  * - once filled, no object writes a member name twice, at any depth: a parser would keep the last one without a word.
  * @param {string} text the text of the file, whose filled form was read
  * @param {string} resolved the filled text, which is JSON
@@ -413,11 +431,7 @@ function assertPlaceholdersAddNoMember(
       `The file ${path} holds a placeholder without quotes that does not stand where a value stands.`
     );
   }
-  if (
-    memberNamesOf(written).some((names) =>
-      names.some((name) => BARE_PLACEHOLDER_OPENER.test(name))
-    )
-  ) {
+  if (hasPlaceholderInAName(written)) {
     throw new FrodoError(
       `The file ${path} holds a placeholder in the name of a member.`
     );
@@ -495,9 +509,11 @@ function parseFileSetText(
  * backslash, a newline or JSON text in a value arrive as they are and cannot add a member to the file; a placeholder that
  * stands for a whole value, written without quotes, is replaced by the value, which is one JSON value (a text in quotes, a
  * number, an object) and stands where a value stands. No member name holds a placeholder, and once filled no object writes a
- * member name twice, so that a value can never add, remove or replace a member of the file, name one or follow a value. A value
- * is not read again for placeholders. A placeholder that has no value fails with an error that names the placeholder and never
- * shows a value.
+ * member name twice, so that in what this reads a value can never add, remove or replace a member of the file, name one or
+ * follow a value. This reads a value once. A push that hands what was read to the import of an IDM config entity is filled once
+ * more there, for a `${NAME}` that is left (one that the file writes escaped, or that a value holds) and whose name the state
+ * holds (https://github.com/rockcarver/frodo-lib/issues/1439). A placeholder that has no value fails with an error that names
+ * the placeholder and never shows a value.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
@@ -1410,10 +1426,9 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
  * are, what its ids look like, and what it is. The functions take the spec as it is, so a type holds one constant and hands it
  * to the split, the merge and the push.
  * @property {string} folder the folder of the type in the file set; the set owns it
- * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
+ * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. A push takes the id as the file holds it once its placeholders are filled (a placeholder can make it), and it is that id that is checked. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
  * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type has one source
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
- * @property {boolean} fillBeforeRead Optional. For a push of a type whose `_id` a placeholder can make, in quotes or without: the `_id` as the file writes it is not looked at, and the filled one is checked as any id is (one that holds `${` once it is filled is refused). Default: false: an `_id` is never made or changed by a placeholder. The rules of a value are the same either way (see {@link readFileSetJson})
  * @property {boolean} anyCaseJsonEnding Optional. For a push of a type whose files are read whatever the letter case of the ending `.json`: two names of one folder that differ in the letter case of the ending only are both errors, so that neither is picked without a word. Default: false: only names that end in `.json`
  * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
  */
@@ -1423,7 +1438,6 @@ export type ListSpec = {
   type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
   nameOf?: (name: string) => string;
   companions?: ListCompanions;
-  fillBeforeRead?: boolean;
   anyCaseJsonEnding?: boolean;
 };
 
@@ -1595,8 +1609,7 @@ function findingOfVerdict(
       return {
         kind: 'refused',
         id,
-        message:
-          'its id holds a placeholder opener: an id is never filled from a placeholder',
+        message: 'its id holds a placeholder opener, which an id never holds',
       };
   }
 }
@@ -1934,24 +1947,15 @@ function otherSpellingsOf(names: string[]): Map<string, string[]> {
 }
 
 /**
- * Read one file of a type with a list of objects, and check the id that it holds, before anything is sent for it. The text is
- * read once and checked in this order, so that a value of the state or of the process never reaches an id, an error or a request:
- * 1. The id as the text of the file holds it, parsed as it is written (a placeholder for a whole value is read as `null`),
- *    before any placeholder is filled: an `_id` that holds `${` is refused, whatever the placeholder would be filled with, and
- *    whether or not the state has a value for it.
- * 2. The placeholders are filled and the text parsed, as for every file of a file set (see {@link parseFileSetText}: a
- *    placeholder without a value, a value without quotes that is not one JSON value, text that is not JSON, a placeholder in a
- *    member name and a member name written twice fail with their own errors).
- * 3. The id that the text holds after the placeholders are filled has to be the id that it held before, so that a placeholder
- *    never makes or changes the id.
- * 4. The id is a text that is not empty, and is an id of the type (see {@link ListSpec}).
- * With `fillBeforeRead` (see {@link ListSpec}) steps 1 and 3 are not taken, so that a placeholder can make the `_id`.
+ * Read one file of a type with a list of objects, and check the id that it holds, before anything is sent for it: the
+ * placeholders are filled and the text parsed, as for every file of a file set (see {@link parseFileSetText}), and the `_id`
+ * that the file holds then is a text that is not empty and an id of the type (see {@link ListSpec}). A placeholder can make the
+ * `_id`, so the filled one is what is checked, by the one rule for every id, whether a person wrote it or a value made it.
  * @param {string} text the text of the file
  * @param {string} path the path of the file
  * @param {string | null} idPrefix what the id of the type looks like
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. Gives the values for the names that need a form of their own (see {@link FillValuesOf}); asked once, with the text as it is written
- * @param {boolean} fillBeforeRead Optional. See {@link ListSpec}. Default: false
  * @returns {Record<string, unknown>} the object with its placeholders filled
  * @throws {FrodoError} if the file cannot be used; the message names the path and never an id
  */
@@ -1960,23 +1964,8 @@ function objectOfListFile(
   path: string,
   idPrefix: string | null,
   state: State,
-  fillValuesOf?: FillValuesOf,
-  fillBeforeRead = false
+  fillValuesOf?: FillValuesOf
 ): Record<string, unknown> {
-  let rawId: unknown;
-  if (!fillBeforeRead) {
-    try {
-      const raw = parseAsWritten(text);
-      rawId = isJsonObject(raw) ? raw._id : undefined;
-    } catch {
-      // a text that is not JSON as it is written is told by the read below, which refuses it
-    }
-    if (typeof rawId === 'string' && rawId.includes(PLACEHOLDER_OPENER)) {
-      throw new FrodoError(
-        `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
-      );
-    }
-  }
   const object = parseFileSetText(
     text,
     path,
@@ -1992,19 +1981,13 @@ function objectOfListFile(
       `The file ${path} holds an _id that is empty or not a text.`
     );
   }
-  // a type whose `_id` a placeholder can make has no id before the fill to compare with: the rules of the fill bound what a value can do to it
-  if (!fillBeforeRead && id !== rawId) {
-    throw new FrodoError(
-      `The file ${path} holds an _id that its placeholders changed, which an id never does.`
-    );
-  }
   const verdict = judgeId(id, idPrefix);
   if (verdict === 'not-text') {
     throw new FrodoError(
       `The file ${path} holds an _id with a control character or a character that is not text.`
     );
   }
-  // only a type whose `_id` a placeholder can make gets here with a `${`: a value of the state that holds one is put into the id
+  // an escaped `\\${` of a file, or a value of the state that holds a `${`
   if (verdict === 'placeholder') {
     throw new FrodoError(
       `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
@@ -2083,7 +2066,7 @@ export async function mergeList(
 ): Promise<ListRead[]> {
   const { folder, idPrefix, type, reader, state, fillValuesOf, companions } =
     options;
-  const { fillBeforeRead, anyCaseJsonEnding } = options;
+  const { anyCaseJsonEnding } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(type);
@@ -2137,8 +2120,7 @@ export async function mergeList(
         path,
         idPrefix,
         state,
-        fillValuesOf,
-        fillBeforeRead
+        fillValuesOf
       );
       const id = object._id as string;
       if (select !== undefined) {
@@ -2202,7 +2184,6 @@ export async function mergeAndWriteList<R>({
   write,
   fillValuesOf,
   companions,
-  fillBeforeRead,
   anyCaseJsonEnding,
 }: ListSpec & {
   reader: FileSetReader;
@@ -2221,7 +2202,6 @@ export async function mergeAndWriteList<R>({
     state,
     fillValuesOf,
     companions,
-    fillBeforeRead,
     anyCaseJsonEnding,
   });
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
