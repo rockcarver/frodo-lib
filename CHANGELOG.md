@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-88] - 2026-12-23
+
+### Added
+- Introduced `frodo.app.pullApplicationsConfig(realm?, select?)` to pull applications as a library file set. This feature organizes applications into folders per application under `realms/<realm folder>/applications/<name>/`, including files like `application.json`, `oauth2-client.json`, `saml/idp.json`, `saml/sp.json`, `connector.json`, and mappings. This addition enhances application management and integration (#1426).
+
+### Fixed
+- Improved `frodo.cloud.variable.pushVariablesConfig` to support placeholders anywhere in a file, including unquoted whole values and within `_id` fields. Additionally, files with names ending in `.json` are now correctly recognized regardless of letter case, restoring functionality previously available in the command line (#1430).
+
 ## [v5.0.0-87] - 2026-12-23
 
 ### Added
@@ -3445,6 +3453,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-88]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-87...v5.0.0-88
 [v5.0.0-87]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-86...v5.0.0-87
 [v5.0.0-86]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-85...v5.0.0-86
 [v5.0.0-85]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-84...v5.0.0-85
