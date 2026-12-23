@@ -30,6 +30,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { frodo, FrodoLib } from '../../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../../mcp/CapabilityMetadata';
 import {
@@ -38,15 +39,26 @@ import {
 } from '../../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../../test/utils/FileSetGolden';
 import {
+  chainOf,
   countingReader,
   esvListRoutes,
   everythingOf,
   facadePaths,
   filesBelow,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
   reachableTextOf,
   readerOf,
   restoreAdapter,
+  ROUND_TRIP_TEXTS,
+  textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
+import {
+  compareOrdinal,
+  createMemoryFileSetReader,
+} from '../../utils/FileSetUtils';
 import { getHelpMetadata } from '../../utils/HelpUtils';
 import { FrodoError } from '../FrodoError';
 import { type PullFinding } from '../OpsTypes';
@@ -1018,6 +1030,8 @@ describe('pullVariablesConfig', () => {
 
   it('owns no folder and gives one `unreadable` finding first when the tenant says that more results remain, or gives a cookie', async () => {
     for (const more of [
+      // one result that remains is enough, with no cookie
+      { remainingPagedResults: 1 },
       { remainingPagedResults: 3 },
       { pagedResultsCookie: 'sample-cookie' },
       { pagedResultsCookie: 'sample-cookie', remainingPagedResults: 1 },
@@ -1627,6 +1641,29 @@ describe('pushVariablesConfig', () => {
     expect(tenant.seen()).not.toContain(`PUT ${ONE('esv-a')}`);
   });
 
+  it('sends an id with a `;` after a name, as the command line sends it today and the engine takes it for a path: a pull writes no such file (its placeholder is not made of capital letters, digits and underscores), a file that holds one is pushed', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushVariablesConfig({
+      reader: readerOf({
+        [`${FOLDER}/a.json`]: JSON.stringify({
+          _id: 'esv-a;b',
+          valueBase64: 'a value',
+        }),
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'esv-a;b' }]);
+    expect(tenant.seen()).toEqual([
+      `GET ${ONE('esv-a;b')}`,
+      `PUT ${ONE('esv-a;b')}`,
+    ]);
+    expect(
+      splitVariablesConfig({ variables: [variable('esv-a;b')] }).findings
+    ).toHaveLength(1);
+  });
+
   it('sends nothing with a token that has not the scope that writes the ESVs, and the outcomes say so', async () => {
     const tenant = tenantWith({}, 'fr:idc:esv:read');
     tenant.state.setEnv('ESV_A', 'a value');
@@ -1704,6 +1741,141 @@ describe('pushVariablesConfig', () => {
       });
     }
   });
+});
+
+describe.each(['state', 'environment'] as const)(
+  'a file that is not JSON once its placeholders are filled, with the values in the %s',
+  (mode) => {
+    // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+    // is the one after the fill: a value of the state or of the process would be in the error of the file, its causes and its stack
+    let restore: () => void = () => undefined;
+    afterEach(() => restore());
+    const path = (name: string): string => `${FOLDER}/${name}.json`;
+    const members = '"_id":"esv-a",';
+    const good = fileOf({ _id: 'esv-fr', valueBase64: 'a plain value' });
+    const parserErrors = (error: unknown): unknown[] =>
+      chainOf(error).filter((e) => e instanceof SyntaxError);
+    const tenant = (): RoutedTenant =>
+      routedTenant(
+        {
+          'GET /environment/variables/*': { status: 404, data: {} },
+          'PUT /environment/variables/*': ({ body }) => ({ data: body }),
+        },
+        { scope: SCOPE }
+      );
+
+    it.each(textsThatFailAfterTheFill(members))(
+      'fails only the file that is $name, names it, and shows no part of the value in the merge',
+      async ({ text }) => {
+        const { state } = tenant();
+        restore = holdFillValues(state, mode);
+
+        const reads = await mergeVariablesConfig({
+          reader: readerOf({ [path('x')]: text, [path('y')]: good }),
+          state,
+        });
+
+        expect(reads.map(({ id }) => id)).toEqual([path('x'), 'esv-fr']);
+        expect(reads[0].error).toBeInstanceOf(FrodoError);
+        expect(reads[0].error?.message).toBe(
+          `Error parsing JSON from ${path('x')}`
+        );
+        expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
+        expect(parserErrors(reads[0].error)).toEqual([]);
+        expect(reads[1].error).toBeUndefined();
+      }
+    );
+
+    it.each(textsThatFailAfterTheFill(members))(
+      'sends nothing for the file that is $name, and shows no part of the value in the outcome',
+      async ({ text }) => {
+        const running = tenant();
+        restore = holdFillValues(running.state, mode);
+
+        const outcomes = await pushVariablesConfig({
+          reader: readerOf({ [path('x')]: text, [path('y')]: good }),
+          state: running.state,
+        });
+
+        expect(outcomes.map(({ id }) => id)).toEqual(
+          [path('x'), 'esv-fr'].sort(compareOrdinal)
+        );
+        const failed = outcomes.find(({ id }) => id === path('x'));
+        expect(running.seen()).toEqual([
+          'GET /environment/variables/esv-fr',
+          'PUT /environment/variables/esv-fr',
+        ]);
+        expect(failed?.error).toBeInstanceOf(FrodoError);
+        expect(
+          chainOf(failed?.error).map((e) => (e as Error).message)
+        ).toContain(`Error parsing JSON from ${path('x')}`);
+        expect(everythingOf(failed?.error)).not.toContain(FILL_SECRET_START);
+        expect(parserErrors(failed?.error)).toEqual([]);
+        expect(inspect(outcomes, { depth: null })).not.toContain(
+          FILL_SECRET_START
+        );
+      }
+    );
+
+    it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+      const { state } = tenant();
+      restore = holdFillValues(state, mode, {
+        [FILL_NAMES.document]: JSON.stringify({
+          _id: 'esv-a',
+          z: FILL_SECRET,
+        }),
+      });
+
+      const [read] = await mergeVariablesConfig({
+        reader: readerOf({ [path('x')]: `\${${FILL_NAMES.document}}` }),
+        state,
+      });
+
+      expect(
+        chainOf(read.error)
+          .map((e) => (e as Error).message)
+          .join('\n')
+      ).toContain('is not JSON until its placeholders are filled');
+      expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
+    });
+  }
+);
+
+describe('a pull then a push of the texts that hold `${` in a description', () => {
+  // the pull escapes every `${` and the push gives the text back to the tenant as it was, also a `${NAME}` that the state holds:
+  // the update of a variable writes the text as it is
+  it.each(ROUND_TRIP_TEXTS)(
+    'sends the description back as it was: $name',
+    async ({ text, state: values }) => {
+      const tenant = routedTenant(
+        {
+          [LIST]: page([variable('esv-a', { description: text })]),
+          'GET /environment/variables/*': { status: 404, data: {} },
+          'PUT /environment/variables/*': ({ body }) => ({ data: body }),
+        },
+        { scope: SCOPE }
+      );
+      for (const [name, value] of Object.entries(values ?? {})) {
+        tenant.state.setEnv(name, value);
+      }
+      tenant.state.setEnv('ESV_A', 'a value');
+
+      const { fileSet } = await pullVariablesConfig({ state: tenant.state });
+      const outcomes = await pushVariablesConfig({
+        reader: createMemoryFileSetReader(fileSet),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+      expect(
+        tenant.requests().find(({ method }) => method === 'PUT')?.body
+      ).toEqual({
+        valueBase64: b64('a value'),
+        description: text,
+        expressionType: 'string',
+      });
+    }
+  );
 });
 
 describe('the methods of the facade', () => {

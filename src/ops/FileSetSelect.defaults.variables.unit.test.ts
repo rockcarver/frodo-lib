@@ -7,7 +7,7 @@
  * given no selection. With the argument left out, and with it given as `undefined`, they send the same requests (in the same
  * order), give the same file set, the same owned folders, the same findings and the same outcomes as they did before they could
  * take a selection, and no finding has a member `name`. Each case is pinned twice: by what it says in words (the requests, and the
- * findings by their kind and id) and by a digest of everything that the call gave (every request with its body, every file with
+ * findings by their type and id) and by a digest of everything that the call gave (every request with its body, every file with
  * its bytes, every finding, every outcome with the messages of its error), so that a change of one byte shows.
  *
  * This file was written before the selection was, and it passes on the code that has none; it is the proof that a call without a
@@ -116,7 +116,7 @@ type PullCase = {
   tenant: () => RoutedTenant;
   /** The requests that the pull sends, in order. */
   seen: string[];
-  /** The kind and the id of each finding. */
+  /** The type and the id of each finding. */
   findings: [string, string | undefined][];
   digest: string;
 };

@@ -45,7 +45,12 @@ import {
 import { getHelpMetadata } from '../../utils/HelpUtils';
 import { FrodoError } from '../FrodoError';
 import { type PullResult } from '../OpsTypes';
-import { pullVariablesConfig, pushVariablesConfig } from './VariablesOps';
+import {
+  mergeVariablesConfig,
+  pullVariablesConfig,
+  pushVariablesConfig,
+  splitVariablesConfig,
+} from './VariablesOps';
 
 afterEach(restoreAdapter);
 
@@ -139,14 +144,18 @@ const writing = (
 const writesOf = (tenant: RoutedTenant) =>
   tenant.seen().filter((line) => line.startsWith('PUT '));
 
-/** What a caller sees of each outcome: the id, whether it failed, and whether it was left alone. */
+/** What a caller sees of each outcome: the id, whether it failed, and whether it was left alone (own members only). */
 const summaryOf = (
   outcomes: { id: string; error?: Error; skipped?: string }[]
 ): [string, 'error' | undefined, 'skipped' | undefined][] =>
-  outcomes.map(({ id, error, skipped }) => [
-    id,
-    error === undefined ? undefined : 'error',
-    skipped === undefined ? undefined : 'skipped',
+  outcomes.map((outcome) => [
+    outcome.id,
+    Object.hasOwn(outcome, 'error') && outcome.error !== undefined
+      ? 'error'
+      : undefined,
+    Object.hasOwn(outcome, 'skipped') && outcome.skipped !== undefined
+      ? 'skipped'
+      : undefined,
   ]);
 
 describe('pullVariablesConfig with select', () => {
@@ -821,6 +830,26 @@ describe('pushVariablesConfig with select', () => {
       expect(tenant.seen()).toEqual([]);
     });
 
+    it('keeps the error of a file of the selected variable that cannot be used, also when another file that holds the id sorts after it', async () => {
+      const tenant = writing({}, ['esv-dup']);
+
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf({
+          // the first file fails for its description, the second for the id that the first holds
+          [`${FOLDER}/a.json`]: fileOf('esv-dup', { description: 5 }),
+          [`${FOLDER}/b.json`]: fileOf('esv-dup'),
+        }),
+        select: { id: 'esv-dup' },
+        state: tenant.state,
+      });
+
+      expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER}/a.json`, 'error', undefined],
+        [`${FOLDER}/b.json`, 'error', undefined],
+      ]);
+      expect(tenant.seen()).toEqual([]);
+    });
+
     it('takes for present only the variable that it writes: a description that names a new variable that was not selected is refused', async () => {
       const tenant = routedTenant(
         {
@@ -969,6 +998,114 @@ describe('pushVariablesConfig with select', () => {
       }
     );
   });
+});
+
+describe('a changed `Object.prototype` gives none of the four functions a selection, and changes nothing that they give', () => {
+  /** Everything that the split, the merge, the pull and the push give without a selection, with one and with an empty one. */
+  const scenario = async (): Promise<unknown> => {
+    const results: Record<string, unknown> = {};
+    const options = (select: object | undefined) =>
+      // no member `select` of its own when there is no selection: one of the prototype would be read through it
+      select === undefined ? {} : { select: select as never };
+    const failure = (caught: unknown) => (caught as Error).message;
+    for (const [word, select] of [
+      ['all', undefined],
+      ['one', { id: PORT }],
+      ['refused', {}],
+    ] as const) {
+      try {
+        results[`split ${word}`] = splitVariablesConfig({
+          variables: entities(),
+          ...options(select),
+        });
+      } catch (caught) {
+        results[`split ${word}`] = failure(caught);
+      }
+      results[`merge ${word}`] = await mergeVariablesConfig({
+        reader: readerOf(goldenFiles()),
+        state: writing().state,
+        ...options(select),
+      })
+        .then((reads) =>
+          reads.map((read) => ({
+            id: read.id,
+            path: read.path,
+            object: Object.hasOwn(read, 'object') ? read.object : null,
+            error: Object.hasOwn(read, 'error') ? read.error?.message : null,
+          }))
+        )
+        .catch(failure);
+      const listed = listing();
+      results[`pull ${word}`] = await pullVariablesConfig({
+        state: listed.state,
+        ...options(select),
+      }).catch(failure);
+      results[`pull ${word} requests`] = listed.seen();
+      const written = writing();
+      results[`push ${word}`] = await pushVariablesConfig({
+        reader: readerOf(goldenFiles()),
+        state: written.state,
+        ...options(select),
+      })
+        .then((outcomes) => summaryOf(outcomes))
+        .catch(failure);
+      results[`push ${word} requests`] = written.seen();
+    }
+    return JSON.parse(JSON.stringify(results));
+  };
+
+  const NAMES = [
+    'select',
+    'selector',
+    'refused',
+    'refusal',
+    'selected',
+    'skipped',
+    'id',
+    'name',
+    'prefixes',
+    'object',
+  ];
+  const FORMS: [string, unknown][] = [
+    ['a text', 'POLLUTED'],
+    ['true', true],
+    ['an object', { id: 'POLLUTED', name: 'POLLUTED' }],
+    ['a list', ['POLLUTED']],
+  ];
+
+  it('is not the run that these tests vary when it is clean: it finds, writes and refuses', async () => {
+    const clean = (await scenario()) as Record<string, any>;
+
+    expect(clean['pull all'].fileSet.files).toHaveLength(entities().length);
+    expect(clean['pull one'].fileSet.files).toHaveLength(1);
+    expect(clean['pull refused'].findings).toHaveLength(1);
+    expect(clean['push all']).toHaveLength(entities().length);
+    expect(clean['push one']).toEqual([[PORT, null, null]]);
+    expect(clean['push refused']).toMatch(/selection/);
+  });
+
+  it.each(
+    NAMES.flatMap((member) =>
+      FORMS.map(([form, value]) => ({ member, form, value }))
+    )
+  )(
+    'gives the same with a `$member` in `Object.prototype` that is $form',
+    async ({ member, value }) => {
+      const clean = await scenario();
+
+      Object.defineProperty(Object.prototype, member, {
+        value,
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      });
+      try {
+        expect(await scenario()).toEqual(clean);
+      } finally {
+        delete (Object.prototype as unknown as Record<string, unknown>)[member];
+      }
+    }
+  );
 });
 
 describe('the methods of the facade with select', () => {
