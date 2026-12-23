@@ -17,6 +17,7 @@ import {
   APPLICATION_BY_NAME,
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
+  CLIENT,
   readRoutes,
   sampleInput,
 } from '../test/utils/ApplicationFileSetKit';
@@ -213,6 +214,30 @@ describe('a pull of one application by its name', () => {
     expect(decodeURIComponent(tenant.seen()[0])).toContain(
       "name eq 'a\\' or true or name eq \\'b'"
     );
+  });
+});
+
+describe('the findings of a selection', () => {
+  it('say the name of the application that they are about, and a full pull says none', async () => {
+    const tenant = tenantWith({
+      [CLIENT('alpha', 'zion-portal')]: { status: 500 },
+    });
+
+    const selected = await pullApplicationsConfig({
+      realm: 'alpha',
+      select: { name: 'Zion Portal' },
+      state: tenant.state,
+    });
+    const all = await pullApplicationsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(selected.findings.length).toBeGreaterThan(0);
+    expect(selected.findings.map(({ name }) => name)).toEqual(
+      selected.findings.map(() => 'Zion Portal')
+    );
+    expect(all.findings.some((finding) => 'name' in finding)).toBe(false);
   });
 });
 

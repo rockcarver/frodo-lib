@@ -4458,6 +4458,8 @@ function splitApplicationsOfRealm({
     .sort((one, other) => byNameThenId(one.record, other.record));
   const claimed = new Map<string, { id: string; base: string }>();
   const owned = new Set<string>();
+  // the findings of a selection say the name of the application that they are about
+  const named = (name: string) => (partial ? { name } : {});
   let allWritten = true;
   for (const { content, checked } of applications) {
     if ('refusal' in checked) {
@@ -4470,6 +4472,7 @@ function splitApplicationsOfRealm({
           : {
               kind: 'refused',
               id: `${realmFolder}/${checked.name}`,
+              ...named(checked.name),
               message: checked.refusal,
             }
       );
@@ -4477,12 +4480,14 @@ function splitApplicationsOfRealm({
       continue;
     }
     const id = `${realmFolder}/${checked.name}`;
+    const about = named(checked.name);
     const key = sameOnAnyFileSystem(checked.folder);
     const first = claimed.get(key);
     if (first !== undefined) {
       findings.push({
         kind: 'collision',
         id,
+        ...about,
         firstId: first.id,
         message: 'another application has the same folder name',
       });
@@ -4506,11 +4511,13 @@ function splitApplicationsOfRealm({
       ...application.problems.map(({ kind, message }) => ({
         kind,
         id,
+        ...about,
         message,
       })),
       ...application.notices.map((message) => ({
         kind: 'notice' as const,
         id,
+        ...about,
         message,
       }))
     );
@@ -4522,6 +4529,7 @@ function splitApplicationsOfRealm({
         findings.push({
           kind: 'notice',
           id,
+          ...about,
           message: `the variable ${variable} is also the variable of another application: a push fills both from it, so they would get the same value, and one of the two has to be given another name`,
         });
       }
@@ -4561,7 +4569,7 @@ function connectorsOf(applications: Record<string, unknown>): unknown[] {
  * @param {Record<string, unknown[]>} scripts Optional. The scripts that the applications of each realm use, as `readScript` gives them
  * @param {Record<string, unknown[]>} circlesOfTrust Optional. The circles of trust of the providers of the applications of each realm
  * @param {unknown[]} connectorDefinitions Optional. Every connector definition of the tenant: the references of the secrets of the connectors are named over all of them, as `pullConnectorDefinitionsConfig` names them, so that the names do not depend on which applications are split. Default: the definitions of the applications that are given
- * @param {boolean} partial Optional. True when the read was narrowed to some applications: the set then owns no folder of a realm, only folders of applications. Default: false
+ * @param {boolean} partial Optional. True when the read was narrowed to some applications: the set then owns no folder of a realm, only folders of applications, and a finding about an application says its `name`. Default: false
  * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<name of the application>`, `<realm folder>/<id>` for a script or a circle of trust)
  */
 export function splitApplicationsConfig({
