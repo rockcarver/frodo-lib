@@ -243,6 +243,7 @@ function isInStringAfter(piece: string, inString: boolean): boolean {
  * @param {string} content the text
  * @param {(name: string) => string | undefined} lookup gives the value for a name, or undefined if there is none (an empty string is a value)
  * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of the JSON text; it is told the placeholder as it is written. Default: none, and every value is put in as it is
+ * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. The same for a placeholder outside a string, one that stands for a whole value. Default: none, and the value is put in as it is
  * @returns {string} the text with the placeholders filled and the escaped placeholders unescaped
  * @throws {Error} if the lookup gives no value for a name; the message names the placeholder, never a value
  */
@@ -250,20 +251,24 @@ export function resolvePlaceholders({
   content,
   lookup,
   formatInString,
+  formatOutsideString,
 }: {
   content: string;
   lookup: (name: string) => string | undefined;
   formatInString?: (value: string, placeholder: string) => string;
+  formatOutsideString?: (value: string, placeholder: string) => string;
 }): string {
   // an escaped `${` is text all the same, whether or not a complete placeholder is anywhere in the text: a file that a pull wrote
   // holds `\\${` for every `${`, and one that is never closed on its line (every line of an indented file is `"key": "value"`)
   // is no placeholder, so the text between the placeholders is unescaped too
   let resolved = '';
   let from = 0;
-  // whether the text of the file, up to `from`, is inside a string; read only for a caller that formats the values in strings
+  // whether the text of the file, up to `from`, is inside a string; read only for a caller that formats the values
   let inString = false;
   const readOn = (piece: string): void => {
-    if (formatInString) inString = isInStringAfter(piece, inString);
+    if (formatInString || formatOutsideString) {
+      inString = isInStringAfter(piece, inString);
+    }
   };
   for (const found of content.matchAll(PLACEHOLDER_IN_TEXT)) {
     const placeholder = found[0];
@@ -275,8 +280,8 @@ export function resolvePlaceholders({
       resolved += unescapePlaceholders(placeholder);
     } else {
       const value = valueOfPlaceholder(placeholder, lookup);
-      resolved +=
-        inString && formatInString ? formatInString(value, placeholder) : value;
+      const format = inString ? formatInString : formatOutsideString;
+      resolved += format ? format(value, placeholder) : value;
     }
     from = found.index + placeholder.length;
   }
