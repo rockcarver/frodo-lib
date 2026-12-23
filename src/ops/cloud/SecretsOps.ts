@@ -34,11 +34,34 @@ import {
   getResult,
   updateRemote,
 } from '../../utils/ExportImportUtils';
+import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
 import { forgetEsvIndex } from '../internal/EsvPlaceholderPrecondition';
-import { ExportMetaData, ResultCallback } from '../OpsTypes';
+import {
+  copyOfOwnMembers,
+  entriesOfList,
+  isCutAnswer,
+  isSelectedEntry,
+  mergeList,
+  ownMemberOf,
+  ownPlainMember,
+  refusalOfListId,
+  selectionOf,
+  selectionOfPull,
+  selectorOrThrow,
+  splitList,
+  type ListRead,
+  type ListSpec,
+} from '../internal/FileSetEngine';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ObjectSelector,
+  type PullFinding,
+  type PullResult,
+} from '../OpsTypes';
 
 export type Secret = {
   /**
@@ -1556,4 +1579,553 @@ export async function pruneVersionsOfSecret({
     }
     throw new FrodoError(`Error pruning versions of secret ${secretId}`, error);
   }
+}
+
+// ── The ESV secrets as a file set ───────────────────────────────────────────────────────────────────────────────────
+//
+// One file for each secret, `esvs/secrets/<name>.json`. A file never holds the value of a secret: the value of each version (or
+// of the secret, when only the active version is taken) is a placeholder, `${ESV_<ID>_<n>}` (or `${ESV_<ID>}`), which a push
+// fills with the value that the caller supplies for that name. The id of a secret is the `_id` that its file holds and never the
+// name of the file.
+//
+// The versions that a file holds are numbered from the oldest (`1`) to the newest, the destroyed ones left out, and the version
+// that the tenant has active comes last. A push writes the versions in the order of their numbers, so the last one that it writes
+// is the one that was active.
+
+/** The folder of the secrets in a file set. */
+const SECRETS_FOLDER = 'esvs/secrets';
+
+/**
+ * What the list functions of the engine need to know about the secrets: the folder, what an id looks like (one name, with no
+ * prefix), and the type. A tenant has a few hundred secrets at most, so the type is bounded.
+ */
+const SECRETS_SPEC: ListSpec = {
+  folder: SECRETS_FOLDER,
+  idPrefix: '',
+  type: { key: 'secrets', volume: 'bounded' },
+};
+
+/** The secrets take an id as a selection and nothing else. */
+const SECRETS_SELECTOR = ['id'] as const;
+
+/** What the name of a placeholder may be made of: the name is put into `${}` in a file, and filled from the state by that name. */
+const SECRET_PLACEHOLDER_NAME = /^[A-Z0-9_]+$/;
+
+/** The members of a secret whose value, when it is there, is a text; with the words that a message of a file uses for each. */
+const SECRET_TEXT_MEMBERS = [
+  ['description', 'a description'],
+  ['encoding', 'an encoding'],
+] as const;
+
+/** The members that a file of a secret has, besides its values. */
+const SECRET_FILE_MEMBERS = [
+  '_id',
+  'description',
+  'encoding',
+  'useInPlaceholders',
+] as const;
+
+/** The members of an entry of the list that a split reads: `activeVersion` orders the versions and is not written. */
+const SECRET_ENTRY_MEMBERS = [...SECRET_FILE_MEMBERS, 'activeVersion'] as const;
+
+/** The members of a version that a split reads: nothing else of it can reach a file. */
+const VERSION_MEMBERS = ['version', 'status'] as const;
+
+/** A version of a secret as a split reads it. */
+type SecretVersionRead = { number: number; status: string };
+
+/** Why the versions of a secret cannot be written to its file. */
+type SecretVersionsProblem = {
+  kind: 'unreadable' | 'refused';
+  message: string;
+};
+
+/** The findings that mean that a secret that the tenant has is not in the file set. */
+const MISSING_SECRET_FINDINGS: PullFinding['kind'][] = [
+  'refused',
+  'collision',
+  'unreadable',
+];
+
+/** The finding for an answer that holds some of the secrets only. */
+const CUT_SECRETS_FINDING: PullFinding = {
+  kind: 'unreadable',
+  message:
+    'the tenant says that more secrets remain than the answer holds, so the file set would hold some of them only',
+};
+
+/**
+ * The name of the placeholder that stands for the values of a secret: the id in capital letters, with each `-` written as `_`
+ * (`esv-matrix-key` is `ESV_MATRIX_KEY`). The name of one version has `_` and its number after it.
+ * @param {string} id the id of the secret
+ * @returns {string} the name, without the `${` and the `}`
+ */
+function secretPlaceholderName(id: string): string {
+  return id.toUpperCase().replaceAll('-', '_');
+}
+
+/**
+ * The number that a value stands for, when it is the number of a version: a text of digits (as the tenant writes it), or a whole
+ * number that is not negative (as a person may write it in a file).
+ * @param {unknown} value what the answer or the file holds
+ * @returns {number | undefined} the number, or undefined when the value is none
+ */
+function versionNumberOf(value: unknown): number | undefined {
+  const number =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value)
+        ? Number(value)
+        : -1;
+  return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+}
+
+/**
+ * The versions of one secret that its file holds, in the order of their numbers: the destroyed ones are left out, and the version
+ * that the tenant has active comes last. Only the members `version` and `status` of an entry are read, as plain values of the
+ * entry itself.
+ * @param {unknown} answer what the tenant answered for the versions of the secret
+ * @param {unknown} activeVersion the active version of the secret, as the list of the secrets has it
+ * @returns {{ versions: SecretVersionRead[] } | SecretVersionsProblem} the versions, or why they cannot be written
+ */
+function versionsOfSecretAnswer(
+  answer: unknown,
+  activeVersion: unknown
+): { versions: SecretVersionRead[] } | SecretVersionsProblem {
+  if (answer === undefined) {
+    return { kind: 'unreadable', message: 'its versions could not be read' };
+  }
+  const list = entriesOfList(answer);
+  if (list === undefined) {
+    return {
+      kind: 'unreadable',
+      message: 'the answer for its versions holds no list of versions',
+    };
+  }
+  if (list.missing > 0) {
+    return {
+      kind: 'unreadable',
+      message:
+        'a place of the list of its versions holds no entry that can be read',
+    };
+  }
+  const read: SecretVersionRead[] = [];
+  for (const entry of list.entries) {
+    const copy = copyOfOwnMembers(entry, VERSION_MEMBERS);
+    const number =
+      copy === null ? undefined : versionNumberOf(ownMemberOf(copy, 'version'));
+    const status = copy === null ? undefined : ownMemberOf(copy, 'status');
+    if (number === undefined || typeof status !== 'string') {
+      return {
+        kind: 'unreadable',
+        message:
+          'one of its versions has no number and status that can be read',
+      };
+    }
+    read.push({ number, status });
+  }
+  if (new Set(read.map(({ number }) => number)).size !== read.length) {
+    return {
+      kind: 'refused',
+      message: 'two of its versions have the same number',
+    };
+  }
+  const versions = read
+    .filter(({ status }) => status !== 'DESTROYED')
+    .sort((a, b) => a.number - b.number);
+  if (versions.length === 0) {
+    return {
+      kind: 'refused',
+      message: 'it has no version that is not destroyed',
+    };
+  }
+  // the version that the tenant has active goes last: a push writes the versions in the order of their numbers
+  const active = versionNumberOf(activeVersion);
+  const place = versions.findIndex(({ number }) => number === active);
+  if (place >= 0) versions.push(...versions.splice(place, 1));
+  return { versions };
+}
+
+/** Whether a copy of an entry of the list holds an id that is a text that is not empty. */
+const hasSecretId = (copy: Record<string, unknown> | null): boolean =>
+  copy !== null && typeof copy._id === 'string' && copy._id !== '';
+
+/**
+ * What is wrong with the members of an entry of the list that a file of a secret writes.
+ * @param {Record<string, unknown>} copy the copy of the entry
+ * @returns {string | undefined} why the secret cannot be written, or undefined
+ */
+function problemOfSecretEntry(
+  copy: Record<string, unknown>
+): string | undefined {
+  for (const [member] of SECRET_TEXT_MEMBERS) {
+    if (Object.hasOwn(copy, member) && typeof copy[member] !== 'string') {
+      return `its ${member} is not a text`;
+    }
+  }
+  if (
+    Object.hasOwn(copy, 'useInPlaceholders') &&
+    typeof copy.useInPlaceholders !== 'boolean'
+  ) {
+    return 'its useInPlaceholders is not true or false';
+  }
+  return undefined;
+}
+
+/**
+ * Split the secrets that a tenant answered into a file set: one file for each secret, `esvs/secrets/<name>.json`, which holds
+ * `_id`, `description`, `encoding` and `useInPlaceholders` (when the secret has them) and `versions` (`version`, `status` and
+ * `valueBase64`), or, when only the active version is taken, `valueBase64`. Every `valueBase64` is a placeholder,
+ * `${ESV_<ID>_<n>}` or `${ESV_<ID>}`, and never a value. The versions that are destroyed are left out; the others are numbered
+ * from the oldest (`1`) to the newest, and the version that the tenant has active comes last (see `mergeSecretsConfig`, which
+ * gives them in this order).
+ *
+ * Pure: it reads no tenant and no file, prints nothing, and what it is given is not changed; only the members that an object holds
+ * itself are read, as plain values. What could not be written is a finding and not thrown, so that one bad secret does not stop
+ * the others. The set owns the folder `esvs/secrets` unless a secret of the answer could not be written or the answer says that
+ * more secrets remain, and never when a selection was given.
+ * @param {object} options the options
+ * @param {unknown} options.secrets what the tenant answered for the list of the secrets: the page, whose `result` is the list
+ * @param {ReadonlyMap<string, unknown>} options.versions Optional. What the tenant answered for the versions of each secret, by the id of the secret. A secret that has none is a finding, and only the selected secret needs one; none is needed when only the active version is taken
+ * @param {boolean} options.activeOnly Optional. True to give one `valueBase64` for each secret and no versions. Default: false
+ * @param {ObjectSelector} options.select Optional. The secret to put into the file set, as `{ id }`; every secret when it is left out. It counts only when the options hold it themselves
+ * @returns {PullResult} the file set, and the findings
+ * @throws {FrodoError} if `secrets` holds no list
+ */
+export function splitSecretsConfig(options: {
+  secrets: unknown;
+  versions?: ReadonlyMap<string, unknown>;
+  activeOnly?: boolean;
+  select?: ObjectSelector;
+}): PullResult {
+  // a selection that is refused is the whole answer: one finding, and no file
+  const { selector, refused } = selectionOfPull(options, SECRETS_SELECTOR);
+  if (refused !== undefined) return refused;
+  const activeOnly = ownMemberOf(options, 'activeOnly') === true;
+  const answers = ownMemberOf(options, 'versions');
+  const page = ownMemberOf(options, 'secrets');
+  const list = entriesOfList(resultOfPage(page));
+  if (list === undefined) {
+    throw new FrodoError('The answer of the tenant holds no list of secrets.');
+  }
+  const copies = list.entries.map((entry) =>
+    copyOfOwnMembers(entry, SECRET_ENTRY_MEMBERS)
+  );
+  const mine: PullFinding[] = [];
+  const droppedIds = new Set<string>();
+  const owners = new Map<string, string>();
+  const versionsOfId = new Map<string, SecretVersionRead[]>();
+  const seen = new Set<string>();
+  // the ids in ordinal order, so that of two secrets that have one placeholder the id that sorts first keeps it, whatever order
+  // the tenant answered in; an id that the answer holds twice is looked at once (the engine says that it is held twice)
+  const withIds = copies
+    .filter(hasSecretId)
+    .sort((a, b) => compareOrdinal(a?._id as string, b?._id as string));
+  for (const copy of withIds) {
+    const id = (copy as Record<string, unknown>)._id as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    // an id that is not an id of the type is refused by the engine, with its own sentence, and claims nothing
+    if (refusalOfListId(id, '') !== undefined) continue;
+    const drop = (problem: SecretVersionsProblem): void => {
+      mine.push({ kind: problem.kind, id, message: problem.message });
+      droppedIds.add(id);
+    };
+    const problem = problemOfSecretEntry(copy as Record<string, unknown>);
+    if (problem !== undefined) {
+      drop({ kind: 'refused', message: problem });
+      continue;
+    }
+    const name = secretPlaceholderName(id);
+    if (!SECRET_PLACEHOLDER_NAME.test(name)) {
+      drop({
+        kind: 'refused',
+        message:
+          'its placeholder is not made of capital letters, digits and underscores',
+      });
+      continue;
+    }
+    const first = owners.get(name);
+    if (first !== undefined) {
+      mine.push({
+        kind: 'collision',
+        id,
+        firstId: first,
+        message: 'its placeholder is the placeholder of another secret',
+      });
+      droppedIds.add(id);
+      continue;
+    }
+    owners.set(name, id);
+    if (activeOnly) continue;
+    const read = versionsOfSecretAnswer(
+      answers instanceof Map ? answers.get(id) : undefined,
+      ownMemberOf(copy as Record<string, unknown>, 'activeVersion')
+    );
+    if (Object.hasOwn(read, 'versions')) {
+      versionsOfId.set(
+        id,
+        (read as { versions: SecretVersionRead[] }).versions
+      );
+    } else {
+      drop(read as SecretVersionsProblem);
+    }
+  }
+  // what the engine writes of a secret: the members of a file, and the status of each version; the values are put in after the
+  // escaping, because they are the placeholders
+  const objects = copies
+    .filter(
+      (copy) => !(hasSecretId(copy) && droppedIds.has(copy?._id as string))
+    )
+    .map((copy) => {
+      if (copy === null) return copy;
+      // no prototype, because the engine reads `_id` as a member of the entry
+      const object = Object.create(null) as Record<string, unknown>;
+      for (const member of SECRET_FILE_MEMBERS) {
+        if (Object.hasOwn(copy, member)) object[member] = copy[member];
+      }
+      const versions = versionsOfId.get(ownMemberOf(copy, '_id') as string);
+      if (versions !== undefined) {
+        object.versions = versions.map(({ status }, index) => ({
+          status,
+          version: String(index + 1),
+        }));
+      }
+      return object;
+    });
+  const { fileSet, findings } = splitList({
+    ...SECRETS_SPEC,
+    objects,
+    keepRev: false,
+    keepModifiedProperties: false,
+    overridesFor: (id) => {
+      const name = secretPlaceholderName(id);
+      return activeOnly
+        ? { valueBase64: `\${${name}}` }
+        : {
+            versions: (versionsOfId.get(id) ?? []).map((_, index) => ({
+              valueBase64: `\${${name}_${index + 1}}`,
+            })),
+          };
+    },
+    select: selector,
+  });
+  const all: PullFinding[] = [];
+  if (selector === undefined) {
+    all.push(...findings, ...mine);
+    // the places that hold no entry are not about a secret: the sort below puts this finding in front, whatever it follows
+    if (list.missing > 0) {
+      all.push({
+        kind: 'unreadable',
+        message:
+          list.missing === 1
+            ? '1 place of the list holds no entry that can be read'
+            : `${list.missing} places of the list hold no entry that can be read`,
+      });
+    }
+  } else {
+    // a selection keeps the findings about the selected secret, as the engine does for its own
+    const wanted = ownMemberOf(selector, 'id') as string;
+    all.push(
+      ...findings,
+      ...mine.filter(
+        (finding) => finding.id === wanted || finding.firstId === wanted
+      )
+    );
+    if (
+      !copies.some((copy) => copy !== null && isSelectedEntry(selector, copy))
+    ) {
+      all.push({
+        kind: 'unreadable',
+        id: wanted,
+        message: 'the list holds no secret with this id',
+      });
+    }
+  }
+  // the findings that name no id come first, then the others by id
+  const placeOf = (finding: PullFinding) => (finding.id === undefined ? 0 : 1);
+  all.sort(
+    (a, b) =>
+      placeOf(a) - placeOf(b) ||
+      (a.id !== undefined && b.id !== undefined
+        ? compareOrdinal(a.id, b.id)
+        : 0)
+  );
+  const cut = isCutAnswer(page);
+  if (cut) all.unshift(CUT_SECRETS_FINDING);
+  const complete =
+    selector === undefined &&
+    !cut &&
+    !all.some(({ kind }) => MISSING_SECRET_FINDINGS.includes(kind));
+  return {
+    fileSet: complete ? fileSet : { ...fileSet, ownedFolders: [] },
+    findings: all,
+  };
+}
+
+/**
+ * The list that a page of the tenant holds, as a plain value of its own.
+ * @param {unknown} page what the tenant answered
+ * @returns {unknown} the value of `result`, or undefined when the page is not an object that holds it
+ */
+function resultOfPage(page: unknown): unknown {
+  try {
+    if (typeof page !== 'object' || page === null) return undefined;
+    return ownPlainMember(page, 'result')?.value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One version of a secret as a push writes it: its number, and the value that its placeholder was filled with. */
+type SecretFileVersion = { version: string; valueBase64: string };
+
+/**
+ * The versions that the file of a secret holds, in the order of their numbers: `valueBase64` is the one version and takes the
+ * place of `versions`, which is not looked at then. No message holds a value or a number of the file, which can be what a
+ * placeholder was filled with.
+ * @param {Record<string, unknown>} object the object of the file, with its placeholders filled
+ * @returns {{ versions: SecretFileVersion[] } | { problem: string }} the versions, or what is wrong, to follow `holds`
+ */
+function versionsOfSecretFile(
+  object: Record<string, unknown>
+): { versions: SecretFileVersion[] } | { problem: string } {
+  if (Object.hasOwn(object, 'valueBase64')) {
+    const value = object.valueBase64;
+    if (typeof value !== 'string') {
+      return { problem: 'a valueBase64 that is not a text' };
+    }
+    if (value === '') return { problem: 'an empty valueBase64' };
+    return { versions: [{ version: '1', valueBase64: value }] };
+  }
+  if (!Object.hasOwn(object, 'versions')) {
+    return { problem: 'neither a valueBase64 nor versions' };
+  }
+  const list = entriesOfList(object.versions);
+  if (list === undefined) return { problem: 'versions that are not a list' };
+  if (list.entries.length === 0) return { problem: 'no version' };
+  const read: { number: number; valueBase64: string }[] = [];
+  for (const entry of list.entries) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return { problem: 'a version that is not an object' };
+    }
+    const number = versionNumberOf(ownMemberOf(entry, 'version'));
+    if (number === undefined) {
+      return { problem: 'a version whose number is not a number' };
+    }
+    const value = ownMemberOf(entry, 'valueBase64');
+    if (typeof value !== 'string') {
+      return { problem: 'a version whose valueBase64 is not a text' };
+    }
+    if (value === '') {
+      return { problem: 'a version with an empty valueBase64' };
+    }
+    read.push({ number, valueBase64: value });
+  }
+  if (new Set(read.map(({ number }) => number)).size !== read.length) {
+    return { problem: 'two versions with the same number' };
+  }
+  return {
+    versions: read
+      .sort((a, b) => a.number - b.number)
+      .map(({ number, valueBase64 }) => ({
+        version: String(number),
+        valueBase64,
+      })),
+  };
+}
+
+/**
+ * The secret that the file holds, as a push writes it, or what is wrong with the file. The sentence names the path and never a
+ * value.
+ * @param {Record<string, unknown>} object the object of the file, with its placeholders filled
+ * @param {string} path the path of the file
+ * @returns {{ secret: Record<string, unknown> } | { problem: string }} `_id`, the members that the file has of `description`, `encoding` and `useInPlaceholders`, and `versions`; or the sentence
+ */
+function secretOfFile(
+  object: Record<string, unknown>,
+  path: string
+): { secret: Record<string, unknown> } | { problem: string } {
+  const holds = (what: string) => ({
+    problem: `The file ${path} holds ${what}.`,
+  });
+  if (!Object.hasOwn(object, '_id')) return holds('no _id of its own');
+  const secret: Record<string, unknown> = { _id: object._id };
+  for (const [member, words] of SECRET_TEXT_MEMBERS) {
+    const value = ownMemberOf(object, member);
+    if (value === undefined) continue;
+    if (typeof value !== 'string') return holds(`${words} that is not a text`);
+    secret[member] = value;
+  }
+  const useInPlaceholders = ownMemberOf(object, 'useInPlaceholders');
+  if (useInPlaceholders !== undefined) {
+    if (typeof useInPlaceholders !== 'boolean') {
+      return holds('a useInPlaceholders that is not true or false');
+    }
+    secret.useInPlaceholders = useInPlaceholders;
+  }
+  const versions = versionsOfSecretFile(object);
+  if (Object.hasOwn(versions, 'problem')) {
+    return holds((versions as { problem: string }).problem);
+  }
+  secret.versions = (versions as { versions: SecretFileVersion[] }).versions;
+  return { secret };
+}
+
+/**
+ * Merge a file set back into the secrets. Pure but for what the reader reads: the `.json` files of the folder `esvs/secrets` are
+ * read, in the order of their paths, and nothing else is listed or read. The id of a secret is the `_id` that its file holds,
+ * never the name of the file, and it has to be one name that a request path can hold. The object of a result holds `_id`, the
+ * members that the file has of `description`, `encoding` and `useInPlaceholders`, and `versions`, each with `version` and
+ * `valueBase64`, in the order of their numbers; a file that has `valueBase64` gives it as the one version and its `versions` are
+ * not looked at. A file that cannot be used is a result of its own, with its path for an id and the error, which never holds a
+ * value or an id that the file holds: it is not JSON once its placeholders are filled, a placeholder has no value, the id is not
+ * an id or is the id of another file, the file holds no `_id` of its own, `description` or `encoding` is there and is not a text,
+ * `useInPlaceholders` is there and is not true or false, or it holds no version with a value: neither `valueBase64` nor
+ * `versions`, an empty `valueBase64`, or a version without a number of its own or without a value.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The secret to use, as `{ id }`; every file when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths; a file of a secret that was not selected has none
+ * @throws {FrodoError} if the reader cannot list the folder, or the selection is refused
+ */
+export async function mergeSecretsConfig(options: {
+  reader: FileSetReader;
+  select?: ObjectSelector;
+  state: State;
+}): Promise<ListRead[]> {
+  const { reader, state } = options;
+  const select = selectionOf(options);
+  const selector =
+    select === undefined
+      ? undefined
+      : selectorOrThrow(select, SECRETS_SELECTOR);
+  const reads = await mergeList({
+    ...SECRETS_SPEC,
+    reader,
+    state,
+    select: selector,
+  });
+  return reads.map((read) => {
+    const object = ownMemberOf(read, 'object') as
+      Record<string, unknown> | undefined;
+    if (ownMemberOf(read, 'error') !== undefined || object === undefined) {
+      return read;
+    }
+    const checked = secretOfFile(object, read.path);
+    return Object.hasOwn(checked, 'problem')
+      ? {
+          id: read.path,
+          path: read.path,
+          error: new FrodoError((checked as { problem: string }).problem),
+          // a file that held the selected secret and cannot be used is the file of that secret
+          ...(selector === undefined ? {} : { selected: true }),
+        }
+      : {
+          id: read.id,
+          path: read.path,
+          object: (checked as { secret: Record<string, unknown> }).secret,
+        };
+  });
 }
