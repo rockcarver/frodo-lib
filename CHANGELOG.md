@@ -10,6 +10,19 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-84] - 2026-12-23
+
+### Added
+- Introduced the ability to pull and push telemetry log exporters as a library file set, centralizing logic previously managed by frodo-cli commands (#1411).
+- Added support for pulling and pushing SAML circles of trust as a library file set, integrating configuration management into the library (#1409).
+- Enabled pulling and pushing of variables as a library file set, consolidating ESV variable management within the library (#1406).
+
+### Fixed
+- Corrected the handling of placeholder values within JSON strings during file set pushes. Previously, unescaped placeholders could cause errors or unintended changes (#1412).
+
+### Security
+- Implemented security capabilities on MCP, including `security.find`, `security.checks.status`, and `security.checks.load`, which are now available as read-only operations (#1404).
+
 ## [v5.0.0-83] - 2026-12-22
 
 ### Added
@@ -3411,6 +3424,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-84]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-83...v5.0.0-84
 [v5.0.0-83]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-82...v5.0.0-83
 [v5.0.0-82]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-81...v5.0.0-82
 [v5.0.0-81]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-80...v5.0.0-81
