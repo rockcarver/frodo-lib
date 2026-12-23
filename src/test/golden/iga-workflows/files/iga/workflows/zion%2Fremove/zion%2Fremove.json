@@ -1,0 +1,28 @@
+{
+  "_rev": 1,
+  "childType": false,
+  "description": "a sample workflow",
+  "displayName": "zion/remove",
+  "id": "zionRemove",
+  "mutable": true,
+  "name": "zion/remove",
+  "staticNodes": {
+    "endNode": {
+      "connections": null,
+      "id": "endNode",
+      "x": 600,
+      "y": 140
+    },
+    "startNode": {
+      "connections": {
+        "start": "scriptTask-1"
+      },
+      "id": "startNode",
+      "x": 70,
+      "y": 140
+    },
+    "uiConfig": {}
+  },
+  "status": "draft",
+  "type": "provisioning"
+}
