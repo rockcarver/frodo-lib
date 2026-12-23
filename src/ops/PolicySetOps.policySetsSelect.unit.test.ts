@@ -704,28 +704,46 @@ describe('a push with a selection', () => {
     expect(asked).toEqual({ read: [], listed: [] });
   });
 
-  it('reads and writes a folder once when two realms of the selection have it, and gives the second an error', async () => {
-    const tenant = emptyTenant();
-    const { reader, asked } = countingReader({
-      [SET_FILE('root', 'a')]: json({ name: 'a' }),
-    });
+  it.each([
+    ['`/` named first', { '/': ['a'], root: ['a'] }],
+    ['`root` named first', { root: ['a'], '/': ['a'] }],
+  ])(
+    'reads and writes nothing for `/` and a realm named root, which have one folder, with %s',
+    async (_how, select) => {
+      const tenant = emptyTenant();
+      const { reader, asked } = countingReader({
+        [SET_FILE('root', 'a')]: json({ name: 'a' }),
+      });
 
-    const outcomes = await pushPolicySetsConfig({
-      reader,
-      select: { '/': ['a'], root: ['a'] },
-      state: tenant.state,
-    });
+      const pulled = await pullPolicySetsConfig({
+        select,
+        state: tenant.state,
+      });
+      const outcomes = await pushPolicySetsConfig({
+        reader,
+        select,
+        state: tenant.state,
+      });
 
-    expect(outcomes.map(({ id, error }) => [id, error?.message])).toEqual([
-      ['root/policy-sets/a', undefined],
-      [
-        'root',
-        'Its folder is the folder of another realm of this push on a file system that ignores case: nothing is read or sent for it.',
-      ],
-    ]);
-    expect(asked.read).toEqual([SET_FILE('root', 'a')]);
-    expect(tenant.seen().join()).not.toContain('/realms/root/realms/');
-  });
+      expect(pulled.findings.map(({ id, kind }) => [id, kind])).toEqual([
+        ['root', 'refused'],
+        ['root', 'refused'],
+      ]);
+      expect(pulled.fileSet.files).toEqual([]);
+      expect(outcomes.map(({ id, error }) => [id, error?.message])).toEqual([
+        [
+          'root',
+          'Another of the realms has the same folder, or one that differs only in case, so nothing is read or written for any of them.',
+        ],
+        [
+          'root',
+          'Another of the realms has the same folder, or one that differs only in case, so nothing is read or written for any of them.',
+        ],
+      ]);
+      expect(asked.read).toEqual([]);
+      expect(tenant.seen()).toEqual([]);
+    }
+  );
 
   it('gives a realm of the selection that is not a name its own outcome, and pushes the others', async () => {
     const outcomes = await pushPolicySetsConfig({

@@ -655,21 +655,17 @@ describe('splitPolicySetsConfig', () => {
     }
   );
 
-  it('writes the second of two realms that are one folder on a file system that ignores case as a collision', () => {
+  it('writes neither of two realms that are one folder on a file system that ignores case', () => {
     const result = splitPolicySetsConfig({
       realms: [base(), { ...base(), realm: 'Alpha' }],
     });
 
-    expect(result.findings).toEqual([
-      expect.objectContaining({
-        kind: 'collision',
-        id: 'Alpha',
-        firstId: 'alpha',
-      }),
+    expect(result.findings.map(({ id, kind }) => [id, kind])).toEqual([
+      ['alpha', 'refused'],
+      ['Alpha', 'refused'],
     ]);
-    expect(
-      paths(result).every((path) => path.startsWith('realms/alpha/'))
-    ).toBe(true);
+    expect(paths(result)).toEqual([]);
+    expect(result.fileSet.ownedFolders).toEqual([]);
   });
 });
 
@@ -1713,6 +1709,39 @@ describe('pushPolicySetsConfig', () => {
     }
     expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
   });
+
+  it.each([
+    ['without a selection', undefined],
+    ['with a selection', { alpha: ['a'], Alpha: ['a'], bravo: ['a'] }],
+  ])(
+    'pushes neither of two realms whose folders differ only in case, %s',
+    async (_how, select) => {
+      const tenant = emptyTenant();
+
+      const outcomes = await pushPolicySetsConfig({
+        reader: mapReader({
+          [SET_FILE('Alpha', 'a')]: json({ name: 'a' }),
+          [SET_FILE('alpha', 'a')]: json({ name: 'a' }),
+          [SET_FILE('bravo', 'a')]: json({ name: 'a' }),
+        }),
+        select,
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id, error }) => [id, error?.message])).toEqual([
+        [
+          'Alpha',
+          'Another of the realms has the same folder, or one that differs only in case, so nothing is read or written for any of them.',
+        ],
+        [
+          'alpha',
+          'Another of the realms has the same folder, or one that differs only in case, so nothing is read or written for any of them.',
+        ],
+        ['bravo/policy-sets/a', undefined],
+      ]);
+      expect(lines(tenant).join()).not.toMatch(/alpha/i);
+    }
+  );
 
   it('pushes the realm that was asked for, the root realm included on every deployment', async () => {
     const tenant = emptyTenant({}, { deployment: 'cloud' });

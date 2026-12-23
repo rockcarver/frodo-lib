@@ -191,9 +191,9 @@ export type PolicySet = {
     resultCallback?: ResultCallback<PolicySetSkeleton>
   ): Promise<PolicySetSkeleton[]>;
   /**
-   * Pull the authorization policies of every realm (or of one realm, or of the policy sets that are named) as a file set: the policy sets, their policies and the resource types that the policies use. The files are below `realms/<realm folder>/authorization`, where the folder of the root realm is `root`: one for each policy set, `policy-sets/<set name>/<set name>.json` (with `_id`, the name of the set), one for each policy of a set, `policy-sets/<set name>/policies/<policy name>.json`, and one for each resource type, `resource-types/<resource type name>.json` (with `_id`, its `uuid`). The files hold the objects as the tenant answers them, with their `_rev` and modified properties, with the keys in order and every `${` escaped, so that a push reads it as text. For each realm the pull lists the policy sets (`readPolicySets`), reads each set (`readPolicySet`) and its policies (one query of the policies of the set), and reads each resource type that a policy uses once (`readResourceType`); a resource type that no policy uses is not read. The root realm is visited on every deployment type, also on Cloud. What cannot be read or written is a finding and not an error, so that one bad entry does not stop the others: a set whose name is not one name or holds `${` (no request is sent for it), a set or the policies of a set that cannot be read, a list of policies that is cut, a policy whose resource type cannot be read (the other policies are written), two objects whose files are one file on a file system that ignores case (the id that sorts first keeps it). A realm whose policy sets cannot be listed is one finding, and the other realms are still pulled. With a selection the pull reads each named set by its name and lists none, a realm that the selection does not name is not read, only the resource types that the policies of the named sets use are read, and the file set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. A name that no policy set of the realm has, and a name that is not one name, is a finding for it. Without a selection the file set owns the folders `policy-sets` and `resource-types` of each realm that was read without a finding, so that a caller that cleans owned folders removes only what the tenant no longer has. The id of a finding is `<realm folder>/policy-sets/<set name>`, `<realm folder>/policies/<policy name>` or `<realm folder>/resource-types/<uuid>`, and `<realm folder>` for a finding about a realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the authorization policies of every realm (or of one realm, or of the policy sets that are named) as a file set: the policy sets, their policies and the resource types that the policies use. The files are below `realms/<realm folder>/authorization`, where the folder of the root realm is `root`: one for each policy set, `policy-sets/<set name>/<set name>.json` (with `_id`, the name of the set), one for each policy of a set, `policy-sets/<set name>/policies/<policy name>.json`, and one for each resource type, `resource-types/<resource type name>.json` (with `_id`, its `uuid`). The files hold the objects as the tenant answers them, with their `_rev` and modified properties, with the keys in order and every `${` escaped, so that a push reads it as text. For each realm the pull lists the policy sets (`readPolicySets`), reads each set (`readPolicySet`) and its policies (one query of the policies of the set), and reads each resource type that a policy uses once (`readResourceType`); a resource type that no policy uses is not read. The root realm is visited on every deployment type, also on Cloud. What cannot be read or written is a finding and not an error, so that one bad entry does not stop the others: a set whose name is not one name or holds `${` (no request is sent for it), a set or the policies of a set that cannot be read, a list of policies that is cut, a policy whose resource type cannot be read (the other policies are written), two objects whose files are one file on a file system that ignores case (the id that sorts first keeps it). A realm whose policy sets cannot be listed is one finding, and the other realms are still pulled. Realms that have one folder (`/` and a realm named `root`, or folders that differ only in case) are not read: each is a `refused` finding. With a selection the pull reads each named set by its name and lists none, a realm that the selection does not name is not read, only the resource types that the policies of the named sets use are read, and the file set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. A name that no policy set of the realm has, and a name that is not one name, is a finding for it. Without a selection the file set owns the folders `policy-sets` and `resource-types` of each realm that was read without a finding, so that a caller that cleans owned folders removes only what the tenant no longer has. The id of a finding is `<realm folder>/policy-sets/<set name>`, `<realm folder>/policies/<policy name>` or `<realm folder>/resource-types/<uuid>`, and `<realm folder>` for a finding about a realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
-   * @param {Record<string, string[]>} select Optional. The names of the policy sets to read, for each realm. A key is the name of a realm (`/` for the root realm): of two realms that have one folder (`/` and a realm named `root`) the second is a `collision` finding. A selection that is not an object of lists of texts (a getter, a list with a hole, a revoked `Proxy`) is one `refused` finding and no request is sent; it counts only as a plain value of its own
+   * @param {Record<string, string[]>} select Optional. The names of the policy sets to read, for each realm. A key is the name of a realm (`/` for the root realm). A selection that is not an object of lists of texts (a getter, a list with a hole, a revoked `Proxy`) is one `refused` finding and no request is sent; it counts only as a plain value of its own
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and why
    */
   pullPolicySetsConfig(
@@ -201,10 +201,10 @@ export type PolicySet = {
     select?: Record<string, string[]>
   ): Promise<PullResult>;
   /**
-   * Push the authorization policies from a file set: for every realm that the file set has a folder for (or the one that was asked for), in the order of the names of the folders, read the files below `realms/<realm folder>/authorization` and write the resource types, then the policy sets, then the policies. Each file is filled from the placeholders of the state (and, when the switch of the state for it is on, from the variables of the process); a value whose placeholder stands inside a string of the file is the content of that string. A resource type is the `uuid` that its file holds, a policy set and a policy are the `name` that their file holds, and the file of a set lies in the folder of its name, as the file of a policy lies in the folder of the set that its `applicationName` names; neither the name of a file nor `_id` of a resource type or a set is read. The members `_id`, `_rev`, `_pushApiVersion`, `createdBy`, `creationDate`, `lastModifiedBy` and `lastModifiedDate` are not sent (a policy is sent with `_id`, its name). Each object is written by the function that imports one object of its sort (`importResourceType`, `importPolicySet` without its dependencies, `importPolicy` without its dependencies): it reads the object first and writes only when it differs, and always writes when the state forces updates. No script is written. When an object of a realm fails in one of the three steps, the later steps of that realm are not tried: each object of theirs is an error that says so, and the other realms are pushed as usual. A file that cannot be used, an object that names an ESV that the tenant does not hold, and an object that the tenant refuses are the error of their outcome; the error holds the status and the answer of the tenant and not the request that was sent. The id of an outcome is `<realm folder>/resource-types/<uuid>`, `<realm folder>/policy-sets/<set name>` or `<realm folder>/policies/<policy name>`, the path of a file that could not be used, and `<realm folder>` for a realm that is not a name.
+   * Push the authorization policies from a file set: for every realm that the file set has a folder for (or the one that was asked for), in the order of the names of the folders, read the files below `realms/<realm folder>/authorization` and write the resource types, then the policy sets, then the policies. Each file is filled from the placeholders of the state (and, when the switch of the state for it is on, from the variables of the process); a value whose placeholder stands inside a string of the file is the content of that string. A resource type is the `uuid` that its file holds, a policy set and a policy are the `name` that their file holds, and the file of a set lies in the folder of its name, as the file of a policy lies in the folder of the set that its `applicationName` names; neither the name of a file nor `_id` of a resource type or a set is read. The members `_id`, `_rev`, `_pushApiVersion`, `createdBy`, `creationDate`, `lastModifiedBy` and `lastModifiedDate` are not sent (a policy is sent with `_id`, its name). Each object is written by the function that imports one object of its sort (`importResourceType`, `importPolicySet` without its dependencies, `importPolicy` without its dependencies): it reads the object first and writes only when it differs, and always writes when the state forces updates. No script is written. When an object of a realm fails in one of the three steps, the later steps of that realm are not tried: each object of theirs is an error that says so, and the other realms are pushed as usual. Realms that have one folder (`/` and a realm named `root`, or folders that differ only in case) are neither read nor pushed: each is an outcome with the same error. A file that cannot be used, an object that names an ESV that the tenant does not hold, and an object that the tenant refuses are the error of their outcome; the error holds the status and the answer of the tenant and not the request that was sent. The id of an outcome is `<realm folder>/resource-types/<uuid>`, `<realm folder>/policy-sets/<set name>` or `<realm folder>/policies/<policy name>`, the path of a file that could not be used, and `<realm folder>` for a realm that is not a name.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
-   * @param {Record<string, string[]>} select Optional. Push only these policy sets, named for each realm: the folders of the named sets are read and no other, with their policies, and of the resource types only those that the policies of the named sets use and that the named sets list. A key is the name of a realm (`/` for the root realm), and a realm that the selection does not name is not read. Of two realms that have one folder (`/` and a realm named `root`, or folders that differ only in case) only the first is read and pushed, and the second is an outcome with an error. A file of a resource type that cannot be used is left alone (`skipped`) when every resource type that the policies of the named sets use has a file that can be used, and is an error otherwise. A name that no file of the realm holds, and a name that is not one name, is an error for it, which stops no other object
+   * @param {Record<string, string[]>} select Optional. Push only these policy sets, named for each realm: the folders of the named sets are read and no other, with their policies, and of the resource types only those that the policies of the named sets use and that the named sets list. A key is the name of a realm (`/` for the root realm), and a realm that the selection does not name is not read. A file of a resource type that cannot be used is left alone (`skipped`) when every resource type that the policies of the named sets use has a file that can be used, and is an error otherwise. A name that no file of the realm holds, and a name that is not one name, is an error for it, which stops no other object
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm
    * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is not an object of lists of texts (a getter, a list with a hole, a revoked `Proxy`); it is checked before anything is listed or read
    */
@@ -1260,6 +1260,30 @@ function namesOfSelection(select: unknown): Map<string, string[]> | undefined {
   }
 }
 
+/** Why nothing is read or written for a realm whose folder another of the realms has too. */
+const SHARED_FOLDER =
+  'another of the realms has the same folder, or one that differs only in case, so nothing is read or written for any of them';
+
+/**
+ * The test of whether more than one of the realms has a realm folder, by what a file system takes for one name: `/` and a
+ * realm named `root` have one folder, and so have folders that differ only in case. Nothing is pulled or pushed for any of
+ * those realms, so which one is taken never depends on their order.
+ */
+function sharedFolderTest(realms: unknown[]): (folder: string) => boolean {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const realm of realms) {
+    const folder =
+      typeof realm === 'string' && realm !== Constants.DEFAULT_REALM_KEY
+        ? realmFolderIfName(realm)
+        : undefined;
+    if (folder === undefined) continue;
+    const key = sameOnAnyFileSystem(folder);
+    (seen.has(key) ? shared : seen).add(key);
+  }
+  return (folder) => shared.has(sameOnAnyFileSystem(folder));
+}
+
 /** The realms of a selection that name at least one policy set, in the order of the names of their folders. */
 function realmsOfSelection(names: Map<string, string[]>): string[] {
   const folderOf = (realm: string) => realmFolderIfName(realm) ?? realm;
@@ -1543,8 +1567,8 @@ function splitPolicySetsOfRealm(
 
 /**
  * Split what the tenant answered, realm by realm, into the file set of `pullPolicySetsConfig`, and say what could not be written.
- * Pure: it reads no tenant and no file, and prints nothing. The answers are not changed. A realm that is not a name, and a realm
- * whose folder is the folder of an earlier one on a file system that ignores case, is a finding and leaves nothing. The file set
+ * Pure: it reads no tenant and no file, and prints nothing. The answers are not changed. A realm that is not a name is a finding
+ * and leaves nothing, and so is every realm whose folder another of the realms has too (see `sharedFolderTest`). The file set
  * owns the folders `policy-sets` and `resource-types` of each realm that has no finding.
  * @param {PolicySetsOfRealm[]} realms what was read, realm by realm
  * @returns {PullResult} the file set, and the findings, realm by realm
@@ -1557,7 +1581,7 @@ export function splitPolicySetsConfig({
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
-  const folders = new Map<string, string>();
+  const isShared = sharedFolderTest(realms.map((read) => read.realm));
   for (const read of realms) {
     const realmFolder = realmFolderIfName(read.realm);
     if (
@@ -1567,19 +1591,14 @@ export function splitPolicySetsConfig({
       findings.push(notARealm(read.realm));
       continue;
     }
-    const key = sameOnAnyFileSystem(realmFolder);
-    const first = folders.get(key);
-    if (first !== undefined) {
+    if (isShared(realmFolder)) {
       findings.push({
-        kind: 'collision',
+        kind: 'refused',
         id: realmFolder,
-        firstId: first,
-        message:
-          'its folder is the folder of another realm on a file system that ignores case',
+        message: SHARED_FOLDER,
       });
       continue;
     }
-    folders.set(key, realmFolder);
     const split = splitPolicySetsOfRealm(realmFolder, read);
     files.push(...split.files);
     findings.push(...split.findings);
@@ -1748,11 +1767,20 @@ export async function pullPolicySetsConfig(options: {
   }
   const realms: PolicySetsOfRealm[] = [];
   const findings: PullFinding[] = [];
+  const isShared = sharedFolderTest(visits);
   for (const visit of visits) {
     const realmFolder =
       typeof visit === 'string' ? realmFolderIfName(visit) : undefined;
     if (realmFolder === undefined || visit === Constants.DEFAULT_REALM_KEY) {
       findings.push(notARealm(visit));
+      continue;
+    }
+    if (isShared(realmFolder)) {
+      findings.push({
+        kind: 'refused',
+        id: realmFolder,
+        message: SHARED_FOLDER,
+      });
       continue;
     }
     try {
@@ -2147,7 +2175,8 @@ async function readPolicySetFilesOfRealm({
  * Merge a file set back into the objects of every realm that it has a folder for (the folders below `realms`, in the order of
  * their names), or of one realm. Pure but for what the reader reads: only the folders of the type are listed, and only their
  * `.json` files are read. A file that cannot be used is a result of its own with its path for an id and the error (see
- * `pushPolicySetsConfig` for the rules), and a realm that is not a name has the error and nothing is listed for it. With a
+ * `pushPolicySetsConfig` for the rules); a realm that is not a name, and every realm whose folder another of the realms has
+ * too, has the error and nothing is listed for it. With a
  * selection the realms are those that it names, and only the folders of the selected sets are read.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
@@ -2189,8 +2218,7 @@ export async function mergePolicySetsConfig(options: {
     policies: [],
     error: new FrodoError(why),
   });
-  // the folders that were read: `/` and a realm named `root` have one, which is read and pushed once
-  const folders = new Set<string>();
+  const isShared = sharedFolderTest(visits);
   for (const visit of visits) {
     const realmFolder = realmFolderIfName(visit);
     if (realmFolder === undefined || visit === Constants.DEFAULT_REALM_KEY) {
@@ -2202,18 +2230,16 @@ export async function mergePolicySetsConfig(options: {
       );
       continue;
     }
-    const key = sameOnAnyFileSystem(realmFolder);
-    if (folders.has(key)) {
+    if (isShared(realmFolder)) {
       results.push(
         unread(
           visit,
-          'Its folder is the folder of another realm of this push on a file system that ignores case: nothing is read or sent for it.',
+          `${SHARED_FOLDER[0].toUpperCase()}${SHARED_FOLDER.slice(1)}.`,
           realmFolder
         )
       );
       continue;
     }
-    folders.add(key);
     results.push(
       await readPolicySetFilesOfRealm({
         reader,

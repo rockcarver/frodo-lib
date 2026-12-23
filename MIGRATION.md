@@ -3159,9 +3159,10 @@ releases missed):
     the one whose id sorts first is written and the other is a `collision`.
   - A realm of a pull, or a realm folder of a push, that is not the name of a
     realm is a finding or the error of an outcome, and nothing is sent for it (the
-    command failed it in a pull and sent its requests in a push). Of two realms
-    with one folder (`/` and a realm named `root`) only the first is written by a
-    pull, and pushed by a push.
+    command failed it in a pull and sent its requests in a push). Realms with one
+    folder (`/` and a realm named `root`, or folders that differ only in case) are
+    neither pulled nor pushed, and each gets the same finding or error (the
+    command's push sent both of two folders that differ only in case).
   - A pull owns the folders `policy-sets` and `resource-types` of each realm that
     it read without a finding (the command never removed a file).
   - A push reads all the files before it writes the first object. It writes each
