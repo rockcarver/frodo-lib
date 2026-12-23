@@ -225,28 +225,98 @@ function world(seed: number): SessionGateSnapshot {
   );
 }
 
+/** Link journeys that can fail after or without finding an account, and a parent that may evaluate them again. */
+function retryWorld(seed: number): SessionGateSnapshot {
+  const random = seeded(seed * 977 + 11);
+  const pick = <T>(list: readonly T[]): T =>
+    list[Math.floor(random() * list.length)];
+  const active = (passed: string): Part =>
+    node('AccountActiveDecisionNode', { true: passed, false: FAILURE });
+  /** What a journey does with an account that the lookup found, or with none, from `at` on. */
+  const tail = (at: string): Record<string, Part> =>
+    pick<Record<string, Part>>([
+      { [at]: suspends('mail', SUCCESS) },
+      { [at]: suspends('mail', `${at}a`), [`${at}a`]: active(SUCCESS) },
+      {
+        [at]: suspends('mail', `${at}c`),
+        [`${at}c`]: node('CreateObjectNode', { CREATED: SUCCESS, FAILURE }),
+      },
+      {
+        [at]: node('IdentityStoreDecisionNode', {
+          TRUE: SUCCESS,
+          FALSE: FAILURE,
+        }),
+      },
+      { [at]: active(FAILURE) },
+      { [at]: suspends('mail', `${at}a`), [`${at}a`]: active(FAILURE) },
+    ]);
+  const child = (name: string) =>
+    built(name, random() < 0.85 ? 'form' : 'lookup', {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'yes', random() < 0.2 ? 'form' : 'no'),
+      ...tail('yes'),
+      ...tail('no'),
+    });
+  const children = ['x', 'y', 'z']
+    .slice(0, 1 + Math.floor(random() * 3))
+    .map(child);
+  const length = 2 + Math.floor(random() * 4);
+  const parts: Record<string, Part> = {};
+  for (let index = 0; index < length; index++) {
+    const next = (): string => (index + 1 < length ? `n${index + 1}` : SUCCESS);
+    const back = (): string => `n${Math.floor(random() * (index + 1))}`;
+    const any = (): string =>
+      pick([next(), next(), back(), back(), SUCCESS, FAILURE]);
+    const inner = (): Part =>
+      evaluates(pick(children).journey._id, any(), any());
+    parts[`n${index}`] = pick<() => Part>([
+      inner,
+      inner,
+      () => evaluates(pick(children).journey._id, next(), back()),
+      () => node('MessageNode', { true: any(), false: any() }),
+      () => collects(['mail'], next()),
+      () => identifies('mail', any(), any()),
+      () => suspends('mail', next()),
+      () => node('ValidatedUsernameNode', { outcome: next() }),
+    ])();
+  }
+  return realm(built('p', 'n0', parts), ...children);
+}
+
+/** The journeys that the rules newly call gated in these realms, and those of them that the requester can complete. */
+function judged(seeds: number, made: (seed: number) => SessionGateSnapshot) {
+  const holes: string[] = [];
+  let newlyGated = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    const data = made(seed);
+    const before = analyzeSessionGates(withoutLinkRules(data));
+    analyzeSessionGates(data).forEach((record, index) => {
+      if (record.verdict !== 'GATED' || before[index].verdict === 'GATED')
+        return;
+      newlyGated++;
+      if (
+        [false, true].some((hasAccount) =>
+          reachesOtherAccount(data, record._id, hasAccount)
+        )
+      )
+        holes.push(`${seed}:${record._id}`);
+    });
+  }
+  return { holes, newlyGated };
+}
+
 describe('the email link rules against a simulated requester', () => {
   it('never call gated a journey that the requester can complete for another account', () => {
-    const holes: string[] = [];
-    let newlyGated = 0;
-    for (let seed = 1; seed <= 30_000; seed++) {
-      const data = world(seed);
-      const before = analyzeSessionGates(withoutLinkRules(data));
-      analyzeSessionGates(data).forEach((record, index) => {
-        if (record.verdict !== 'GATED' || before[index].verdict === 'GATED')
-          return;
-        newlyGated++;
-        if (
-          [false, true].some((hasAccount) =>
-            reachesOtherAccount(data, record._id, hasAccount)
-          )
-        )
-          holes.push(`${seed}:${record._id}`);
-      });
-    }
+    const { holes, newlyGated } = judged(30_000, world);
     expect(holes).toEqual([]);
     // the rules do make journeys gated in these realms, so the check above has something to check
     expect(newlyGated).toBeGreaterThan(1500);
+  }, 240_000);
+
+  it('never call gated such a journey either when journeys fail and are evaluated again', () => {
+    const { holes, newlyGated } = judged(5_000, retryWorld);
+    expect(holes).toEqual([]);
+    expect(newlyGated).toBeGreaterThan(5000);
   }, 240_000);
 
   it('can tell: the requester completes the journeys that the rules leave as findings for a chosen account', () => {

@@ -1077,6 +1077,353 @@ describe('an address that is asked for again, wherever it is asked', () => {
   });
 });
 
+/** An inner journey that collects the address, looks it up and mails a link; it fails when no account is found. */
+const mailsFound = (name: string, gate: Partial<SessionGateNode> = {}): Built =>
+  built(
+    name,
+    'form',
+    {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'link'),
+      link: suspends('mail', SUCCESS, gate),
+    },
+    { innerTreeOnly: true }
+  );
+
+/** An inner journey that can also fail after the account was found: the link, then whether the account is active. Every way to Success finds the account. */
+const failsAfterLink = (name: string): Built =>
+  built(
+    name,
+    'form',
+    {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'link'),
+      link: suspends('mail', 'active'),
+      active: node('AccountActiveDecisionNode', {
+        true: SUCCESS,
+        false: FAILURE,
+      }),
+    },
+    { innerTreeOnly: true }
+  );
+
+/** An inner journey that asks for the password of a found account, and mails a link when none is found: it can succeed with no account found. */
+const logsInOrMails = built(
+  'matrix-either-way',
+  'form',
+  {
+    form: collects(['mail'], 'lookup'),
+    lookup: identifies('mail', 'password', 'link'),
+    password: node('DataStoreDecisionNode', { TRUE: SUCCESS, FALSE: FAILURE }),
+    link: suspends('mail', SUCCESS),
+  },
+  { innerTreeOnly: true }
+);
+
+describe('a retry around a journey that a link gates', () => {
+  const WRONG_WIRE = 'journey.gate-outcome-reaches-success';
+  /** The parent evaluates the journey, and its failed outcome leads back to it. */
+  const again = (child: Built): SessionGateSnapshot =>
+    realm(
+      built('j', 'go', { go: evaluates(child.journey._id, SUCCESS, 'go') }),
+      child
+    );
+  /** The same, with a step in front of the journey that the failed outcome leads back to. */
+  const againBefore = (child: Built): SessionGateSnapshot =>
+    realm(
+      built('j', 'say', {
+        say: node('MessageNode', { true: 'go', false: FAILURE }),
+        go: evaluates(child.journey._id, SUCCESS, 'say'),
+      }),
+      child
+    );
+
+  it.each([
+    ['back to the inner journey', again],
+    ['back to a step in front of it', againBefore],
+  ])(
+    'is no finding when the failed outcome leads %s, as with an object lookup',
+    async (_name, wired) => {
+      expect(await reportOf(wired(mailsFound('matrix-verify')))).toBe('clean');
+      expect(
+        await reportOf(
+          wired(mailsFound('matrix-verify', { objectLookup: true }))
+        )
+      ).toBe('clean');
+    }
+  );
+
+  it('is no finding when the journey can fail after it found the account, and every success finds one', async () => {
+    expect(await reportOf(again(failsAfterLink('matrix-pw')))).toBe('clean');
+  });
+
+  it('is a finding when the journey can succeed with the account that a failed attempt left', async () => {
+    expect(await reportOf(again(logsInOrMails))).toBe(WRONG_WIRE);
+  });
+
+  it('is a wrong wire when the failed outcome leads to Success, and no finding when it leads to Failure', async () => {
+    const wired = (failed: string): SessionGateSnapshot =>
+      realm(
+        built('j', 'go', { go: evaluates('matrix-verify', SUCCESS, failed) }),
+        mailsFound('matrix-verify')
+      );
+    expect(await reportOf(wired(SUCCESS))).toBe(WRONG_WIRE);
+    expect(await reportOf(wired(FAILURE))).toBe('clean');
+  });
+
+  it('claims no wrong wire for a failed outcome that the journey cannot take', async () => {
+    const sure = built(
+      'matrix-sure',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'link', 'link'),
+        link: suspends('mail', SUCCESS),
+      },
+      { innerTreeOnly: true }
+    );
+    const data = realm(
+      built('j', 'go', { go: evaluates('matrix-sure', FAILURE, SUCCESS) }),
+      sure
+    );
+    // the way is followed as before the rules, and is rated as it was then
+    expect(await reportOf(data)).toBe(NO_SUBJECT);
+    expect(recordOf(data, 'j')).toEqual(recordOf(withoutLinkRules(data), 'j'));
+  });
+
+  it('is a wrong wire behind a bound link when the failed attempt chooses an account itself', async () => {
+    const pick = built(
+      'matrix-pick',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', FAILURE, 'link'),
+        link: suspends('mail', SUCCESS),
+      },
+      { innerTreeOnly: true }
+    );
+    const data = realm(
+      built('j', 'first', {
+        first: evaluates('matrix-verify', 'go'),
+        go: evaluates('matrix-pick', FAILURE, SUCCESS),
+      }),
+      mailsFound('matrix-verify'),
+      pick
+    );
+    expect(await reportOf(data)).toBe(WRONG_WIRE);
+  });
+
+  it('is no wrong wire behind a bound link when the failed attempt chooses no account', async () => {
+    const data = realm(
+      built('j', 'first', {
+        first: evaluates('matrix-first', 'go'),
+        go: evaluates('matrix-verify', FAILURE, 'name'),
+        name: node('ValidatedUsernameNode', { outcome: SUCCESS }),
+      }),
+      mailsFound('matrix-first'),
+      mailsFound('matrix-verify')
+    );
+    expect(await reportOf(data)).toBe(NOT_GATED);
+  });
+
+  it('is no wrong wire when the link is passed after the failed attempt, though the account is named later', async () => {
+    const data = realm(
+      built('j', 'go', {
+        go: evaluates('matrix-verify', 'name', 'go'),
+        name: node('ValidatedUsernameNode', { outcome: SUCCESS }),
+      }),
+      mailsFound('matrix-verify')
+    );
+    expect(await reportOf(data)).toBe(NOT_GATED);
+  });
+
+  /** A first journey whose failed outcome leads on to a second one that a link gates. */
+  const then = (first: Built): SessionGateSnapshot =>
+    realm(
+      built('j', 'first', {
+        first: evaluates(first.journey._id, SUCCESS, 'second'),
+        second: evaluates('matrix-verify', SUCCESS),
+      }),
+      first,
+      mailsFound('matrix-verify')
+    );
+
+  it('leaves another journey trusted when the failed attempt could not have found an account', async () => {
+    expect(await reportOf(then(mailsFound('matrix-first')))).toBe('clean');
+  });
+
+  it('leaves another journey trusted when only a way that cannot fail asks for the account', async () => {
+    const either = built(
+      'matrix-choose',
+      'choice',
+      {
+        choice: node('AccountActiveDecisionNode', {
+          true: 'name',
+          false: 'form',
+        }),
+        name: node('ValidatedUsernameNode', { outcome: 'gate' }),
+        gate: node('DataStoreDecisionNode', { TRUE: SUCCESS, FALSE: 'name' }),
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'link'),
+        link: suspends('mail', SUCCESS),
+      },
+      { innerTreeOnly: true }
+    );
+    expect(await reportOf(then(either))).toBe('clean');
+  });
+
+  it('distrusts a link after an inner journey that succeeded with a found account', async () => {
+    const find = built(
+      'matrix-lookup',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', SUCCESS),
+      },
+      { innerTreeOnly: true }
+    );
+    const data = realm(
+      built('j', 'find', {
+        find: evaluates('matrix-lookup', 'go'),
+        go: evaluates('matrix-verify', SUCCESS),
+      }),
+      find,
+      mailsFound('matrix-verify')
+    );
+    expect(await reportOf(data)).toBe(NO_SUBJECT);
+  });
+
+  /** A journey that fails after it found the account, and goes another way, given here, when it found none. */
+  const otherwise = (parts: Record<string, Part>): Built =>
+    built(
+      'matrix-other-way',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'link', 'none'),
+        link: suspends('mail', 'active'),
+        active: node('AccountActiveDecisionNode', {
+          true: SUCCESS,
+          false: FAILURE,
+        }),
+        ...parts,
+      },
+      { innerTreeOnly: true }
+    );
+
+  it.each([
+    [
+      'passes a gate',
+      { none: node('DataStoreDecisionNode', { TRUE: SUCCESS }) },
+      'clean',
+    ],
+    [
+      'makes an account',
+      {
+        none: suspends('mail', 'make'),
+        make: node('CreateObjectNode', { CREATED: SUCCESS }),
+      },
+      'clean',
+    ],
+    [
+      'evaluates a journey that can keep the account',
+      { none: evaluates('matrix-keeps', SUCCESS) },
+      WRONG_WIRE,
+    ],
+  ] as [string, Record<string, Part>, string][])(
+    'judges a retry by whether the way that finds no account %s',
+    async (_name, parts, expected) => {
+      const keeps = built(
+        'matrix-keeps',
+        'form',
+        {
+          form: collects(['mail'], 'lookup'),
+          lookup: identifies('mail', 'link', 'link'),
+          link: suspends('mail', SUCCESS),
+        },
+        { innerTreeOnly: true }
+      );
+      const data = realm(
+        built('j', 'go', {
+          go: evaluates('matrix-other-way', SUCCESS, 'go'),
+        }),
+        otherwise(parts),
+        keeps
+      );
+      expect(await reportOf(data)).toBe(expected);
+    }
+  );
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart whether the account was found on this path or left by a failed attempt, %s before %s',
+    async (first, second) => {
+      const data = realm(
+        built('j', 'go', {
+          go: evaluates('matrix-pw', SUCCESS, 'branch'),
+          branch: node('AccountActiveDecisionNode', {
+            true: first,
+            false: second,
+          }),
+          one: identifies('mail', 'again', FAILURE),
+          other: identifies('mail', FAILURE, 'again'),
+          again: evaluates('matrix-pw', SUCCESS),
+        }),
+        failsAfterLink('matrix-pw')
+      );
+      expect(await reportOf(data)).toBe(WRONG_WIRE);
+    }
+  );
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart which journey left an account behind, %s before %s',
+    async (first, second) => {
+      const data = realm(
+        built('j', 'branch', {
+          branch: node('AccountActiveDecisionNode', {
+            true: first,
+            false: second,
+          }),
+          one: evaluates('matrix-pw', SUCCESS, 'again'),
+          other: evaluates('matrix-other-pw', SUCCESS, 'again'),
+          again: evaluates('matrix-pw', SUCCESS),
+        }),
+        failsAfterLink('matrix-pw'),
+        failsAfterLink('matrix-other-pw')
+      );
+      expect(await reportOf(data)).toBe(WRONG_WIRE);
+    }
+  );
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart whether a journey that a link gates failed on the way, %s before %s',
+    async (first, second) => {
+      const data = realm(
+        after({
+          next: node('ChoiceCollectorNode', { o: 'branch' }),
+          branch: node('AccountActiveDecisionNode', {
+            true: first,
+            false: second,
+          }),
+          one: evaluates('matrix-verify', SUCCESS, 'end'),
+          other: node('MessageNode', { o: 'end' }),
+          end: node('MessageNode', { o: SUCCESS }),
+        }),
+        mailsFound('matrix-verify')
+      );
+      expect(await reportOf(data)).toBe(WRONG_WIRE);
+    }
+  );
+});
+
 describe('two ways that meet with one thing different', () => {
   /** A journey that goes to `one` or to `other` from `branch`, in the order given. */
   const meeting = (

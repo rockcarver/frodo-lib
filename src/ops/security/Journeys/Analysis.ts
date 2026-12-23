@@ -12,6 +12,8 @@ import {
 
 /** The id of the Success terminal of every journey. */
 const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
+/** The id of the Failure terminal of every journey. */
+const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
 const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
 /** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
 export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
@@ -217,6 +219,12 @@ interface LinkState {
   retyped: ReadonlySet<string>;
   /** A node on the path lets the requester name the account. */
   named: boolean;
+  /** A node of this journey, or an inner journey that succeeded, named an account or may have found one. */
+  chosen: boolean;
+  /** The inner journeys whose failed attempt may have left a named or found account behind. */
+  left: ReadonlySet<string>;
+  /** An inner journey that is gated by a link failed on this path and no bound link was passed since: a wrong wire when it reaches Success. */
+  failed: boolean;
   /** A node on the path can change the address or the account. */
   spoiled: boolean;
   /** The path left a Create Object node by the outcome that says an account was made. */
@@ -238,6 +246,9 @@ interface LinkState {
 /** What the nodes of an inner journey, and of those that it evaluates, can do to who the requester is. */
 type IdentityFacts = Pick<LinkState, 'named' | 'holders' | 'typed' | 'stale'>;
 
+/** The way out of an inner journey that a path takes. */
+type InnerExit = 'success' | 'failure';
+
 const NOTHING: ReadonlySet<never> = new Set<never>();
 
 const NO_LINK: Readonly<LinkState> = Object.freeze({
@@ -246,6 +257,9 @@ const NO_LINK: Readonly<LinkState> = Object.freeze({
   stale: NOTHING,
   retyped: NOTHING,
   named: false,
+  chosen: false,
+  left: NOTHING,
+  failed: false,
   spoiled: false,
   made: false,
   renamed: false,
@@ -284,6 +298,7 @@ const linkKey = (link: LinkState): string =>
     link.asked === undefined ? false : link.asked,
     ...[
       link.holders,
+      link.left,
       link.typed,
       link.stale,
       link.retyped,
@@ -292,6 +307,8 @@ const linkKey = (link: LinkState): string =>
       link.relied,
     ].map((set) => [...set].sort()),
     link.named,
+    link.chosen,
+    link.failed,
     link.spoiled,
     link.made,
     link.renamed,
@@ -750,19 +767,54 @@ export function analyzeSessionGates(
   const holdsLookup = (members: Member[]): boolean =>
     members.some((member) => identityEffect(member).lookup !== undefined);
 
+  /** The nodes of a journey from which one of its terminals can be reached, the terminal included. */
+  const leadingTo = (name: string, terminal: string): Set<string> => {
+    const reverse = new Map<string, string[]>();
+    for (const [id, reference] of Object.entries(
+      journeys.get(name)?.nodes ?? {}
+    ))
+      for (const target of Object.values(reference?.connections ?? {})) {
+        if (!reverse.has(target)) reverse.set(target, []);
+        reverse.get(target).push(id);
+      }
+    const leading = new Set([terminal]);
+    for (const id of leading)
+      for (const parent of reverse.get(id) ?? []) leading.add(parent);
+    return leading;
+  };
+
+  const failing = new Map<string, boolean>();
+  /** Whether a journey has a way from its entry to Failure, so that the journey that evaluates it can take its failed outcome at all. */
+  const canFail = (name: string): boolean => {
+    let can = failing.get(name);
+    if (can === undefined) {
+      can = leadingTo(name, FAILURE_NODE_ID).has(
+        journeys.get(name)?.entryNodeId
+      );
+      failing.set(name, can);
+    }
+    return can;
+  };
+
   const factsByName = new Map<string, IdentityFacts>();
   /**
    * What an inner journey, and every journey that it evaluates, can do to who
-   * the requester is: every node that its entry leads to, whatever its gates
-   * do, and whether a lookup may have run before an attribute is given. It reads
-   * the graph only, so that it does not depend on the order of the search. A
-   * journey that evaluates journeys of its own is taken to have looked an
-   * account up there.
+   * the requester is on the way out that is taken: every node on a way from its
+   * entry to that terminal, whatever its gates do, and whether a lookup may
+   * have run before an attribute is given. A lookup counts as one that found an
+   * account only when its found outcome leads on to that terminal. It reads the
+   * graph only, so that it does not depend on the order of the search. Without
+   * an exit, both count. A journey that evaluates journeys of its own is taken
+   * to have looked an account up there.
    */
-  const factsOf = (name: unknown): IdentityFacts => {
+  const factsOf = (name: unknown, exit?: InnerExit): IdentityFacts => {
     if (typeof name !== 'string') return NO_LINK;
-    const known = factsByName.get(name);
+    const cacheKey = JSON.stringify([name, exit ?? null]);
+    const known = factsByName.get(cacheKey);
     if (known) return known;
+    const leading = exit
+      ? leadingTo(name, exit === 'success' ? SUCCESS_NODE_ID : FAILURE_NODE_ID)
+      : undefined;
     let named = false;
     const holders = new Set<string | null>();
     const typed = new Set<string>();
@@ -770,6 +822,8 @@ export function analyzeSessionGates(
     const queue: [string, string, boolean][] = [];
     const queued = new Set<string>();
     const visit = (tree: string, id: string, looked: boolean): void => {
+      // only the journey that is asked about is held to the way out
+      if (tree === name && leading && !leading.has(id)) return;
       const key = JSON.stringify([tree, id, looked]);
       if (queued.has(key)) return;
       queued.add(key);
@@ -796,7 +850,7 @@ export function analyzeSessionGates(
       const members = membersOf(id, reference);
       const pageLooks = inPage && holdsLookup(members);
       let after = looked;
-      let lookup = false;
+      const lookups: (string | null)[] = [];
       for (const member of members) {
         const effect = identityEffect(member);
         named ||= effect.named;
@@ -804,10 +858,7 @@ export function analyzeSessionGates(
           typed.add(attribute);
           if (looked || pageLooks) stale.add(attribute);
         }
-        if (effect.lookup !== undefined) {
-          holders.add(effect.lookup);
-          lookup = true;
-        }
+        if (effect.lookup !== undefined) lookups.push(effect.lookup);
         const inner =
           member.type === INNER_TREE_NODE_TYPE
             ? configs.get(member.id)?.tree
@@ -819,16 +870,83 @@ export function analyzeSessionGates(
       }
       for (const [outcome, target] of Object.entries(
         reference.connections ?? {}
-      ))
-        visit(
-          tree,
-          target,
-          after || (lookup && (inPage || lower(outcome) !== 'false'))
-        );
+      )) {
+        const found =
+          lookups.length > 0 && (inPage || lower(outcome) !== 'false');
+        if (found && (tree !== name || !leading || leading.has(target)))
+          for (const attribute of lookups) holders.add(attribute);
+        visit(tree, target, after || found);
+      }
     }
     const facts = { named, holders, typed, stale };
-    factsByName.set(name, facts);
+    factsByName.set(cacheKey, facts);
     return facts;
+  };
+
+  /**
+   * Whether there is a way from the entry of a journey to Success that passes no
+   * gate, finds no account by a lookup and makes none, so that the journey can
+   * succeed and still hold an account that was there before it. `keeping` are
+   * the journeys that are taken to be able to.
+   */
+  const succeedsKeeping = (
+    name: string,
+    keeping: ReadonlySet<string>
+  ): boolean => {
+    const journey = journeys.get(name);
+    const nodes = new Map(Object.entries(journey.nodes ?? {}));
+    const queue = [journey.entryNodeId];
+    const queued = new Set(queue);
+    while (queue.length) {
+      const id = queue.pop();
+      const reference = nodes.get(id);
+      if (!reference) continue;
+      for (const [outcome, target] of Object.entries(
+        reference.connections ?? {}
+      )) {
+        const tree = configs.get(id)?.tree;
+        const replaced =
+          edgeClass(id, reference, outcome) === 'pass' ||
+          (reference.nodeType === IDENTIFY_USER_NODE_TYPE &&
+            lower(outcome) !== 'false') ||
+          (reference.nodeType === CREATE_OBJECT_NODE_TYPE &&
+            lower(outcome) === 'created') ||
+          (reference.nodeType === INNER_TREE_NODE_TYPE &&
+            lower(outcome) === 'true' &&
+            journeys.has(tree) &&
+            !keeping.has(tree));
+        if (replaced) continue;
+        if (target === SUCCESS_NODE_ID) return true;
+        if (!queued.has(target)) {
+          queued.add(target);
+          queue.push(target);
+        }
+      }
+    }
+    return false;
+  };
+
+  let keeping: Set<string> | undefined;
+  /**
+   * Whether a journey can succeed and still hold an account that was there
+   * before it. Found, for all journeys at once, as the largest set that agrees
+   * with itself, so that the answer does not depend on the order of the search,
+   * and journeys that only evaluate each other are taken to keep it.
+   */
+  const canKeepAccount = (name: string): boolean => {
+    if (!journeys.has(name)) return true;
+    if (!keeping) {
+      keeping = new Set(journeys.keys());
+      for (let changed = true; changed;) {
+        changed = false;
+        for (const one of keeping)
+          if (!succeedsKeeping(one, keeping)) {
+            keeping.delete(one);
+            changed = true;
+          }
+      }
+    }
+    return keeping.has(name);
   };
 
   /**
@@ -840,7 +958,8 @@ export function analyzeSessionGates(
     link: LinkState,
     reference: SessionGateNodeReference,
     members: Member[],
-    mailed: ReadonlySet<string>
+    mailed: ReadonlySet<string>,
+    exit?: InnerExit
   ): LinkState => {
     const inPage = PAGE_NODE_TYPES.includes(reference?.nodeType);
     const pageLooks = inPage && holdsLookup(members);
@@ -856,19 +975,28 @@ export function analyzeSessionGates(
       if (link.unproven.size > 0 || link.proven.size > 0)
         retyped = including(retyped, compared);
     };
+    // what was chosen on the path, and which inner journeys left an account behind when they failed
+    let { chosen, left } = link;
     for (const member of members) {
       const effect = identityEffect(member);
       naming ||= effect.named;
+      chosen ||= effect.named;
       spoiled ||=
         member.row.nodeClass === 'opaque' ||
         !LINK_KEEPING_NODE_TYPES.has(member.type) ||
         (inPage && effect.lookup !== undefined);
       given(effect.collected);
       if (member.type === INNER_TREE_NODE_TYPE) {
-        const facts = factsOf(configs.get(member.id)?.tree);
+        const tree = configs.get(member.id)?.tree;
+        const facts = factsOf(tree, exit);
         const found = [...facts.holders].map((name) =>
           mailed.has(name) ? name : null
         );
+        // what a failed attempt leaves behind is told apart from what was chosen on the path
+        if (facts.named || found.length) {
+          if (exit === 'failure') left = including(left, [String(tree)]);
+          else chosen = true;
+        }
         // as for a lookup of this journey: one after a bound link by another value than the link proved, or by an
         // address that is collected again, finds an account that the requester chose
         naming ||=
@@ -891,6 +1019,8 @@ export function analyzeSessionGates(
     return {
       ...link,
       named: link.named || naming,
+      chosen,
+      left,
       renamed: link.renamed || (link.made && naming),
       blind: link.blind || (link.unheld && unjudged),
       spoiled,
@@ -939,24 +1069,8 @@ export function analyzeSessionGates(
 
     // the nodes from which Success can be reached, ignoring what the gates mean
     let reaching: Set<string> | undefined;
-    const canReach = (): Set<string> => {
-      if (reaching) return reaching;
-      const reverse = new Map<string, string[]>();
-      for (const [id, reference] of references)
-        for (const target of Object.values(reference?.connections ?? {})) {
-          if (!reverse.has(target)) reverse.set(target, []);
-          reverse.get(target).push(id);
-        }
-      reaching = new Set([SUCCESS_NODE_ID]);
-      const queue = [SUCCESS_NODE_ID];
-      while (queue.length)
-        for (const parent of reverse.get(queue.pop()) ?? [])
-          if (!reaching.has(parent)) {
-            reaching.add(parent);
-            queue.push(parent);
-          }
-      return reaching;
-    };
+    const canReach = (): Set<string> =>
+      (reaching ??= leadingTo(journey._id, SUCCESS_NODE_ID));
     // an opaque node decides something here if some outcome reaches Success and some does not
     const decidesHere = (reference: SessionGateNodeReference): boolean => {
       const targets = Object.entries(reference?.connections ?? {})
@@ -1061,7 +1175,8 @@ export function analyzeSessionGates(
         if (best === undefined || rank(state) > rank(trail[best]))
           found[category] = index;
         // a wrong wire is only claimed on a path that no opaque node is on
-        if (state.deny && !state.oo && !state.od) found.deny ??= index;
+        if ((state.deny || state.link.failed) && !state.oo && !state.od)
+          found.deny ??= index;
         continue;
       }
       const key = [
@@ -1102,9 +1217,13 @@ export function analyzeSessionGates(
         members.some(({ type }) => type === SESSION_DATA_NODE_TYPE);
       const isInner = reference.nodeType === INNER_TREE_NODE_TYPE;
       const inPage = PAGE_NODE_TYPES.includes(reference.nodeType);
-      const passed = mailed
-        ? passing(state.link, reference, members, mailed)
-        : state.link;
+      // what an inner journey leaves behind depends on the way out of it that is taken
+      const passed = (exit?: InnerExit): LinkState =>
+        mailed
+          ? passing(state.link, reference, members, mailed, exit)
+          : state.link;
+      const onSuccess = passed(isInner ? 'success' : undefined);
+      const onFailure = isInner ? passed('failure') : onSuccess;
       // the attributes by which the nodes of this reference look an account up: a page may hold more than one lookup
       const lookups = mailed
         ? members
@@ -1124,7 +1243,7 @@ export function analyzeSessionGates(
         let nextOo = oo;
         let nextOd = od;
         let nextDoubt = doubt;
-        let link = passed;
+        let link = lower(outcome) === 'true' ? onSuccess : onFailure;
         if (lookups.length) {
           const looked = inPage || lower(outcome) !== 'false';
           // an account that is found after a bound link by another value than the one the link proved is one that the
@@ -1139,6 +1258,7 @@ export function analyzeSessionGates(
             ...link,
             asked: lookups[lookups.length - 1],
             holders: looked ? including(link.holders, lookups) : link.holders,
+            chosen: link.chosen || looked,
             named: link.named || chosen,
             renamed: link.renamed || (link.made && chosen),
           };
@@ -1166,10 +1286,13 @@ export function analyzeSessionGates(
           const child = analyze(tree, stack, rules);
           // a link of the inner journey is bound to what that journey looked up: it says nothing about an account that was
           // named or found before it, or that a node whose effect is not known may have set
+          // what a failed attempt of the same journey left counts only when that journey can succeed with it still there
           const uncovered =
             child.proven.size > 0 &&
-            (state.link.named ||
-              state.link.holders.size > 0 ||
+            (state.link.chosen ||
+              [...state.link.left].some(
+                (name) => name !== tree || canKeepAccount(name)
+              ) ||
               state.oo ||
               state.od ||
               state.doubt);
@@ -1187,6 +1310,7 @@ export function analyzeSessionGates(
                 // the inner journey collects again after its link, not what it collected before it
                 link = {
                   ...state.link,
+                  failed: false,
                   spoiled: true,
                   proven: including(state.link.proven, judged.proven),
                   retyped: including(state.link.retyped, judged.retyped),
@@ -1209,7 +1333,20 @@ export function analyzeSessionGates(
               if (judged.doubt) nextDoubt = true;
               link = { ...link, blind: link.blind || link.unheld };
             }
-          } else if (judged.verdict === 'GATED') edge = 'deny';
+          } else if (judged.verdict === 'GATED') {
+            if (!judged.proven.size) edge = 'deny';
+            // the failed outcome of a journey that a link gates is a wrong wire as with any gate, when no gate is passed
+            // after it and the journey can fail at all. Behind a bound link that was passed before, only a failed attempt
+            // that lets the requester choose an account itself is one
+            else if (canFail(String(tree))) {
+              const failedFacts = factsOf(tree, 'failure');
+              const chooses =
+                failedFacts.named ||
+                (failedFacts.holders.size > 0 && failedFacts.typed.size > 0);
+              if (!state.link.proven.size || chooses)
+                link = { ...link, failed: true };
+            }
+          }
         }
         if (edge === 'pass') continue;
         if (trail.length >= limits.maxStates) {

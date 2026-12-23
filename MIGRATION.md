@@ -2739,11 +2739,14 @@ releases missed):
   the object lookup off for no gate at all. It is now a gate when its link is
   bound to the account by value: it goes to the address by which Identify
   Existing User found the account, and nothing on the way can change that address
-  or choose another account. `journey.session-not-gated` and
-  `journey.session-not-gated-no-subject` then report neither that journey nor, for
-  this link, the journey that calls it. Where the binding cannot be shown, the
-  journey is reported by the new check `journey.email-link-not-bound` (risk
-  review, verdict `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
+  or choose another account. No check of a journey without a gate then reports
+  that journey for this link: `journey.session-not-gated`,
+  `journey.session-not-gated-no-subject`, `journey.open-registration-session` (a
+  registration whose address the link verifies), `journey.session-bound-ungated`
+  and `journey.inner-journey-directly-callable` stop reporting it, and the
+  journey that calls it. Where the binding cannot be shown, the journey is
+  reported by the new check `journey.email-link-not-bound` (risk review, verdict
+  `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
   requester chooses the account or the address (a user name is asked for, the
   address is asked for again after a lookup found an account, or the account is
   found by another value that was typed) keeps the finding that it had. The new
@@ -2762,8 +2765,9 @@ releases missed):
     condition instead of a `critical` finding;
   - a failed outcome of a gate that only leads into a journey that is gated by a
     link is no longer `journey.gate-outcome-reaches-success`;
-  - the other outcome of an inner journey that is gated by a link is now the
-    wrong wire of a gate, as for every gated inner journey, so that a journey
+  - the failed outcome of an inner journey that is gated by a link is now the
+    wrong wire of a gate, as for a gated inner journey, when the journey can fail
+    and no bound link is passed after it, so that a journey
     that wires it to Success can rise to
     `journey.gate-outcome-reaches-success` (`critical`).
 
