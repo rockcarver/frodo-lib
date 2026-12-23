@@ -26,6 +26,9 @@ import {
   resetEsvNamesWrittenInFiles,
 } from '../internal/EsvPlaceholderPrecondition';
 import {
+  copyOfOwnMembers,
+  entriesOfList,
+  isCutAnswer,
   isSelectedEntry,
   mergeList,
   ownMemberOf,
@@ -768,6 +771,9 @@ const TEXT_MEMBERS = [
   ['expressionType', 'expression type'],
 ] as const;
 
+/** What the pull keeps of one entry of the answer: the value of the variable and whatever else the answer holds can never reach a file. */
+const ENTRY_MEMBERS = ['_id', ...TEXT_MEMBERS.map(([name]) => name)] as const;
+
 /** The findings that mean that a variable that the tenant has is not in the file set. */
 const MISSING_VARIABLE_FINDINGS: PullFinding['kind'][] = [
   'refused',
@@ -783,78 +789,6 @@ const MISSING_VARIABLE_FINDINGS: PullFinding['kind'][] = [
  */
 function placeholderNameOf(id: string): string {
   return id.toUpperCase().replaceAll('-', '_');
-}
-
-/** The value of a member that an entry holds but that is not a plain value of its own (a getter, a member that does not show): nothing that is a text. */
-const NOT_A_VALUE: unique symbol = Symbol('not a plain value');
-
-/**
- * What the pull keeps of one entry of the answer: a copy that holds the members `_id`, `description` and `expressionType` if the
- * entry holds them as plain values of its own, and nothing else, so that the value of the variable and whatever else the answer
- * holds can never reach a file. Only the entry's own members are read, so a changed `Object.prototype` gives it nothing, and the
- * copy has no prototype, so that nothing is read from one later. Whatever the entry does when it is read (a getter or a trap that
- * throws, a revoked `Proxy`) makes it an entry that cannot be read.
- * @param {unknown} entry one entry of the answer of the tenant
- * @returns {Record<string, unknown> | null} the copy, or null when the entry is not an object that can be read
- */
-function copyOfEntry(entry: unknown): Record<string, unknown> | null {
-  try {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      return null;
-    }
-    const copy = Object.create(null) as Record<string, unknown>;
-    for (const member of ['_id', ...TEXT_MEMBERS.map(([name]) => name)]) {
-      const held = ownPlainMember(entry, member);
-      if (held === undefined) continue;
-      // an absent value and `null` are the same as no member: the file has none
-      if (held !== null && (held.value === undefined || held.value === null)) {
-        continue;
-      }
-      copy[member] = held === null ? NOT_A_VALUE : held.value;
-    }
-    return copy;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The entries of a list that a tenant answered, as the plain values of the list itself, and how many of its places hold none (a
- * hole, a getter): a list is not read through its prototype, and a place that cannot be read is counted and never skipped
- * without a word. A list that is not one, or cannot be read (a revoked `Proxy`, a trap that throws), is none.
- * @param {unknown} value what the answer holds as the list
- * @returns {{ entries: unknown[]; missing: number } | undefined} the entries in order, and the number of places without one; undefined when it is no list
- */
-function entriesOfList(
-  value: unknown
-): { entries: unknown[]; missing: number } | undefined {
-  try {
-    if (!Array.isArray(value)) return undefined;
-    // the length of a list is a value of its own that does not show among its keys
-    const length = Object.getOwnPropertyDescriptor(value, 'length');
-    const count =
-      length !== undefined && Object.hasOwn(length, 'value')
-        ? length.value
-        : undefined;
-    if (
-      typeof count !== 'number' ||
-      !Number.isSafeInteger(count) ||
-      count < 0
-    ) {
-      return undefined;
-    }
-    // only the places that exist are visited: a list that claims a billion places is not walked
-    const places = Object.keys(value).filter(
-      (key) => /^(?:0|[1-9]\d*)$/.test(key) && Number(key) < count
-    );
-    const entries = places.map((key) => {
-      const held = ownPlainMember(value, key);
-      return held === undefined || held === null ? null : held.value;
-    });
-    return { entries, missing: count - places.length };
-  } catch {
-    return undefined;
-  }
 }
 
 /** Whether a copy of an entry holds an id that is a text that is not empty. */
@@ -887,7 +821,9 @@ export function splitVariablesConfig(options: {
       'The answer of the tenant holds no list of variables.'
     );
   }
-  const copies = list.entries.map(copyOfEntry);
+  const copies = list.entries.map((entry) =>
+    copyOfOwnMembers(entry, ENTRY_MEMBERS)
+  );
   const mine: PullFinding[] = [];
   const droppedIds = new Set<string>();
   const owners = new Map<string, string>();
@@ -1083,38 +1019,6 @@ function isList(value: unknown): boolean {
     return Array.isArray(value);
   } catch {
     return false;
-  }
-}
-
-/**
- * Whether the answer of a list says that it holds some of the variables only: it carries a paged results cookie, or says that more
- * results remain. The read follows no cookie (it is one request), so such an answer is not the whole list. An answer that cannot be
- * read is taken for cut.
- * @param {unknown} page what the tenant answered
- * @returns {boolean} true if the answer is cut
- */
-function isCutAnswer(page: unknown): boolean {
-  try {
-    if (typeof page !== 'object' || page === null) return true;
-    const cookie = ownPlainMember(page, 'pagedResultsCookie');
-    if (cookie === null) return true;
-    if (
-      cookie !== undefined &&
-      cookie.value !== undefined &&
-      cookie.value !== null &&
-      cookie.value !== ''
-    ) {
-      return true;
-    }
-    const remaining = ownPlainMember(page, 'remainingPagedResults');
-    if (remaining === null) return true;
-    return (
-      remaining !== undefined &&
-      typeof remaining.value === 'number' &&
-      remaining.value > 0
-    );
-  } catch {
-    return true;
   }
 }
 
