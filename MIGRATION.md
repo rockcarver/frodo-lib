@@ -3181,12 +3181,12 @@ releases missed):
   - The read of the entity ids of the providers of a realm, which the push and
     the import of circles of trust use, now fails for a list with an entry that
     holds no entity id of its own.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add or replace a property of the provider in its
-    file. The entity id of a provider cannot be changed
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a property of a provider (a
+    breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above). The XML of `metadata` is the content of a
+    string, so a value that is put into it can still change the XML.
 
 **Deprecation**:
 
