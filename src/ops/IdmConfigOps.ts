@@ -21,6 +21,7 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import {
+  asJsonStringContent,
   parseExportJson,
   withTrailingNewline,
 } from '../utils/ExportFileFormatUtils';
@@ -1110,6 +1111,7 @@ export async function updateConfigEntity({
  * @param {ConfigEntityImportOptions} options import options
  * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional callback to process individual results. When given, the outcome of every entity is passed to it as it happens (a failed entity as an error that names it, with the cause nested) and a failed entity does not throw: the entities that could be imported are returned. Without it, the failures are collected and thrown as one error after every entity was tried.
  * An entity that is protected in PingOne Advanced Identity Cloud (the tenant answers 403) is skipped: it is neither a result nor a failure, and the debug output names it.
+ * @param {'asText' | 'inStrings' | 'filled'} placeholders Optional. What is done about the `${KEY}` of the objects: `asText` (default) puts the value of each into the text of the object as it is; `inStrings` is for the objects that a push of a file set read from its files, and puts the value in as the content of the string it stands in (see `unSubstituteEntityWithEnv`); `filled` says that the caller has done this already, and nothing is filled
  * @returns {Promise<IdObjectSkeletonInterface[]>} a promise resolving to an array of the imported config entity objects
  * @throws {FrodoError} If one or more entities cannot be imported and there is no result callback. The error carries one nested error per failed entity.
  */
@@ -1121,12 +1123,14 @@ export async function importConfigEntities({
     validate: false,
   },
   resultCallback = void 0,
+  placeholders = 'asText',
   state,
 }: {
   entityId?: string;
   importData: ConfigEntityExportInterface;
   options: ConfigEntityImportOptions;
   resultCallback?: ResultCallback<IdObjectSkeletonInterface>;
+  placeholders?: 'asText' | 'inStrings' | 'filled';
   state: State;
 }): Promise<IdObjectSkeletonInterface[]> {
   debugMessage({ message: `IdmConfigOps.importConfigEntities: start`, state });
@@ -1148,7 +1152,14 @@ export async function importConfigEntities({
         message: `IdmConfigOps.importConfigEntities: ${id}`,
         state,
       });
-      const entityData = unSubstituteEntityWithEnv(importData.idm[id], state);
+      const entityData =
+        placeholders === 'filled'
+          ? importData.idm[id]
+          : unSubstituteEntityWithEnv(
+              importData.idm[id],
+              state,
+              placeholders === 'inStrings'
+            );
       if (
         options.validate &&
         !areScriptHooksValid({ jsonData: entityData, state })
@@ -1431,6 +1442,52 @@ export async function readSubConfigEntity({
   return subEntity;
 }
 
+/**
+ * Fill the `${KEY}` of a config entity into which a part that a push of a file set read from its files was put. The part is
+ * filled as the content of its strings; everything else is what the tenant holds, and is filled as it is, which takes back
+ * what the export of the read put there.
+ * @param {ConfigEntityExportInterface} entityExport the export that holds the merged entity; the entity is replaced in it
+ * @param {string} entityId the id of the config entity
+ * @param {string} subEntityKey the member of the entity that holds the list of its parts
+ * @param {IdObjectSkeletonInterface} fromFile the part of the list that was read from files
+ * @param {State} state the state that holds the values
+ */
+function fillMergedEntity({
+  entityExport,
+  entityId,
+  subEntityKey,
+  fromFile,
+  state,
+}: {
+  entityExport: ConfigEntityExportInterface;
+  entityId: string;
+  subEntityKey: string;
+  fromFile: IdObjectSkeletonInterface;
+  state: State;
+}): void {
+  const entity = entityExport.idm[entityId] as IdObjectSkeletonInterface;
+  const parts = (entity[subEntityKey] as IdObjectSkeletonInterface[]).map(
+    (part) => unSubstituteEntityWithEnv(part, state, part === fromFile)
+  );
+  entityExport.idm[entityId] = {
+    ...unSubstituteEntityWithEnv(
+      { ...entity, [subEntityKey]: [] },
+      state,
+      false
+    ),
+    [subEntityKey]: parts,
+  };
+}
+
+/**
+ * Import one part of a config entity: the entity is read from the tenant, the part with the same `name` is replaced by the
+ * one given (or the one given is added), and the entity is imported with `importConfigEntities`.
+ * @param {string} entityId the id of the config entity
+ * @param {IdObjectSkeletonInterface} updatedSubConfigEntity the part
+ * @param {ConfigEntityImportOptions} options import options
+ * @param {boolean} fromFiles Optional. Set by a push of a file set, whose part was read from files: a `${KEY}` that is left in it is filled with the value as the content of the string it stands in. The parts that the tenant holds are filled as they are without it, as the export of the read put their `${KEY}` there
+ * @returns {Promise<IdObjectSkeletonInterface[]>} what the import gave
+ */
 export async function importSubConfigEntity({
   entityId,
   updatedSubConfigEntity,
@@ -1438,11 +1495,13 @@ export async function importSubConfigEntity({
     entitiesToImport: undefined,
     validate: false,
   },
+  fromFiles = false,
   state,
 }: {
   entityId: string;
   updatedSubConfigEntity: IdObjectSkeletonInterface;
   options: ConfigEntityImportOptions;
+  fromFiles?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface[]> {
   try {
@@ -1483,10 +1542,21 @@ export async function importSubConfigEntity({
       ).push(updatedSubConfigEntity);
     }
 
+    if (fromFiles) {
+      fillMergedEntity({
+        entityExport,
+        entityId,
+        subEntityKey,
+        fromFile: updatedSubConfigEntity,
+        state,
+      });
+    }
+
     return await importConfigEntities({
       entityId,
       importData: entityExport,
       options,
+      placeholders: fromFiles ? 'filled' : 'asText',
       state,
     });
   } catch (error) {
@@ -1591,11 +1661,14 @@ function substituteEntityWithEnv(
  * script that mentions `${HOME}` must not become the home directory of the machine that runs the import.
  * @param {IdObjectSkeletonInterface} entity the configuration object
  * @param {State} state the state that holds the values
+ * @param {boolean} inStrings true for an object that a push of a file set read from its files: every `${KEY}` of the object
+ * stands inside a string of its JSON, so the value is put in as the content of that string. Otherwise the value is put in as it is
  * @returns {IdObjectSkeletonInterface} the object with the values
  */
 function unSubstituteEntityWithEnv(
   entity: IdObjectSkeletonInterface,
-  state: State
+  state: State,
+  inStrings: boolean
 ): IdObjectSkeletonInterface {
   const envReplaceParams = Object.entries(state.getEnvs());
   if (!entity || envReplaceParams.length === 0) {
@@ -1607,9 +1680,10 @@ function unSubstituteEntityWithEnv(
     // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
     // function gives the replacement, so that `$$`, `$&` and `$1` of a value
     // are not patterns.
+    const replacement = inStrings ? asJsonStringContent(value) : value;
     configEntityString = configEntityString.replaceAll(
       `\${${key}}`,
-      () => value
+      () => replacement
     );
   });
   try {
@@ -1681,6 +1755,7 @@ async function importOneConfigEntity({
   const [imported] = await importConfigEntities({
     importData,
     options: { validate: false },
+    placeholders: 'inStrings',
     state,
   });
   return imported;
