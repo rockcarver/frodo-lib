@@ -3435,6 +3435,47 @@ releases missed):
     without the `_refProperties` of the object itself (the `_refProperties` of the
     objects that it refers to stay).
 
+- New in 5.x: `frodo.app.pullApplicationsConfig` (the applications as a file
+  set, one folder for each application, Cloud and ForgeOps; the push follows).
+  It carries the logic that the config-manager pull of applications of frodo-cli
+  had, with the files that the command wrote below
+  `realms/<realm>/applications/<name>/` and, for what applications share, below
+  `scripts` and `realm-config/saml/COT`. It takes an optional realm and an
+  optional `select`, the `id` or the `name` of one application. The differences
+  from the command, which a command line that moves to it takes over:
+  - The variables that stand for a secret of an OAuth2 client have the folder of
+    the realm in their names: `APP_<REALM>_<NAME>_CLIENT_SECRET` and
+    `APP_<REALM>_<NAME>_JWKSET` (the command wrote `APP_<NAME>_...`, so two
+    realms shared one value). Whoever set the old variables sets the new ones.
+    Two applications that give one variable are told by a `notice` finding.
+  - The secrets of a connector and of a SAML2 provider are references to ESVs,
+    named as the pulls of the connector definitions and of the SAML2 providers
+    name them (the command wrote what the tenant answered, which can be a SAML
+    secret in clear, and connector secrets as `$crypto` envelopes). A push needs
+    those ESVs.
+  - A password that an OAuth2 client holds, also in
+    `coreOAuth2ClientConfig`, is not written.
+  - A `${` in a mapping or in a circle of trust is written escaped and comes back
+    as typed.
+  - A script that is referenced is pulled whatever its language (the command
+    skipped a Groovy script with a warning).
+  - A name that does not fit in a file name is shortened and ends with a checksum
+    of the complete name (the command cut it). A name that is `.` or `..` is
+    refused (the command wrote a folder `_`).
+  - Applications are taken in the ordinal order of their names, which decides
+    which of two names that are one folder keeps it (the command ordered by the
+    locale). The later one is a `collision`, and the folder is owned for neither.
+  - An object that is not the one the record names (another client id, entity id
+    or connector id) is not written, and a record that holds an id that a request
+    cannot have is refused without a request.
+  - A selection by id reads that application only, without the list.
+  - What cannot be read, or does not exist, is a finding and the rest is pulled
+    (the command failed the application after it wrote what it could). The set
+    owns the folder of an application only when everything that the record names
+    is in it, and the folder `realms/<realm>/applications` of a realm only when
+    every application of the realm was pulled completely, so that a caller that
+    cleans owned folders removes nothing that was not read.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
