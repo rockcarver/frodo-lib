@@ -3313,23 +3313,37 @@ releases missed):
     failed request is `the search failed (HTTP <status>)`, without the text of
     the answer of the tenant, which the command printed.
   - An empty search value, or one that leaves no file name, is refused before the
-    request. So is a managed object type that is not one name, is `svcacct` or
-    `teammember`, or cannot be the name of a folder (the command failed the type
+    request. So is a managed object type that is not one name (a `;` is no part
+    of one), is `svcacct` or `teammember`, or cannot be the name of a folder (the command failed the type
     with a request refused by the library). What is not a list of searches for
     one type is one finding, and the other types are pulled (the command failed
     the whole run). `overrides` that are not an object are refused (the command
     ignored a number and merged a list or a text by position).
   - A second search of a type that has the same file name (also in another case,
     which a file system that ignores case takes for one file) is a `collision`
-    and writes no file (the command wrote the later one over the earlier one).
-    Two searches whose file names differ and that find one object give two files
-    with one `_id`: the push writes the first and fails the later (the command
-    wrote both).
+    and writes no file (the command wrote the later one over the earlier one). So
+    is a later search that found an object that an earlier search of its type
+    found, so that the pull writes one file for an object (the command wrote one
+    for each search and pushed the object once for each).
+  - A pull writes no file for an object that holds a secret in the clear (the
+    command wrote it). A property whose name holds a secret (`password`,
+    `secret`, `clientSecret`, `apiKey`, `token` and the other names that the
+    library takes for secrets, in any case and with or without `_` and `-`), at
+    any depth, has to be absent, `null`, empty or exactly one placeholder
+    `${NAME}`, and no property can hold an encrypted value (`$crypto`), wherever
+    it stands, also in a list. Such an object is a `refused` finding that names
+    the place and never the value. An override with a placeholder, such as
+    `"password": "${NAME}"`, is how such a property is written, and the push
+    fills it. The rule is
+    [secrets are never in a file set in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0028-the-library-turns-configuration-into-file-sets-through-the-types-own-read-and-write.md).
+  - A pull writes no file for an object whose `_id` a push would refuse (a slash,
+    `..` or `${`, for example): it is a `refused` finding (the command wrote it).
   - The pull gives a file set and findings; it owns no folder, so a caller that
     cleans owned folders removes nothing.
   - A push reads only the `.json` files that lie directly in the folder of a type.
     Other files and folders are ignored (the command failed for each). A `.json`
-    file directly in `service-objects` is an error.
+    file directly in `service-objects` is an error, and so is a folder whose name
+    is not the name of a managed object type (it holds a `;`, for example).
   - A push takes the `_id` of a file, as the command did, and refuses one that is
     not one name that a request path can hold (a slash, `?`, `#`, `%`, a control
     character, a blank at either end, a leading `;`), one that holds `${`, one

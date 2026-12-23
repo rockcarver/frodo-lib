@@ -23,7 +23,6 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import {
   assertFileSetPath,
-  isOneSafeSegment,
   nameInFolder,
   sameOnAnyFileSystem,
   shownInMessage,
@@ -35,7 +34,7 @@ import {
   type VirtualFile,
 } from '../utils/FileSetUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { isRequestSegment } from '../utils/RequestPathUtils';
+import { isPlainId } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import {
   fileOfObject,
@@ -43,6 +42,7 @@ import {
   mergeList,
   ownMemberOf,
   ownPlainMember,
+  refusalOfListId,
   selectionOf,
   statusWords,
   withoutMembers,
@@ -58,6 +58,7 @@ import {
   replaceRelationshipImpl,
   type RelationshipTarget,
 } from './internal/RelationshipHelpers';
+import { describePlace, isSecretMemberName } from './internal/SecretReferences';
 import {
   type ConfigTypeDescriptor,
   type PullFinding,
@@ -323,15 +324,15 @@ export type ManagedObject = {
    */
   resolveIdentity(idOrDn: string, realm?: string): Promise<ResolvedIdentity>;
   /**
-   * Pull service objects as a file set. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration, and not the "service object" of the Access Management services. The selection says, for each managed object type (`alpha_user`), which objects: a `searchField`, the `searchValue` it has, the `fields` to ask for (every field, `*`, when left out) and `overrides` to merge into the object (see `ServiceObjectsSelection`). Each search is one query of the type (`queryManagedObjects`, one page), in the order of the selection, and has to find exactly one object: none, or more than one (also when the answer says that more results remain), is an `unreadable` finding and no file. The value is escaped in the query filter, so a quote or a backslash in it is text of the value and cannot change the filter. A file is `service-objects/<managed object type>/<searchValue>.json` (a value that is not one name of a file is written with `%XX` for the characters of a path, and a name that does not fit is shortened and ends with a checksum of the whole value) and holds the object as the tenant answered it: `_id` and `_rev` are kept, the modified properties are left out, every `${` is escaped and the overrides are merged in after that, so that a `${NAME}` in them stays a placeholder for a push to fill. Nothing else is removed: a property that was asked for is written as the tenant answered it. The keys are in order and the text ends with a newline. What cannot be done is a finding and not an error, so that one bad search does not stop the others: `refused`, with no request sent, is a selection that is not an object of lists of searches, a managed object type that is not one name of a folder or is a managed system object type, a `searchField` or a field that is not a name of a property, a `searchValue` that is empty or leaves no file name, fields or overrides that are not what they should be; `collision` is a second search of a type that has the same file name (a file system that ignores case takes `User` and `user` for one); `unreadable` is a search that failed, with the status of the answer. The id of a finding is `<managed object type>/<searchValue>`, or the type, and no message holds it. The file set owns no folder, because it holds the objects that were asked for and not all that the tenant has. Nothing is written: the caller writes the file set where it wants it.
-   * @param {ServiceObjectsSelection} select the searches for each managed object type. A selection that is not given is one `refused` finding and no request. It counts only as a member of the options themselves
+   * Pull service objects as a file set. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration, and not the "service object" of the Access Management services. The selection says, for each managed object type (`alpha_user`), which objects: a `searchField`, the `searchValue` it has, the `fields` to ask for (every field, `*`, when left out) and `overrides` to merge into the object (see `ServiceObjectsSelection`). Each search is one query of the type (`queryManagedObjects`, one page), in the order of the selection, and has to find exactly one object: none, or more than one (also when the answer says that more results remain), is an `unreadable` finding and no file. The value is escaped in the query filter, so a quote or a backslash in it is text of the value and cannot change the filter. A file is `service-objects/<managed object type>/<searchValue>.json` (a value that is not one name of a file is written with `%XX` for the characters of a path, and a name that does not fit is shortened and ends with a checksum of the whole value) and holds the object as the tenant answered it: `_id` and `_rev` are kept, the modified properties are left out, every `${` is escaped and the overrides are merged in after that, so that a `${NAME}` in them stays a placeholder for a push to fill. Apart from that, a property that was asked for is written as the tenant answered it. The keys are in order and the text ends with a newline. A secret is never written in the clear: after the overrides are merged in, a property whose name holds a secret (`password`, `secret`, `clientSecret`, `apiKey`, `token` and the other names of the shared rule, in any case and with or without `_` and `-`), at any depth, has to be absent, `null`, empty or exactly one placeholder `${NAME}` (which an override gives), and no property can hold an encrypted value (`$crypto`); an object for which this does not hold is a `refused` finding that names the place and never the value, and has no file. An object whose `_id`, as the file holds it, a push would refuse (it is not one name, or holds `${`) is `refused` too. What cannot be done is a finding and not an error, so that one bad search does not stop the others: `refused`, with no request sent, is a selection that is not an object of lists of searches, a managed object type that is not one name of a folder (a `;` is no part of one) or is a managed system object type, a `searchField` or a field that is not a name of a property, a `searchValue` that is empty or leaves no file name, fields or overrides that are not what they should be; `collision` is a second search of a type that has the same file name (a file system that ignores case takes `User` and `user` for one), or a later search that found an object that an earlier search of its type found; `unreadable` is a search that failed, with the status of the answer. The id of a finding is `<managed object type>/<searchValue>`, or the type, and no message holds it. The file set owns no folder, because it holds the objects that were asked for and not all that the tenant has. Nothing is written: the caller writes the file set where it wants it.
+   * @param {ServiceObjectsSelection} select the searches for each managed object type. A selection that is not given is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and what was found that is not in it
    */
   pullServiceObjectsConfig(
     select: ServiceObjectsSelection
   ): Promise<PullResult>;
   /**
-   * Push service objects from a file set: read the `.json` files of each folder `service-objects/<managed object type>` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each object to the managed object type that its folder names with `putManagedObject` (`PUT`, which creates the object with the `_id` of the file or replaces the object that has it, with no `If-Match`), without `_rev` and without the `_refProperties` of the object itself. The id of an object is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold. The objects of a type are written one after the other in the order of their ids, and the types in ordinal order. Nothing is compared first and nothing is deleted. A value whose placeholder stands inside a string of the file is put in as the content of that string. Before an object is written, every string and member name of it is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an object that names an ESV that the tenant does not hold is the error of its outcome and no request writes it, unless the state allows unresolved ESV placeholders. A file that cannot be used (not JSON once its placeholders are filled, no `_id` of its own that is a text, an id that is not one name, a placeholder without a value, the `_id` of an earlier file of the folder), a file of the folder `service-objects` that lies in no folder of a type, and a write that the tenant refuses are the error of their outcome, and the others are written; a managed system object type is refused and nothing is sent for it. A failed write is kept as a copy of its error without the request. When the folder `service-objects` does not exist there is one outcome with an error. The push takes no result callback: the outcomes say how it ended.
+   * Push service objects from a file set: read the `.json` files of each folder `service-objects/<managed object type>` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each object to the managed object type that its folder names with `putManagedObject` (`PUT`, which creates the object with the `_id` of the file or replaces the object that has it, with no `If-Match`), without `_rev` and without the `_refProperties` of the object itself. The id of an object is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold. The objects of a type are written one after the other in the order of their ids, and the types in ordinal order. Nothing is compared first and nothing is deleted. A value whose placeholder stands inside a string of the file is put in as the content of that string. Before an object is written, every string and member name of it is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an object that names an ESV that the tenant does not hold is the error of its outcome and no request writes it, unless the state allows unresolved ESV placeholders. A file that cannot be used (not JSON once its placeholders are filled, no `_id` of its own that is a text, an id that is not one name, a placeholder without a value, the `_id` of an earlier file of the folder), a file of the folder `service-objects` that lies in no folder of a type, a folder whose name is not the name of a managed object type (it holds a `;`, for example), and a write that the tenant refuses are the error of their outcome, and the others are written; a managed system object type is refused and nothing is sent for it. A failed write is kept as a copy of its error without the request. When the folder `service-objects` does not exist there is one outcome with an error. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} one outcome for each file, type by type: `<managed object type>/<_id>`, or the path of the file when it could not be used, and the error
    * @throws {FrodoError} if the reader cannot list the folder `service-objects`
@@ -1317,6 +1318,9 @@ const SEARCH_FIELD = /^\/?[\w.-]+(\/[\w.-]+)*$/;
 /** What the name of a property that a pull asks for may be made of: it goes into the path of the request; `*` names all. */
 const FIELD = /^\/?[\w.*-]+(\/[\w.*-]+)*$/;
 
+/** A text that is one placeholder and nothing else, `${NAME}` or `${BASE64:NAME}`: a push fills it with a value that the caller supplies. */
+const WHOLE_PLACEHOLDER = /^\$\{(?:BASE64:)?[A-Za-z0-9_.-]+\}$/;
+
 /** How deep the overrides of a search may be. */
 const MAX_OVERRIDES_DEPTH = 32;
 
@@ -1431,16 +1435,13 @@ function fileNameOrNone(value: string): string | undefined {
 }
 
 /**
- * Why nothing is read for a managed object type, or undefined when it can be read: the type is one name (as the functions that
- * send a request with it require), is not a managed system object type, and names the folder of its files as it is, because a
- * push takes the type from the name of that folder.
+ * Why nothing is read for a managed object type, or undefined when it can be read: the type is one name without a `;` (a server
+ * may read `a;b` as `a`, which would give one type a second folder), is not a managed system object type, and names the folder
+ * of its files as it is, because a push takes the type from the name of that folder.
  */
 function refusalOfType(type: string): string | undefined {
-  const beforeParameter = type.split(';')[0];
-  if (!isRequestSegment(type) || !isRequestSegment(beforeParameter)) {
-    return 'its managed object type is not one name';
-  }
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(beforeParameter)) {
+  if (!isPlainId(type)) return 'its managed object type is not one name';
+  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
     return 'its managed object type is a managed system object type, which this does not read';
   }
   return fileNameOrNone(type) === type
@@ -1575,10 +1576,72 @@ function objectOfAnswer(
 }
 
 /**
+ * The place of the first secret that the data of a file holds in the clear, as the reason that no file is written, or undefined
+ * when it holds none. A property whose name holds a secret (see `isSecretMemberName`) has to be `null`, empty or one
+ * placeholder, and nothing below it is looked at; an object that holds `$crypto` is an encrypted value of the tenant, wherever
+ * it stands. The walk keeps a list of what is left to look at and does not call itself, so no depth makes it fail.
+ * @param {unknown} data the data of the file, as it is written
+ * @returns {string | undefined} the reason, which names the place and never a value
+ */
+function clearSecretOf(data: unknown): string | undefined {
+  const left: { value: unknown; path: (string | number)[] }[] = [
+    { value: data, path: [] },
+  ];
+  for (let step = left.pop(); step; step = left.pop()) {
+    const { value, path } = step;
+    if (typeof value !== 'object' || value === null) continue;
+    if (Object.hasOwn(value, '$crypto')) {
+      return `it holds an encrypted value at ${describePlace([...path, '$crypto'])}, which is never written to a file`;
+    }
+    const members: [string | number, unknown][] = Array.isArray(value)
+      ? value.map((member, index) => [index, member])
+      : Object.entries(value);
+    for (const [name, member] of members) {
+      if (typeof name === 'string' && isSecretMemberName(name)) {
+        if (
+          member !== null &&
+          member !== '' &&
+          !(typeof member === 'string' && WHOLE_PLACEHOLDER.test(member))
+        ) {
+          return `it holds a secret at ${describePlace([...path, name])}: a property with that name can hold only a placeholder \${NAME}, so that no secret is written to a file`;
+        }
+      } else {
+        left.push({ value: member, path: [...path, name] });
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Why no file is written for the data of an object, or undefined when it can be written: its `_id` is one that a push takes (the
+ * rule of the lists of objects, so that a pull never writes a file that a push would refuse), and it holds no secret in the
+ * clear.
+ * @param {Record<string, unknown>} data the data of the file, as it is written
+ * @returns {{ kind: PullFinding['kind']; message: string } | undefined} the finding, without its id
+ */
+function refusalOfData(
+  data: Record<string, unknown>
+): { kind: PullFinding['kind']; message: string } | undefined {
+  const id = ownMemberOf(data, '_id');
+  if (typeof id !== 'string') {
+    return { kind: 'refused', message: 'its id is not a text' };
+  }
+  const notAnId = refusalOfListId(id, '');
+  if (notAnId !== undefined) {
+    return { kind: notAnId.kind, message: notAnId.message };
+  }
+  const secret = clearSecretOf(data);
+  return secret === undefined
+    ? undefined
+    : { kind: 'refused', message: secret };
+}
+
+/**
  * Split what a pull read for the searches of a selection into a file set, and say what could not be written. Pure: it reads no
  * tenant and no file, prints nothing, and what it is given is not changed. The files and the findings are what the pull
  * `pullServiceObjectsConfig` says; two searches whose files are one file, or whose types have folders that a file system takes
- * for one, are a `collision` for the later one, which writes no file.
+ * for one, or that found one object of a type, are a `collision` for the later one, which writes no file.
  * @param {ServiceObjectRead[]} options.reads one entry for each search, in the order of the selection
  * @returns {PullResult} the file set, which owns no folder, and the findings in the order of the searches
  */
@@ -1592,6 +1655,8 @@ export function splitServiceObjectsConfig({
   // what a file system takes for one name, with the folder or the search that has it
   const folders = new Map<string, { folder: string; id: string }>();
   const claimed = new Map<string, string>();
+  // the objects that have a file, by their type and their `_id`, with the search that found them
+  const objects = new Map<string, string>();
   for (const read of reads) {
     const { type, searchValue } = read;
     const id =
@@ -1629,6 +1694,20 @@ export function splitServiceObjectsConfig({
     }
     const folder = `${SERVICE_OBJECTS_FOLDER}/${typeFolder}`;
     const path = `${folder}/${name}.json`;
+    const file = fileOfObject({
+      path,
+      object: found.object,
+      overrides: read.overrides,
+      keepRev: true,
+      keepModifiedProperties: false,
+    });
+    // what the file holds is what is looked at: the object with its overrides merged in, as it is written
+    const data = JSON.parse(file.content) as Record<string, unknown>;
+    const refusal = refusalOfData(data);
+    if (refusal !== undefined) {
+      find(refusal.kind, refusal.message);
+      continue;
+    }
     const sameFolder = folders.get(sameOnAnyFileSystem(folder));
     const firstId =
       sameFolder !== undefined && sameFolder.folder !== folder
@@ -1638,17 +1717,16 @@ export function splitServiceObjectsConfig({
       find('collision', 'another search has the same file', firstId);
       continue;
     }
+    const object = JSON.stringify([type, ownMemberOf(data, '_id')]);
+    const holder = objects.get(object);
+    if (holder !== undefined) {
+      find('collision', 'another search found the same object', holder);
+      continue;
+    }
     folders.set(sameOnAnyFileSystem(folder), { folder, id });
     claimed.set(sameOnAnyFileSystem(path), id);
-    files.push(
-      fileOfObject({
-        path,
-        object: found.object,
-        overrides: read.overrides,
-        keepRev: true,
-        keepModifiedProperties: false,
-      })
-    );
+    objects.set(object, id);
+    files.push(file);
   }
   return { fileSet: buildFileSet({ files, ownedFolders: [] }), findings };
 }
@@ -1692,13 +1770,13 @@ async function serviceObjectFolders(
             )
           : [];
       }
-      // a name that is not one name of a folder would lead the reader out of the folder
+      // a name that is not one name would lead the reader out of the folder, and a `;` would give one type a second folder
       try {
-        if (!isOneSafeSegment(name)) throw new Error('not one name');
+        if (!isPlainId(name)) throw new Error('not one name');
         assertFileSetPath(path);
       } catch {
         return unusable(
-          `The reader listed a folder whose name is not one name of a folder: "${shownInMessage(name)}".`
+          `The reader listed a folder whose name is not the name of a managed object type: "${shownInMessage(name)}".`
         );
       }
       return [{ type: name }];

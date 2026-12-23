@@ -348,6 +348,207 @@ describe('the split of the service objects', () => {
     expect(result.fileSet.files).toEqual([]);
   });
 
+  const CLEAR = 'CLEAR-SECRET-CANARY';
+  const answerWith = (members: Record<string, unknown>) =>
+    page(objectOf('a', members));
+
+  it.each([
+    ['a password of the tenant', { password: CLEAR }, 'password'],
+    ['a password that is a number', { password: 1234 }, 'password'],
+    ['a password that is a flag', { password: false }, 'password'],
+    ['a password that is a list', { password: [CLEAR] }, 'password'],
+    ['a password that is an object', { password: { v: CLEAR } }, 'password'],
+    ['a secret name in another case', { API_Key: CLEAR }, 'API_Key'],
+    ['a secret below a list', { list: [{ token: CLEAR }] }, 'list[0].token'],
+    ['a secret below an object', { a: { b: { secret: CLEAR } } }, 'a.b.secret'],
+    ['a reference of the platform', { password: '&{esv.x}' }, 'password'],
+    [
+      'a placeholder that is text of the tenant',
+      { password: '${X}' },
+      'password',
+    ],
+  ])(
+    'writes no file for %s, and names the place and never the value',
+    (_what, members, place) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith(members))],
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(findingsOf(result)).toEqual([
+        [
+          'refused',
+          'alpha_user/a',
+          `it holds a secret at ${place}: a property with that name can hold only a placeholder \${NAME}, so that no secret is written to a file`,
+        ],
+      ]);
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+    }
+  );
+
+  it.each([
+    [
+      'at the top of a member',
+      { answer: { $crypto: { type: 'x', value: { data: CLEAR } } } },
+      'answer.$crypto',
+    ],
+    [
+      'in a list',
+      { kbaInfo: [{ answer: { $crypto: { value: { data: CLEAR } } } }] },
+      'kbaInfo[0].answer.$crypto',
+    ],
+    [
+      'with other members beside it',
+      { other: { $crypto: {}, name: CLEAR } },
+      'other.$crypto',
+    ],
+  ])(
+    'writes no file for an encrypted value of the tenant %s',
+    (_what, members, place) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith(members))],
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(findingsOf(result)).toEqual([
+        [
+          'refused',
+          'alpha_user/a',
+          `it holds an encrypted value at ${place}, which is never written to a file`,
+        ],
+      ]);
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+    }
+  );
+
+  it.each([
+    ['a placeholder of an override', { password: '${PWD}' }],
+    ['a placeholder of Base64', { password: '${BASE64:PWD}' }],
+    ['a placeholder with a dot and a dash', { secret: '${a.b-c}' }],
+  ])('writes the file with %s for a secret', (_what, overrides) => {
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read(
+          'alpha_user',
+          'a',
+          answerWith({ password: CLEAR, secret: CLEAR }),
+          { password: '${P}', secret: '${S}', ...overrides }
+        ),
+      ],
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
+    expect(result.fileSet.files[0].content).not.toContain(CLEAR);
+  });
+
+  it.each([
+    ['a text beside the placeholder', 'x${PWD}'],
+    ['two placeholders', '${A}${B}'],
+    ['a placeholder with a space', '${A B}'],
+    ['a text', 'OVERRIDE-CLEAR'],
+  ])('writes no file for an override that is %s', (_what, password) => {
+    const result = splitServiceObjectsConfig({
+      reads: [read('alpha_user', 'a', answerWith({}), { password })],
+    });
+
+    expect(result.fileSet.files).toEqual([]);
+    expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
+  });
+
+  it('writes a file for a secret that is not there, `null` or empty, and for a property that only holds the word', () => {
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read(
+          'alpha_user',
+          'a',
+          answerWith({
+            password: null,
+            secret: '',
+            tokenType: 'bearer',
+            headerPassword: 'kept',
+          })
+        ),
+      ],
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
+  });
+
+  it.each([
+    ['a slash', 'a/b', 'its id is not an id of this type'],
+    ['two dots', '..', 'its id is not an id of this type'],
+    ['a placeholder of the tenant', 'x${A}y', 'its id'],
+  ])(
+    'writes no file for an object whose `_id` holds %s, which a push would refuse',
+    (_what, id, message) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'v', page(objectOf(id)))],
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].kind).toBe('refused');
+      expect(result.findings[0].id).toBe('alpha_user/v');
+      expect(result.findings[0].message).toContain(message);
+    }
+  );
+
+  it.each([
+    ['is a number', 5, 'its id is not a text'],
+    ['is a placeholder', '${ID}', 'its id'],
+    ['is empty', '', 'its id is not an id of this type'],
+  ])(
+    'checks the `_id` that the file holds: an override whose `_id` %s writes no file',
+    (_what, _id, message) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'v', page(objectOf('a')), { _id })],
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
+      expect(result.findings[0].message).toContain(message);
+    }
+  );
+
+  it('writes one file for an object that two searches of a type found, and a collision for the later one', () => {
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'svc', page(objectOf('u1'))),
+        read('alpha_user', 'svc@example.com', page(objectOf('u1'))),
+        read('alpha_user', 'other', page(objectOf('U1'))),
+        read('bravo_user', 'svc', page(objectOf('u1'))),
+      ],
+    });
+
+    expect(pathsOf(result)).toEqual([
+      `${FOLDER}/alpha_user/other.json`,
+      `${FOLDER}/alpha_user/svc.json`,
+      `${FOLDER}/bravo_user/svc.json`,
+    ]);
+    expect(result.findings).toEqual([
+      {
+        kind: 'collision',
+        id: 'alpha_user/svc@example.com',
+        firstId: 'alpha_user/svc',
+        message: 'another search found the same object',
+      },
+    ]);
+  });
+
+  it('does not let an object that has no file count as found', () => {
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'a', page(objectOf('u1', { password: CLEAR }))),
+        read('alpha_user', 'b', page(objectOf('u1'))),
+      ],
+    });
+
+    expect(pathsOf(result)).toEqual([`${FOLDER}/alpha_user/b.json`]);
+    expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
+  });
+
   it('does not change what it is given', () => {
     const reads = [
       read('alpha_user', 'a', page(objectOf('a', { x: '${y}' })), {
@@ -462,7 +663,6 @@ describe('the pull of the service objects', () => {
     ['a searchField with `*`', byName('a', { searchField: '*' })],
     ['a searchField that is empty', byName('a', { searchField: '' })],
     ['a searchField that is no text', byName('a', { searchField: 5 })],
-    ['a searchValue that is empty', byName('')],
     ['a searchValue that is no name of a file', byName('..')],
     ['a searchValue that is a lone surrogate', byName('a\ud800')],
     ['fields that are no list', byName('a', { fields: 'x' })],
@@ -495,6 +695,17 @@ describe('the pull of the service objects', () => {
       expect(result.findings[0].kind).toBe('refused');
     }
   );
+
+  it('refuses an empty searchValue, with that reason, and sends nothing', async () => {
+    const tenant = tenantWithPages({ alpha_user: page(objectOf('a')) });
+
+    const result = await pullOf({ alpha_user: [byName('')] }, tenant);
+
+    expect(tenant.seen()).toEqual([]);
+    expect(findingsOf(result)).toEqual([
+      ['refused', 'alpha_user/', 'its searchValue is empty or is not text'],
+    ]);
+  });
 
   it('refuses a searchValue that is no text with the type for an id, and names the place of the search', async () => {
     const tenant = tenantWithPages({ alpha_user: page(objectOf('a')) });
@@ -596,10 +807,9 @@ describe('the pull of the service objects', () => {
       'teammember',
       'its managed object type is a managed system object type, which this does not read',
     ],
-    [
-      'svcacct;x',
-      'its managed object type is a managed system object type, which this does not read',
-    ],
+    ['svcacct;x', 'its managed object type is not one name'],
+    ['svcacct ;x', 'its managed object type is not one name'],
+    ['alpha_user;x', 'its managed object type is not one name'],
     ['../config', 'its managed object type is not one name'],
     ['a%b', 'its managed object type is not one name'],
     ['a?b', 'its managed object type is not one name'],
@@ -1002,6 +1212,28 @@ describe('the push of the service objects', () => {
     });
   });
 
+  it('brings back what two searches of one object pulled: one file, one write, no error', async () => {
+    const pulled = await pullOf(
+      {
+        alpha_user: [
+          byName('svc'),
+          { searchField: 'mail', searchValue: 'svc@example.com' },
+        ],
+      },
+      tenantWithPages({ alpha_user: page(objectOf('u1')) })
+    );
+    const tenant = writingTenant();
+
+    const outcomes = await pushServiceObjectsConfig({
+      reader: createMemoryFileSetReader(pulled.fileSet),
+      state: tenant.state,
+    });
+
+    expect(pulled.findings.map(({ kind }) => kind)).toEqual(['collision']);
+    expect(outcomes).toEqual([{ id: 'alpha_user/u1' }]);
+    expect(puts(tenant)).toHaveLength(1);
+  });
+
   it('gives each failure its own outcome, keeps the request out of it, and writes the others', async () => {
     const tenant = writingTenant(undefined, {
       'PUT /openidm/managed/alpha_user/bad': {
@@ -1125,8 +1357,8 @@ describe('the push of the service objects', () => {
     }
   );
 
-  it.each(['svcacct;x', 'a%b', 'a?b', ';x'])(
-    'sends no write for a file of the folder %j, which is not one name of a type',
+  it.each(['svcacct;x', 'alpha_user;x', 'a%b', 'a?b', ';x'])(
+    'sends no write for a file of the folder %j, which is not the name of a managed object type',
     async (type) => {
       const tenant = writingTenant();
 
@@ -1249,6 +1481,9 @@ describe('the push of the service objects', () => {
               { name: '..', isDirectory: true },
               { name: 'a/b', isDirectory: true },
               { name: 'a\u0000b', isDirectory: true },
+              { name: 'C:x', isDirectory: true },
+              { name: 'a;b', isDirectory: true },
+              { name: 'a\ud800', isDirectory: true },
               { name: 'x.json', isDirectory: false },
               { name: '../y.json', isDirectory: false },
             ] as FileSetEntry[])
@@ -1265,7 +1500,7 @@ describe('the push of the service objects', () => {
     });
 
     expect(listed).toEqual([FOLDER]);
-    expect(outcomes).toHaveLength(5);
+    expect(outcomes).toHaveLength(8);
     expect(outcomes.every(({ error }) => error !== undefined)).toBe(true);
     expect(tenant.seen()).toEqual([]);
   });
