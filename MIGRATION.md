@@ -3056,15 +3056,11 @@ releases missed):
     `realmOrder` `folder-name` visits them in the order of their folders.
   - A pull takes an optional `select`, the ids of the circles of trust of each
     realm: it reads each named circle by its id and lists none.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add or replace a property of the circle in its file.
-    So it can put any SAML2 provider of the realm into a circle, also into one
-    that exists, and so widen trust (a provider that the realm lacks is still
-    left out). In a circle that is created it can change other properties too,
-    such as its status. The `_id` of a circle cannot be changed
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a property of a circle (a
+    breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above).
 
 **Deprecation**:
 

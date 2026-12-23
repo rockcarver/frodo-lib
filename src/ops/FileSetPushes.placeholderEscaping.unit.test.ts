@@ -20,6 +20,7 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { readJsonFile } from '../utils/ExportImportUtils';
+import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import {
   pushVariablesConfig,
   splitVariablesConfig,
@@ -223,6 +224,40 @@ describe('mergeList: what a value can do to the id of a file', () => {
       '_id',
       'jwkSet',
     ]);
+  });
+});
+
+describe('pushCirclesOfTrustConfig: the value of a placeholder', () => {
+  it('cannot add a provider or change the status of a circle', async () => {
+    const tenant = routedTenant(
+      {
+        'GET *': { data: { result: [{ entityId: 'urn:zion:sp' }] } },
+        'POST *': { status: 201, data: {} },
+      },
+      { deployment: 'forgeops' }
+    );
+    const value =
+      'x", "status": "inactive", "trustedProviders": ["urn:zion:sp|saml2"], "y": "';
+    tenant.state.setEnv('NOTE', value);
+
+    const outcomes = await pushCirclesOfTrustConfig({
+      reader: readerOf({
+        'realms/alpha/realm-config/saml/COT/zion.json':
+          '{"_id": "zion", "status": "active", "trustedProviders": [], "description": "${NOTE}"}',
+      }),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'alpha/zion' }]);
+    expect(
+      tenant.requests().filter(({ method }) => method === 'POST')[0].body
+    ).toEqual({
+      _id: 'zion',
+      status: 'active',
+      trustedProviders: [],
+      description: value,
+    });
   });
 });
 
