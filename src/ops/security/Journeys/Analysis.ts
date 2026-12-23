@@ -1,4 +1,9 @@
-import { boundedSecurityText } from '../Safety';
+import {
+  boundedSecurityText,
+  securityOwnMember,
+  securityOwnText,
+  securityOwnTexts,
+} from '../Safety';
 import {
   classifyNodeType,
   type NodeClassificationRow,
@@ -13,6 +18,37 @@ export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
 const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
 const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
+/** The node type that finds the account by an attribute of what the requester gave. */
+export const IDENTIFY_USER_NODE_TYPE = 'IdentifyExistingUserNode';
+/** The node type that collects attributes from the requester. */
+export const ATTRIBUTE_COLLECTOR_NODE_TYPE = 'AttributeCollectorNode';
+/**
+ * The node types that may stand in front of an email link that is bound to the
+ * subject by value: none of them changes the address that the link goes to, or
+ * the account. Identify Existing User and the Attribute Collector are listed
+ * because the rules of the link follow what they do. Every other type, and
+ * every opaque node, means that the binding is not proven.
+ */
+const LINK_KEEPING_NODE_TYPES: ReadonlySet<string> = new Set([
+  IDENTIFY_USER_NODE_TYPE,
+  ATTRIBUTE_COLLECTOR_NODE_TYPE,
+  'EmailSuspendNode',
+  'ValidatedPasswordNode',
+  'PasswordCollectorNode',
+  'KbaCreateNode',
+  'AcceptTermsAndConditionsNode',
+  'TermsAndConditionsDecisionNode',
+  'AccountActiveDecisionNode',
+  'AccountLockoutNode',
+  'AttributePresentDecisionNode',
+  'AttributeValueDecisionNode',
+  'ProfileCompletenessDecisionNode',
+  'RetryLimitDecisionNode',
+  'MessageNode',
+  'product-CaptchaEnterpriseNode',
+  'product-CaptchaNode',
+  'product-ReCaptchaNode',
+]);
 /**
  * The node types whose own configuration decides what the analysis concludes
  * (the children of a page, the journey that an inner evaluator names). A
@@ -41,6 +77,7 @@ export type SessionGateVerdict =
   | 'PROBABLY_GATED'
   | 'UNGATED_POSSIBLE'
   | 'UNGATED_DEFINITE'
+  | 'EMAIL_LINK_NOT_BOUND'
   | 'GATE_CONDITION'
   | 'NO_SUCCESS_PATH';
 
@@ -79,6 +116,12 @@ export interface SessionGateNode {
   tree?: string;
   /** Whether an Email Suspend node looks the subject up from the identity. */
   objectLookup?: boolean;
+  /** The attribute by which an Identify Existing User node finds the account. */
+  identityAttribute?: string;
+  /** The attribute that holds the address an Email Suspend node mails its link to when it does not look the subject up. */
+  emailAttribute?: string;
+  /** The attributes that an Attribute Collector collects; absent when the list cannot be read. */
+  attributesToCollect?: string[];
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
@@ -153,6 +196,116 @@ export interface SessionGateRecord {
 
 type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
 
+/**
+ * What a path knows about who the requester can be and about an email link that
+ * is not checked against the account. A journey that has no such link, itself
+ * or below it, keeps none of this. An attribute that no link there mails is
+ * `null` among the lookups and left out of the collected ones: the rules compare
+ * an attribute with a mailed one only, so the search has fewer states and loses
+ * nothing.
+ */
+interface LinkState {
+  /** The attribute of the last lookup; absent before the first one. */
+  asked?: string | null;
+  /** The attributes by which a lookup may have found an account. */
+  holders: ReadonlySet<string | null>;
+  /** The mailed attributes that the requester gave. */
+  typed: ReadonlySet<string>;
+  /** Those given after a lookup had found an account. */
+  stale: ReadonlySet<string>;
+  /** Those given after a link was passed, proven or not. */
+  retyped: ReadonlySet<string>;
+  /** A node on the path lets the requester name the account. */
+  named: boolean;
+  /** A node on the path can change the address or the account. */
+  spoiled: boolean;
+  /** The mailed attributes of the links that were passed without proof that they reach the subject. */
+  unproven: ReadonlySet<string>;
+  /** The mailed attributes of the links that were passed and are bound to the account by value. */
+  proven: ReadonlySet<string>;
+  /** The mailed attributes of the bound links of an inner journey that the path went through, though that journey is not gated as a whole. */
+  relied: ReadonlySet<string>;
+}
+
+/** What the nodes of an inner journey, and of those that it evaluates, can do to who the requester is. */
+type IdentityFacts = Pick<LinkState, 'named' | 'holders' | 'typed' | 'stale'>;
+
+const NOTHING: ReadonlySet<never> = new Set<never>();
+
+const NO_LINK: Readonly<LinkState> = Object.freeze({
+  holders: NOTHING,
+  typed: NOTHING,
+  stale: NOTHING,
+  retyped: NOTHING,
+  named: false,
+  spoiled: false,
+  unproven: NOTHING,
+  proven: NOTHING,
+  relied: NOTHING,
+});
+
+/** The set with the values added: the same set when it holds them all, so that a path that learns nothing costs nothing. */
+const including = <T>(
+  set: ReadonlySet<T>,
+  values: Iterable<T>
+): ReadonlySet<T> => {
+  let next: Set<T> | undefined;
+  for (const value of values)
+    if (!(next ?? set).has(value)) (next ??= new Set(set)).add(value);
+  return next ?? set;
+};
+
+/** The state of a link as one text, for the states that the search has seen: two states that differ never give one text, whatever an attribute is called. */
+const linkKey = (link: LinkState): string =>
+  JSON.stringify([
+    link.asked === undefined ? false : link.asked,
+    ...[
+      link.holders,
+      link.typed,
+      link.stale,
+      link.retyped,
+      link.unproven,
+      link.proven,
+      link.relied,
+    ].map((set) => [...set].sort()),
+    link.named,
+    link.spoiled,
+  ]);
+
+/** Whether a link to the address in `email` is bound to the account by value: the last lookup was by that attribute, and nothing on the path can have changed the address or chosen another account. */
+const boundByValue = (link: LinkState, email: string): boolean =>
+  link.asked === email &&
+  !link.named &&
+  !link.spoiled &&
+  !link.stale.has(email) &&
+  [...link.holders].every((holder) => holder === email);
+
+/**
+ * Whether the requester provably chose the account or the address, so that a
+ * link to the address in `email` proves nothing about the account: the account
+ * is named, or a lookup found one and the address was given after it, or the
+ * requester gave the address and the account was found by another attribute.
+ */
+const requesterChose = (link: LinkState, email: string): boolean =>
+  link.named ||
+  (link.holders.size > 0 &&
+    (link.stale.has(email) ||
+      (link.typed.has(email) &&
+        [...link.holders].some((holder) => holder !== email))));
+
+/**
+ * Whether a path that reaches Success has nothing against it but links that are
+ * not proven. Not when the requester chose the account before or after one of
+ * them, which includes an address given after a link and then looked up.
+ */
+const onlyUnprovenLinks = (link: LinkState): boolean =>
+  link.unproven.size > 0 &&
+  [...link.unproven].every(
+    (email) =>
+      !requesterChose(link, email) &&
+      !(link.holders.size > 0 && link.retyped.has(email))
+  );
+
 /** What the path knows when it stands at `id`. */
 interface Step {
   id: string;
@@ -167,6 +320,7 @@ interface Step {
   creates: boolean;
   bound: boolean;
   deny: boolean;
+  link: LinkState;
   parent: number;
   label: string;
 }
@@ -197,6 +351,12 @@ interface Analysis {
   denyReachesSuccess: boolean;
   path: string[];
   opaqueNodes: number;
+  /** The mailed attributes of the links that are bound to the account by value and that a path to Success depends on as its gate, here or in an inner journey; empty when no link does. */
+  proven: ReadonlySet<string>;
+  /** The mailed attributes that such a path collects again after its link. */
+  retyped: ReadonlySet<string>;
+  /** The mailed attributes of the links that are not proven, on the paths that have nothing else against them. */
+  unproven: ReadonlySet<string>;
 }
 
 /** What an unreadable or unresolvable node is: opaque, whatever the classification says. */
@@ -217,7 +377,8 @@ const MEDIUM_RATING = 3;
  * entry node that does not follow the edge by which a gate is passed (an
  * outcome that the table names as a pass outcome). Every other edge is
  * followed, so a gate that is wired wrongly shows up as a path to Success. The
- * rule is: never fewer findings. A node type without a row, a node that could
+ * rule is: never fewer findings, but for the email links that are described
+ * below. A node type without a row, a node that could
  * not be read, an inner journey that cannot be resolved and a journey that is
  * too large to follow are opaque, and an opaque node never counts as a gate. The
  * risk of a finding that depends on an opaque or unreadable node is review or
@@ -247,6 +408,17 @@ const MEDIUM_RATING = 3;
  * evaluates this one still reads its gating, not that finding. The outcomes of a node are followed in the order of
  * their names, so that of two paths of the same rating the record always shows
  * the same one, whatever the order in which the platform lists the outcomes.
+ *
+ * An Email Suspend node that does not look the account up is judged by what
+ * its link is bound to. It is bound by value when the account was looked up by
+ * the attribute that the node mails and nothing on the way can change that
+ * address or choose another account. A bound link does not end a path as other
+ * gates do, because a requester can pass it with an own mailbox: the path is
+ * followed, and it is no finding unless an account is chosen after the link. A
+ * link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
+ * and a requester who chooses the account or the address keeps the finding
+ * that the path has without the link. A journey with no such node, itself or
+ * below it, is searched as if there were no such rules.
  *
  * @param snapshot - The journeys and the node configurations that were read.
  * @param options - The classification and limits to use; the defaults for a scan.
@@ -310,6 +482,9 @@ export function analyzeSessionGates(
       denyReachesSuccess: false,
       path: [],
       opaqueNodes: 0,
+      proven: NOTHING,
+      retyped: NOTHING,
+      unproven: NOTHING,
     };
     if (typeof name !== 'string') return none;
     if (memo.has(name)) return memo.get(name);
@@ -470,6 +645,202 @@ export function analyzeSessionGates(
     return member ? (check(member, true) ?? 'other') : 'other';
   };
 
+  /** The attribute whose address a node mails a link to, when it is an Email Suspend node that does not look the subject up. */
+  const mailedBy = (
+    id: string,
+    reference: SessionGateNodeReference
+  ): string | undefined => {
+    if (
+      classify(reference?.nodeType).nodeClass !== 'gate-suspend' ||
+      unreadable.has(id)
+    )
+      return undefined;
+    const configuration = configs.get(id);
+    return securityOwnMember(configuration, 'objectLookup') === true
+      ? undefined
+      : securityOwnText(configuration, 'emailAttribute');
+  };
+
+  // the attributes that the email links of a journey, and of the journeys that it evaluates, mail: only such a journey
+  // follows the facts of a link, so that every other one is searched exactly as if there were no link rules
+  const mailedBelow = new Map<string, Set<string>>();
+  const mails = (name: string, emails: Iterable<string>): boolean => {
+    let held = mailedBelow.get(name);
+    if (!held) mailedBelow.set(name, (held = new Set()));
+    const before = held.size;
+    for (const email of emails) held.add(email);
+    return held.size > before;
+  };
+  for (const [name, journey] of journeys)
+    for (const [id, reference] of Object.entries(journey.nodes ?? {})) {
+      const email = mailedBy(id, reference);
+      if (email !== undefined) mails(name, [email]);
+    }
+  const growing = [...mailedBelow.keys()];
+  for (let at = 0; at < growing.length; at++)
+    for (const caller of callers.get(growing[at]) ?? [])
+      if (mails(caller, mailedBelow.get(growing[at]))) growing.push(caller);
+
+  /** What one node does to who the requester can be: whether it lets the requester name the account, the attribute it looks an account up by (`null` when it cannot be read) and the attributes it collects. */
+  const identityEffect = (
+    member: Member
+  ): { named: boolean; lookup?: string | null; collected: string[] } => {
+    const configuration = unreadable.has(member.id)
+      ? undefined
+      : configs.get(member.id);
+    if (member.type === IDENTIFY_USER_NODE_TYPE)
+      return {
+        named: false,
+        lookup: securityOwnText(configuration, 'identityAttribute') ?? null,
+        collected: [],
+      };
+    if (member.type === ATTRIBUTE_COLLECTOR_NODE_TYPE) {
+      const list = securityOwnTexts(configuration, 'attributesToCollect');
+      return {
+        named: !list || list.some((name) => lower(name) === 'username'),
+        collected: list ?? [],
+      };
+    }
+    return {
+      named: classify(member.type).surface !== undefined,
+      collected: [],
+    };
+  };
+
+  const factsByName = new Map<string, IdentityFacts>();
+  /**
+   * What an inner journey, and every journey that it evaluates, can do to who
+   * the requester is: every node that its entry leads to, whatever its gates
+   * do, and whether a lookup may have run before an attribute is given. It reads
+   * the graph only, so that it does not depend on the order of the search. A
+   * journey that evaluates journeys of its own is taken to have looked an
+   * account up there.
+   */
+  const factsOf = (name: unknown): IdentityFacts => {
+    if (typeof name !== 'string') return NO_LINK;
+    const known = factsByName.get(name);
+    if (known) return known;
+    let named = false;
+    const holders = new Set<string | null>();
+    const typed = new Set<string>();
+    const stale = new Set<string>();
+    const queue: [string, string, boolean][] = [];
+    const queued = new Set<string>();
+    const visit = (tree: string, id: string, looked: boolean): void => {
+      const key = JSON.stringify([tree, id, looked]);
+      if (queued.has(key)) return;
+      queued.add(key);
+      queue.push([tree, id, looked]);
+    };
+    const enter = (tree: string, looked: boolean): void =>
+      visit(tree, journeys.get(tree)?.entryNodeId, looked);
+    enter(name, false);
+    const nodesByName = new Map<
+      string,
+      Map<string, SessionGateNodeReference>
+    >();
+    while (queue.length) {
+      const [tree, id, looked] = queue.pop();
+      let nodes = nodesByName.get(tree);
+      if (!nodes)
+        nodesByName.set(
+          tree,
+          (nodes = new Map(Object.entries(journeys.get(tree)?.nodes ?? {})))
+        );
+      const reference = nodes.get(id);
+      if (!reference) continue;
+      const inPage = PAGE_NODE_TYPES.includes(reference.nodeType);
+      let after = looked;
+      let lookup = false;
+      for (const member of membersOf(id, reference)) {
+        const effect = identityEffect(member);
+        named ||= effect.named;
+        for (const attribute of effect.collected) {
+          typed.add(attribute);
+          if (looked) stale.add(attribute);
+        }
+        if (effect.lookup !== undefined) {
+          holders.add(effect.lookup);
+          lookup = true;
+        }
+        const inner =
+          member.type === INNER_TREE_NODE_TYPE
+            ? configs.get(member.id)?.tree
+            : undefined;
+        if (typeof inner === 'string') {
+          enter(inner, looked);
+          after = true;
+        }
+      }
+      for (const [outcome, target] of Object.entries(
+        reference.connections ?? {}
+      ))
+        visit(
+          tree,
+          target,
+          after || (lookup && (inPage || lower(outcome) !== 'false'))
+        );
+    }
+    const facts = { named, holders, typed, stale };
+    factsByName.set(name, facts);
+    return facts;
+  };
+
+  /**
+   * What a path knows once it has passed the nodes of a node reference, before
+   * any outcome is taken: what was collected and named, what can have changed
+   * the address or the account, and what an inner journey can do.
+   */
+  const passing = (
+    link: LinkState,
+    reference: SessionGateNodeReference,
+    members: Member[],
+    mailed: ReadonlySet<string>
+  ): LinkState => {
+    const inPage = PAGE_NODE_TYPES.includes(reference?.nodeType);
+    let { named, spoiled, holders, typed, stale, retyped } = link;
+    const given = (attributes: Iterable<string>): void => {
+      const compared = [...attributes].filter((name) => mailed.has(name));
+      typed = including(typed, compared);
+      if (link.holders.size > 0) stale = including(stale, compared);
+      if (link.unproven.size > 0 || link.proven.size > 0)
+        retyped = including(retyped, compared);
+    };
+    for (const member of members) {
+      const effect = identityEffect(member);
+      named ||= effect.named;
+      spoiled ||=
+        member.row.nodeClass === 'opaque' ||
+        !LINK_KEEPING_NODE_TYPES.has(member.type) ||
+        (inPage && effect.lookup !== undefined);
+      given(effect.collected);
+      if (member.type === INNER_TREE_NODE_TYPE) {
+        const facts = factsOf(configs.get(member.id)?.tree);
+        const found = [...facts.holders].map((name) =>
+          mailed.has(name) ? name : null
+        );
+        // as for a lookup of this journey: one after a bound link by another value than the link proved, or by an
+        // address that is collected again, finds an account that the requester chose
+        named ||=
+          facts.named ||
+          (link.proven.size > 0 &&
+            found.some(
+              (name) =>
+                !link.proven.has(name) ||
+                link.retyped.has(name) ||
+                facts.typed.has(name)
+            ));
+        holders = including(holders, found);
+        given(facts.typed);
+        stale = including(
+          stale,
+          [...facts.stale].filter((name) => mailed.has(name))
+        );
+      }
+    }
+    return { ...link, named, spoiled, holders, typed, stale, retyped };
+  };
+
   function run(journey: SessionGateJourney, stack: string[]): Analysis {
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
@@ -482,6 +853,9 @@ export function analyzeSessionGates(
       denyReachesSuccess: false,
       path,
       opaqueNodes: 0,
+      proven: NOTHING,
+      retyped: NOTHING,
+      unproven: NOTHING,
     });
     if (references.size > limits.maxNodes)
       return {
@@ -548,10 +922,14 @@ export function analyzeSessionGates(
     const trail: Step[] = [];
     const found: Partial<
       Record<
-        'definite' | 'possible' | 'probable' | 'condition' | 'deny',
+        'definite' | 'unbound' | 'possible' | 'probable' | 'condition' | 'deny',
         number
       >
     > = {};
+    const mailed = mailedBelow.get(journey._id);
+    const proven = new Set<string>();
+    const retyped = new Set<string>();
+    const unproven = new Set<string>();
     const seen = new Set<string>();
     let sawDoubt = false;
     const pending: number[] = [];
@@ -569,6 +947,7 @@ export function analyzeSessionGates(
       creates: false,
       bound: false,
       deny: false,
+      link: NO_LINK,
       parent: -1,
       label: '',
     });
@@ -577,6 +956,15 @@ export function analyzeSessionGates(
       const index = pending.pop();
       const state = trail[index];
       if (state.id === SUCCESS_NODE_ID) {
+        for (const name of state.link.relied) proven.add(name);
+        // behind a link that is bound, a path is as closed as behind any gate, unless the requester chose the account after
+        // the link: whoever passes it with the own mailbox must not reach a session of another account. A path that makes an
+        // account chooses no other one
+        if (state.link.proven.size && (!state.link.named || state.creates)) {
+          for (const name of state.link.proven) proven.add(name);
+          for (const name of state.link.retyped) retyped.add(name);
+          continue;
+        }
         // a doubt anywhere on the path wins over a custom gate: the path is possible (review), never probably gated (info)
         const category = state.doubt
           ? 'possible'
@@ -586,8 +974,14 @@ export function analyzeSessionGates(
               ? 'possible'
               : state.cond
                 ? 'condition'
-                : 'definite';
+                : !state.creates &&
+                    !state.bound &&
+                    onlyUnprovenLinks(state.link)
+                  ? 'unbound'
+                  : 'definite';
         if (state.doubt) sawDoubt = true;
+        if (category === 'unbound')
+          for (const email of state.link.unproven) unproven.add(email);
         const best = found[category];
         if (best === undefined || rank(state) > rank(trail[best]))
           found[category] = index;
@@ -605,6 +999,7 @@ export function analyzeSessionGates(
         state.creates,
         state.bound,
         state.deny,
+        ...(mailed ? [linkKey(state.link)] : []),
       ].join('|');
       const reference = references.get(state.id);
       if (seen.has(key) || !reference) continue;
@@ -631,6 +1026,19 @@ export function analyzeSessionGates(
         state.bound ||
         members.some(({ type }) => type === SESSION_DATA_NODE_TYPE);
       const isInner = reference.nodeType === INNER_TREE_NODE_TYPE;
+      const inPage = PAGE_NODE_TYPES.includes(reference.nodeType);
+      const passed = mailed
+        ? passing(state.link, reference, members, mailed)
+        : state.link;
+      // the attributes by which the nodes of this reference look an account up: a page may hold more than one lookup
+      const lookups = mailed
+        ? members
+            .map((member) => identityEffect(member).lookup)
+            .filter((attribute) => attribute !== undefined)
+            .map((attribute) => (mailed.has(attribute) ? attribute : null))
+        : [];
+      const email =
+        mailed && !inPage ? mailedBy(state.id, reference) : undefined;
       // the outcomes are followed in the order of their names, so that which of two paths of the same rating the record shows
       // does not depend on the order in which the platform lists them; the last one pushed is searched first
       const edges = Object.entries(reference.connections ?? {}).sort(
@@ -641,17 +1049,74 @@ export function analyzeSessionGates(
         let nextOo = oo;
         let nextOd = od;
         let nextDoubt = doubt;
+        let link = passed;
+        if (lookups.length) {
+          const looked = inPage || lower(outcome) !== 'false';
+          // an account that is found after a bound link by another value than the one the link proved is one that the
+          // requester chose
+          const chosen =
+            looked &&
+            link.proven.size > 0 &&
+            lookups.some(
+              (name) => !link.proven.has(name) || link.retyped.has(name)
+            );
+          link = {
+            ...link,
+            asked: lookups[lookups.length - 1],
+            holders: looked ? including(link.holders, lookups) : link.holders,
+            named: link.named || chosen,
+          };
+        }
+        if (email !== undefined) {
+          // a bound link is followed all the same: what it protects is decided where the path reaches Success
+          if (boundByValue(link, email))
+            link = { ...link, proven: including(link.proven, [email]) };
+          else if (!requesterChose(link, email))
+            link = { ...link, unproven: including(link.unproven, [email]) };
+        }
         if (isInner) {
           const child = analyze(configs.get(state.id)?.tree, stack);
+          // a link of the inner journey is bound to what that journey looked up: it says nothing about an account that was
+          // named or found before it, or that a node whose effect is not known may have set
+          const uncovered =
+            child.proven.size > 0 &&
+            (state.link.named ||
+              state.link.holders.size > 0 ||
+              state.oo ||
+              state.od ||
+              state.doubt);
           if (lower(outcome) === 'true') {
-            if (child.verdict === 'GATED') edge = 'pass';
-            else if (child.verdict === 'PROBABLY_GATED') nextOd = true;
+            // an inner journey that depends on a link but is not gated as a whole: the paths through it depend on it too
+            if (
+              child.verdict !== 'GATED' &&
+              child.verdict !== 'UNGATED_DEFINITE'
+            )
+              link = { ...link, relied: including(link.relied, child.proven) };
+            if (uncovered) {
+              // the path keeps what it had: the inner journey protects nothing on it
+            } else if (child.verdict === 'GATED') {
+              if (child.proven.size)
+                // gated by a link: what the parent does next can still choose another account. Only that counts, and what
+                // the inner journey collects again after its link, not what it collected before it
+                link = {
+                  ...state.link,
+                  spoiled: true,
+                  proven: including(state.link.proven, child.proven),
+                  retyped: including(state.link.retyped, child.retyped),
+                };
+              else edge = 'pass';
+            } else if (child.verdict === 'PROBABLY_GATED') nextOd = true;
+            else if (child.verdict === 'EMAIL_LINK_NOT_BOUND')
+              link = {
+                ...link,
+                unproven: including(link.unproven, child.unproven),
+              };
             else if (child.verdict !== 'UNGATED_DEFINITE') {
               nextOo = true;
               // a journey that cannot be resolved, or that rests on a doubt itself, makes the path a doubt
               if (child.doubt) nextDoubt = true;
             }
-          } else if (child.verdict === 'GATED') edge = 'deny';
+          } else if (child.verdict === 'GATED' && !uncovered) edge = 'deny';
         }
         if (edge === 'pass') continue;
         if (trail.length >= limits.maxStates) {
@@ -668,6 +1133,7 @@ export function analyzeSessionGates(
           creates,
           bound,
           deny: state.deny || edge === 'deny',
+          link,
           parent: index,
           label: `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`,
         });
@@ -691,19 +1157,25 @@ export function analyzeSessionGates(
     };
 
     const chosen =
-      found.definite ?? found.possible ?? found.probable ?? found.condition;
+      found.definite ??
+      found.unbound ??
+      found.possible ??
+      found.probable ??
+      found.condition;
     let verdict: SessionGateVerdict =
       found.definite !== undefined
         ? 'UNGATED_DEFINITE'
-        : found.possible !== undefined
-          ? 'UNGATED_POSSIBLE'
-          : found.probable !== undefined
-            ? 'PROBABLY_GATED'
-            : found.condition !== undefined
-              ? 'GATE_CONDITION'
-              : !canReach().has(journey.entryNodeId)
-                ? 'NO_SUCCESS_PATH'
-                : 'GATED';
+        : found.unbound !== undefined
+          ? 'EMAIL_LINK_NOT_BOUND'
+          : found.possible !== undefined
+            ? 'UNGATED_POSSIBLE'
+            : found.probable !== undefined
+              ? 'PROBABLY_GATED'
+              : found.condition !== undefined
+                ? 'GATE_CONDITION'
+                : !canReach().has(journey.entryNodeId)
+                  ? 'NO_SUCCESS_PATH'
+                  : 'GATED';
     // The record says the worst finding of the journey. A path that reaches Success through the condition outcome of a gate
     // (medium, a fact) outranks a path that only asks for a review or an info (a doubt, a custom gate) and a definite path
     // that is rated below it (a session that starts from an existing one, a journey that others evaluate). A journey that
@@ -741,6 +1213,9 @@ export function analyzeSessionGates(
       denyReachesSuccess: found.deny !== undefined,
       path,
       opaqueNodes,
+      proven,
+      retyped,
+      unproven,
     };
   }
 

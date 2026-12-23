@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.18",
+  "version": "2026.12.22",
   "minimumVersions": {
     "lib": "5.0.0-72",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 22,
+  "checks": 23,
   "files": {
-    "catalogue.json": "988696e0a0ac24208e9b9b1819134e0b55f26eed2cd0434b2612829a6e561dcd",
+    "catalogue.json": "48e53903e148b39c046ee452dd3f149f4ac999ea7febf404676a1f1b5f6976ca",
     "checks/authn-settings/authn.lockout-disabled.json": "0187f03c0f60d60e31032830502385635d308f7623490a3c943f72205387d558",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "8b98ed4da79d1093c2843d9a8f1470d51577a3953e9b5472dcc2854ff7908e2b",
     "checks/authn-settings/authn.demo-key-alias.json": "364532ab0677ff2cf5ceade2b404ae5dc08def303bc28968e040a38c2054793c",
@@ -31,6 +31,7 @@
     "checks/journeys/journey.gate-condition-reaches-success.json": "cacfa4e6dd5ff565d954e9c78e38c882d89326a9db229fd2350ad7f7fcd400c1",
     "checks/journeys/journey.session-gate-unverifiable.json": "1d3200453187bd545e1fa6cec119bb7e53903cb9ae62a4b5333b392e8c8fe3ec",
     "checks/journeys/journey.custom-gate-undeclared.json": "279324ab1f7179489d6c102683d5ca2dc36c45bd34920579ee0e19d6aa266472",
+    "checks/journeys/journey.email-link-not-bound.json": "fd5e56a0c0e249da8953a28e6ed90a3999843d5f6e933fd05f57e7f524875eee",
     "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515",
     "guides.json": "7e6a281e0e4da4473956cce177101278c50146211577a28d7191ff28f0d6ab12"
   },
@@ -49,6 +50,11 @@
       "version": "2026.12.18",
       "note": "writes the mitigation of every check as a list of levels (22 checks)",
       "checks": 22
+    },
+    {
+      "version": "2026.12.22",
+      "note": "adds the journey check of an email link that is not bound to the subject (23 checks)",
+      "checks": 23
     }
   ]
 }

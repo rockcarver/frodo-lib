@@ -2726,7 +2726,26 @@ releases missed):
   `frodo.security.checks.validate` reports that one problem and nothing else of
   the check. To migrate a layer, put the object in a list and give it
   `"level": 1`. The bundled checks are lists already, with one entry each, and
-  their catalogue version is `2026-12-18`.
+  the catalogue version that made them lists is `2026-12-18`.
+- **A link that an Email Suspend node mails can count as a gate, and a new check
+  reports the links that cannot be shown bound.** The journey checks of the
+  security scan (`frodo.security`, experimental) took an Email Suspend node with
+  the object lookup off for no gate at all. It is now a gate when its link is
+  bound to the account by value: it goes to the address by which Identify
+  Existing User found the account, and nothing on the way can change that address
+  or choose another account. `journey.session-not-gated` and
+  `journey.session-not-gated-no-subject` then report neither that journey nor, for
+  this link, the journey that calls it. Where the binding cannot be shown, the
+  journey is reported by the new check `journey.email-link-not-bound` (risk
+  review, verdict `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
+  requester chooses the account or the address (a user name is asked for, the
+  address is asked for again after a lookup found an account, or the account is
+  found by another value that was typed) keeps the finding that it had. The new
+  check has ids of its own, so a baseline that accepted one of the old findings
+  does not cover it, and a run that fails from high risk can now pass for such a
+  journey. In a realm with an Email Suspend node the journeys source reads the
+  lookups and the attribute collectors in a last pass, within the same limit of
+  one by one reads. The catalogue version is `2026-12-22`.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
