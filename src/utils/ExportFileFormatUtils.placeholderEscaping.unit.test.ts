@@ -197,3 +197,30 @@ describe('resolvePlaceholders with `formatInString`', () => {
     expect(filled).toBe('{"a": "x", "b": "\\n"}');
   });
 });
+
+describe('resolvePlaceholders with `formatOutsideString`', () => {
+  const TEXT =
+    '{ "a": ${A}, "b": "x ${B} y", "c": "\\\\${C} \\" ${D}", "d": ${E} }';
+  const values = (name: string): string => `value of ${name}`;
+
+  it('is told the placeholders that stand for a whole value and no other, with or without `formatInString`', () => {
+    for (const formatInString of [undefined, (value: string) => value]) {
+      const told: string[] = [];
+
+      const text = resolvePlaceholders({
+        content: TEXT,
+        lookup: values,
+        formatInString,
+        formatOutsideString: (_value, placeholder) => {
+          told.push(placeholder);
+          return 'null';
+        },
+      });
+
+      expect(told).toEqual(['${A}', '${E}']);
+      expect(text).toBe(
+        '{ "a": null, "b": "x value of B y", "c": "${C} \\" value of D", "d": null }'
+      );
+    }
+  });
+});

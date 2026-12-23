@@ -641,7 +641,7 @@ describe('pushVariablesConfig with select', () => {
       expect(tenant.seen()).toEqual([]);
     });
 
-    it('refuses a file whose id holds a placeholder, so that no id is made by a value of the state: it is not matched by the id that it would make', async () => {
+    it('matches a file whose id is made by a value of the state by the id that it makes', async () => {
       const tenant = writing();
       tenant.state.setEnv('PART', 'filled');
 
@@ -657,7 +657,30 @@ describe('pushVariablesConfig with select', () => {
       });
 
       expect(summaryOf(outcomes)).toEqual([
-        [`${FOLDER}/a.json`, 'error', undefined],
+        ['esv-filled', undefined, undefined],
+      ]);
+      expect(writesOf(tenant)).toEqual([
+        'PUT /environment/variables/esv-filled',
+      ]);
+    });
+
+    it('does not find a variable that only a value would name in a file that writes another id', async () => {
+      const tenant = writing();
+      tenant.state.setEnv(
+        'REST',
+        '"_id": "esv-evil", "valueBase64": "a plain value"'
+      );
+
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf({
+          [`${FOLDER}/esv-a.json`]: '{ "_id": "esv-a", ${REST} }',
+        }),
+        select: { id: 'esv-evil' },
+        state: tenant.state,
+      });
+
+      expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER}/esv-a.json`, 'error', undefined],
       ]);
       expect(tenant.seen()).toEqual([]);
     });

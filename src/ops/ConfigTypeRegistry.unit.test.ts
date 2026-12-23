@@ -1262,7 +1262,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents, the telemetry exporters and the IGA workflows', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1309,6 +1309,7 @@ describe('the registry of configuration types', () => {
       ['connector-mappings', 370, 50],
       ['saml-providers', 380, 1380],
       ['saml-circles-of-trust', 385, 1385],
+      ['applications', 390, 1390],
       ['aiagents', 395, 1395],
       ['telemetry', 400, 1400],
       ['iga-workflows', 410, 1410],
@@ -1505,6 +1506,7 @@ describe('the module stays pure', () => {
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
       './AgentOps',
+      './ApplicationOps',
       './AuthenticationSettingsOps',
       './CirclesOfTrustOps',
       './ConnectorOps',
@@ -1536,6 +1538,7 @@ describe('the module stays pure', () => {
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./AgentOps');
+    expect(imports).toContain('./ApplicationOps');
     expect(imports).toContain('./AuthenticationSettingsOps');
     expect(imports).toContain('./CirclesOfTrustOps');
     expect(imports).toContain('./ConnectorOps');

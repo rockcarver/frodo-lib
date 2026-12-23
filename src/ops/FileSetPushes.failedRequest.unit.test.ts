@@ -1290,8 +1290,10 @@ describe('the rows of the tests of a reader that fails', () => {
     expect(
       ALL_ROWS.filter(({ type }) => REGISTRY_KEY_OF_ROW[type] === undefined)
     ).toEqual([]);
-    // every type of the registry has a row, and no row stands for a type that the registry does not have
-    const registryKeys = ConfigTypeRegistry.map(({ key }) => key);
+    // every type of the registry that can be pushed has a row, and no row stands for a type that the registry does not have
+    const registryKeys = ConfigTypeRegistry.filter(({ push }) => push).map(
+      ({ key }) => key
+    );
     expect(registryKeys.filter((key) => !rowKeys.includes(key))).toEqual([]);
     expect(rowKeys.filter((key) => !registryKeys.includes(key))).toEqual([]);
   });

@@ -58,6 +58,7 @@ import {
 import {
   compareOrdinal,
   createMemoryFileSetReader,
+  type FileSetReader,
 } from '../../utils/FileSetUtils';
 import { getHelpMetadata } from '../../utils/HelpUtils';
 import { FrodoError } from '../FrodoError';
@@ -805,7 +806,7 @@ describe('mergeVariablesConfig', () => {
     ['a slash', 'esv-a/b'],
     ['a dot dot', '..'],
     ['a path that leaves the folder', '../esv-a'],
-    ['a placeholder opener', 'esv-${ESV_X}'],
+    ['a placeholder opener that the fill leaves', 'esv-\\${ESV_X}'],
     ['a control character', 'esv-a\u0001b'],
     ['a backslash', 'esv-a\\b'],
     ['a percent sign', '%2e%2e'],
@@ -940,23 +941,19 @@ describe('mergeVariablesConfig', () => {
     });
   });
 
-  it('fails the file whose placeholder is not JSON until it is filled, and shows nothing of the value of the state', async () => {
+  it('fails a file whose id is not one name once a value of the state is in it, and shows nothing of the value', async () => {
     const { state } = tenant();
-    state.setEnv(
-      'ESV_A',
-      'a "quoted" value that is not a JSON string once in the file'
-    );
+    state.setEnv('ESV_A', 'canary/part');
 
     const reads = await mergeVariablesConfig({
       reader: readerOf({
-        // a value that is put in the id closes the string: the id that the file holds changes by the fill
         [`${FOLDER}/a.json`]: '{ "_id": "esv-${ESV_A}", "valueBase64": "x" }',
       }),
       state,
     });
 
     expect(reads[0].error).toBeInstanceOf(Error);
-    expect(everythingOf(reads[0].error)).not.toContain('quoted');
+    expect(everythingOf(reads[0].error)).not.toContain('canary');
   });
 });
 
@@ -1741,6 +1738,527 @@ describe('pushVariablesConfig', () => {
       });
     }
   });
+
+  describe('a placeholder can stand anywhere in a file', () => {
+    const CANARY = 'canary-filled-value';
+
+    /** Push the files with the values in the state; say what was sent. */
+    const push = async (
+      files: Record<string, string>,
+      values: Record<string, string>
+    ) => {
+      const tenant = tenantWith();
+      for (const [name, value] of Object.entries(values)) {
+        tenant.state.setEnv(name, value);
+      }
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf(files),
+        state: tenant.state,
+      });
+      const bodies = tenant
+        .requests()
+        .filter(({ method }) => method === 'PUT')
+        .map(({ body }) => body);
+      return { outcomes, bodies, seen: tenant.seen() };
+    };
+    const messageOf = (outcomes: { error?: Error }[]): string =>
+      outcomes
+        .filter(({ error }) => error)
+        .map(({ error }) => everythingOf(error))
+        .join('\n');
+
+    it('fills a value that stands without quotes for a whole member', async () => {
+      const { outcomes, bodies } = await push(
+        {
+          [`${FOLDER}/a.json`]:
+            '{ "_id": "esv-a", "description": ${DESC}, "valueBase64": ${VALUE} }',
+        },
+        { DESC: '"a description"', VALUE: '"hello world"' }
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+      expect(bodies).toEqual([
+        {
+          valueBase64: b64('hello world'),
+          description: 'a description',
+          expressionType: 'string',
+        },
+      ]);
+    });
+
+    it('fills the `_id`, inside a string or for the whole value, and writes the variable of the filled id', async () => {
+      const { outcomes, seen } = await push(
+        {
+          [`${FOLDER}/a.json`]: JSON.stringify({
+            _id: 'esv-${ENV}-url',
+            valueBase64: 'one',
+          }),
+          [`${FOLDER}/b.json`]: '{ "_id": ${ID}, "valueBase64": "two" }',
+        },
+        { ENV: 'dev', ID: '"esv-b"' }
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-b' }, { id: 'esv-dev-url' }]);
+      expect(seen).toEqual([
+        `GET ${ONE('esv-b')}`,
+        `PUT ${ONE('esv-b')}`,
+        `GET ${ONE('esv-dev-url')}`,
+        `PUT ${ONE('esv-dev-url')}`,
+      ]);
+    });
+
+    it('puts a value inside a string as the content of that string and fills it once, in a file whose `_id` is a placeholder too', async () => {
+      const value = 'say "${ENV}" \\ twice\nand ${NOT_SET}';
+
+      const { outcomes, bodies } = await push(
+        {
+          [`${FOLDER}/a.json`]: JSON.stringify({
+            _id: 'esv-${ENV}',
+            description: '${TEXT}',
+            valueBase64: '${TEXT}',
+          }),
+        },
+        { ENV: 'dev', TEXT: value }
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-dev' }]);
+      expect(bodies).toEqual([
+        {
+          valueBase64: b64(value),
+          description: value,
+          expressionType: 'string',
+        },
+      ]);
+    });
+
+    it.each([
+      ['a slash', `${CANARY}/b`, 'does not hold an id of this type'],
+      ['a question mark', `${CANARY}?x`, 'does not hold an id of this type'],
+      ['a placeholder', `${CANARY}\${ENV}`, 'placeholder opener'],
+      [
+        'a control character',
+        `${CANARY}\u0001`,
+        'does not hold an id of this type',
+      ],
+    ])(
+      'sends nothing for an `_id` that a value fills with %s, and shows nothing of the value',
+      async (_, value, sentence) => {
+        const { outcomes, seen } = await push(
+          {
+            [`${FOLDER}/a.json`]: JSON.stringify({
+              _id: 'esv-${PART}',
+              valueBase64: 'x',
+            }),
+          },
+          { PART: value }
+        );
+
+        expect(seen).toEqual([]);
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(`${FOLDER}/a.json`);
+        expect(messageOf(outcomes)).toContain(sentence);
+        expect(reachableTextOf(outcomes)).not.toContain(CANARY);
+      }
+    );
+
+    const NOT_ONE = 'whose value is not one JSON value';
+    const NO_PLACE = 'does not stand where a value stands';
+    const IN_A_NAME = 'holds a placeholder in the name of a member';
+    const TWICE = 'writes a member name twice in one object';
+    // a file that writes `"_id": "esv-a"` itself (or a form of it) never writes another variable, and a value never adds,
+    // replaces or names a member, whatever it holds: each row is one file and its values
+    it.each([
+      [
+        'members after the _id',
+        '{ "_id": "esv-a", ${REST} }',
+        { REST: '"_id": "esv-evil", "valueBase64": "x"' },
+        NOT_ONE,
+      ],
+      [
+        'text after the last value',
+        '{ "_id": "esv-a", "valueBase64": "x" ${REST} }',
+        { REST: ', "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a member name without quotes',
+        '{ "_id": "esv-a", ${REST}: "esv-evil", "valueBase64": "x" }',
+        { REST: '"_id"' },
+        NO_PLACE,
+      ],
+      [
+        'a second _id that a placeholder writes',
+        '{ "_id": "esv-a", "_id": ${REST}, "valueBase64": "x" }',
+        { REST: '"esv-evil"' },
+        TWICE,
+      ],
+      [
+        'a second _id written with an escape',
+        '{ "_id": "esv-a", "\\u005fid": ${REST}, "valueBase64": "x" }',
+        { REST: '"esv-evil"' },
+        TWICE,
+      ],
+      [
+        'a member name that a placeholder makes',
+        '{ "_id": "esv-a", "${K}": "esv-evil", "valueBase64": "x" }',
+        { K: '_id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that a placeholder makes a part of',
+        '{ "_id": "esv-a", "_${K}": "esv-evil", "valueBase64": "x" }',
+        { K: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name with an escape before the placeholder',
+        '{ "_id": "esv-a", "\\u005f${K}": "esv-evil", "valueBase64": "x" }',
+        { K: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder, with a value without quotes',
+        '{ "_id": "esv-a", "${K}": ${V}, "valueBase64": "x" }',
+        { K: '_id', V: '"esv-evil"' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder after a form of the _id',
+        '{ "_id": "esv-${ENV}", "${K}": "esv-evil" }',
+        { ENV: 'dev', K: '_id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that would replace a value the file writes',
+        '{ "_id": "esv-a", "valueBase64": "literal", "${K}": "esv-evil" }',
+        { K: 'valueBase64' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a Base64 placeholder',
+        '{ "_id": "esv-a", "${BASE64:K}": "esv-evil" }',
+        { K: b64('_id') },
+        IN_A_NAME,
+      ],
+      [
+        'a member name that would take the written _id away',
+        '{ "_i${A}": "x", "_${B}": "esv-evil", "_id": "esv-a" }',
+        { A: 'dx', B: 'id' },
+        IN_A_NAME,
+      ],
+      [
+        'a member name from a placeholder below the first depth',
+        '{ "_id": "esv-a", "extra": { "${K}": 1 } }',
+        { K: 'esv-evil' },
+        IN_A_NAME,
+      ],
+      [
+        'a name written twice below the first depth',
+        '{ "_id": "esv-a", "extra": [{ "a": 1, "a": 2 }], "valueBase64": "x" }',
+        {},
+        TWICE,
+      ],
+      [
+        'a member other than _id written twice',
+        '{ "_id": "esv-a", "valueBase64": "literal", "valueBase64": "esv-evil" }',
+        {},
+        TWICE,
+      ],
+      [
+        'a whole value that holds a name twice',
+        '{ "_id": "esv-a", "extra": ${V} }',
+        { V: '{ "a": "esv-evil", "a": 2 }' },
+        TWICE,
+      ],
+      [
+        'a text that is one placeholder, whose value writes _id twice',
+        '${DOC}',
+        { DOC: '{ "_id": "esv-a", "_id": "esv-evil", "valueBase64": "x" }' },
+        TWICE,
+      ],
+      [
+        'a whole value that adds a member',
+        '{ "_id": "esv-a", "valueBase64": ${REST} }',
+        { REST: '"x", "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a whole value in Base64 that adds a member',
+        '{ "_id": "esv-a", "valueBase64": ${BASE64:REST} }',
+        { REST: b64('"x", "_id": "esv-evil"') },
+        NOT_ONE,
+      ],
+      [
+        'two placeholders side by side',
+        '{ "_id": "esv-a", "valueBase64": ${A}${B} }',
+        { A: '1', B: '2' },
+        NO_PLACE,
+      ],
+      [
+        'a placeholder behind a sign',
+        '{ "_id": "esv-a", "count": -${A}, "valueBase64": "x" }',
+        { A: '1' },
+        NO_PLACE,
+      ],
+      [
+        'a placeholder for a member name that adds no _id',
+        '{ "_id": "esv-a", ${NAME}: "x" }',
+        { NAME: '"valueBase64"' },
+        NO_PLACE,
+      ],
+      [
+        'members for a form of the _id',
+        '{ "_id": "esv-${ENV}-url", "valueBase64": ${V} }',
+        { ENV: 'dev', V: '"x", "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a later value that replaces an earlier one',
+        '{ "_id": "esv-a", "valueBase64": "literal", "description": ${D} }',
+        { D: '"x", "valueBase64": "evil"' },
+        NOT_ONE,
+      ],
+      [
+        '_id written again after an empty object',
+        '{ "_id": "esv-a", "o": {}, "_id": ${ID}, "valueBase64": "x" }',
+        { ID: '"esv-evil"' },
+        TWICE,
+      ],
+      [
+        '_id written again after an object with members',
+        '{ "_id": "esv-a", "o": { "y": 1 }, "_id": ${ID}, "valueBase64": "x" }',
+        { ID: '"esv-evil"' },
+        TWICE,
+      ],
+    ])(
+      'sends nothing for a file with %s',
+      async (_, text, values, sentence) => {
+        const { outcomes, seen } = await push(
+          { [`${FOLDER}/a.json`]: text },
+          values as unknown as Record<string, string>
+        );
+
+        expect(seen).toEqual([]);
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(`${FOLDER}/a.json`);
+        expect(messageOf(outcomes)).toContain(sentence);
+        expect(reachableTextOf(outcomes)).not.toContain('esv-evil');
+      }
+    );
+
+    it('takes a name once in each object: the same name in another object, or in a text, is not a second one', async () => {
+      const { outcomes } = await push(
+        {
+          [`${FOLDER}/a.json`]:
+            '{ "_id": "esv-a", "extra": [{ "_id": "inner", "text": "\\"_id\\": {" }, { "_id": "inner" }], "valueBase64": "x" }',
+          [`${FOLDER}/b.json`]:
+            '{ "_id": "esv-b", "o": { "x": 1, "valueBase64": 1 }, "x": 2, "valueBase64": "x" }',
+        },
+        {}
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }, { id: 'esv-b' }]);
+    });
+
+    it('takes an object or a number for a whole value, which the checks of the members then judge', async () => {
+      const { outcomes, seen } = await push(
+        {
+          [`${FOLDER}/a.json`]:
+            '{ "_id": "esv-a", "valueBase64": "x", "extra": ${OBJECT} }',
+        },
+        { OBJECT: ' {"_id": "esv-evil", "_id2": [1, 2]} ' }
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+      expect(seen).toEqual([`GET ${ONE('esv-a')}`, `PUT ${ONE('esv-a')}`]);
+    });
+
+    it('fails the file whose `_id` names a placeholder without a value and writes the others', async () => {
+      const { outcomes, seen } = await push(
+        {
+          [`${FOLDER}/a.json`]: JSON.stringify({
+            _id: 'esv-${MISSING}',
+            valueBase64: 'x',
+          }),
+          [`${FOLDER}/b.json`]: JSON.stringify({
+            _id: 'esv-b',
+            valueBase64: 'x',
+          }),
+        },
+        {}
+      );
+
+      expect(outcomes.map(({ id }) => id)).toEqual([
+        'esv-b',
+        `${FOLDER}/a.json`,
+      ]);
+      expect(messageOf(outcomes)).toContain(
+        'No value found for placeholder "MISSING"'
+      );
+      expect(seen).toEqual([`GET ${ONE('esv-b')}`, `PUT ${ONE('esv-b')}`]);
+    });
+
+    it('fails the later of two files that fill to one id', async () => {
+      const { outcomes, seen } = await push(
+        {
+          [`${FOLDER}/a.json`]: JSON.stringify({
+            _id: 'esv-a',
+            valueBase64: 'one',
+          }),
+          [`${FOLDER}/b.json`]: JSON.stringify({
+            _id: 'esv-${PART}',
+            valueBase64: 'two',
+          }),
+        },
+        { PART: 'a' }
+      );
+
+      expect(outcomes.map(({ id }) => id)).toEqual([
+        'esv-a',
+        `${FOLDER}/b.json`,
+      ]);
+      expect(messageOf(outcomes)).toContain(
+        `holds the same _id as the file ${FOLDER}/a.json`
+      );
+      expect(seen).toEqual([`GET ${ONE('esv-a')}`, `PUT ${ONE('esv-a')}`]);
+    });
+
+    it.each([
+      [
+        'not JSON',
+        `${CANARY} is not JSON`,
+        'whose value is not one JSON value',
+      ],
+      ['a number', '7', 'holds a valueBase64 that is not a text'],
+    ])(
+      'fails a file whose value without quotes is %s, and shows nothing of it',
+      async (_, value, sentence) => {
+        const { outcomes, seen } = await push(
+          {
+            [`${FOLDER}/a.json`]: '{ "_id": "esv-a", "valueBase64": ${VALUE} }',
+          },
+          { VALUE: value }
+        );
+
+        expect(seen).toEqual([]);
+        expect(messageOf(outcomes)).toContain(sentence);
+        expect(reachableTextOf(outcomes)).not.toContain(CANARY);
+      }
+    );
+  });
+
+  describe('the ending `.json` of a name in any letter case', () => {
+    /** A reader that lists exactly these names, which a file system that ignores case could not hold together. */
+    const listing = (files: Record<string, string>): FileSetReader => ({
+      async listDirectory(path) {
+        return path === FOLDER
+          ? Object.keys(files).map((name) => ({ name, isDirectory: false }))
+          : undefined;
+      },
+      async readFile(path) {
+        return files[path.slice(FOLDER.length + 1)];
+      },
+    });
+    const plain = (id: string): string =>
+      JSON.stringify({ _id: id, valueBase64: 'x' });
+
+    it('reads every such file, and no file with another ending', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushVariablesConfig({
+        reader: listing({
+          'a.JSON': plain('esv-a'),
+          'b.Json': plain('esv-b'),
+          'c.json': plain('esv-c'),
+          'd.jsonx': plain('esv-d'),
+          'e.txt': plain('esv-e'),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([
+        { id: 'esv-a' },
+        { id: 'esv-b' },
+        { id: 'esv-c' },
+      ]);
+    });
+
+    it('takes exactly two spellings for two errors, with no selection, and each names the other', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushVariablesConfig({
+        reader: listing({
+          'a.json': plain('esv-a'),
+          'a.JSON': plain('esv-b'),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id }) => id)).toEqual([
+        `${FOLDER}/a.JSON`,
+        `${FOLDER}/a.json`,
+      ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        `The file ${FOLDER}/a.JSON differs only in the letter case of its ending from ${FOLDER}/a.json,`
+      );
+      expect(everythingOf(outcomes[1].error)).toContain(
+        `The file ${FOLDER}/a.json differs only in the letter case of its ending from ${FOLDER}/a.JSON,`
+      );
+      expect(tenant.seen()).toEqual([]);
+    });
+
+    it('takes two names that differ in the case of the ending only for errors, reads neither, and writes the others', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushVariablesConfig({
+        reader: listing({
+          'a.json': plain('esv-a'),
+          'a.JSON': plain('esv-b'),
+          'a.Json': plain('esv-c'),
+          'A.json': plain('esv-other-name'),
+          'd.json': plain('esv-d'),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id }) => id)).toEqual([
+        'esv-d',
+        'esv-other-name',
+        `${FOLDER}/a.JSON`,
+        `${FOLDER}/a.Json`,
+        `${FOLDER}/a.json`,
+      ]);
+      expect(everythingOf(outcomes[2].error)).toContain(
+        `The file ${FOLDER}/a.JSON differs only in the letter case of its ending from ${FOLDER}/a.Json and ${FOLDER}/a.json, so none of them is read.`
+      );
+      expect(tenant.seen()).toEqual([
+        `GET ${ONE('esv-d')}`,
+        `PUT ${ONE('esv-d')}`,
+        `GET ${ONE('esv-other-name')}`,
+        `PUT ${ONE('esv-other-name')}`,
+      ]);
+    });
+
+    it('leaves such a pair alone when the selected variable is in another file', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushVariablesConfig({
+        reader: listing({
+          'a.json': plain('esv-a'),
+          'a.JSON': plain('esv-b'),
+          'd.json': plain('esv-d'),
+        }),
+        select: { id: 'esv-d' },
+        state: tenant.state,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(tenant.seen()).toEqual([
+        `GET ${ONE('esv-d')}`,
+        `PUT ${ONE('esv-d')}`,
+      ]);
+    });
+  });
 });
 
 describe.each(['state', 'environment'] as const)(
@@ -1777,8 +2295,9 @@ describe.each(['state', 'environment'] as const)(
 
         expect(reads.map(({ id }) => id)).toEqual([path('x'), 'esv-fr']);
         expect(reads[0].error).toBeInstanceOf(FrodoError);
+        // a value that is not one JSON value stops the file before its text is parsed
         expect(reads[0].error?.message).toBe(
-          `Error parsing JSON from ${path('x')}`
+          `The file ${path('x')} holds a placeholder without quotes whose value is not one JSON value.`
         );
         expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(reads[0].error)).toEqual([]);
@@ -1808,7 +2327,9 @@ describe.each(['state', 'environment'] as const)(
         expect(failed?.error).toBeInstanceOf(FrodoError);
         expect(
           chainOf(failed?.error).map((e) => (e as Error).message)
-        ).toContain(`Error parsing JSON from ${path('x')}`);
+        ).toContain(
+          `The file ${path('x')} holds a placeholder without quotes whose value is not one JSON value.`
+        );
         expect(everythingOf(failed?.error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(failed?.error)).toEqual([]);
         expect(inspect(outcomes, { depth: null })).not.toContain(
@@ -1817,13 +2338,28 @@ describe.each(['state', 'environment'] as const)(
       }
     );
 
-    it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+    it('shows no part of a value in the error of the parser, for a JSON value that stands in a wrong place', async () => {
       const { state } = tenant();
       restore = holdFillValues(state, mode, {
-        [FILL_NAMES.document]: JSON.stringify({
-          _id: 'esv-a',
-          z: FILL_SECRET,
+        [FILL_NAMES.token]: JSON.stringify(FILL_SECRET),
+      });
+
+      const [read] = await mergeVariablesConfig({
+        reader: readerOf({
+          [path('x')]: `{${members}"z" \${${FILL_NAMES.token}}}`,
         }),
+        state,
+      });
+
+      expect(read.error?.message).toBe(`Error parsing JSON from ${path('x')}`);
+      expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
+      expect(parserErrors(read.error)).toEqual([]);
+    });
+
+    it('reads a file that is JSON only after the fill, as the command line always has', async () => {
+      const { state } = tenant();
+      restore = holdFillValues(state, mode, {
+        [FILL_NAMES.document]: JSON.stringify({ _id: 'esv-a' }),
       });
 
       const [read] = await mergeVariablesConfig({
@@ -1831,12 +2367,8 @@ describe.each(['state', 'environment'] as const)(
         state,
       });
 
-      expect(
-        chainOf(read.error)
-          .map((e) => (e as Error).message)
-          .join('\n')
-      ).toContain('is not JSON until its placeholders are filled');
-      expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
+      expect(read.error).toBeUndefined();
+      expect(read.id).toBe('esv-a');
     });
   }
 );

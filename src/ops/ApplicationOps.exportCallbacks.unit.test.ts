@@ -20,6 +20,8 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
 
 const readManagedObjects = jest.fn(async (_args?: any): Promise<any> => []);
 jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  // imported by the module under test and not used by these tests
+  resolveIdentity: jest.fn(),
   createManagedObject: jest.fn(),
   deleteManagedObject: jest.fn(),
   queryManagedObjects: jest.fn(),

@@ -1,0 +1,17 @@
+{
+  "description": "cost \\${price} stays text",
+  "name": "systemZionhrAccounts_managedUser",
+  "onCreate": {
+    "file": "systemZionhrAccounts_managedUser.onCreate.js",
+    "type": "text/javascript"
+  },
+  "properties": [
+    {
+      "source": "uid",
+      "target": "userName"
+    }
+  ],
+  "source": "system/zionhr/account",
+  "syncAfter": [],
+  "target": "managed/alpha_user"
+}
