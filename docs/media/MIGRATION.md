@@ -1682,18 +1682,17 @@ releases missed):
     `\${Time.nowWithOffset}` in the export of fr-config-manager). The text files
     (the scripts, the pages, the messages and the style sheets) are written as
     they are, with no `${` escaped, and a push reads them as they are.
-  - A pull cannot be narrowed to one object, and a push has no name or id to select
-    one object and no filter for the names of the script files: the caller narrows
-    the file set that a pull gives, and a push pushes every folder that the file set
-    holds. Of the commands only the one for email templates made another request
-    when it was given a name: it read that one template by its id, where the
-    function of 5.0.0-70 always reads the list, and the list leaves out the
-    templates that the tenant gives as default templates, so the named read could
-    also reach a template that the list does not return. From 5.0.0-71 the pull of
-    the email templates takes `select`, the names of the templates to read: it
-    reads each named template by its id, one request for each name, and no list (so
-    it can also reach a template that the list leaves out); every other pull of this
-    bullet still cannot be narrowed.
+  - A pull and a push can be narrowed to one object, or to some, with `select`
+    (see the entry on the selection of one object below). There is no filter for the
+    names of the script files: a command line that has one keeps it. Of the commands
+    only the one for email templates made another request when it was given a name:
+    it read that one template by its id, where the function of 5.0.0-70 always reads
+    the list, and the list leaves out the templates that the tenant gives as default
+    templates, so the named read could also reach a template that the list does not
+    return. From 5.0.0-71 the pull of the email templates takes `select`, the names
+    of the templates to read: it reads each named template by its id, one request
+    for each name, and no list (so it can also reach a template that the list leaves
+    out).
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is
@@ -1774,6 +1773,45 @@ releases missed):
     for the template, where its page would have been written to a file that nothing
     refers to) and by a push (an error for its folder and no request, where the page
     would not have been sent).
+
+- A pull and a push of the custom nodes, the custom endpoints, the schedules, the
+  UI locales and the internal roles, and a push of the email templates, can be
+  narrowed to one object, or to some, with the new argument `select`, a value of
+  the type `ObjectSelector`: exactly one of `{ id }` (the `_id`), `{ name }` and
+  `{ prefixes }` (on the facade, after `reader` for a push). The name is the display
+  name of a custom node, the name of an internal role, and the part of the id after
+  `endpoint/`, `schedule/`, `uilocale/` or `emailTemplate/` for the others. Without
+  it nothing changes. A command line that narrowed by itself changes with it in
+  these ways:
+  - A pull sends the requests of the pull of every object, keeps the files of the
+    selected objects, byte for byte, and owns no folder. Its findings are the ones
+    about the selected objects, and include a `collision` in which another object
+    lost its file or folder name to a selected one. A list that holds no object
+    with the id or the name is one `unreadable` finding (`the list holds no ...`).
+    An internal role that was selected and grants no privilege, when that leaves
+    nothing else to say, is a `notice`, so that a command does not have to read the
+    roles a second time to tell it from a role that does not exist.
+  - A push matches the object that a file or a folder holds, with its placeholders
+    filled, before anything else of it is checked, and does not use any other: no
+    outcome, no request, no text file read. A locale or a role file whose `_id` or
+    name is made by a placeholder is matched as it is filled, and one that is JSON
+    only once it is filled is written only when it holds the selected object, where
+    the commands read such a file as one that they could not parse and pushed it
+    whatever it held. A file or a folder that cannot be read as an object stays a
+    failure, also next to the selected object, except for the email templates,
+    whose push leaves such a folder alone (`skipped`) when a selected template was
+    found in another one. A locale or internal role file that cannot be filled, and
+    is as it is written the file of another object, is left out, and so is a locale
+    file whose JSON is a number, a text or `null`.
+  - When nothing holds the object that an id or a name selects, there is one
+    outcome more, with an error (`No folder of the folder ... holds the ... that was
+    selected.`, `No file` for a locale or a role) whose id is that id or name, also
+    when other files failed.
+  - A push of email templates with `select` refuses every folder that holds a
+    selected id which another folder holds too, as the command did; without
+    `select` it refuses the later one only, as before.
+  - The filter for the names of the script files stays with the caller: it can give
+    the push a reader that lists only the folders that it keeps.
 
 - New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
   `pushConnectorDefinitionsConfig` (the connector definitions),

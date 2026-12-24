@@ -1614,6 +1614,14 @@ export const helpMetadata: MethodHelpDoc[] = [
   },
   {
     typeName: "Config",
+    methodName: "getSupportedConfigTypes",
+    signature: "getSupportedConfigTypes(): ConfigTypeInfo[]",
+    description: "The configuration types that the library can pull to a file set and push from one, in ascending order of `exportOrder`. Every type is listed, whatever deployment is connected: `deployments` says which deployment types offer it. The list is part of the library, so nothing is read from the tenant and no connection is needed. Every call gives new objects, so that a change to them changes nothing in the library.",
+    params: [],
+    returns: "{ConfigTypeInfo[]} one entry for each configuration type",
+  },
+  {
+    typeName: "Config",
     methodName: "exportFullConfiguration",
     signature: "exportFullConfiguration( options: FullExportOptions, resultCallback: ResultCallback<any> ): Promise<FullExportInterface>",
     description: "Export full configuration",
