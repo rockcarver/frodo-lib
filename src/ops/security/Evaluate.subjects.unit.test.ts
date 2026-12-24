@@ -42,6 +42,16 @@ async function evaluate(
   return result;
 }
 
+/** What was read about the subject of a finding of a result. */
+const about = (
+  result: RunSecurityChecksResult,
+  finding: SecurityFinding
+): SecuritySubjectData =>
+  result.subjects.find(
+    (entry) =>
+      entry.check === finding.check && entry.subject.id === finding.subject.id
+  );
+
 /** What was read about the one finding of one check on the data. */
 async function readOf(
   check: SecurityCheck | string,
@@ -52,7 +62,7 @@ async function readOf(
     data
   );
   expect(result.findings).toHaveLength(1);
-  return result.subjects.get(result.findings[0]).read;
+  return about(result, result.findings[0]).read;
 }
 
 const client = (redirects: unknown, extra: Record<string, unknown> = {}) => [
@@ -85,7 +95,7 @@ describe('what was read about the subject of a finding', () => {
     });
     expect(plain).not.toHaveProperty('subjects');
     expect(rest).toEqual(plain);
-    expect(subjects.size).toBe(1);
+    expect(subjects).toHaveLength(1);
   });
 
   it('is a digest of each path of an element that the check names, and nothing of the values', async () => {
@@ -219,8 +229,12 @@ describe('what was read about the subject of a finding', () => {
     record.read = { 'journey:j': '0123456789abcdef' };
     const result = await evaluate(JOURNEY_CHECKS, [record]);
     expect(result.findings).toHaveLength(1);
-    const said = result.subjects.get(result.findings[0]);
+    const said = about(result, result.findings[0]);
     expect(said).toEqual({
+      component: 'am',
+      check: result.findings[0].check,
+      realm: 'alpha',
+      subject: result.findings[0].subject,
       wires: record.wires,
       labels: record.labels,
       read: record.read,
@@ -239,25 +253,30 @@ describe('what was read about the subject of a finding', () => {
     );
     const saidOf = async (
       members: Record<string, unknown>
-    ): Promise<SecuritySubjectData> => {
+    ): Promise<Partial<SecuritySubjectData>> => {
       const result = await evaluate(JOURNEY_CHECKS, [
         { ...record, ...members },
       ]);
-      return result.subjects.get(result.findings[0]);
+      // without the members that name the subject
+      const { component, check, realm, subject, ...said } = about(
+        result,
+        result.findings[0]
+      );
+      return said;
     };
-    expect(await saidOf({})).toBeUndefined();
+    expect(await saidOf({})).toEqual({});
     expect(
       await saidOf({
         wires: ['0123456789abcdef', 'planted-secret-value'],
         read: { 'node:a': 'planted-secret-value' },
       })
-    ).toBeUndefined();
+    ).toEqual({});
     let called = 0;
     const getter = Object.defineProperty({}, 'node:a', {
       enumerable: true,
       get: () => ++called,
     });
-    expect(await saidOf({ read: getter })).toBeUndefined();
+    expect(await saidOf({ read: getter })).toEqual({});
     expect(called).toBe(0);
     expect(
       await saidOf({
@@ -304,6 +323,106 @@ describe('what was read about the subject of a finding', () => {
     });
     expect(result.findings).toEqual([]);
     expect(result.unreadable).toHaveLength(1);
-    expect(result.subjects.size).toBe(0);
+    expect(result.subjects).toEqual([]);
+  });
+
+  describe('of a subject that a check reported once', () => {
+    const redirect = bundled('oauth2.client.insecure-redirect');
+    const gone = (check: SecurityCheck, type: string, id: string) => ({
+      check: check.id,
+      subject: { type, id },
+    });
+    const safe = client(['https://openam-matrix.example.com/am']);
+
+    it('is said when the subject is there and not reported, and not when it is not there', async () => {
+      const asked = gone(redirect, redirect.subject.type, 'sample-client');
+      const result = await evaluate([redirect], safe, { gone: [asked] });
+      expect(result.findings).toEqual([]);
+      expect(result.subjects).toEqual([
+        {
+          component: 'am',
+          check: redirect.id,
+          realm: 'alpha',
+          subject: asked.subject,
+          read: {
+            'coreOAuth2ClientConfig.redirectionUris':
+              expect.stringMatching(HEX),
+          },
+        },
+      ]);
+      for (const other of [
+        gone(redirect, redirect.subject.type, 'another-client'),
+        gone(redirect, 'another-type', 'sample-client'),
+        gone(bundled('oauth2.client.password-grant'), 'x', 'sample-client'),
+      ])
+        expect(
+          (await evaluate([redirect], safe, { gone: [other] })).subjects
+        ).toEqual([]);
+    });
+
+    it('is not said unless it is asked about', async () => {
+      expect((await evaluate([redirect], safe)).subjects).toEqual([]);
+    });
+
+    const lockout = (mode: boolean) => ({
+      accountlockout: { loginFailureLockoutMode: mode },
+    });
+
+    it.each([
+      ['authn.lockout-disabled', lockout(false), lockout(true)],
+      [
+        'password.no-dictionary',
+        { validator: [] },
+        { validator: [{ type: 'dictionary', enabled: true }] },
+      ],
+    ])(
+      'is said of the source for a check that is about it: %s',
+      async (id, reported, data) => {
+        const check = bundled(id);
+        const { findings } = await evaluate([check], reported);
+        expect(findings).toHaveLength(1);
+        const result = await evaluate([check], data, {
+          gone: [
+            {
+              check: id,
+              subject: {
+                type: findings[0].subject.type,
+                id: findings[0].subject.id,
+              },
+            },
+          ],
+        });
+        expect(result.findings).toEqual([]);
+        expect(result.subjects).toHaveLength(1);
+        expect(Object.keys(result.subjects[0].read).length).toBeGreaterThan(0);
+      }
+    );
+
+    it('is said of the list and the selected element for a check that selects one', async () => {
+      const select: SecurityCheck = {
+        ...bundled('oauth2.client.password-grant'),
+        evaluate: {
+          type: 'select',
+          from: 'entries',
+          where: { path: 'name', op: 'eq', value: 'a' },
+          then: { path: 'advancedOAuth2ClientConfig', op: 'present' },
+        },
+      };
+      const { findings } = await evaluate([select], {
+        entries: [{ name: 'a', advancedOAuth2ClientConfig: {} }],
+      });
+      const result = await evaluate(
+        [select],
+        { entries: [] },
+        {
+          gone: [{ check: select.id, subject: findings[0].subject }],
+        }
+      );
+      expect(Object.keys(result.subjects[0].read)).toEqual([
+        'advancedOAuth2ClientConfig',
+        'advancedOAuth2ClientConfig.grantTypes',
+        'entries',
+      ]);
+    });
   });
 });

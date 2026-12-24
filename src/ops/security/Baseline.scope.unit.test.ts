@@ -203,7 +203,7 @@ describe('a comparison reads what it is given from the objects that it is given'
           baseline: stored,
           now: NOW,
         });
-        expect(ids(result.resolved)).toEqual([
+        expect(ids(result.gone)).toEqual([
           'SEC-ATH-00000001',
           'SEC-ATH-00000002',
           'SEC-IDM-00000001',
@@ -344,7 +344,7 @@ describe('what a run resolves and prunes: the components that it covered, and fo
     'resolves %s: exactly the records of what it covered',
     (_what, components, realm, expected) => {
       const result = resolvedBy(components, realm);
-      expect(ids(result.resolved)).toEqual(expected);
+      expect(ids(result.gone)).toEqual(expected);
       expect(result.summary.resolved).toBe(expected.length);
     }
   );
@@ -358,7 +358,7 @@ describe('what a run resolves and prunes: the components that it covered, and fo
     (_what, components, realm) => {
       const before = baseline();
       const pruned = resolvedBy(components, realm, { prune: true });
-      const gone = new Set(ids(pruned.resolved));
+      const gone = new Set(ids(pruned.gone));
       for (const [id, record] of Object.entries(before.findings))
         if (gone.has(id))
           expect(pruned.nextBaseline.findings[id]).toBeUndefined();
@@ -372,8 +372,8 @@ describe('what a run resolves and prunes: the components that it covered, and fo
   it('leaves the record of a component that it did not cover alone even when no check was told to be evaluated', () => {
     // no list of evaluated checks: the components are the only scope there is
     const result = resolvedBy(['idm'], '/alpha');
-    expect(ids(result.resolved)).toEqual(['SEC-IDM-00000001']);
-    expect(ids(resolvedBy(['am'], undefined).resolved)).toEqual([
+    expect(ids(result.gone)).toEqual(['SEC-IDM-00000001']);
+    expect(ids(resolvedBy(['am'], undefined).gone)).toEqual([
       'SEC-ATH-00000001',
       'SEC-ATH-00000002',
     ]);
@@ -383,16 +383,16 @@ describe('what a run resolves and prunes: the components that it covered, and fo
     const result = resolvedBy(ALL, undefined, {
       evaluatedChecks: ['idm.access-policy'],
     });
-    expect(ids(result.resolved)).toEqual(['SEC-IDM-00000001']);
+    expect(ids(result.gone)).toEqual(['SEC-IDM-00000001']);
     expect(
-      ids(resolvedBy(['idm'], undefined, { evaluatedChecks: [] }).resolved)
+      ids(resolvedBy(['idm'], undefined, { evaluatedChecks: [] }).gone)
     ).toEqual([]);
   });
 
   it('does not resolve a record of the component idm because a realm is named, and does not need one', () => {
     // a realm that only the run of am names is not the realm of a record that has none
     for (const realm of ['/alpha', '/', '/zzz'])
-      expect(ids(resolvedBy(['idm'], realm).resolved)).toEqual([
+      expect(ids(resolvedBy(['idm'], realm).gone)).toEqual([
         'SEC-IDM-00000001',
       ]);
   });
@@ -403,7 +403,7 @@ describe('what a run resolves and prunes: the components that it covered, and fo
       now: NOW,
       components: ['idm'],
     });
-    expect(result.resolved).toEqual([]);
+    expect(result.gone).toEqual([]);
     expect(result.findings.map((item) => item.status)).toEqual([
       'known',
       'known',

@@ -172,9 +172,7 @@ describe('security baseline comparison', () => {
       baseline,
       now: NOW,
     });
-    expect(result.resolved.map((item) => item.id)).toEqual([
-      'SEC-ATH-00000002',
-    ]);
+    expect(result.gone.map((item) => item.id)).toEqual(['SEC-ATH-00000002']);
     expect(result.nextBaseline.findings['SEC-ATH-00000002']).toBeDefined();
     const pruned = compareSecurityBaseline([finding()], {
       baseline,
@@ -756,7 +754,7 @@ describe('every baseline record names its component and, for am, its realm', () 
         components: ['am'],
         prune: true,
       });
-      expect(result.resolved.map((record) => record.id)).not.toContain(
+      expect(result.gone.map((record) => record.id)).not.toContain(
         'SEC-IDM-00000001'
       );
       expect(result.nextBaseline.findings['SEC-IDM-00000001']).toMatchObject({
@@ -767,7 +765,7 @@ describe('every baseline record names its component and, for am, its realm', () 
         compareSecurityBaseline([], {
           baseline: baseline as never,
           now: NOW,
-        }).resolved.map((record) => record.id)
+        }).gone.map((record) => record.id)
       ).toContain('SEC-IDM-00000001');
     }
   );
