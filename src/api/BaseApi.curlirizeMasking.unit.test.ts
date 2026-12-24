@@ -205,6 +205,11 @@ describe('curl output: the request', () => {
       '{"material":"<redacted>"}',
     ],
     [
+      'a private key after a text that only names the begin line',
+      { script: `var head = "-----BEGIN PRIVATE KEY-----";\n${PEM}` },
+      '{"script":"var head = \\"-----BEGIN PRIVATE KEY-----\\";\\n<redacted>"}',
+    ],
+    [
       'the password of a URL in a member of another name',
       { endpoint: `ldap://admin:${PLAIN}@directory.example.test:636` },
       '{"endpoint":"ldap://admin:<redacted>@directory.example.test:636"}',
@@ -392,6 +397,16 @@ describe('curl output: the answer to a failed request', () => {
     expect(errorMessages(output)[0].message).toBe(
       `400 - ${filler}<redacted> ${filler}`
     );
+  });
+
+  test('5c: a short value at the very end of a text', async () => {
+    const output = newOutput();
+
+    await send(output, 'post', '/a', { password: 'qa-pw-7' }, () => ({
+      data: { message: 'refused qa-pw-7' },
+    }));
+
+    expect(errorMessages(output)[0].message).toBe('400 - refused <redacted>');
   });
 
   test('6: a field that is a list', async () => {

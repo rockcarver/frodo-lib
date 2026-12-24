@@ -325,11 +325,20 @@ const answerReaders = new WeakMap<object, () => unknown>();
  * answer reads it here; code that decides on the answer reads
  * `error.response.data`, which stays as the server sent it.
  * @param {unknown} error the error of a request
+ * @param {() => unknown} otherwise reads the answer of an error that the request
+ * layer did not make and that holds the request it answers
  * @returns {unknown} the body, the same value when nothing is left out of it
  */
-export function answerBodyOf(error: unknown): unknown {
+export function answerBodyOf(
+  error: unknown,
+  otherwise?: () => unknown
+): unknown {
   const reader = isObject(error) ? answerReaders.get(error) : undefined;
-  return reader ? reader() : read(read(error, 'response'), 'data');
+  if (reader) return reader();
+  const body = read(read(error, 'response'), 'data');
+  return body !== undefined && otherwise && isObject(read(error, 'config'))
+    ? otherwise()
+    : body;
 }
 
 type Context = {

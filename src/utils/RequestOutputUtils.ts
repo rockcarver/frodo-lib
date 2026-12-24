@@ -481,72 +481,72 @@ function partsOf(text: string): string[] {
   );
 }
 
-/**
- * Replaces the values of a request wherever a text holds them, as they are, in
- * base64 or decoded, and escaped: a value of at least {@link WHOLE_LENGTH}
- * characters wherever it stands, a shorter one where it stands alone, and of a
- * longer value also a part of at least {@link PART_LENGTH} characters (an answer
- * may cut a value). The time grows with the lengths of the text and of the
- * values.
- * @param {string} text the text
- * @param {readonly string[]} values the values
- * @returns {string} the text without them; the same text when it holds none
- */
-export function scrubSecrets(text: string, values: readonly string[]): string {
-  if (values.length === 0 || text === '') return text;
-  const hidden = new Uint8Array(text.length);
-  let found = false;
-  const mark = (from: number, length: number) => {
-    hidden.fill(1, from, from + length);
-    found = true;
-  };
-  const forms = [...formsOf(values)];
-  // the shorter values by their length: the text is read once for each length, not once for each value
-  const short = new Map<number, Set<string>>();
-  for (const form of forms.filter((item) => item.length <= PART_LENGTH)) {
-    short.set(form.length, (short.get(form.length) ?? new Set()).add(form));
-  }
-  for (const [length, known] of short) {
-    for (let at = 0; at + length <= text.length; at++) {
-      if (!known.has(text.slice(at, at + length))) continue;
-      const alone =
-        !/[A-Za-z0-9]/.test(text[at - 1] ?? '') &&
-        !/[A-Za-z0-9]/.test(text[at + length] ?? '');
-      if (alone || length >= WHOLE_LENGTH) mark(at, length);
-    }
-  }
-  // the longer values are found by their parts: the shorter side is indexed and the longer one is read
-  const long = forms.filter((item) => item.length > PART_LENGTH);
-  if (long.reduce((sum, item) => sum + item.length, 0) <= text.length) {
-    const parts = new Set(long.flatMap(partsOf));
-    partsOf(text).forEach((part, at) => {
-      if (parts.has(part)) mark(at, PART_LENGTH);
-    });
-  } else {
-    const places = new Map<string, number[]>();
-    partsOf(text).forEach((part, at) => {
-      const known = places.get(part);
-      if (known) known.push(at);
-      else places.set(part, [at]);
-    });
-    for (const form of long) {
-      for (const part of partsOf(form)) {
-        for (const place of places.get(part) ?? []) mark(place, PART_LENGTH);
-        places.delete(part);
-      }
-    }
-  }
-  if (!found) return text;
-  let result = '';
-  for (let at = 0; at < text.length;) {
-    if (!hidden[at]) {
-      result += text[at++];
+/** What is looked for at each place of a text: the short values by their length, and the parts of the longer ones. */
+type Search = { short: Map<number, Set<string>>; parts: Set<string> };
+
+function searchFor(values: readonly string[]): Search {
+  const search: Search = { short: new Map(), parts: new Set() };
+  for (const form of formsOf(values)) {
+    if (form.length <= PART_LENGTH) {
+      const known = search.short.get(form.length);
+      if (known) known.add(form);
+      else search.short.set(form.length, new Set([form]));
       continue;
     }
-    result += REDACTED;
-    while (at < text.length && hidden[at]) at++;
+    for (const part of partsOf(form)) search.parts.add(part);
   }
-  return result;
+  return search;
+}
+
+/**
+ * Makes the function that replaces the values of a request wherever a text holds
+ * them, as they are, in base64 or decoded, and escaped: a value of at least
+ * {@link WHOLE_LENGTH} characters wherever it stands, a shorter one where it
+ * stands alone, and of a longer value also a part of at least
+ * {@link PART_LENGTH} characters (an answer may cut a value). What is looked for
+ * is made once, when the first text is read, so make one for all the texts of an
+ * answer: each text then costs its own length, whatever the values are. Without
+ * a value there is nothing to make and every text is returned as it is.
+ * @param {readonly string[]} values the values
+ * @returns {(text: string) => string} the text without them; the same text when it holds none
+ */
+export function scrubberOf(
+  values: readonly string[]
+): (text: string) => string {
+  if (values.length === 0) return (text) => text;
+  let search: Search | undefined;
+  return (text) => {
+    if (text === '') return text;
+    const { short, parts } = (search ??= searchFor(values));
+    let hidden: Uint8Array | undefined;
+    const mark = (from: number, length: number) =>
+      (hidden ??= new Uint8Array(text.length)).fill(1, from, from + length);
+    for (const [length, known] of short) {
+      for (let at = 0; at + length <= text.length; at++) {
+        if (!known.has(text.slice(at, at + length))) continue;
+        const alone =
+          !/[A-Za-z0-9]/.test(text[at - 1] ?? '') &&
+          !/[A-Za-z0-9]/.test(text[at + length] ?? '');
+        if (alone || length >= WHOLE_LENGTH) mark(at, length);
+      }
+    }
+    if (parts.size) {
+      for (let at = 0; at + PART_LENGTH <= text.length; at++) {
+        if (parts.has(text.slice(at, at + PART_LENGTH))) mark(at, PART_LENGTH);
+      }
+    }
+    if (!hidden) return text;
+    let result = '';
+    for (let at = 0; at < text.length;) {
+      if (!hidden[at]) {
+        result += text[at++];
+        continue;
+      }
+      result += REDACTED;
+      while (at < text.length && hidden[at]) at++;
+    }
+    return result;
+  };
 }
 
 /**
@@ -584,17 +584,18 @@ function mapLeaves(
     : Object.fromEntries(entries);
 }
 
-/** {@link scrubSecrets} for every string of a value; the same value when none changed. */
+/** The values of a request replaced in every string of a value; the same value when none changed. */
 function scrubDeep(value: unknown, values: readonly string[]): unknown {
+  const scrub = scrubberOf(values);
   return mapLeaves(value, (leaf) =>
-    typeof leaf === 'string' ? scrubSecrets(leaf, values) : leaf
+    typeof leaf === 'string' ? scrub(leaf) : leaf
   );
 }
 
 /**
  * The body of the answer to a failed request as a message of the library may say
  * it: every value of the request that the server repeats in it is replaced, in
- * any of the ways {@link scrubSecrets} knows it, what is a credential by its
+ * any of the ways {@link scrubberOf} knows it, what is a credential by its
  * shape, and, for a request that holds a credential, a sensitive member of a
  * JSON text in it. Nothing else changes.
  * @param {unknown} error the error of the request
@@ -612,11 +613,12 @@ export function answerWithoutRequestValues(
     };
     const request = requestSecrets(config, headerNames);
     const numbers = new Set(request.secretBearing ? request.values : []);
+    const scrub = scrubberOf(request.values);
     return mapLeaves(response?.data, (leaf) => {
       if (typeof leaf === 'number') {
         return numbers.has(String(leaf)) ? REDACTED : leaf;
       }
-      const written = redactByShape(scrubSecrets(leaf, request.values));
+      const written = redactByShape(scrub(leaf));
       return request.secretBearing && holdsSecretMember(written)
         ? redactCredentials(written)
         : written;
@@ -650,14 +652,14 @@ function redactHeaderUrls(name: string, value: string): string {
 function maskAnswerHeaders(
   headers: unknown,
   request: RequestSecrets,
+  scrub: (text: string) => string,
   headerNames: readonly string[]
 ): unknown {
   if (!isObject(headers)) return headers;
   // the answer to a request with a credential: the short list of the view of an error
   if (request.secretBearing) {
-    return scrubDeep(
-      describeResponseHeaders(headers, headerNames),
-      request.values
+    return mapLeaves(describeResponseHeaders(headers, headerNames), (leaf) =>
+      typeof leaf === 'string' ? scrub(leaf) : leaf
     );
   }
   let changed = false;
@@ -668,9 +670,7 @@ function maskAnswerHeaders(
         return redactHeaderValue(name, item);
       }
       if (typeof item !== 'string') return item;
-      return redactByShape(
-        scrubSecrets(redactHeaderUrls(lower, item), request.values)
-      );
+      return redactByShape(scrub(redactHeaderUrls(lower, item)));
     };
     let written: unknown;
     if (Array.isArray(value)) {
@@ -708,10 +708,11 @@ export function maskAnswer(
   } catch {
     request = undefined;
   }
+  const scrub = scrubberOf(request?.values ?? []);
   return {
     text: (value) => {
       try {
-        const text = scrubSecrets(String(value), request.values);
+        const text = scrub(String(value));
         return request.secretBearing || holdsSecretMember(text)
           ? describeErrorText(text)
           : redactByShape(text);
@@ -721,7 +722,7 @@ export function maskAnswer(
     },
     headers: (headers) => {
       try {
-        return maskAnswerHeaders(headers, request, headerNames);
+        return maskAnswerHeaders(headers, request, scrub, headerNames);
       } catch {
         return NOT_PRINTED;
       }

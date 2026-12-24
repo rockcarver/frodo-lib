@@ -509,6 +509,37 @@ describe('the error of a request: values that are known by their shape, their UR
     expect(foundIn(printed.join('\n'), encoded(value))).toEqual([]);
   });
 
+  test('7: the same for an error of a request that the library did not make', () => {
+    const config = {
+      url: '/a',
+      data: JSON.stringify({ password: PLAIN }),
+      headers: new AxiosHeaders(),
+    } as any;
+    const answering = (data: unknown) =>
+      new AxiosError('failed', 'ERR_BAD_REQUEST', config, undefined, {
+        status: 400,
+        statusText: 'sample status',
+        headers: {},
+        config,
+        data,
+      });
+    const repeating = answering({ message: `refused ${PLAIN}` });
+    const quiet = answering({ message: 'refused' });
+
+    expect(frodo.utils.getPrintableResponseData(repeating)).toEqual({
+      message: 'refused <redacted>',
+    });
+    expect(repeating.response.data).toEqual({ message: `refused ${PLAIN}` });
+    expect(frodo.utils.getPrintableResponseData(quiet)).toBe(
+      quiet.response.data
+    );
+    expect(
+      frodo.utils.getPrintableResponseData(
+        new AxiosError('failed', 'ECONNRESET', config)
+      )
+    ).toBeUndefined();
+  });
+
   test('6: the answer of a request error for a caller that writes it itself', async () => {
     const { error } = await sent('/a', { password: PLAIN }, `refused ${PLAIN}`);
     const quiet = await sent('/a', { name: 'demo' }, 'refused');

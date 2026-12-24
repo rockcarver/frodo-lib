@@ -1,6 +1,7 @@
 import os from 'os';
 import path from 'path';
 import { answerBodyOf } from './ErrorSerializationUtils';
+import { answerWithoutRequestValues } from './RequestOutputUtils';
 
 export type FrodoUtils = {
   /**
@@ -36,7 +37,8 @@ export default (): FrodoUtils => {
       return sleep(ms);
     },
     getPrintableResponseData(error: unknown): unknown {
-      return answerBodyOf(error);
+      // an error that the library did not make holds its request too
+      return answerBodyOf(error, () => answerWithoutRequestValues(error));
     },
   };
 };

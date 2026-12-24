@@ -19,7 +19,7 @@ import {
   maskAnswer,
   maskRequestBody,
   maskRequestUrl,
-  scrubSecrets,
+  scrubberOf,
 } from './RequestOutputUtils';
 import { holdsSecretMember, redactByShape } from './SensitiveDataUtils';
 
@@ -169,6 +169,65 @@ describe('looking for many values in a long answer', () => {
     ['a value of one character everywhere', ['a'], many('a ')],
     ['values of equals signs', [`x${many('=', 4096)}y`], many('=')],
   ])('%s', (_name, secrets, text) => {
-    within('scrubSecrets', () => scrubSecrets(text, secrets));
+    within('scrubberOf', () => scrubberOf(secrets)(text));
+  });
+});
+
+describe('masking an answer of many texts', () => {
+  // a token of the size a tenant gives, no two parts of it the same
+  const token = Array.from({ length: 1500 }, (_item, index) =>
+    ((index * 7919) % 36).toString(36)
+  ).join('');
+  const strings = (count: number) =>
+    Array.from(
+      { length: count },
+      (_item, index) => `field ${index} is not valid`
+    );
+  const headers = () => new AxiosHeaders({ Authorization: `Bearer ${token}` });
+  const error = (answer: unknown, body?: unknown) => {
+    const made = requestError(body ?? '', answer);
+    made.config.headers = headers();
+    return made;
+  };
+
+  test.each<[string, unknown]>([
+    ['a read', undefined],
+    ['a write with a password', { password: 'made-up-password' }],
+  ])('1: %s: the search is made once for all of them', (_name, body) => {
+    const answer = { message: 'refused', detail: strings(20000) };
+    within('the thrown message', () =>
+      answerWithoutRequestValues(error(answer, body))
+    );
+    const curl = maskAnswer(error(answer, body).config);
+    within('the answer texts', () => answer.detail.forEach(curl.text));
+    within('the answer headers', () =>
+      curl.headers(
+        Object.fromEntries(
+          strings(5000).map((text, index) => [`x-${index}`, text])
+        )
+      )
+    );
+  });
+
+  test('2: many failed reads', () => {
+    const answer = { message: 'refused', detail: strings(50) };
+    within(
+      '300 errors',
+      () => {
+        for (let index = 0; index < 300; index++) {
+          new FrodoError('Error reading', error(answer)).getCombinedMessage();
+        }
+      },
+      2 * BOUND_MS
+    );
+  });
+
+  test('3: a request without a value to hide: the answer is the one that came', () => {
+    const answer = { message: 'refused', detail: strings(20000) };
+    let written: unknown;
+    within('the thrown message', () => {
+      written = answerWithoutRequestValues(requestError('', answer));
+    });
+    expect(written).toBe(answer);
   });
 });
