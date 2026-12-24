@@ -348,6 +348,34 @@ export function replaceWithValues(
 }
 
 /**
+ * Fill the placeholders of a script or text file that a push of an IDM config entity reads beside its JSON, where the file is
+ * read: the one fill of such a text. It is not JSON, and people write `${...}` of their own in it (a template literal of a
+ * script), so only a name that the state holds is a placeholder: every other `${...}` stays, and so does one that an odd number
+ * of backslashes stands before, as it is written. A value is put in as it is and is not read again, and the environment of the
+ * process is not read.
+ * @param {string} content the text of the file
+ * @param {State} state the state, which holds the values
+ * @returns {string} the text with the placeholders filled
+ */
+export function fillNamesHeld(content: string, state: State): string {
+  const values = state.getEnvs();
+  // the longest name first, so that a name that holds a `}` is not cut there
+  const names = Object.keys(values).sort((a, b) => b.length - a.length);
+  if (names.length === 0) return content;
+  const held = new RegExp(
+    `\\$\\{(${names
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|')})\\}`,
+    'g'
+  );
+  return content.replace(held, (found: string, name: string, at: number) => {
+    let escapes = 0;
+    while (content[at - 1 - escapes] === '\\') escapes++;
+    return escapes % 2 === 1 ? found : String(values[name]);
+  });
+}
+
+/**
  * The data of the text of a JSON file as it is written, before its placeholders are filled: a placeholder that stands for a
  * whole value is read as `null`, a placeholder inside a string and an escaped `\\${` stay as they are. A type that compares what
  * a file says with what it says once filled (a reference that a placeholder never makes) reads it so: a whole value that a
@@ -510,10 +538,9 @@ function parseFileSetText(
  * stands for a whole value, written without quotes, is replaced by the value, which is one JSON value (a text in quotes, a
  * number, an object) and stands where a value stands. No member name holds a placeholder, and once filled no object writes a
  * member name twice, so that in what this reads a value can never add, remove or replace a member of the file, name one or
- * follow a value. This reads a value once. A push that hands what was read to the import of an IDM config entity is filled once
- * more there, for a `${NAME}` that is left (one that the file writes escaped, or that a value holds) and whose name the state
- * holds (https://github.com/rockcarver/frodo-lib/issues/1439). A placeholder that has no value fails with an error that names
- * the placeholder and never shows a value.
+ * follow a value. This reads a value once, and no push fills what it read again: a `${NAME}` that the file writes escaped, or
+ * that a value holds, is sent as that text. A placeholder that has no value fails with an error that names the placeholder and
+ * never shows a value.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders

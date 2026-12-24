@@ -2191,7 +2191,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
   describe('a pull then a push of the texts that hold `${`', () => {
     // the push of a file set fills nothing a second time: a `${NAME}` that a file holds escaped is the text `${NAME}` that it was,
-    // whether or not the state has a value for the name (the `afterImport` of the table is for the import of the heritage code)
+    // whether or not the state has a value for the name
     it.each(ROUND_TRIP_TEXTS)('$name', async ({ text, state: env }) => {
       const expectation = row.pullTenant('alpha', [
         { _id: 'zion', description: text },

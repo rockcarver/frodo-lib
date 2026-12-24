@@ -345,14 +345,14 @@ export function axiosTenant({
  * the same text again, whether or not a complete `${NAME}` is in the text, in the line, in the file.
  * - `text`: the text of a value of the entity.
  * - `state`: values that the state holds, as `setEnv` takes them.
- * - `afterImport`: what the entity holds after the import, when that is not `text`: the import fills a `${NAME}` again for a
- *   name whose value the state holds (it always did), so a text that holds one is not given back as it was.
+ * - `inTextFile`: what a push sends for the text where it stands in a script or text file of its own, when that is not
+ *   `text`: such a file is written and read as it is, so a name that the state holds is filled there.
  */
 export const ROUND_TRIP_TEXTS: {
   name: string;
   text: string;
   state?: Record<string, string>;
-  afterImport?: string;
+  inTextFile?: string;
 }[] = [
   { name: 'no `${`', text: 'plain text' },
   { name: 'nothing but text with a brace', text: 'braces } and { only' },
@@ -380,7 +380,7 @@ export const ROUND_TRIP_TEXTS: {
     name: 'a complete `${KEY}` that the state holds',
     text: 'a ${KEY} here',
     state: { KEY: 'filled-by-the-state' },
-    afterImport: 'a filled-by-the-state here',
+    inTextFile: 'a filled-by-the-state here',
   },
 ];
 

@@ -20,10 +20,7 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import {
-  asJsonStringContent,
-  withTrailingNewline,
-} from '../utils/ExportFileFormatUtils';
+import { withTrailingNewline } from '../utils/ExportFileFormatUtils';
 import {
   findFailedRequest,
   getErrorCallback,
@@ -54,6 +51,7 @@ import {
 } from './internal/EsvPlaceholderPrecondition';
 import {
   fileOfObject,
+  fillNamesHeld,
   isCloudRootRealm,
   mergeAndWriteList,
   mergeAndWriteSingleton,
@@ -412,7 +410,7 @@ export type IdmConfig = {
    */
   pullTermsAndConditionsConfig(): Promise<PullResult>;
   /**
-   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. A file without a list of versions, or with a version without an object of translations, is refused and nothing is sent. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error), which is taken as text and filled where it is read, once, for the names that the state holds (not with the variables of the process): every other `${...}` stays, and so does one behind a backslash, as written, and import the entity with `importConfigEntities`, one request, which fills nothing. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. A file without a list of versions, or with a version without an object of translations, is refused and nothing is sent. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one
    */
@@ -424,7 +422,7 @@ export type IdmConfig = {
    */
   pullEndpointsConfig(): Promise<PullResult>;
   /**
-   * Push the custom endpoints from a file set: list the folders of `endpoints` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script is the file that the JSON refers to under the key `file`, a path below the folder of the endpoint, read as it is, with no placeholder filled and no `${` unescaped, and put in the place of the reference as the `source` of the endpoint. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder, is empty or is an absolute path, and one that is not a text is refused. A JSON without a reference keeps the `source` that it holds. Each endpoint is imported with `importConfigEntities`, one endpoint at a time, one request. The id of an endpoint is the `_id` that its JSON holds and never the name of its folder: it has to be `endpoint/` and one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without the file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other endpoints are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of an endpoint that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. A `${NAME}` that a script holds stays text, unless the state holds a value for `NAME`: the import fills it in again. The push takes no result callback: the outcomes say how it ended.
+   * Push the custom endpoints from a file set: list the folders of `endpoints` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script is the file that the JSON refers to under the key `file`, a path below the folder of the endpoint, taken as text and filled where it is read, once, for the names that the state holds (not with the variables of the process): every other `${...}` stays, and so does one behind a backslash, as written, and put in the place of the reference as the `source` of the endpoint. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder, is empty or is an absolute path, and one that is not a text is refused. A JSON without a reference keeps the `source` that it holds. Each endpoint is imported with `importConfigEntities`, one endpoint at a time, one request. The id of an endpoint is the `_id` that its JSON holds and never the name of its folder: it has to be `endpoint/` and one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without the file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other endpoints are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of an endpoint that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. A `${NAME}` that a script holds stays text, unless the state holds a value for `NAME`: the import fills it in again. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the endpoint (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its `_id` is one placeholder without quotes, and the error, if there was one
    * @throws {FrodoError} if the reader cannot list the folder `endpoints`
@@ -437,7 +435,7 @@ export type IdmConfig = {
    */
   pullSchedulesConfig(): Promise<PullResult>;
   /**
-   * Push the schedules from a file set: list the folders of `schedules` through the reader (only directories are read, in the order of their names; a file that lies there is ignored, and so is a folder that holds no JSON of its own, `<folder>/<folder>.json`), read the JSON of each and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script is the file that the JSON refers to, under the key `file` of the place where a pull put it (`invokeContext.script` for the service `script`, `invokeContext.task.script` for the service `taskscanner`), a path below the folder of the schedule, read as it is, with no placeholder filled and no `${` unescaped, and put in the place of the reference as the `source`. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder, is empty or is an absolute path, and one that is not a text is refused. A JSON without a reference keeps the `source` that it holds. Each schedule is imported with `importConfigEntities`, one schedule at a time, one request. The id of a schedule is the `_id` that its JSON holds and never the name of its folder: it has to be `schedule/` and one name and hold no `${`, and the later of two folders that hold one id fails. A JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, a file that the JSON refers to and that is not there, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other schedules are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a schedule that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. A `${NAME}` that a script holds stays text, unless the state holds a value for `NAME`: the import fills it in again. The push takes no result callback: the outcomes say how it ended.
+   * Push the schedules from a file set: list the folders of `schedules` through the reader (only directories are read, in the order of their names; a file that lies there is ignored, and so is a folder that holds no JSON of its own, `<folder>/<folder>.json`), read the JSON of each and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script is the file that the JSON refers to, under the key `file` of the place where a pull put it (`invokeContext.script` for the service `script`, `invokeContext.task.script` for the service `taskscanner`), a path below the folder of the schedule, taken as text and filled where it is read, once, for the names that the state holds (not with the variables of the process): every other `${...}` stays, and so does one behind a backslash, as written, and put in the place of the reference as the `source`. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder, is empty or is an absolute path, and one that is not a text is refused. A JSON without a reference keeps the `source` that it holds. Each schedule is imported with `importConfigEntities`, one schedule at a time, one request. The id of a schedule is the `_id` that its JSON holds and never the name of its folder: it has to be `schedule/` and one name and hold no `${`, and the later of two folders that hold one id fails. A JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, a file that the JSON refers to and that is not there, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other schedules are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a schedule that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. A `${NAME}` that a script holds stays text, unless the state holds a value for `NAME`: the import fills it in again. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder that holds a JSON or cannot be used, in the order of the folder names: the id of the schedule (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its `_id` is one placeholder without quotes, and the error, if there was one
    * @throws {FrodoError} if the reader cannot list the folder `schedules`
@@ -1111,7 +1109,7 @@ export async function updateConfigEntity({
  * @param {ConfigEntityImportOptions} options import options
  * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional callback to process individual results. When given, the outcome of every entity is passed to it as it happens (a failed entity as an error that names it, with the cause nested) and a failed entity does not throw: the entities that could be imported are returned. Without it, the failures are collected and thrown as one error after every entity was tried.
  * An entity that is protected in PingOne Advanced Identity Cloud (the tenant answers 403) is skipped: it is neither a result nor a failure, and the debug output names it.
- * @param {'asText' | 'inStrings' | 'filled'} placeholders Optional. What is done about the `${KEY}` of the objects: `asText` (default) puts the value of each into the text of the object as it is; `inStrings` is for the objects that a push of a file set read from its files, and puts the value in as the content of the string it stands in (see `unSubstituteEntityWithEnv`); `filled` says that the caller has done this already, and nothing is filled
+ * @param {'asText' | 'filled'} placeholders Optional. What is done about the `${KEY}` of the objects: `asText` (default) puts the value of each into the text of the object as it is (see `unSubstituteEntityWithEnv`); `filled` says that the objects are as they are to be sent, and nothing is filled. A push of a file set says so: its files were filled where they were read
  * @returns {Promise<IdObjectSkeletonInterface[]>} a promise resolving to an array of the imported config entity objects
  * @throws {FrodoError} If one or more entities cannot be imported and there is no result callback. The error carries one nested error per failed entity.
  */
@@ -1130,7 +1128,7 @@ export async function importConfigEntities({
   importData: ConfigEntityExportInterface;
   options: ConfigEntityImportOptions;
   resultCallback?: ResultCallback<IdObjectSkeletonInterface>;
-  placeholders?: 'asText' | 'inStrings' | 'filled';
+  placeholders?: 'asText' | 'filled';
   state: State;
 }): Promise<IdObjectSkeletonInterface[]> {
   debugMessage({ message: `IdmConfigOps.importConfigEntities: start`, state });
@@ -1155,11 +1153,7 @@ export async function importConfigEntities({
       const entityData =
         placeholders === 'filled'
           ? importData.idm[id]
-          : unSubstituteEntityWithEnv(
-              importData.idm[id],
-              state,
-              placeholders === 'inStrings'
-            );
+          : unSubstituteEntityWithEnv(importData.idm[id], state);
       if (
         options.validate &&
         !areScriptHooksValid({ jsonData: entityData, state })
@@ -1443,40 +1437,29 @@ export async function readSubConfigEntity({
 }
 
 /**
- * Fill the `${KEY}` of a config entity into which a part that a push of a file set read from its files was put. The part is
- * filled as the content of its strings; everything else is what the tenant holds, and is filled as it is, which takes back
- * what the export of the read put there.
- * @param {ConfigEntityExportInterface} entityExport the export that holds the merged entity; the entity is replaced in it
+ * The entity as the tenant has it, in the shape that an import takes. No value of the state is put back as a placeholder, which
+ * `exportConfigEntity` does: what is written back with `filled` is then what was read.
  * @param {string} entityId the id of the config entity
- * @param {string} subEntityKey the member of the entity that holds the list of its parts
- * @param {IdObjectSkeletonInterface} fromFile the part of the list that was read from files
- * @param {State} state the state that holds the values
+ * @param {State} state the state
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the entity cannot be read
  */
-function fillMergedEntity({
-  entityExport,
+async function readConfigEntityForImport({
   entityId,
-  subEntityKey,
-  fromFile,
   state,
 }: {
-  entityExport: ConfigEntityExportInterface;
   entityId: string;
-  subEntityKey: string;
-  fromFile: IdObjectSkeletonInterface;
   state: State;
-}): void {
-  const entity = entityExport.idm[entityId] as IdObjectSkeletonInterface;
-  const parts = (entity[subEntityKey] as IdObjectSkeletonInterface[]).map(
-    (part) => unSubstituteEntityWithEnv(part, state, part === fromFile)
-  );
-  entityExport.idm[entityId] = {
-    ...unSubstituteEntityWithEnv(
-      { ...entity, [subEntityKey]: [] },
-      state,
-      false
-    ),
-    [subEntityKey]: parts,
-  };
+}): Promise<ConfigEntityExportInterface> {
+  try {
+    const entity = await readConfigEntity({ entityId, state });
+    if (!entity) {
+      throw new FrodoError(`Error getting config entity ${entityId}`);
+    }
+    return { idm: { [entityId]: entity } };
+  } catch (error) {
+    throw new FrodoError(`Error getting config entity ${entityId}`, error);
+  }
 }
 
 /**
@@ -1485,7 +1468,7 @@ function fillMergedEntity({
  * @param {string} entityId the id of the config entity
  * @param {IdObjectSkeletonInterface} updatedSubConfigEntity the part
  * @param {ConfigEntityImportOptions} options import options
- * @param {boolean} fromFiles Optional. Set by a push of a file set, whose part was read from files: a `${KEY}` that is left in it is filled with the value as the content of the string it stands in. The parts that the tenant holds are filled as they are without it, as the export of the read put their `${KEY}` there
+ * @param {boolean} fromFiles Optional. Set by a push of a file set, whose part was filled when its files were read: nothing is filled here, neither in the part nor in what the tenant holds, which is read and written back as it is. Without it the read puts `${KEY}` in the place of the values of the state, and the import fills every `${KEY}`, of the part too
  * @returns {Promise<IdObjectSkeletonInterface[]>} what the import gave
  */
 export async function importSubConfigEntity({
@@ -1509,10 +1492,9 @@ export async function importSubConfigEntity({
       entityId,
       name: updatedSubConfigEntity.name as string,
     });
-    const entityExport = await exportConfigEntity({
-      entityId,
-      state,
-    });
+    const entityExport = fromFiles
+      ? await readConfigEntityForImport({ entityId, state })
+      : await exportConfigEntity({ entityId, state });
 
     const subEntityKey = Object.keys(entityExport.idm?.[entityId]).find(
       (key) => key !== '_id'
@@ -1540,16 +1522,6 @@ export async function importSubConfigEntity({
           subEntityKey
         ] as NoIdObjectSkeletonInterface[]
       ).push(updatedSubConfigEntity);
-    }
-
-    if (fromFiles) {
-      fillMergedEntity({
-        entityExport,
-        entityId,
-        subEntityKey,
-        fromFile: updatedSubConfigEntity,
-        state,
-      });
     }
 
     return await importConfigEntities({
@@ -1661,14 +1633,11 @@ function substituteEntityWithEnv(
  * script that mentions `${HOME}` must not become the home directory of the machine that runs the import.
  * @param {IdObjectSkeletonInterface} entity the configuration object
  * @param {State} state the state that holds the values
- * @param {boolean} inStrings true for an object that a push of a file set read from its files: every `${KEY}` of the object
- * stands inside a string of its JSON, so the value is put in as the content of that string. Otherwise the value is put in as it is
  * @returns {IdObjectSkeletonInterface} the object with the values
  */
 function unSubstituteEntityWithEnv(
   entity: IdObjectSkeletonInterface,
-  state: State,
-  inStrings: boolean
+  state: State
 ): IdObjectSkeletonInterface {
   const envReplaceParams = Object.entries(state.getEnvs());
   if (!entity || envReplaceParams.length === 0) {
@@ -1680,10 +1649,9 @@ function unSubstituteEntityWithEnv(
     // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
     // function gives the replacement, so that `$$`, `$&` and `$1` of a value
     // are not patterns.
-    const replacement = inStrings ? asJsonStringContent(value) : value;
     configEntityString = configEntityString.replaceAll(
       `\${${key}}`,
-      () => replacement
+      () => value
     );
   });
   try {
@@ -1755,7 +1723,7 @@ async function importOneConfigEntity({
   const [imported] = await importConfigEntities({
     importData,
     options: { validate: false },
-    placeholders: 'inStrings',
+    placeholders: 'filled',
     state,
   });
   return imported;
@@ -3037,9 +3005,8 @@ export async function pullIdmAuthenticationConfig({
 /**
  * Push the IDM authentication configuration: merge the file `idm-authentication-config/authentication.json` and write the
  * entity with `updateConfigEntity`, one PUT with no query. The write is the update, as this type has always been written, and
- * not the import of the other config entities, which fills a `${NAME}` that the state holds once more, wraps a failure once
- * more and skips a protected entity: the request is the same, the three differences are not wanted here. The push takes no
- * result callback: the outcome says how it ended.
+ * not the import of the other config entities, which wraps a failure once more and skips a protected entity: the request is the
+ * same, the two differences are not wanted here. The push takes no result callback: the outcome says how it ended.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
@@ -3094,8 +3061,8 @@ export const idmAuthenticationConfigType: ConfigTypeDescriptor = {
 // One config entity, `selfservice.terms`, with the versions of the terms, each with its text in one or more languages. The
 // type has one object, in one file, `terms-conditions/terms-conditions.json`; each text is in a file of its own beside it,
 // `terms-conditions/<version>/<language>.html`, which the JSON refers to with `{ "file": "<version>/<language>.html" }`. The
-// files hold HTML that a person wrote: it is written and read as it is, with no `${` escaped and no placeholder filled, and the
-// pull is all or nothing, so that the folder is never written with some of the texts.
+// files hold HTML that a person wrote: a pull writes it as it is, with no `${` escaped, a push fills only the names that the
+// state holds in it, and the pull is all or nothing, so that the folder is never written with some of the texts.
 
 /** The config entity of the terms and conditions. */
 const TERMS_ENTITY_ID = 'selfservice.terms';
@@ -3334,15 +3301,16 @@ async function textOfTranslation(
     );
   }
   noteEsvNamesWrittenInFile({ text: content, state });
-  return content;
+  return fillNamesHeld(content, state);
 }
 
 /**
  * Merge a file set back into the terms and conditions, in the shape that an import takes. Pure but for what the reader reads:
  * the file `terms-conditions/terms-conditions.json`, and each file that a text refers to. The file has to hold the id
  * `selfservice.terms`: another id is refused, so that a file set cannot point a push at another config entity. The placeholders
- * of the JSON are filled, and the files of the texts are read as they are. A reference that leaves the folder `terms-conditions`
- * or holds a placeholder is refused, and a text that is a text in the JSON is taken as it is.
+ * of the JSON are filled, and so are those of the files of the texts, for the names that the state holds (see
+ * `fillNamesHeld`). A reference that leaves the folder `terms-conditions` or holds a placeholder is refused, and a text that is
+ * a text in the JSON is taken as it is once the JSON is filled.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ConfigEntityExportInterface>} the entity under its id, with the text of every translation
@@ -4054,6 +4022,7 @@ const ENDPOINT_ID_PREFIX = 'endpoint/';
 
 /** What the engine for a folder for each object is told about the custom endpoints. */
 const ENDPOINTS_SPEC: ObjectFolderSpec = {
+  fillText: fillNamesHeld,
   folder: ENDPOINTS_FOLDER,
   idPrefix: ENDPOINT_ID_PREFIX,
   type: { key: 'endpoints' },
@@ -4257,6 +4226,7 @@ function scriptHolderOf(
 
 /** What the engine for a folder for each object is told about the schedules. */
 const SCHEDULES_SPEC: ObjectFolderSpec = {
+  fillText: fillNamesHeld,
   folder: SCHEDULES_FOLDER,
   idPrefix: SCHEDULE_ID_PREFIX,
   type: { key: 'schedules' },

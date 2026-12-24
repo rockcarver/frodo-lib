@@ -523,7 +523,7 @@ describe('mergeEndpointsConfig', () => {
     expect(reads[1].object?.source).toBe('z();\n');
   });
 
-  it('fills the placeholders of the JSON with the values of the state, and leaves the script as it is', async () => {
+  it('fills the placeholders of the JSON and of the script with the values of the state, once', async () => {
     const s = state();
     s.setEnv('DESCRIPTION', 'filled');
     const reads = await mergeEndpointsConfig({
@@ -531,7 +531,7 @@ describe('mergeEndpointsConfig', () => {
         filesOf(
           'abc',
           { description: '${DESCRIPTION} and \\${KEPT}' },
-          'let a = `${DESCRIPTION}`;\n'
+          'let a = `${DESCRIPTION} ${own} \\${DESCRIPTION}`;\n'
         )
       ),
       state: s,
@@ -539,7 +539,10 @@ describe('mergeEndpointsConfig', () => {
 
     expect(reads[0].error).toBeUndefined();
     expect(reads[0].object?.description).toBe('filled and ${KEPT}');
-    expect(reads[0].object?.source).toBe('let a = `${DESCRIPTION}`;\n');
+    // a `${...}` that is no name of the state is the script's own, and so is an escaped one
+    expect(reads[0].object?.source).toBe(
+      'let a = `filled ${own} \\${DESCRIPTION}`;\n'
+    );
   });
 
   it('sends the script that the JSON holds when it holds no reference, as the command line did', async () => {
@@ -734,7 +737,7 @@ describe('a pull then a push', () => {
   // is what it had, but for a name that the state holds, which the import fills in again, as it always did
   it.each(ROUND_TRIP_TEXTS)(
     'sends the text back as it was: $name',
-    async ({ text, state: values, afterImport }) => {
+    async ({ text, state: values, inTextFile }) => {
       const script = `// ${text}\n`;
       const pulled = splitEndpointsConfig([
         endpoint({ description: text, source: script }),
@@ -754,9 +757,10 @@ describe('a pull then a push', () => {
       });
 
       const body = tenant.requests()[0].body as Record<string, unknown>;
+      // the script is a file of its own
       const after = (value: string): string =>
-        afterImport === undefined ? value : value.replaceAll(text, afterImport);
-      expect(body.description).toBe(after(text));
+        inTextFile === undefined ? value : value.replaceAll(text, inTextFile);
+      expect(body.description).toBe(text);
       expect(body.source).toBe(after(script));
     }
   );

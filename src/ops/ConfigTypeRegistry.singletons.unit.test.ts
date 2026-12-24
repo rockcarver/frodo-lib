@@ -23,8 +23,6 @@
  * - `scope`: the scope that the api of the type checks before it sends a request. The tenant of the row has a token of that
  *   scope, and a test shows that a token of another scope sends nothing, so a row cannot pass with the scope of another api.
  * - `functions`: the split, the merge, the pull and the push of the type.
- * - `writeFillsPlaceholders` (default true): whether the write of the type fills a `${NAME}` that the state holds once more
- *   (the import of a config entity does; the update of the cookie domains of Cloud writes the text as it is).
  * - `namesAnEsv` (default false): whether the golden file names an ESV (`&{esv.<name>}`, no default). A push of it asks the tenant
  *   for its ESVs first, and the fake tenant of this table holds none, so the tests of such a row allow the unresolved placeholder
  *   (`setAllowUnresolvedEsvPlaceholders`) to keep to what they are about, the requests and the body of the write. What the guard
@@ -162,7 +160,6 @@ type Row = {
   hasId: boolean;
   scope: string;
   functions: Functions;
-  writeFillsPlaceholders?: boolean;
   namesAnEsv?: boolean;
   entityOf: (merged: unknown) => object;
   pullRequests: string[];
@@ -330,7 +327,6 @@ const ROWS: Row[] = [
     id: 'authentication',
     hasId: true,
     scope: IDM_SCOPE,
-    writeFillsPlaceholders: false,
     functions: {
       split: (entity) =>
         splitIdmAuthenticationConfig(entity as IdObjectSkeletonInterface)
@@ -389,7 +385,6 @@ const ROWS: Row[] = [
     id: 'cookie-domains',
     hasId: false,
     scope: 'fr:idc:cookie-domain:*',
-    writeFillsPlaceholders: false,
     functions: {
       split: splitCookieDomainsConfig as Functions['split'],
       merge: mergeCookieDomainsConfig,
@@ -421,6 +416,7 @@ const ROWS: Row[] = [
           await importConfigEntities({
             importData: { idm: { single: entity as never } },
             options: { validate: false },
+            placeholders: 'filled',
             state,
           })
         )[0],
@@ -1174,7 +1170,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
     // or not a complete `${NAME}` is in the text, in the line or anywhere in the file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values }) => {
         const { fns, tenant } = make();
         for (const [name, value] of Object.entries(values ?? {})) {
           tenant.state.setEnv(name, value);
@@ -1197,18 +1193,9 @@ describe.each(ROWS)('the single-object type $key', (row) => {
         const sent = JSON.parse(String(tenant.bodies()[0]));
         const { _rev, ...withoutRev } = given;
         expect(_rev).toBe('1-a');
-        // the import fills `${NAME}` again for a name that the state holds (a write that is not an import does not), which is
-        // all that may differ
-        const after = (value: string): string =>
-          afterImport === undefined || row.writeFillsPlaceholders === false
-            ? value
-            : afterImport;
         expect(sent).toEqual({
           ...(row.keepsRev ? given : withoutRev),
-          note: {
-            en: after(text),
-            [`key ${after(text)}`]: after(text),
-          },
+          note: { en: text, [`key ${text}`]: text },
         });
       }
     );

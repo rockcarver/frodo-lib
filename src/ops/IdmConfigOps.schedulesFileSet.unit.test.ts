@@ -628,7 +628,7 @@ describe('mergeSchedulesConfig', () => {
     });
   });
 
-  it('fills the placeholders of the JSON with the values of the state, and leaves the script as it is', async () => {
+  it('fills the placeholders of the JSON and of the script with the values of the state, once', async () => {
     const s = state();
     s.setEnv('DESCRIPTION', 'filled');
     const reads = await mergeSchedulesConfig({
@@ -636,7 +636,7 @@ describe('mergeSchedulesConfig', () => {
         filesOf(
           'abc',
           { description: '${DESCRIPTION} and \\${KEPT}' },
-          'let a = `${DESCRIPTION}`;\n'
+          'let a = `${DESCRIPTION} ${own} \\${DESCRIPTION}`;\n'
         )
       ),
       state: s,
@@ -644,8 +644,9 @@ describe('mergeSchedulesConfig', () => {
 
     expect(reads[0].error).toBeUndefined();
     expect(reads[0].object?.description).toBe('filled and ${KEPT}');
+    // a `${...}` that is no name of the state is the script's own, and so is an escaped one
     expect((reads[0].object?.invokeContext as any).script.source).toBe(
-      'let a = `${DESCRIPTION}`;\n'
+      'let a = `filled ${own} \\${DESCRIPTION}`;\n'
     );
   });
 
@@ -881,7 +882,7 @@ describe('a pull then a push', () => {
   // is what it had, but for a name that the state holds, which the import fills in again, as it always did
   it.each(ROUND_TRIP_TEXTS)(
     'sends the text back as it was: $name',
-    async ({ text, state: values, afterImport }) => {
+    async ({ text, state: values, inTextFile }) => {
       const script = `// ${text}\n`;
       const pulled = splitSchedulesConfig([
         schedule({ description: text }, script),
@@ -901,9 +902,10 @@ describe('a pull then a push', () => {
       });
 
       const body = tenant.requests()[0].body as Record<string, any>;
+      // the script is a file of its own
       const after = (value: string): string =>
-        afterImport === undefined ? value : value.replaceAll(text, afterImport);
-      expect(body.description).toBe(after(text));
+        inTextFile === undefined ? value : value.replaceAll(text, inTextFile);
+      expect(body.description).toBe(text);
       expect(body.invokeContext.script.source).toBe(after(script));
     }
   );

@@ -437,7 +437,7 @@ describe('a pull then a push of the texts that hold `${`', () => {
   // not a complete `${NAME}` is in the text, in the line or anywhere in the file
   it.each(ROUND_TRIP_TEXTS)(
     'sends the text back as it was: $name',
-    async ({ text, state: values, afterImport }) => {
+    async ({ text, state: values }) => {
       const state = newState();
       for (const [name, value] of Object.entries(values ?? {})) {
         state.setEnv(name, value);
@@ -461,15 +461,7 @@ describe('a pull then a push of the texts that hold `${`', () => {
       const sent = JSON.parse(String(seen(requests)[0].data));
       const { _rev, ...expected } = given;
       expect(_rev).toBe('1-a');
-      // the import fills `${NAME}` again for a name that the state holds, which is all that may differ
-      const after = (value: string): string =>
-        afterImport === undefined ? value : afterImport;
-      expect(sent).toEqual({
-        ...expected,
-        questions: {
-          '1': { en: after(text), [`key ${after(text)}`]: after(text) },
-        },
-      });
+      expect(sent).toEqual(expected);
     }
   );
 });

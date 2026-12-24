@@ -17,8 +17,6 @@
  * A row says what the type is:
  * - `key`, `folder`, `keepsRev`, `prefix`: the key of the type, its folder in the file set, whether its files keep `_rev`, and
  *   what an id starts with (the empty text when it starts with nothing); the golden folder has the name of the key.
- * - `fillsAgain`: whether the write of the type fills a `${NAME}` that the state holds once more (the import of a config entity
- *   does; the update of an internal role writes the text as it is).
  * - `modifiedKeys`: the modified properties that the golden entities hold, which no file may have.
  * - `scope`: the scope that the api of the type checks before it sends a request; a token of another scope sends nothing.
  * - `functions`: the split, the merge, the pull and the push of the type; the facade names and where they are on the facade.
@@ -126,7 +124,6 @@ type Row = {
   key: string;
   folder: string;
   keepsRev: boolean;
-  fillsAgain: boolean;
   prefix: string;
   modifiedKeys: string[];
   scope: string;
@@ -175,7 +172,6 @@ const ROWS: Row[] = [
     key: 'locales',
     folder: 'locales',
     keepsRev: true,
-    fillsAgain: true,
     prefix: 'uilocale/',
     modifiedKeys: [
       'lastChanged',
@@ -264,7 +260,6 @@ const ROWS: Row[] = [
     key: 'internal-roles',
     folder: 'internal-roles',
     keepsRev: true,
-    fillsAgain: false,
     prefix: '',
     modifiedKeys: [],
     scope: IDM_SCOPE,
@@ -374,25 +369,6 @@ const SENTINEL = 'zz-sentinel-9f3a';
 /** The text of a file that holds an object with the id, as a push reads it. */
 const fileOf = (id: unknown, more: Record<string, unknown> = {}): string =>
   JSON.stringify({ _id: id, ...more });
-
-/** A copy of a JSON value with a function applied to every text in it, the keys of an object included. */
-function mapTexts(
-  value: unknown,
-  change: (text: string) => string
-): Record<string, unknown> {
-  if (typeof value === 'string') return change(value) as never;
-  if (Array.isArray(value))
-    return value.map((item) => mapTexts(item, change)) as never;
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        change(key),
-        mapTexts(item, change),
-      ])
-    );
-  }
-  return value as never;
-}
 
 /** The messages of an error and of every error in it, one text. */
 const messagesOf = (error: unknown): string =>
@@ -1661,7 +1637,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
     // or not a complete `${NAME}` is in the text, in the line or anywhere in the file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values }) => {
         const state = newState();
         for (const [name, value] of Object.entries(values ?? {})) {
           state.setEnv(name, value);
@@ -1678,13 +1654,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
         expect(outcomes).toEqual([{ id: given._id as string }]);
         const sent = JSON.parse(String(seen(requests)[0].data));
-        // the import fills `${NAME}` again for a name that the state holds, which is all that may differ
-        const after = (value: string): string =>
-          !row.fillsAgain || afterImport === undefined
-            ? value
-            : value.replaceAll(text, afterImport);
-        const filled = mapTexts(given, after);
-        expect(sent).toEqual(row.bodyOf(filled));
+        expect(sent).toEqual(row.bodyOf(given));
       }
     );
   });

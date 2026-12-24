@@ -1307,7 +1307,7 @@ describe('mergeManagedObjectsConfig', () => {
       }
     );
 
-    it('puts the text back as it is: a `${NAME}` in it is not filled, and a newline at its end stays', async () => {
+    it('fills a name that the state holds in the text, once; any other `${...}`, an escaped one and a newline at its end stay', async () => {
       const state = stateOf();
       state.setEnv('PRICE', '9');
 
@@ -1316,7 +1316,7 @@ describe('mergeManagedObjectsConfig', () => {
           folderFiles(
             'zion_a',
             type('zion_a', { onCreate: reference('zion_a.onCreate.js') }),
-            { 'zion_a.onCreate.js': "x = 'US${PRICE}';\n\n" }
+            { 'zion_a.onCreate.js': "x = 'US${PRICE} ${own} \\${PRICE}';\n\n" }
           )
         ),
         state,
@@ -1324,7 +1324,7 @@ describe('mergeManagedObjectsConfig', () => {
 
       expect((reads[0].object as Record<string, unknown>).onCreate).toEqual({
         type: 'text/javascript',
-        source: "x = 'US${PRICE}';\n\n",
+        source: "x = 'US9 ${own} \\${PRICE}';\n\n",
       });
     });
 

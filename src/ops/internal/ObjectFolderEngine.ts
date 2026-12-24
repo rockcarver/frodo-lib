@@ -124,6 +124,7 @@ export type ObjectReference = {
  * @property {(entry: Record<string, unknown>, id: string) => ObjectPlan | { notOfType: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, or the reason that the entry is not an object of the type (a sentence that holds no value of the entry). It throws {@link ObjectFolderRefusal} for an entry that cannot be written
  * @property {(object: Record<string, unknown>, folderName: string) => ObjectReference[]} referencesOf the references that the JSON of an object holds, for a push: one for each file that is to be read. It is given the object with its placeholders filled, and the name of the folder. It throws {@link ObjectFolderRefusal} for an object whose shape cannot be used
  * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write. Default: none, the whole object is checked by the engine
+ * @property {(text: string, state: State) => string} fillText Optional. What the text of a file that a reference names becomes when it is read, for a type whose script or text files take placeholders. Default: none, and the text is taken as it is
  */
 export type ObjectFolderSpec = {
   folder: string;
@@ -141,6 +142,7 @@ export type ObjectFolderSpec = {
     folderName: string
   ) => ObjectReference[];
   esvCheckedByWrite?: string[];
+  fillText?: (text: string, state: State) => string;
 };
 
 /**
@@ -562,6 +564,7 @@ function shownIdOf(
  * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which the check of the ESVs is told the names of the placeholders that the files wrote with
+ * @param {(text: string, state: State) => string} fillText Optional. What each text becomes before it is put in its place. Default: none, and it is put in as it is
  * @throws {FrodoError} if the JSON is not JSON as it is written, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
  */
 export async function readReferencedTexts({
@@ -573,6 +576,7 @@ export async function readReferencedTexts({
   given,
   reader,
   state,
+  fillText,
 }: {
   references: ObjectReference[];
   folder: string;
@@ -582,6 +586,7 @@ export async function readReferencedTexts({
   given: string;
   reader: FileSetReader;
   state: State;
+  fillText?: (text: string, state: State) => string;
 }): Promise<void> {
   let written: Record<string, unknown> | undefined;
   for (const reference of references) {
@@ -615,9 +620,13 @@ export async function readReferencedTexts({
         );
       }
     }
-    reference.put(
-      await readCompanionText(reader, filePath, reference.label, state)
+    const text = await readCompanionText(
+      reader,
+      filePath,
+      reference.label,
+      state
     );
+    reference.put(fillText ? fillText(text, state) : text);
   }
 }
 
@@ -710,6 +719,7 @@ async function readObjectFolder({
     given: given as string,
     reader,
     state,
+    fillText: spec.fillText,
   });
   const shown = shownIdOf(given as string, id, path, idProperty);
   return { id, ...(shown === undefined ? {} : { shown }), object: data };
