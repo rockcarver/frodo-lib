@@ -268,10 +268,10 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
   `src/api/BaseApi.ts`), which reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
   and `NO_PROXY` (lower case first, with `proxy-from-env`) when the request is
   sent and hands the connection to `http-proxy-agent`, `https-proxy-agent` or
-  `socks-proxy-agent`. A PAC setting (`pac+...`) is refused. Recorded tests replay from disk and never open a
-  socket, so running the suite through a proxy tested almost nothing. It is
-  guarded instead by `npm run test:proxy`: the files named in that script,
-  among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
+  `socks-proxy-agent`. A PAC setting (`pac+...`) is refused. Recorded tests
+  replay from disk and never open a socket, so running the suite through a
+  proxy tested almost nothing. It is guarded instead by `npm run test:proxy`:
+  the files named in that script, among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
   forward proxy and loopback targets: CONNECT, `NO_PROXY`, proxy credentials,
   an unreachable proxy, an HTTP target, tunnel reuse, variables read at request
   time), `src/api/BaseApi.proxyFailure.test.ts` (a proxy that refuses the

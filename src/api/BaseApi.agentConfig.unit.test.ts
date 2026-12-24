@@ -54,16 +54,22 @@ describe('BaseApi agent keep-alive configuration (unit)', () => {
   test('shared http and https agents are configured for connection reuse', async () => {
     delete process.env.FRODO_NO_KEEPALIVE;
     const { httpAgent, httpsAgent } = await generateAgentPair();
-    // Where the sockets of an http: target are pooled when the request goes
-    // straight to it is the agent the ProxyAgent holds for that (lib#985), the
-    // pool of an https: target is the ProxyAgent itself
-    for (const agent of [httpAgent.httpAgent, httpsAgent]) {
+    // Where the sockets of a target are pooled when the request goes straight
+    // to it is the plain agent that the ProxyAgent holds for the scheme
+    // (lib#985 for http:); the ProxyAgent itself has the same options
+    for (const agent of [
+      httpAgent.httpAgent,
+      httpsAgent,
+      httpsAgent.httpsAgent,
+    ]) {
       expect(agent.keepAlive).toBe(true);
       expect(agent.keepAliveMsecs).toBe(1000);
       expect(agent.maxFreeSockets).toBe(16);
       expect(agent.scheduling).toBe('lifo');
       expect(agent.maxSockets).toBe(500);
     }
+    expect(httpsAgent.httpsAgent.options.timeout).toBe(30000);
+    expect(httpsAgent.httpsAgent.options.rejectUnauthorized).toBe(true);
   });
 
   test('an http: target that goes through a proxy never reuses a connection, an https: target does (lib#985)', async () => {
@@ -92,12 +98,17 @@ describe('BaseApi agent keep-alive configuration (unit)', () => {
       state,
     });
     const insecureAgent = request.defaults.httpsAgent;
-    for (const agent of [httpAgent.httpAgent, insecureAgent]) {
+    for (const agent of [
+      httpAgent.httpAgent,
+      insecureAgent,
+      insecureAgent.httpsAgent,
+    ]) {
       expect(agent.keepAlive).toBe(true);
       expect(agent.keepAliveMsecs).toBe(1000);
       expect(agent.maxFreeSockets).toBe(16);
       expect(agent.scheduling).toBe('lifo');
     }
+    expect(insecureAgent.httpsAgent.options.rejectUnauthorized).toBe(false);
   });
 
   test('FRODO_NO_KEEPALIVE=1 restores the legacy configuration (keepAlive false)', async () => {

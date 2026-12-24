@@ -20,9 +20,9 @@ A proxy setting could also name a proxy auto-config (PAC) script (`pac+...`), wh
 ## Decision
 
 - A proxy setting is the URL of a proxy server: HTTP, HTTPS or SOCKS. The library fetches and runs no PAC script, and ships no package whose only use is to do so.
-- A setting that starts with `pac+` is refused before the request is sent, with a message that says what to set instead. It is never ignored and the request is never sent without a proxy in its place. A request that the setting does not apply to (another protocol, or a host on the no-proxy list) is sent as with any other proxy setting.
+- A setting that names a PAC script (`pac+` and the scheme of the script's address) is refused before the request is sent, with a message that says what to set instead. It is never ignored and the request is never sent without a proxy in its place. A request that the setting does not apply to (another protocol, or a host on the no-proxy list) is sent as with any other proxy setting.
 - The library chooses the agent for a proxy itself and depends on the agents for the proxy protocols it supports, not on a package that bundles every protocol.
-- The tests of [0017](0017-proxy-support-is-guarded-by-a-short-named-set-of-tests.md) guard those agents and the choice between them, and hold the refusal.
+- Where [0017](0017-proxy-support-is-guarded-by-a-short-named-set-of-tests.md) speaks of the proxy dependency, it means those agents, `agent-base` and `proxy-from-env`. Its tests guard them and the choice between them, and hold the refusal.
 
 ## Consequences
 
