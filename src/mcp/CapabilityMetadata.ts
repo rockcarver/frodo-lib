@@ -840,7 +840,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       includeBuiltIns: { defaultValue: false },
     },
     notes:
-      'Deletes every config entity but the built-in ones: custom endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment with Identity Governance its endpoints, schedules and email templates. Pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
+      'Deletes every config entity but the built-in ones: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment with Identity Governance its endpoints, schedules and email templates. Pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
   },
   'idm.config.deleteConfigEntitiesByType': {
     excludeParameters: ['resultCallback'],

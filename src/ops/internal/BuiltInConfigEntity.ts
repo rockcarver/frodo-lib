@@ -93,19 +93,23 @@ export function builtInConfigEntityReason({
  * all configuration leaves (see `isBuiltInConfigEntity` of the facade `frodo.idm.config`).
  * @param {unknown} entity the config entity; only its own data properties are read, and a value that is not an object is not
  * built in
+ * @param {unknown} id Optional. The id of the entity, from a caller that read it already and sends what it checked. Default: the
+ * `_id` of the entity
  * @param {State} state the state, which says whether the environment has Identity Governance
  * @returns {boolean} true if the entity is built in
  */
 export function isBuiltInConfigEntity({
   entity,
+  id = listedIdOf(entity),
   state,
 }: {
   entity: unknown;
+  id?: unknown;
   state: State;
 }): boolean {
   return (
     builtInConfigEntityReason({
-      id: listedIdOf(entity),
+      id,
       entity,
       isIGA: state.getIsIGA() === true,
     }) !== undefined

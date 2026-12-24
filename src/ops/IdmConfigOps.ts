@@ -218,7 +218,7 @@ export type IdmConfig = {
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @param {boolean} includeBuiltIns Optional. true to delete the built-in entities too. Only the value true does. Default: false
    * @returns {IdObjectSkeletonInterface[]} promise reolving to an array of the deleted config entities
-   * @throws {FrodoError} A listed entity whose id is not a text, is empty or blank, holds a `?` or a `;`, has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed, and no request is sent for it. So does a listed endpoint that is not among the endpoints that were read, unless `includeBuiltIns` is true.
+   * @throws {FrodoError} A listed entity whose id is not a text, is empty or blank, holds a `?` or a `;`, has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed, and no request is sent for it. So does a listed endpoint that is not among the endpoints that were read, unless `includeBuiltIns` is true; without a result callback it does not end the call: every other entity is still tried, and the call then fails with an error that names each such endpoint.
    */
   deleteConfigEntities(
     resultCallback?: ResultCallback<IdObjectSkeletonInterface>,
@@ -1307,7 +1307,8 @@ function isEndpointId(id: unknown): id is string {
  * list of all configuration holds neither the `file` nor the `context` of an endpoint, so the endpoints are read when the list
  * holds one and built-in entities are to be left; if they cannot be read, nothing is deleted. A listed entity whose id a request
  * cannot address, has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one
- * that failed.
+ * that failed. So does a listed endpoint that was not read; without a result callback it is thrown after every other entity was
+ * tried.
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @param {boolean} includeBuiltIns Optional. true to delete the built-in entities too. Default: false
  * @returns {Promise<IdObjectSkeletonInterface[]>} the deleted config entities
@@ -1341,6 +1342,9 @@ export async function deleteConfigEntities({
       endpoints.set(listedIdOf(endpoint), endpoint);
     }
   }
+  // without a result callback the first failure ends the call. An endpoint that was not read is no failure of a request, and
+  // must not end it and leave the rest: it is kept here and thrown after every other entity was tried
+  const unreadFailures: Error[] = [];
   for (const configEntityStub of configEntityStubs) {
     const entityId = listedIdOf(configEntityStub) as string;
     const label = typeof entityId === 'string' ? entityId : '(not text)';
@@ -1348,7 +1352,11 @@ export async function deleteConfigEntities({
     if (leaveBuiltIns) {
       const endpoint = endpoints.get(entityId);
       if (
-        isBuiltInConfigEntity({ entity: endpoint ?? configEntityStub, state })
+        isBuiltInConfigEntity({
+          entity: endpoint ?? configEntityStub,
+          id: entityId,
+          state,
+        })
       ) {
         debugMessage({
           message: `IdmConfigOps.deleteConfigEntities: left the built-in '${label}'`,
@@ -1363,7 +1371,8 @@ export async function deleteConfigEntities({
       state,
     });
     const result: IdObjectSkeletonInterface = await getResult(
-      resultCallback,
+      resultCallback ??
+        (unread ? (error) => unreadFailures.push(error) : undefined),
       `Error deleting idm config entity ${label}`,
       deleteListedConfigEntity,
       {
@@ -1375,6 +1384,12 @@ export async function deleteConfigEntities({
     if (result) {
       results.push(result);
     }
+  }
+  if (unreadFailures.length > 0) {
+    throw new FrodoError(
+      `Error deleting config entities: ${unreadFailures.map((error) => error.message).join('; ')}`,
+      unreadFailures
+    );
   }
   debugMessage({
     message: `IdmConfigOps.deleteConfigEntities: end`,
@@ -1410,16 +1425,19 @@ export async function deleteConfigEntitiesByType({
   // the type goes into a prefix filter, which answers every entity whose id starts with the same letters (`schedule` finds
   // `scheduler`) and can answer more when the type holds filter text: only the entity that is the type and the entities under it are deleted
   const prefix = type.endsWith('/') ? type : `${type}/`;
-  const configEntities = answered.filter((entity) => {
-    const id = listedIdOf(entity);
-    return id === type || (typeof id === 'string' && id.startsWith(prefix));
-  });
-  for (const configEntity of configEntities) {
-    const entityId = listedIdOf(configEntity) as string;
+  // the id of each entry is read once, as an own data property: what is checked is what is deleted
+  const configEntities = answered
+    .map((entity) => ({ entity, entityId: listedIdOf(entity) as string }))
+    .filter(
+      ({ entityId }) =>
+        entityId === type ||
+        (typeof entityId === 'string' && entityId.startsWith(prefix))
+    );
+  for (const { entity, entityId } of configEntities) {
     // only the value true deletes the built-in entities
     if (
       includeBuiltIns !== true &&
-      isBuiltInConfigEntity({ entity: configEntity, state })
+      isBuiltInConfigEntity({ entity, id: entityId, state })
     ) {
       debugMessage({
         message: `IdmConfigOps.deleteConfigEntitiesByType: left the built-in '${entityId}'`,

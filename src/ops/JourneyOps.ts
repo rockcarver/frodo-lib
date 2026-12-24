@@ -5251,9 +5251,16 @@ export async function deleteJourneys({
     try {
       if (verbose) printMessage({ message: '', state });
       options['progress'] = false;
-      status[name] =
+      const outcome =
         refusedJourneyStatus({ journeyId, name, state }) ??
         (await deleteJourney({ journeyId, options, state }));
+      // a journey can be called `__proto__`: an assignment would replace the prototype of the statuses, and it would not be listed
+      Object.defineProperty(status, name, {
+        value: outcome,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
       updateProgressIndicator({
         id: indicatorId,
         message: name,

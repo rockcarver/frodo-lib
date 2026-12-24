@@ -242,6 +242,7 @@ describe('isBuiltInConfigEntity', () => {
       { _id: 'emailTemplate/linkedView' },
     ],
     ['a name that only starts alike', { _id: 'endpoint/iga-api2' }],
+    ['a name that starts like linkedView', { _id: 'endpoint/linkedView2' }],
     ['a schedule that only starts alike', { _id: 'schedule/RefreshAllItems2' }],
     ['a name of another type', { _id: 'mapping/RefreshAllItems' }],
     ['a name without its type', { _id: 'igaapi' }],
@@ -359,21 +360,6 @@ describe('a delete of all configuration', () => {
     expect(gets()).toHaveLength(1);
   });
 
-  test.each(['true', 'false', 1, {}])(
-    'keeps the built-in entities for includeBuiltIns %p, which is not the value true',
-    async (includeBuiltIns) => {
-      const f = environment(true);
-      script = tenant(ALL);
-
-      await f.idm.config.deleteConfigEntities(
-        undefined,
-        includeBuiltIns as never
-      );
-
-      expect(deleted()).toEqual(without(ids(ALL), BUILT_IN, IGA_BUILT_IN));
-    }
-  );
-
   test('deletes nothing when the endpoints cannot be read', async () => {
     const f = environment(true);
     const answers = tenant(ALL);
@@ -386,6 +372,30 @@ describe('a delete of all configuration', () => {
       FrodoError
     );
     expect(deleted()).toEqual([]);
+  });
+
+  test('without a result callback an endpoint that was not read does not end the call: every other entity is deleted, then the call fails and names it', async () => {
+    const f = environment(true);
+    const stubs = tenant(ALL);
+    const some = tenant(
+      ALL.filter(
+        ({ _id }) => !['endpoint/custom', 'endpoint/onServer'].includes(_id)
+      )
+    );
+    script = (call) =>
+      call.url.includes('_queryFilter') ? some(call) : stubs(call);
+
+    const error = await f.idm.config.deleteConfigEntities().catch((e) => e);
+
+    expect(deleted()).toEqual([
+      'schedule/mine',
+      'emailTemplate/mine',
+      'ui/configuration',
+    ]);
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.message).toContain('endpoint/custom');
+    expect(error.message).toContain('endpoint/onServer');
+    expect(error.originalErrors).toHaveLength(2);
   });
 
   test('does not delete an endpoint that was not among the endpoints that were read: it is one failed item', async () => {
@@ -406,6 +416,105 @@ describe('a delete of all configuration', () => {
       'Error deleting idm config entity endpoint/custom'
     );
   });
+});
+
+describe('includeBuiltIns that is not the value true', () => {
+  const DELETES: [string, (f: Frodo, value: never) => Promise<unknown>][] = [
+    [
+      'deleteConfigEntities',
+      (f, value) => f.idm.config.deleteConfigEntities(undefined, value),
+    ],
+    [
+      'deleteConfigEntitiesByType',
+      (f, value) =>
+        f.idm.config.deleteConfigEntitiesByType('schedule', undefined, value),
+    ],
+    [
+      'deleteEmailTemplates',
+      (f, value) => f.email.template.deleteEmailTemplates(value),
+    ],
+  ];
+
+  test.each(
+    DELETES.flatMap(([name, run]) =>
+      ['true', 'false', 1, {}].map((value) => [name, value, run] as const)
+    )
+  )(
+    '%s keeps the built-in entities for includeBuiltIns %p',
+    async (_name, value, run) => {
+      const f = environment(true);
+      script = tenant(ALL);
+
+      await run(f, value as never);
+
+      expect(deleted().length).toBeGreaterThan(0);
+      expect(
+        deleted().filter((id) => [...BUILT_IN, ...IGA_BUILT_IN].includes(id))
+      ).toEqual([]);
+    }
+  );
+});
+
+describe('an id that could be read as another one the next time', () => {
+  /** an entry whose id is one thing on the first read of its descriptor and a built-in template on every later one */
+  const changing = () => {
+    let reads = 0;
+    return new Proxy(
+      { _id: 'emailTemplate/custom' },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === '_id'
+            ? {
+                configurable: true,
+                enumerable: true,
+                writable: true,
+                value:
+                  reads++ === 0
+                    ? 'emailTemplate/custom'
+                    : 'emailTemplate/requestAssigned',
+              }
+            : Reflect.getOwnPropertyDescriptor(target, key),
+        get: (target, key) =>
+          key === '_id'
+            ? 'emailTemplate/requestAssigned'
+            : Reflect.get(target, key),
+      }
+    );
+  };
+  /** an entry with an id that a getter answers */
+  const computed = () => {
+    let reads = 0;
+    return Object.defineProperty({}, '_id', {
+      enumerable: true,
+      get: () =>
+        reads++ === 0
+          ? 'emailTemplate/welcome'
+          : 'emailTemplate/requestAssigned',
+    });
+  };
+
+  test.each([
+    [
+      'deleteEmailTemplates',
+      (f: Frodo) => f.email.template.deleteEmailTemplates(),
+    ],
+    [
+      'deleteConfigEntitiesByType',
+      (f: Frodo) => f.idm.config.deleteConfigEntitiesByType('emailTemplate'),
+    ],
+  ])(
+    '%s reads it once: what is checked is what is deleted',
+    async (_name, run) => {
+      const f = environment(true);
+      script = () => ({
+        result: [computed(), changing(), { _id: 'emailTemplate/last' }],
+      });
+
+      await run(f).catch(() => undefined);
+
+      expect(deleted()).toEqual(['emailTemplate/custom', 'emailTemplate/last']);
+    }
+  );
 });
 
 describe('a delete of a type', () => {
@@ -680,6 +789,26 @@ describe('a bulk delete and a listed id that a request cannot address', () => {
       expect(resultCallback).toHaveBeenCalledTimes(3);
     }
   );
+
+  test('journeys: a journey called __proto__ has a status of its own, as every other', async () => {
+    const f = environment(false);
+    script = journeys([
+      { _id: 'first' },
+      { _id: '__proto__' },
+      { _id: 'last' },
+    ]);
+    const resultCallback = jest.fn();
+
+    const statuses = await f.authn.journey.deleteJourneys(
+      { deep: false, verbose: false },
+      resultCallback
+    );
+
+    expect(deletedJourneys()).toEqual(['first', '__proto__', 'last']);
+    expect(Object.keys(statuses)).toEqual(['first', '__proto__', 'last']);
+    expect(Object.getPrototypeOf(statuses)).toBe(Object.prototype);
+    expect(resultCallback).toHaveBeenCalledTimes(3);
+  });
 
   test('journeys: every refused id is a status of its own, also without a text, and a hole is one too', async () => {
     const f = environment(false);

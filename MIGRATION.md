@@ -3880,7 +3880,8 @@ releases missed):
   endpoint, so `deleteConfigEntities` reads the endpoints, one request more,
   when the list holds one and `includeBuiltIns` is not `true`. If they cannot be
   read, nothing is deleted and the call fails; a listed endpoint that is not
-  among them counts as one that failed.
+  among them counts as one that failed, and without a result callback every
+  other entity is still deleted before the call fails and names it.
 
 - **The pull of the custom endpoints skips the endpoints of Identity
   Governance.** In an environment with Identity Governance,

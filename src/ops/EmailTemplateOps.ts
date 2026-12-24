@@ -15,7 +15,10 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
-import { assertAddressableListedId } from '../utils/RequestPathUtils';
+import {
+  assertAddressableListedId,
+  listedIdOf,
+} from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   AIC_PROTECTED_ENTITIES,
@@ -514,13 +517,15 @@ export async function deleteEmailTemplates({
     const result: EmailTemplateSkeleton[] = [];
     const templates = await readEmailTemplates({ state });
     for (const template of templates) {
+      // the id is read once, as an own data property: what is checked is what is deleted
+      const id = listedIdOf(template) as string;
       // only the value true deletes the built-in templates
       if (
         includeBuiltIns !== true &&
-        isBuiltInConfigEntity({ entity: template, state })
+        isBuiltInConfigEntity({ entity: template, id, state })
       ) {
         debugMessage({
-          message: `EmailTemplateOps.deleteEmailTemplates: left the built-in '${template['_id']}'`,
+          message: `EmailTemplateOps.deleteEmailTemplates: left the built-in '${id}'`,
           state,
         });
         continue;
@@ -528,19 +533,15 @@ export async function deleteEmailTemplates({
       try {
         // the list is read with a filter on the start of the id, and an entity of another type can start with the same letters: it
         // is not an email template, and it is one failed template, as before, and the others are tried
-        assertIdHasPrefix(
-          template['_id'],
-          `${EMAIL_TEMPLATE_TYPE}/`,
-          'email template id'
-        );
-        assertAddressableListedId(template['_id'], 'email template id');
+        assertIdHasPrefix(id, `${EMAIL_TEMPLATE_TYPE}/`, 'email template id');
+        assertAddressableListedId(id, 'email template id');
         debugMessage({
-          message: `EmailTemplateOps.deleteEmailTemplates: '${template['_id']}'`,
+          message: `EmailTemplateOps.deleteEmailTemplates: '${id}'`,
           state,
         });
         result.push(
           (await deleteConfigEntity({
-            entityId: template['_id'],
+            entityId: id,
             state,
           })) as EmailTemplateSkeleton
         );
