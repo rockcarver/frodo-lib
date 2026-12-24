@@ -360,6 +360,16 @@ describe('the issue', () => {
     expect(reopened[0]).toMatchObject({ op: 'update', state: 'open' });
   });
 
+  test('stays closed also when a person edited its body in the browser', () => {
+    const edited = issue([one], 'closed');
+    edited.body = `${edited.body}\nAccepted: see the discussion.`.replaceAll(
+      '\n',
+      '\r\n'
+    );
+    expect(script.listedKeys(edited.body)).toEqual(['GHSA-1 a@1.0.0']);
+    expect(script.plan(edited, [one]).map((o) => o.state)).toEqual([undefined]);
+  });
+
   test('a finding that comes back after a clean check opens it again', () => {
     const cleaned = script.plan(issue([one], 'closed'), []);
     expect(cleaned).toEqual([

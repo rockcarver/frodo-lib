@@ -35,7 +35,8 @@ export const MARKER = '<!-- shipped-dependencies -->';
 export const TITLE = 'Shipped dependencies with published advisories';
 export const LABEL = 'no-auto-processing';
 const OSV = 'https://api.osv.dev/v1';
-const ROWS = 200;
+// A body of an issue holds 65536 characters.
+const ROWS = 100;
 
 /**
  * The folder of the package that a path of a source map lies in, in the form of
@@ -283,7 +284,8 @@ export function renderBody(findings) {
 
 /** The findings that a body of this issue lists. */
 export function listedKeys(body) {
-  const match = /^<!-- findings: (\[.*\]) -->$/m.exec(body ?? '');
+  // A body that a person edited in the browser has CR LF line breaks.
+  const match = /^<!-- findings: (\[.*\]) -->\r?$/m.exec(body ?? '');
   if (!match) return [];
   try {
     const keys = JSON.parse(match[1]);
