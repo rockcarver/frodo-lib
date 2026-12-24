@@ -41,7 +41,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
+      "summary": "Remove Implicit from the client's Grant Types (advancedOAuth2ClientConfig.grantTypes). Applications that still use the implicit grant must move to the authorization code grant with PKCE first.",
       "preconditions": [
         {
           "kind": "traffic",
@@ -50,8 +50,8 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Applications > <client> > Advanced > Grant types",
         "docs": [
+          "aic:am-reference/oauth2-client-settings",
           "am:oauth2-implicit-grant"
         ]
       },

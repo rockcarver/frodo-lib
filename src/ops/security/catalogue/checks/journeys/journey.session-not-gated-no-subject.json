@@ -38,12 +38,14 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Verify what the journey is for. If it is a fragment of another journey, set it to inner tree only after checking that nothing calls it by name. Otherwise add a gate before Success, or disable the journey.",
+      "summary": "Verify what the journey is for. If it is a fragment of another journey, set it to inner tree only (innerTreeOnly) after checking that nothing calls it by name. Otherwise add a gate before Success, or disable the journey (enabled).",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey> > Edit Details > More",
-        "docs": []
+        "docs": [
+          "aic:am-authentication/configure-authentication-trees",
+          "am:am-authentication/configure-authentication-trees"
+        ]
       },
       "script": []
     }

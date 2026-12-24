@@ -35,7 +35,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Enable the HttpOnly flag on the journey cookie.",
+      "summary": "Turn on trees.authenticationTreeCookieHttpOnly in the realm's authentication settings (the documentation calls it Stops sending tokenId).",
       "preconditions": [
         {
           "kind": "confirm",
@@ -59,9 +59,8 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Realm > Authentication > Settings > Trees",
         "docs": [
-          "am:security/sec-rest-httponly"
+          "am:am-authentication/authn-core-settings"
         ]
       }
     }

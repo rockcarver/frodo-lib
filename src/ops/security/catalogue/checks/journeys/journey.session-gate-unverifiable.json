@@ -34,12 +34,15 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Review the nodes on the path that the analysis cannot judge. If one of them verifies the requester, no change is needed; if the journey is only a fragment of another journey, set it to inner tree only.",
+      "summary": "Review the nodes on the path that the analysis cannot judge. If one of them verifies the requester, no change is needed; if the journey is only a fragment of another journey, set it to inner tree only (innerTreeOnly).",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey>",
-        "docs": []
+        "docs": [
+          "nodes:scripted-decision",
+          "aic:am-authentication/configure-authentication-trees",
+          "am:am-authentication/configure-authentication-trees"
+        ]
       },
       "script": []
     }

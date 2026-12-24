@@ -37,7 +37,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Reduce the maximum session time to the policy value.",
+      "summary": "Reduce the Maximum Session Time of the realm's Session service (maxSessionTime) to the policy value.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -46,8 +46,8 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Realm > Services > Session",
         "docs": [
+          "aic:am-sessions/session-state-session-termination",
           "am:security/session-state-session-termination"
         ]
       },

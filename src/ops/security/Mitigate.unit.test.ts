@@ -811,7 +811,7 @@ describe('a plan is as fresh as the read it comes from', () => {
     );
     const [result] = await plan(findings, readSource);
     expect(result).toMatchObject({ status: 'manual', writes: [] });
-    expect(result.report?.manual?.console).toBeDefined();
+    expect(result.report?.manual?.docs?.length).toBeGreaterThan(0);
   });
 
   it('plans a customer mitigation that is not allowed to run as manual, and as ready when it is allowed', async () => {

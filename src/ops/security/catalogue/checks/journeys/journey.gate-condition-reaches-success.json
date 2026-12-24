@@ -34,12 +34,15 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Route the Expired and Cancelled outcomes of the gate to a password change or to Failure instead of Success.",
+      "summary": "Wire the condition outcomes of the gate node (Expired or Password Expired, and Cancelled) to a password change or to Failure instead of Success.",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey>",
-        "docs": []
+        "docs": [
+          "nodes:identity-store-decision",
+          "nodes:ldap-decision",
+          "nodes:ad-decision"
+        ]
       },
       "script": []
     }

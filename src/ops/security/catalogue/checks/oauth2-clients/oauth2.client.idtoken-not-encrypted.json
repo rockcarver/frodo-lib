@@ -48,13 +48,13 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Enable ID token encryption and give the client a public key it can decrypt with; enabling it without the client's key breaks sign-in.",
+      "summary": "Turn on ID Token Encryption for the client (signEncOAuth2ClientConfig.idTokenEncryptionEnabled) and give it a public key it can decrypt with; enabling it without the client's key breaks sign-in.",
       "preconditions": [],
       "reversible": false,
       "manual": {
-        "console": "Applications > <client> > Advanced > ID Token Encryption",
         "docs": [
-          "aic:plan-security#encrypt-oidc-id-tokens"
+          "aic:am-oidc1/encrypting-oidc-idtokens",
+          "am:am-oidc1/encrypting-oidc-idtokens"
         ]
       },
       "script": []

@@ -33,12 +33,15 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Wire the outcome that denies (False, Locked and the others that are not a pass) to Failure or to a retry step, so that only the pass outcome of the gate leads to Success.",
+      "summary": "Wire the outcomes of the gate node that deny (False, Locked and the others that are not a pass) to Failure or to a retry step, so that only the pass outcome of the gate leads to Success.",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey>",
-        "docs": []
+        "docs": [
+          "nodes:identity-store-decision",
+          "nodes:data-store-decision",
+          "nodes:ldap-decision"
+        ]
       },
       "script": []
     }
