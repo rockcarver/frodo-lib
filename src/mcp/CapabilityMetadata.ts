@@ -3277,6 +3277,30 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Answers "what still names this connector?" before a delete: it reads, once and together, the mappings (the sync configuration and the mapping configurations: a source or target that starts with system/<connector>/; a mapping that is stored in both places is one result per field, with the id mapping/<name> where the mapping configuration holds the match and sync/<name> otherwise), the applications of every realm (connectorId; the active realm is not switched, and the Cloud root realm has none), the schedules (invokeContext.source) and the login configuration (a queryOnResource or passthroughAuth value anywhere in it, the key compared ignoring case; one result per module name and field), and joins them in memory: about seven requests on Cloud with two realms, one more for each further realm, however many connectors are asked for. Each result has a source (mapping, application, schedule, authentication-module), a dependency flag (hard for all four: the holder breaks at run time without the connector), the id of the holder, and from, the field that holds the name; a mapping and an application also have their name, and an application its realm. The flag says what happens to the holder, not what the platform does when the connector is deleted, which this tool does not say. A list of ids is answered with one set of reads, as an object with references (the results for each id, as for one id) and unreadable (the sources that could not be read, empty when every source was read): that form does not fail for a source it could not read, so read unreadable before relying on an empty list for an id. Not read, and so not seen: connector names inside script text, route patterns of the access configuration, link tables, running reconciliations, governance applications, other tenants and environments, and clients that call system/<connector>/ over REST; also an entry of the sync configuration that has no name (it cannot be addressed, so it is left out even when its source or target names the connector). An empty array is never proof that a connector is unused: it means only that none of those sources names it. A result that the tool runtime cuts is no proof either. Fails closed: for one id, if any source cannot be read in full, every source is still attempted and the call fails with one error that names each source that failed, and returns no partial list. A source that is not there (no sync configuration, no authentication configuration, a realm without applications) is none, not a failure. Read-only.',
   },
+  'idm.connector.deleteConnectorServer': {
+    parameterOverrides: {
+      serverName: {
+        description:
+          'Exact name of the connector server (an entry of remoteConnectorClients in the provisioner.openicf.connectorinfoprovider configuration).',
+        examples: ['zion-connector-server'],
+      },
+      options: {
+        description:
+          'Optional. removeFromClusters: the server clusters whose list loses the name (every cluster that lists it when left out, none for an empty list). seenClusters: every server cluster that listed the name when you looked; nothing is written when other clusters list it by now.',
+        schema: {
+          type: 'object',
+          properties: {
+            removeFromClusters: { type: 'array', items: { type: 'string' } },
+            seenClusters: { type: 'array', items: { type: 'string' } },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    supportsRealm: false,
+    notes:
+      'Removes one connector server and its name in the server clusters in one write of the connector info provider configuration, and reads it again to check it. Connectors that name the server are not changed and can no longer reach their system: ask idm.connector.findConnectorServerReferences first. Irreversible.',
+  },
   'idm.connector.findConnectorServerReferences': {
     operationType: 'search',
     objectType: 'ConnectorServerReference',
