@@ -10,6 +10,18 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-90] - 2026-12-24
+
+### Added
+- Introduced the ability to push applications from a library file set using `frodo.app.pushApplicationsConfig(reader, realm?, select?, realmOrder?)`, supporting the type `applications` in the file-set registry (#1441).
+
+### Fixed
+- Unified request and response body masking to ensure consistent output across request layers and error messages (#1437).
+- Enhanced placeholder handling in file-set pushes to support any value, including IDs, without requiring quotes, aligning with previous variable push rules (#1436).
+
+### Security
+- Enhanced security baseline functionality to identify new paths to success in journey findings, improving the experimental `frodo.security` scan and baseline comparison (#1438).
+
 ## [v5.0.0-89] - 2026-12-24
 
 ### Added
@@ -3461,6 +3473,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-90]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-89...v5.0.0-90
 [v5.0.0-89]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-88...v5.0.0-89
 [v5.0.0-88]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-87...v5.0.0-88
 [v5.0.0-87]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-86...v5.0.0-87
