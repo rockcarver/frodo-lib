@@ -460,7 +460,11 @@ export type {
 
 export type { LogTailStream } from './ops/cloud/LogOps';
 
-export type { SecretsExportInterface } from './ops/cloud/SecretsOps';
+export type {
+  SecretsExportInterface,
+  SecretsPrunePlan,
+  SecretsPushOutcome,
+} from './ops/cloud/SecretsOps';
 
 export type { TelemetryExportInterface } from './ops/cloud/TelemetryOps';
 
