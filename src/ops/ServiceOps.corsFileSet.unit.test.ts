@@ -1869,7 +1869,7 @@ describe('a pull, a push, and a pull again', () => {
 
   it.each(ROUND_TRIP_TEXTS)(
     'sends the text back as it was: $name',
-    async ({ text, state: values, afterImport }) => {
+    async ({ text, state: values }) => {
       const held = copy(ENTITY);
       held.corsServices[0].acceptedOrigins = [text];
       held.idmCorsConfig.initParams.allowedOrigins = text;
@@ -1890,9 +1890,9 @@ describe('a pull, a push, and a pull again', () => {
           .requests()
           .find(({ method, path }) => `${method} ${path}` === line)
           ?.body as Entity;
-      // the update of a service does not fill a `${NAME}` that the state holds once more, and the import of the IDM configuration does
+      // neither the update of the service nor the import of the IDM configuration fills what was read
       expect(sent(PUT_CORS).acceptedOrigins).toEqual([text]);
-      expect(sent(PUT_IDM).initParams.allowedOrigins).toBe(afterImport ?? text);
+      expect(sent(PUT_IDM).initParams.allowedOrigins).toBe(text);
     }
   );
 });

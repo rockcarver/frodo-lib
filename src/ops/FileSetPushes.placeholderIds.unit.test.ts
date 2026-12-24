@@ -59,8 +59,6 @@ type Row = {
    * not against one that a placeholder made (a `config._id` of another entity id is not sent then, and refused otherwise).
    */
   drop?: string;
-  /** For the comparison with an id that is written out: the values that are left out, with the reason at the row. */
-  skip?: string[];
   /** True where the object is the whole folder of the file, whatever the file is called. */
   folderOfFile?: true;
   /**
@@ -206,9 +204,6 @@ const ROWS: Row[] = [
     type: 'managed-objects',
     file: 'managed-objects/alpha_role/alpha_role.json',
     member: 'name',
-    // an empty value in the state breaks the read of the tenant's configuration, whatever the files hold
-    // (https://github.com/rockcarver/frodo-lib/issues/1440)
-    skip: [''],
   },
   {
     type: 'saml-providers',
@@ -390,7 +385,6 @@ describe.each(TESTED)('the push of $type ($member of $file)', (row) => {
       ? without(files[file], row.drop as string)
       : files[file];
     for (const value of VALUES_OF_AN_ID) {
-      if (row.skip?.includes(value)) continue;
       const inFile = value.replaceAll('${', '\\${');
       const written = await pushOfGolden(
         type,

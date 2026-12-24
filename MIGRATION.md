@@ -1745,10 +1745,10 @@ releases missed):
     `file` that a placeholder made or that holds a placeholder is refused with no
     request, where the commands filled the placeholders and read the file that the
     result names (a `file` that leaves the folder of the object, `../x` or an
-    absolute path, was refused by the commands as well). The text of a file is
-    read as it is, and the JSON has its placeholders filled; the import of the
-    config entities of IDM (endpoints and schedules) fills a `${NAME}` again for a
-    name that the state holds, as it always did.
+    absolute path, was refused by the commands as well). The JSON has its
+    placeholders filled. The text of a file of a custom node is read as it is; in
+    the script of an endpoint or a schedule a name that the state holds is filled,
+    once (see the entry on the push of an IDM config entity).
   - A schedule whose script is a file on the server (its JSON holds a `file` and no
     `source`) is pulled as its JSON alone, with that reference, and a push of the
     folder looks for the file below the folder of the schedule and fails the folder
@@ -2036,9 +2036,7 @@ releases missed):
   - The file escapes a `${` in a text (it is written `\${` and a push reads it back as
     the text `${`), as every file of a file set does. The commands wrote the `${` as it
     was, so that a push filled it as a placeholder. A text without `${` has the same
-    bytes as before. An escaped `${NAME}` stays text in the service part; in the IDM
-    part it stays text unless the state holds a value for `NAME`, because the import of
-    the IDM configuration (the one that the commands used) fills it in again.
+    bytes as before. An escaped `${NAME}` stays text in both parts.
   - A pull refuses what a push would refuse for the service part (an entry that is not
     of the type `CorsService`, a configuration without an `_id` or a `_type._id` that is
     one name, two configurations with one `_id`), so that a file that a pull wrote is
@@ -2607,11 +2605,6 @@ releases missed):
     `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
   - A placeholder that stands for a whole value, written without quotes
     (`"count": ${COUNT}`), has rules of its own: see the next entry.
-  - The import of an IDM config object fills a `${NAME}` that is left a second
-    time, for a name that the state holds, as before: one in a script file, and
-    (a known limit) one that the file holds escaped or that a value holds. For
-    the pushes of file sets the value goes in as the content of its string there
-    too.
   - Not changed: `frodo.utils.readJsonFile` and
     `frodo.idm.config.importConfigEntities`, which the command line uses today,
     and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
@@ -2653,22 +2646,51 @@ releases missed):
     policy) is matched once filled. A push still reads its files by the names
     that they have: a filled value names no file. A reference to a file is never
     made by a placeholder. A pull writes the files that it wrote.
-  - These are the rules of the read of a file. The push of an IDM config entity
-    (access, audit, connector servers, email provider, endpoints, KBA, locales,
-    managed objects, organization privileges, password policy, schedules, terms
-    and conditions, UI) imports what it read, and that import fills once more, as
-    it did: a `${NAME}` that is left, written escaped in the file or held by a
-    value, is filled for a name that the state holds, in a value and also in the
-    name of a member ([the issue](https://github.com/rockcarver/frodo-lib/issues/1439)).
-  - **Managed objects in merge mode have a limit that predates this.** The push
-    reads the tenant's configuration with the values of the state put back as
-    placeholders, so a value such as `true`, `5` or a common word that the
-    configuration holds makes that read fail, whatever the files hold, and nothing
-    is written. A placeholder for a boolean or a number of a managed object can
-    meet this ([the issue](https://github.com/rockcarver/frodo-lib/issues/1440)).
+  - These are the rules of the read of a file. What was read is not filled
+    again (see the next entry).
   - **What to change:** a value for a placeholder without quotes that is a text
     needs its quotes (or put the placeholder inside quotes in the file), and a
     member name that a file writes twice has to be written once.
+- **Breaking change: a push of an IDM config entity fills a placeholder once,
+  where a file is read.** The push of access, audit, connector servers, email
+  provider, endpoints, KBA, locales, managed objects, organization privileges,
+  password policy, schedules, terms and conditions, UI and the IDM filter of the
+  CORS configuration filled what it had read a second time when it imported it
+  ([the issue](https://github.com/rockcarver/frodo-lib/issues/1439)). It does not
+  any more:
+  - an escaped `\${NAME}` of a JSON file, as a pull writes it, and a value that
+    itself holds `${...}` are sent as that text, in a value and in the name of a
+    member;
+  - a script or text file (of endpoints, schedules, managed objects and terms and
+    conditions) is filled where it is read, once, for the names that the state
+    holds, never with the variables of the process. Every other `${...}`, such as
+    one of a template literal of a script, stays. A value is put in as it is and
+    is not read again. A `\${NAME}` stays as it is written, with its backslash
+    (it was filled before). The `mergeEndpointsConfig`, `mergeSchedulesConfig`,
+    `mergeManagedObjectsConfig` and `mergeTermsAndConditionsConfig` functions
+    give these texts filled;
+  - these texts are filled before the check of the ESVs that they name, so a name
+    that a placeholder builds (`&{esv.${PART}}`) is checked like any other: the
+    object is refused with `ESV_PLACEHOLDER_UNRESOLVED`, and nothing of it is
+    sent, when the tenant does not hold the ESV (before, it was sent unchecked).
+    The message never holds the built name
+    ([the record](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md));
+  - a pull writes these script and text files as they are, so, as before, a
+    `${NAME}` in one of them is filled by a push whose state holds `NAME`: write
+    `\${NAME}` where it has to stay;
+  - a push that merges one type of managed object writes the other types back as
+    the tenant holds them: a literal `${NAME}` in one stays, and a value of the
+    state that equals a `true` or a number of the configuration no longer fails
+    the push ([the issue](https://github.com/rockcarver/frodo-lib/issues/1440)).
+  - **What to change:** an escaped `\${NAME}` in a JSON file that was meant to be
+    filled is written `${NAME}`. Do not hand what one of these `merge…` functions
+    gives to `importConfigEntities` or `importSubConfigEntity`: they fill what
+    they are given.
+  - Not changed: `frodo.idm.config.importConfigEntities` and
+    `importSubConfigEntity` still fill the `${KEY}` of what a caller hands them.
+    The commands of the command line that read a file themselves and rely on
+    that fill (`idm import`, `idm schema object import`, `config import` and
+    `config-manager push config-metadata`) work as before.
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret

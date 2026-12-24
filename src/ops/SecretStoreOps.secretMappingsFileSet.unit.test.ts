@@ -745,8 +745,7 @@ describe('the push', () => {
 describe('a pull then a push of the texts that hold `${`', () => {
   it.each(ROUND_TRIP_TEXTS)(
     'gives back the alias that holds $name',
-    async ({ text, state: values, afterImport }) => {
-      void afterImport;
+    async ({ text, state: values }) => {
       const answered = {
         _id: 'am.a',
         _rev: '1',

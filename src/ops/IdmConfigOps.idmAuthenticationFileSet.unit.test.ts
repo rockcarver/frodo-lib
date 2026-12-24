@@ -9,9 +9,9 @@
  * shared suite, `ConfigTypeRegistry.singletons.unit.test.ts`, which has a row for this type. Here:
  *
  * - The write of this type is the update (`updateConfigEntity`), as the command line always wrote it, and not the import that
- *   the other config entities use: one PUT with no query and no wait, the entity as the file holds it. The two differ in three
- *   ways that these tests pin: the import fills a `${NAME}` that the state holds once more (the update sends the text), the
- *   import wraps a failure once more (`Error importing config entity`), and the import skips a protected entity (never this one).
+ *   the other config entities use: one PUT with no query and no wait, the entity as the file holds it. The two differ in two
+ *   ways that these tests pin: the import wraps a failure once more (`Error importing config entity`), and the import skips a
+ *   protected entity (never this one). Neither fills what was read: an escaped `${NAME}` is sent as text.
  * - The entity holds references that are not placeholders of the library (`&{name}`), a script whose text holds a backslash and
  *   a `${`, and the switch `executeAugmentationScript`: none is touched by a pull, a merge or a push.
  *   The entity also holds a secret, `rsFilter.clientSecret`, and the golden entity holds a reference
@@ -317,7 +317,7 @@ describe('pushIdmAuthenticationConfig', () => {
     expect(seen(requests)[0].url).not.toContain('?');
   });
 
-  it('writes with the update and not with the import: a `${NAME}` that the file holds escaped and the state holds a value for is sent as text', async () => {
+  it('sends a `${NAME}` that the file holds escaped and the state holds a value for as text', async () => {
     const state = newState();
     state.setEnv('NAME', 'filled-by-the-state');
     const requests = answer({ data: { _id: 'authentication' } });
@@ -330,7 +330,6 @@ describe('pushIdmAuthenticationConfig', () => {
     });
 
     expect(outcomes).toEqual([{ id: 'authentication' }]);
-    // the import would fill the text with the value of the state once more; the update sends what the file says
     expect(JSON.parse(String(seen(requests)[0].data)).note).toBe('${NAME}');
   });
 

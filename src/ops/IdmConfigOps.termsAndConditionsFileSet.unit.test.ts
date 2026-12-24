@@ -594,7 +594,7 @@ describe('mergeTermsAndConditionsConfig', () => {
     ]);
   });
 
-  it('reads a text as it is: a `${NAME}` in it is not filled, also when the state holds a value for the name, and a `\\${` is not unescaped', async () => {
+  it('fills a name that the state holds in a text, once; any other `${...}` stays, and so does an escaped one with its backslash', async () => {
     const state = newState();
     state.setEnv('sampleUser', 'Ada');
     state.setEnv('KEPT', 'filled');
@@ -609,7 +609,7 @@ describe('mergeTermsAndConditionsConfig', () => {
     );
 
     expect(textsOf(merged)[0][1]).toEqual({
-      en: 'for ${sampleUser} and \\${KEPT} and ${NOT_SET}\n',
+      en: 'for Ada and \\${KEPT} and ${NOT_SET}\n',
     });
   });
 
@@ -1433,7 +1433,7 @@ describe('pushTermsAndConditionsConfig', () => {
     expect(seen(requests)).toEqual(expected);
   });
 
-  it('fills a `${NAME}` of a text that the state holds once more, as the import of a config entity always did, and leaves any other as it is', async () => {
+  it('fills a `${NAME}` of a text that the state holds, and sends the escaped one of the JSON as text', async () => {
     const state = newState();
     state.setEnv('sampleUser', 'Ada');
     const requests = answer({ data: {} });
@@ -1443,7 +1443,7 @@ describe('pushTermsAndConditionsConfig', () => {
     expect(sentBody(requests).versions[0].termsTranslations.en).toContain(
       'for Ada.'
     );
-    expect(sentBody(requests).uiConfig.displayName).toContain('Ada');
+    expect(sentBody(requests).uiConfig.displayName).toContain('${sampleUser}');
   });
 
   it('sends the files that the JSON refers to and no other: an other file of the folder is never read', async () => {
@@ -1687,10 +1687,10 @@ describe('a pull then a push', () => {
 
   describe('the texts that hold `${`, in a field of the JSON and in a text', () => {
     // the JSON is escaped by the pull and read as text by the push, a text is written and read as it is; what the tenant is sent
-    // is what it had, but for a name that the state holds, which the import fills in again, as it always did
+    // is what it had, but for a name that the state holds in a text of its own file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values, inTextFile }) => {
         const state = newState();
         for (const [name, value] of Object.entries(values ?? {})) {
           state.setEnv(name, value);
@@ -1717,13 +1717,12 @@ describe('a pull then a push', () => {
 
         expect(outcomes).toEqual([{ id: ID }]);
         const sent = JSON.parse(String(seen(requests)[0].data));
+        // the texts are files of their own
         const after = (value: string): string =>
-          afterImport === undefined
-            ? value
-            : value.replaceAll(text, afterImport);
+          inTextFile === undefined ? value : value.replaceAll(text, inTextFile);
         expect(sent.uiConfig).toEqual({
-          displayName: after(text),
-          [`key ${after(text)}`]: after(text),
+          displayName: text,
+          [`key ${text}`]: text,
         });
         expect(sent.versions[0].termsTranslations).toEqual({
           en: `${after(text)}\n`,
