@@ -5,8 +5,8 @@
  *
  * What the pushes of file sets do with the value of a placeholder: a value whose placeholder stands inside a JSON string of a
  * file is the content of that string, character for character, and a placeholder that stands for a whole value (written
- * without quotes) is replaced as before. The second fill of the import of an IDM config object follows the same rule when a
- * file set push calls it. The import that is not a file set push, and `readJsonFile`, are unchanged.
+ * without quotes) is replaced as before. A file set push that goes through the import of an IDM config object does not fill
+ * what it read a second time. The import that is not a file set push, and `readJsonFile`, are unchanged.
  *
  * Hermetic: made-up data, a tenant that is an axios adapter, a reader over memory.
  */
@@ -353,13 +353,11 @@ describe('pushTelemetryConfig: the value of a header', () => {
 });
 
 /**
- * The import of an IDM config object fills the placeholders that are left in the object a second time, among them the text of a
- * script file, which is read as it is. The pushes of file sets give it the values as the content of the strings they stand in.
- * The values are carried by script files here (and, for the CORS filter, which has none, by a value that names a later one),
- * so that no test expects an escaped `\\${NAME}` to be filled: that the second fill takes one is a known limit, not wanted
- * behaviour.
+ * The pushes that go through the import of an IDM config object: a value arrives literally, in the JSON and in the text of a
+ * script file, and nothing that was read is filled again. The values are carried by script files here and, for the CORS filter,
+ * which has none, by a value that names a later one.
  */
-describe('the second fill of the IDM import, for a file set push', () => {
+describe('a file set push that goes through the IDM import', () => {
   const PUT_ANY: Record<string, Route> = {
     'PUT *': ({ body }) => ({ data: body as never }),
   };
@@ -396,7 +394,7 @@ describe('the second fill of the IDM import, for a file set push', () => {
 
   it('lets a value add no member to the IDM part of the CORS configuration', async () => {
     const tenant = routedTenant(PUT_ANY);
-    // the second fill takes the names in the order of the state: the value of the first names the second
+    // the value of the first names the second, which a fill that read the value again would fill
     tenant.state.setEnv('ORIGIN', 'see ${LATER}');
     tenant.state.setEnv('LATER', VALUE);
 
@@ -420,11 +418,7 @@ describe('the second fill of the IDM import, for a file set push', () => {
     };
     expect(Object.keys(body)).toEqual(['_id', 'initParams']);
     expect(Object.keys(body.initParams)).toEqual(['allowedOrigins']);
-    // whether the second fill reads the name that a value holds is not what is pinned here: the text stays, or it is filled
-    // literally
-    expect([`see ${VALUE}`, 'see ${LATER}']).toContain(
-      body.initParams.allowedOrigins
-    );
+    expect(body.initParams.allowedOrigins).toBe('see ${LATER}');
   });
 
   const managedType = (members: Record<string, unknown>) => ({
@@ -490,9 +484,9 @@ describe('the second fill of the IDM import, for a file set push', () => {
     expect(bodyOfPut(tenant).objects).toEqual([pushedType('see ${EARLIER}')]);
   });
 
-  it('gives the types that the tenant holds back as they are: what the read put a placeholder for is put back', async () => {
-    // a value that the read of the tenant finds in the text of another type, written as JSON, is replaced by its name and has
-    // to come back as it was: this one is a line break of the tenant, written `\n` in the text
+  it('gives the types that the tenant holds back as they are, whatever values the state holds', async () => {
+    // a value of the state that stands in another type, written as JSON, is left alone: this one is a line break of the tenant,
+    // written `\n` in the text
     const held = { name: 'zion_b', title: 'one\ntwo', hooks: 'a "b" c' };
     const tenant = managedTenant([held]);
     tenant.state.setEnv('BREAK', '\\n');

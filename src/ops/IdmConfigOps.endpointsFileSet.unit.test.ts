@@ -734,7 +734,7 @@ describe('pushEndpointsConfig', () => {
 
 describe('a pull then a push', () => {
   // the JSON is escaped by the pull and read as text by the push, a script is written and read as it is; what the tenant is sent
-  // is what it had, but for a name that the state holds, which the import fills in again, as it always did
+  // is what it had, but for a name that the state holds in the script, where it is filled
   it.each(ROUND_TRIP_TEXTS)(
     'sends the text back as it was: $name',
     async ({ text, state: values, inTextFile }) => {

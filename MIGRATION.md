@@ -1745,10 +1745,10 @@ releases missed):
     `file` that a placeholder made or that holds a placeholder is refused with no
     request, where the commands filled the placeholders and read the file that the
     result names (a `file` that leaves the folder of the object, `../x` or an
-    absolute path, was refused by the commands as well). The text of a file is
-    read as it is, and the JSON has its placeholders filled; the import of the
-    config entities of IDM (endpoints and schedules) fills a `${NAME}` again for a
-    name that the state holds, as it always did.
+    absolute path, was refused by the commands as well). The JSON has its
+    placeholders filled. The text of a file of a custom node is read as it is; in
+    the script of an endpoint or a schedule a name that the state holds is filled,
+    once (see the entry on the push of an IDM config entity).
   - A schedule whose script is a file on the server (its JSON holds a `file` and no
     `source`) is pulled as its JSON alone, with that reference, and a push of the
     folder looks for the file below the folder of the schedule and fails the folder
@@ -2036,9 +2036,7 @@ releases missed):
   - The file escapes a `${` in a text (it is written `\${` and a push reads it back as
     the text `${`), as every file of a file set does. The commands wrote the `${` as it
     was, so that a push filled it as a placeholder. A text without `${` has the same
-    bytes as before. An escaped `${NAME}` stays text in the service part; in the IDM
-    part it stays text unless the state holds a value for `NAME`, because the import of
-    the IDM configuration (the one that the commands used) fills it in again.
+    bytes as before. An escaped `${NAME}` stays text in both parts.
   - A pull refuses what a push would refuse for the service part (an entry that is not
     of the type `CorsService`, a configuration without an `_id` or a `_type._id` that is
     one name, two configurations with one `_id`), so that a file that a pull wrote is
@@ -2671,6 +2669,12 @@ releases missed):
     (it was filled before). The `mergeEndpointsConfig`, `mergeSchedulesConfig`,
     `mergeManagedObjectsConfig` and `mergeTermsAndConditionsConfig` functions
     give these texts filled;
+  - these texts are filled before the check of the ESVs that they name, so a name
+    that a placeholder builds (`&{esv.${PART}}`) is checked like any other: the
+    object is refused with `ESV_PLACEHOLDER_UNRESOLVED`, and nothing of it is
+    sent, when the tenant does not hold the ESV (before, it was sent unchecked).
+    The message never holds the built name
+    ([the record](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md));
   - a pull writes these script and text files as they are, so, as before, a
     `${NAME}` in one of them is filled by a push whose state holds `NAME`: write
     `\${NAME}` where it has to stay;

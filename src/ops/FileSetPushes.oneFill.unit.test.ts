@@ -9,9 +9,16 @@
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { routedTenant } from '../test/utils/AgentFamilyKit';
-import { readerOf, restoreAdapter } from '../test/utils/FileSetTestKit';
+import {
+  chainOf,
+  newState,
+  readerOf,
+  restoreAdapter,
+  SCOPE_WITH_ESV_READ,
+} from '../test/utils/FileSetTestKit';
 import { goldenFilesOf, pushOfGolden } from '../test/utils/GoldenPushKit';
-import { importConfigEntities } from './IdmConfigOps';
+import { importConfigEntities, pushEndpointsConfig } from './IdmConfigOps';
+import { fillNamesHeld } from './internal/FileSetEngine';
 import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 
 afterEach(restoreAdapter);
@@ -36,6 +43,14 @@ const TEXT_SENT =
 function everyValueOf(value: unknown): unknown[] {
   if (value === null || typeof value !== 'object') return [value];
   return [value, ...Object.values(value).flatMap(everyValueOf)];
+}
+
+/** An error and every error below it. */
+function errorsOf(error: unknown): {
+  code?: string;
+  message: string;
+}[] {
+  return chainOf(error) as { code?: string; message: string }[];
 }
 
 /** Every type whose push imports an IDM config entity: a file of it, and the object of the file that is sent. */
@@ -128,6 +143,67 @@ describe('a push that imports an IDM config entity fills a script or text file o
       expect([...new Set(sent)]).toEqual([TEXT_SENT]);
     }
   );
+});
+
+describe('the names that are filled in a script or text file', () => {
+  const stateWith = (values: Record<string, string>) => {
+    const state = newState();
+    for (const [name, value] of Object.entries(values)) {
+      state.setEnv(name, value);
+    }
+    return state;
+  };
+
+  it('are filled behind no backslash and behind an even number of them, and not behind an odd number', () => {
+    const state = stateWith({ ZZ_NAME: 'value' });
+
+    expect(
+      fillNamesHeld(
+        '${ZZ_NAME} \\${ZZ_NAME} \\\\${ZZ_NAME} \\\\\\${ZZ_NAME}',
+        state
+      )
+    ).toBe('value \\${ZZ_NAME} \\\\value \\\\\\${ZZ_NAME}');
+  });
+
+  it('are the longest that fit, where a name holds a `}` and another name is its start', () => {
+    // the shorter name is set first, so that it is not the order of the state that decides
+    const state = stateWith({ ZZ_A: 'short', 'ZZ_A}b': 'long' });
+
+    expect(fillNamesHeld('${ZZ_A}b} ${ZZ_A}', state)).toBe('long short');
+  });
+
+  it('are filled before the check of the ESVs: a name that one builds is refused like any other, and never shown', async () => {
+    const page = { result: [], resultCount: 0, pagedResultsCookie: null };
+    const tenant = routedTenant(
+      {
+        'GET /environment/variables': { data: page },
+        'GET /environment/secrets': { data: page },
+        'PUT *': { data: {} },
+      },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
+    tenant.state.setEnv('ZZ_PART', 'zz-part');
+
+    const [outcome] = await pushEndpointsConfig({
+      reader: readerOf({
+        'endpoints/zion/zion.json': JSON.stringify({
+          _id: 'endpoint/zion',
+          file: 'zion.js',
+        }),
+        'endpoints/zion/zion.js': 'x = "&{esv.${ZZ_PART}}";',
+      }),
+      state: tenant.state,
+    });
+
+    const chain = errorsOf(outcome.error);
+    expect(chain.map(({ code }) => code)).toContain(
+      'ESV_PLACEHOLDER_UNRESOLVED'
+    );
+    expect(chain.map(({ message }) => message).join('\n')).not.toMatch(
+      /zz.part/i
+    );
+    expect(tenant.requests().map(({ method }) => method)).not.toContain('PUT');
+  });
 });
 
 describe('the push of the managed objects', () => {

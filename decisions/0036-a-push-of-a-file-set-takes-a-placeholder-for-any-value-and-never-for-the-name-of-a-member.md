@@ -7,6 +7,9 @@ applies-to:
   - src/ops/internal/FileSetEngine.ts
   - src/utils/ExportFileFormatUtils.ts
   - src/ops/IdmConfigOps.ts
+  - src/ops/ManagedObjectSchemaOps.ts
+  - src/ops/ServiceOps.ts
+  - src/ops/internal/ObjectFolderEngine.ts
 issues:
   - rockcarver/frodo-cli#1365
   - rockcarver/frodo-lib#1439
@@ -27,7 +30,7 @@ The commands filled the placeholders of a file as text before they read it, so a
 - Once filled, no object writes a member name twice, also in a file without a placeholder.
 - A placeholder can make any value, an id included. The filled id is checked by the rule that checks a written one, two files that fill to one id are not both written, and no file is read or written by a name that is made of a filled value.
 - A reference to a file is never made by a placeholder.
-- What was read is not filled again. A script or text file that a push of an Identity Management configuration object reads is filled once, only for the names that the state holds: any other `${...}`, and one behind a backslash, stays.
+- What was read is not filled again. A script or text file that a push of an Identity Management configuration object reads is filled once, only for the names that the state holds: any other `${...}`, and one behind an odd number of backslashes, stays.
 - A file that breaks a rule is the error of its own outcome, nothing is sent for it, and the message names the file and never a name or a value.
 
 ## Consequences
