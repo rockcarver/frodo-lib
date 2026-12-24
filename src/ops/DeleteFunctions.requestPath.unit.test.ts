@@ -713,6 +713,8 @@ const EXEMPT: Record<string, string> = {
     'the whole ui/themerealm entity is read and rewritten: no id goes into a path',
   'idm.staticUserMapping.deleteStaticUserMapping':
     'the static user mapping is changed in memory',
+  'idm.connector.deleteConnectorServer':
+    'the connector info provider configuration is read and rewritten: the name of the server goes into no path',
   'oauth2oidc.provider.deleteOAuth2Provider':
     'the provider of a realm has no id in the path',
   'idm.remoteProxy.deleteRemoteProxy':
