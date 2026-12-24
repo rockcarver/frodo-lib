@@ -2,7 +2,7 @@
  * Keeps the proxy settings of the machine out of the tests.
  *
  * Why this exists:
- * - frodo-lib sends every request through proxy-agent, which reads HTTP_PROXY,
+ * - frodo-lib sends every request through its ProxyAgent, which reads HTTP_PROXY,
  *   HTTPS_PROXY, ALL_PROXY and NO_PROXY from the environment when a request is
  *   made. A developer behind a corporate proxy, or a CI job that sets one, would
  *   otherwise send the requests of every test with a real socket (a loopback

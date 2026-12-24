@@ -5,8 +5,8 @@
  *
  *        npm run test:only -- src/api/BaseApi.proxy.test.ts
  *
- * The library sends every request through proxy-agent (`getHttpAgent()` and
- * `getHttpsAgent()` in BaseApi.ts), which reads HTTP_PROXY, HTTPS_PROXY,
+ * The library sends every request through its `ProxyAgent` (`getHttpAgent()`
+ * and `getHttpsAgent()` in BaseApi.ts), which reads HTTP_PROXY, HTTPS_PROXY,
  * ALL_PROXY and NO_PROXY from the environment when a request is made. These
  * tests start a proxy and the targets in the test process, on the loopback
  * interface, and drive the real request path (`getServerInfo()` of
@@ -854,6 +854,98 @@ describe('BaseApi with HTTP_PROXY: an HTTP target is reached through a forward p
 
     expect(data).toEqual({ cookieName: COOKIE_NAME });
     expectDirect(proxy, target);
+  });
+});
+
+describe('BaseApi refuses a proxy setting that asks for a PAC script', () => {
+  const REFUSED =
+    /^Proxy auto-config \(PAC\) scripts are not supported: the proxy setting starts with "pac\+" and the request was not sent\./;
+
+  /** Serves a PAC script that would send every request straight to its target. */
+  async function startScriptHost() {
+    const asked: string[] = [];
+    const sockets = new Set<net.Socket>();
+    const server = http.createServer((req, res) => {
+      asked.push(req.url ?? '');
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ns-proxy-autoconfig',
+      });
+      res.end('function FindProxyForURL() { return "DIRECT"; }');
+    });
+    server.on('connection', (socket) => sockets.add(socket));
+    const port = await listen(server);
+    cleanups.push(closer(server, sockets));
+    return { asked, url: `pac+http://127.0.0.1:${port}/proxy.pac` };
+  }
+
+  test.each([
+    ['HTTPS_PROXY', 'https'],
+    ['https_proxy', 'https'],
+    ['ALL_PROXY', 'https'],
+    ['all_proxy', 'http'],
+    ['HTTP_PROXY', 'http'],
+    ['http_proxy', 'http'],
+  ] as const)(
+    '%s with an %s target: nothing is sent, not to the script either',
+    async (variable, scheme) => {
+      const target = await startTarget(scheme, tls);
+      const script = await startScriptHost();
+      process.env[variable] = script.url;
+
+      const error = await failureOf(ask(target.host));
+
+      expect(error.message).toMatch(REFUSED);
+      expect(script.asked).toEqual([]);
+      expect(target.requests).toEqual([]);
+      expect(target.connections).toBe(0);
+      // what a command prints
+      expect(
+        new FrodoError('Error getting server info', error).getCombinedMessage()
+      ).toContain('Proxy auto-config (PAC) scripts are not supported');
+    }
+  );
+
+  test.each([
+    'pac+data:text/javascript,function FindProxyForURL() { return "DIRECT"; }',
+    'pac+file:///nowhere/proxy.pac',
+    'pac+file:/nowhere/proxy.pac',
+    'pac+https://proxy.example.com/proxy.pac',
+    'pac+ftp://proxy.example.com/proxy.pac',
+  ])('%s is refused with the same message', async (value) => {
+    const target = await startTarget('https', tls);
+    process.env.HTTPS_PROXY = value;
+
+    const error = await failureOf(ask(target.host));
+
+    expect(error.message).toMatch(REFUSED);
+    expect(target.connections).toBe(0);
+  });
+
+  test('a target named in NO_PROXY is reached straight, as with any proxy setting', async () => {
+    const target = await startTarget('https', tls);
+    const script = await startScriptHost();
+    process.env.HTTPS_PROXY = script.url;
+    process.env.NO_PROXY = '127.0.0.1';
+
+    const data = await ask(target.host);
+
+    expect(data).toEqual({ cookieName: COOKIE_NAME });
+    expect(script.asked).toEqual([]);
+  });
+
+  test('a variable that does not apply to the request leaves it alone', async () => {
+    const target = await startTarget('https', tls);
+    const proxy = await startProxy();
+    const script = await startScriptHost();
+    process.env.HTTPS_PROXY = proxy.url;
+    process.env.HTTP_PROXY = script.url;
+    process.env.ALL_PROXY = script.url;
+
+    const data = await ask(target.host);
+
+    expect(data).toEqual({ cookieName: COOKIE_NAME });
+    expect(proxy.connects).toHaveLength(1);
+    expect(script.asked).toEqual([]);
   });
 });
 

@@ -30,6 +30,17 @@ releases missed):
 
 **Behavior changes**:
 
+- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+  proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
+  form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
+  `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
+  choose the proxy. A request that such a value applies to is now refused before
+  anything is sent, with a message that says so; it is not sent without a proxy
+  instead. A form without `//`, such as `pac+data:...`, never ran a script (it
+  failed as an invalid proxy URL) and now gets the same message. To migrate, set
+  the variable to the proxy server that the script names (`http://`, `https://`
+  or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
+  other proxy setting behaves as before.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -3109,6 +3120,21 @@ releases missed):
   script that relied on the second write has to send an object that the server
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
+
+- **A connection profile keeps only what was found out about Identity
+  Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
+  for a PingOne Advanced Identity Cloud environment whose status was not known
+  (saved without a login, or by the save that a login makes before it finds the
+  status out), and `loadConnectionProfileByHost` used to set `false` for a
+  profile without a deployment type. In both cases the environment was taken to
+  have no Identity Governance from then on, because a login only asks when the
+  status is not known. An unknown status is now neither saved nor loaded as
+  `false`: a later login asks for the scopes of service accounts to find it
+  out, and a save that does not know it keeps what the profile holds. A profile
+  that holds `false` already is not changed, as nothing in it says whether that
+  was found out. If it is wrong, set the environment variable `FRODO_IGA` to
+  `true`, or remove `isIGA` from the profile so that the next login finds it
+  out.
 
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
