@@ -832,6 +832,27 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Create a config entity with namedArgs { entityId, entityData, wait }. wait defaults to false.',
   },
+  // A delete of a type, or of all configuration, leaves the built-in entities of IDM unless `includeBuiltIns` is true. The result
+  // callback is no argument of the capability, also where it is not the last parameter.
+  'idm.config.deleteConfigEntities': {
+    excludeParameters: ['resultCallback'],
+    parameterOverrides: {
+      includeBuiltIns: { defaultValue: false },
+    },
+    notes:
+      'Deletes every config entity but the built-in ones: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment that has or may have Identity Governance its endpoints, schedules and email templates. Pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
+  },
+  'idm.config.deleteConfigEntitiesByType': {
+    excludeParameters: ['resultCallback'],
+    parameterOverrides: {
+      type: { description: 'IDM config entity type.', examples: ['endpoint'] },
+      includeBuiltIns: { defaultValue: false },
+    },
+    notes:
+      'Deletes every config entity of one type with namedArgs { type }. The built-in entities of the type are left: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment that has or may have Identity Governance its endpoints, schedules and email templates. Pass includeBuiltIns true to delete those too. Irreversible.',
+  },
+  // a pure check of a config entity that is already in hand: it makes no request and is not an operation of its own
+  'idm.config.isBuiltInConfigEntity': { excluded: true },
   // The pull and the push of a configuration type are not offered on MCP for now.
   // A pull gives a file set (the registry infers `export`: medium risk, not
   // mutating, never in the read-only dispatch): it may be offered later, in the
@@ -2066,6 +2087,13 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
   'email.template.importEmailTemplates': {
     excludeParameters: ['resultCallback'],
+  },
+  'email.template.deleteEmailTemplates': {
+    parameterOverrides: {
+      includeBuiltIns: { defaultValue: false },
+    },
+    notes:
+      'Deletes every email template. In an environment that has or may have Identity Governance its certification, delegation, request and violation templates are left; pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
   },
   'idm.system.readSystemObject': {
     argumentMode: 'named',

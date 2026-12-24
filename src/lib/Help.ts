@@ -2109,10 +2109,12 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "EmailTemplate",
     methodName: "deleteEmailTemplates",
-    signature: "deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]>",
-    description: "Delete all email templates",
-    params: [],
-    returns: "{Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects",
+    signature: "deleteEmailTemplates( includeBuiltIns?: boolean ): Promise<EmailTemplateSkeleton[]>",
+    description: "Delete all email templates. In an environment that has or may have Identity Governance the templates that it provides are left, unless `includeBuiltIns` is true (see `frodo.idm.config.isBuiltInConfigEntity`, also for when it is not known): they are not deleted and not returned.",
+    params: [
+      { name: "includeBuiltIns", type: "boolean", description: "Optional. true to delete the built-in templates too. Only the value true does. Default: false", required: false },
+    ],
+    returns: "{Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects",
   },
   {
     typeName: "EmailTemplate",
@@ -2269,24 +2271,36 @@ export const helpMetadata: MethodHelpDoc[] = [
   },
   {
     typeName: "IdmConfig",
+    methodName: "isBuiltInConfigEntity",
+    signature: "isBuiltInConfigEntity(entity: IdObjectSkeletonInterface): boolean",
+    description: "Whether a config entity is built in: one that the product, or Identity Governance, provides. A delete of a type or of all configuration leaves these (see `deleteConfigEntities`). Built in are an endpoint whose script is a file on the server (it holds a `file`), an endpoint whose `context` starts with `util`, and the endpoint `endpoint/linkedView`; and, in an environment that has or may have Identity Governance, the endpoints `endpoint/iga-api`, `endpoint/igaapi` and `endpoint/igaScheduleHandler`, the schedules `schedule/` with the name `CheckCampaignCreateJob`, `CheckDecisionExpirationDates`, `CheckDecisionRemediationDates`, `CheckEscalationNotificationDates`, `CheckExpirationNotificationDates`, `CheckReminderNotificationDates`, `CheckRequestEscalation`, `CheckRequestExpiration`, `CheckRequestReminder` or `RefreshAllItems`, and the email templates `emailTemplate/certification{Assigned,Escalated,Expired,Reassigned,Reminder}`, `emailTemplate/delegation{Assigned,Removed}`, `emailTemplate/request{Assigned,Escalated,Expired,Reassigned,Reminder}` and `emailTemplate/violation{Assigned,Escalated,Expired,Reassigned,Reminder}`. Whether the environment has Identity Governance is what the login found; no request is sent. Where that is not known (a PingOne Advanced Identity Cloud environment without a login that found it out, or a deployment type that is not known), these names are taken for built in, so that a delete leaves them; a ForgeOps or classic deployment has no Identity Governance, so they are not built in there. The names are read from the id alone, but a server file and a context are only seen when the entity holds them: give an endpoint as it was read, not only its id.",
+    params: [
+      { name: "entity", type: "IdObjectSkeletonInterface", description: "the config entity, with its `_id`", required: true },
+    ],
+    returns: "{boolean} true if the entity is built in",
+  },
+  {
+    typeName: "IdmConfig",
     methodName: "deleteConfigEntities",
-    signature: "deleteConfigEntities( resultCallback?: ResultCallback<IdObjectSkeletonInterface> ): Promise<IdObjectSkeletonInterface[]>",
-    description: "Delete all config entities",
+    signature: "deleteConfigEntities( resultCallback?: ResultCallback<IdObjectSkeletonInterface>, includeBuiltIns?: boolean ): Promise<IdObjectSkeletonInterface[]>",
+    description: "Delete all config entities. The built-in ones (see `isBuiltInConfigEntity`) are left, unless `includeBuiltIns` is true: they are not deleted, not returned and not passed to the callback. To know which endpoints are built in, the endpoints are read, one request more, when the configuration lists one and `includeBuiltIns` is not true; if they cannot be read, nothing is deleted.",
     params: [
       { name: "resultCallback", type: "ResultCallback", description: "Optional callback to process individual results", required: false },
+      { name: "includeBuiltIns", type: "boolean", description: "Optional. true to delete the built-in entities too. Only the value true does. Default: false", required: false },
     ],
-    returns: "{IdObjectSkeletonInterface[]} promise reolving to an array of config entities",
+    returns: "{IdObjectSkeletonInterface[]} promise reolving to an array of the deleted config entities",
   },
   {
     typeName: "IdmConfig",
     methodName: "deleteConfigEntitiesByType",
-    signature: "deleteConfigEntitiesByType( type: string, resultCallback?: ResultCallback<IdObjectSkeletonInterface> ): Promise<IdObjectSkeletonInterface[]>",
-    description: "Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type is not deleted.",
+    signature: "deleteConfigEntitiesByType( type: string, resultCallback?: ResultCallback<IdObjectSkeletonInterface>, includeBuiltIns?: boolean ): Promise<IdObjectSkeletonInterface[]>",
+    description: "Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type is not deleted. The built-in ones (see `isBuiltInConfigEntity`: endpoints, and in an environment that has or may have Identity Governance also schedules and email templates) are left, unless `includeBuiltIns` is true: they are not deleted, not returned and not passed to the callback.",
     params: [
       { name: "type", type: "string", description: "config entity type", required: true },
       { name: "resultCallback", type: "ResultCallback", description: "Optional callback to process individual results", required: false },
+      { name: "includeBuiltIns", type: "boolean", description: "Optional. true to delete the built-in entities too. Only the value true does. Default: false", required: false },
     ],
-    returns: "{IdObjectSkeletonInterface[]} promise resolving to an array of config entities of a type",
+    returns: "{IdObjectSkeletonInterface[]} promise resolving to an array of the deleted config entities of the type",
   },
   {
     typeName: "IdmConfig",
@@ -2545,7 +2559,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IdmConfig",
     methodName: "pullEndpointsConfig",
     signature: "pullEndpointsConfig(select?: ObjectSelector): Promise<PullResult>",
-    description: "Pull the custom endpoints as a file set. The pull reads the config entities whose id starts with `endpoint` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the endpoints one by one. The file set holds a folder for each endpoint, `endpoints/<name>/`, with the JSON of the endpoint, `<name>.json`, and its script, `<name>.groovy` for a script of Groovy (its `type` is `groovy`) and `<name>.js` for any other. It owns the folder `endpoints`. In the JSON the script (`source`) is replaced by a reference, `{ \"file\": \"<script file name>\" }` under the key `file`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the endpoint, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for both files. What is not a custom endpoint of the tenant is a `not-of-type` finding with its reason, and does not stop the folder from being owned: an entry whose id does not start with `endpoint/`, one whose script is a file on the server (it holds a `file` of its own), one whose context is a text that starts with `util`, and the endpoint `endpoint/linkedView`. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an endpoint whose id is not that prefix and one name or holds `${`, one that has no script that is a text, one whose name leaves no name of a file, and one whose folder name another endpoint has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which an endpoint could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of an endpoint that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected endpoints only: the endpoint whose `_id` is an id (`{ id }`), the endpoint with a name (`{ name }`) or the endpoints whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of an endpoint is the part of its id after `endpoint/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every endpoint, and keeps the folders and the findings of the selected endpoints (a `collision` that names a selected endpoint as the one that has the name among them); a finding has the `name` of the endpoint when it has one. A selected entry that is not a custom endpoint is its `not-of-type` finding. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no endpoint with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.",
+    description: "Pull the custom endpoints as a file set. The pull reads the config entities whose id starts with `endpoint` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the endpoints one by one. The file set holds a folder for each endpoint, `endpoints/<name>/`, with the JSON of the endpoint, `<name>.json`, and its script, `<name>.groovy` for a script of Groovy (its `type` is `groovy`) and `<name>.js` for any other. It owns the folder `endpoints`. In the JSON the script (`source`) is replaced by a reference, `{ \"file\": \"<script file name>\" }` under the key `file`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the endpoint, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for both files. What is not a custom endpoint of the tenant is a `not-of-type` finding with its reason, and does not stop the folder from being owned: an entry whose id does not start with `endpoint/`, one whose script is a file on the server (it holds a `file` of its own), one whose context is a text that starts with `util`, the endpoint `endpoint/linkedView`, and, in an environment that is known to have Identity Governance, the endpoints that it provides (`iga-api`, `igaapi` and `igaScheduleHandler`): these are the built-in endpoints of `isBuiltInConfigEntity`, except that the pull writes the endpoints of Identity Governance where it is not known whether it is there. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an endpoint whose id is not that prefix and one name or holds `${`, one that has no script that is a text, one whose name leaves no name of a file, and one whose folder name another endpoint has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which an endpoint could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of an endpoint that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected endpoints only: the endpoint whose `_id` is an id (`{ id }`), the endpoint with a name (`{ name }`) or the endpoints whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of an endpoint is the part of its id after `endpoint/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every endpoint, and keeps the folders and the findings of the selected endpoints (a `collision` that names a selected endpoint as the one that has the name among them); a finding has the `name` of the endpoint when it has one. A selected entry that is not a custom endpoint is its `not-of-type` finding. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no endpoint with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.",
     params: [
       { name: "select", type: "ObjectSelector", description: "Optional. The endpoints to pull: `{ id }`, `{ name }` or `{ prefixes }`; every endpoint when it is left out", required: false },
     ],
@@ -4527,7 +4541,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Node",
     methodName: "removeOrphanedNodes",
     signature: "removeOrphanedNodes( orphanedNodes: NodeSkeleton[], resultCallback?: ResultCallback<NodeSkeleton> ): Promise<NodeSkeleton[]>",
-    description: "Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others.",
+    description: "Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others. A node whose id or node type is not a text, is empty or blank, or holds a `?` or a `;` (the id `a?b` addresses `a`) is not deleted and counts as one that failed: no request is sent for it. A hole in the list, or `undefined`, is not an entry and is skipped.",
     params: [
       { name: "orphanedNodes", type: "NodeSkeleton[]", description: "Pass in an array of orphaned node configuration objects to remove", required: true },
       { name: "resultCallback", type: "ResultCallback<NodeSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every node is passed to it as it happens (a failed node as an error that names it and carries the cause) and the error of a failed node is not printed. Without it, the error of a failed node is printed and nothing is passed on.", required: false },
@@ -8853,7 +8867,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     signature: "deleteTelemetry( exporterId?: string, category?: TelemetryExporterCategory ): Promise<LogExporterSkeleton[]>",
     description: "Delete telemetry exporters",
     params: [
-      { name: "exporterId", type: "string", description: "optional exporter id; if provided, only deletes the specified exporter", required: false },
+      { name: "exporterId", type: "string", description: "optional exporter id; if provided, only deletes the specified exporter. An empty one, or one that is not a text, is refused before any request: only leaving it out (or `null`) deletes every exporter", required: false },
       { name: "category", type: "TelemetryExporterCategory", description: "optional exporter category; if provided, only deletes exporters in the specified category", required: false },
     ],
     returns: "{Promise<LogExporterSkeleton[]>}",
