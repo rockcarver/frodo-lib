@@ -3662,6 +3662,9 @@ releases missed):
     the entry of a version has to say `loaded` true. A `loadedVersion` of any
     other shape deletes nothing.
     `findSecretsConfigVersionsToPrune` lists what that would delete.
+  - A push with `prune` deletes versions of the secret that the filled `_id`
+    names, so where a placeholder makes the id, the environment decides whose
+    versions are pruned.
 
 **Deprecation**:
 

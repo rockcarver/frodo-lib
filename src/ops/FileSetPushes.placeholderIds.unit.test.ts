@@ -11,12 +11,18 @@
  *
  * Unit test: the golden files, a made-up tenant, no recordings.
  */
-import { restoreAdapter } from '../test/utils/FileSetTestKit';
+import { routedTenant } from '../test/utils/AgentFamilyKit';
+import {
+  chainOf,
+  readerOf,
+  restoreAdapter,
+} from '../test/utils/FileSetTestKit';
 import {
   goldenFilesOf,
   PUSHED_TYPES,
   pushOfGolden,
 } from '../test/utils/GoldenPushKit';
+import { pushSecretsConfig } from './cloud/SecretsOps';
 
 afterEach(restoreAdapter);
 
@@ -277,6 +283,8 @@ const VALUES_OF_AN_ID = [
   'zz${a}',
   'zz;x',
   '',
+  '__proto__',
+  'constructor',
 ];
 
 /** What the types say of the later of two files of one id. */
@@ -353,6 +361,7 @@ describe.each(TESTED)('the push of $type ($member of $file)', (row) => {
 
   it('judges a filled id as it judges the same id written out, and writes the same', async () => {
     const { files, env } = goldenFilesOf(type);
+    const ofEveryObject = Object.getOwnPropertyNames(Object.prototype);
     const compared = row.drop
       ? without(files[file], row.drop as string)
       : files[file];
@@ -376,22 +385,64 @@ describe.each(TESTED)('the push of $type ($member of $file)', (row) => {
         written.writes,
       ]);
     }
+    // an id such as `__proto__` is a text like any other: no object gets a member from it
+    expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(ofEveryObject);
   });
 
-  it('refuses a filled id that is not safe, and writes nothing that holds it', async () => {
-    const { files, env } = goldenFilesOf(type);
+  // said of the filled id alone: a comparison with the written id cannot see a rule that both lose
+  it.each([
+    ['is not safe', 'zzUnsafe/../../x\u0001'],
+    ['holds a `${`', 'zzUnsafe${a}'],
+  ])(
+    'refuses a filled id that %s, and writes nothing that holds it',
+    async (_what, value) => {
+      const { files, env } = goldenFilesOf(type);
 
-    const { failed, writes } = await pushOfGolden(
-      type,
-      { ...files, [file]: withMember(files[file], member, '${ZZ_ID}') },
-      { ...env, ZZ_ID: 'zzUnsafe/../../x\u0001' }
-    );
+      const { failed, writes } = await pushOfGolden(
+        type,
+        { ...files, [file]: withMember(files[file], member, '${ZZ_ID}') },
+        { ...env, ZZ_ID: value }
+      );
 
-    expect(failed).toBeGreaterThan(0);
-    expect(JSON.stringify(writes)).not.toContain('zzUnsafe');
-  });
+      expect(failed).toBeGreaterThan(0);
+      expect(JSON.stringify(writes)).not.toContain('zzUnsafe');
+    }
+  );
 
   if (row.twice !== false) {
+    it('takes two files whose filled ids differ only in case as it takes two written ids that do', async () => {
+      const { files, env } = goldenFilesOf(type);
+      const id = idOf(files, row);
+      // the case of the first letter behind the last `/`, so that a prefix of the type stays
+      const at = id.lastIndexOf('/') + 1;
+      const other =
+        id.slice(0, at) +
+        id
+          .slice(at)
+          .replace(/[a-z]/i, (letter) =>
+            letter === letter.toUpperCase()
+              ? letter.toLowerCase()
+              : letter.toUpperCase()
+          );
+      expect(other).not.toBe(id);
+
+      const written = await pushOfGolden(
+        type,
+        twoFilesOf(files, row, id, other),
+        env
+      );
+      const filled = await pushOfGolden(
+        type,
+        twoFilesOf(files, row, '${ZZ_ONE}', '${ZZ_TWO}'),
+        { ...env, ZZ_ONE: id, ZZ_TWO: other }
+      );
+
+      expect([filled.failed, filled.writes]).toEqual([
+        written.failed,
+        written.writes,
+      ]);
+    });
+
     it('writes one of two files that fill to one id, and fails the other with nothing written for it, as for one written id', async () => {
       const { files, env } = goldenFilesOf(type);
       const id = idOf(files, row);
@@ -419,4 +470,132 @@ describe.each(TESTED)('the push of $type ($member of $file)', (row) => {
       expect(filled.writes.length).toBeLessThanOrEqual(literal.writes.length);
     });
   }
+});
+
+describe('the push of secrets with prune, where the filled id decides whose versions are deleted', () => {
+  const FILE = 'esvs/secrets/esv-zion-hmac-key.json';
+
+  /** A tenant that holds a secret for each golden file and one that no file names, each with three versions. */
+  async function pruned(
+    files: Record<string, string>,
+    env: Record<string, string>
+  ) {
+    const held = [
+      'esv-matrix-api-key',
+      'esv-matrix-signing-pem',
+      'esv-other',
+      'esv-zion-hmac-key',
+      'esv-zion-no-description',
+    ];
+    const secret = (id: string) => ({
+      _id: id,
+      activeVersion: '3',
+      loaded: true,
+      loadedVersion: '3',
+    });
+    const tenant = routedTenant(
+      {
+        'GET /environment/variables': {
+          data: { result: [], resultCount: 0, pagedResultsCookie: null },
+        },
+        'GET /environment/secrets': {
+          data: {
+            result: held.map(secret),
+            resultCount: held.length,
+            pagedResultsCookie: null,
+          },
+        },
+        'GET /environment/secrets/*': ({ path }) =>
+          path.split('?')[0].endsWith('/versions')
+            ? {
+                data: [1, 2, 3].map((version) => ({
+                  version: String(version),
+                  status: version === 1 ? 'DISABLED' : 'ENABLED',
+                  loaded: version === 3,
+                })),
+              }
+            : { data: secret(path.split('/')[3]) },
+        'PUT *': ({ body }) => ({ data: (body ?? {}) as never }),
+        'POST *': ({ body }) => ({ data: (body ?? {}) as never }),
+        'DELETE *': { data: {} },
+      },
+      { scope: 'fr:idc:esv:*' }
+    );
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    tenant.state.setEnvs(env);
+    const outcomes = await pushSecretsConfig({
+      reader: readerOf(files),
+      prune: true,
+      state: tenant.state,
+    });
+    return {
+      failed: outcomes.filter(({ error }) => error).length,
+      errors: outcomes.flatMap(({ error }) =>
+        error ? chainOf(error).map((each) => (each as Error).message) : []
+      ),
+      writes: tenant
+        .requests()
+        .filter(({ method }) => method !== 'GET')
+        .map(({ method, path }) => `${method} ${path}`),
+    };
+  }
+
+  it.each([
+    ['a secret of the tenant that no file names', 'esv-other'],
+    ['the id of another file', 'esv-matrix-api-key'],
+    ['the id of another file in another case', 'ESV-MATRIX-API-KEY'],
+    ['`__proto__`', '__proto__'],
+  ])(
+    'deletes and writes for a filled id that is %s what it does for that id written out',
+    async (_what, value) => {
+      const { files, env } = goldenFilesOf('secrets');
+
+      const written = await pruned(
+        { ...files, [FILE]: withMember(files[FILE], '_id', value) },
+        env
+      );
+      const filled = await pruned(
+        { ...files, [FILE]: withMember(files[FILE], '_id', '${ZZ_ID}') },
+        { ...env, ZZ_ID: value }
+      );
+
+      expect([filled.failed, filled.writes]).toEqual([
+        written.failed,
+        written.writes,
+      ]);
+    }
+  );
+
+  it('deletes the versions of the secret that the value names, and not of the one that the file was pulled from', async () => {
+    const { files, env } = goldenFilesOf('secrets');
+
+    const { errors, writes } = await pruned(
+      { ...files, [FILE]: withMember(files[FILE], '_id', '${ZZ_ID}') },
+      { ...env, ZZ_ID: 'esv-other' }
+    );
+
+    expect(errors).toEqual([]);
+    expect(writes).toContain(
+      'DELETE /environment/secrets/esv-other/versions/2'
+    );
+    expect(writes.join('\n')).not.toContain('esv-zion-hmac-key');
+  });
+
+  it.each([
+    ['holds a `${`', 'esv-zzUnsafe${a}'],
+    ['is not one name', 'esv-zzUnsafe/../esv-other'],
+  ])(
+    'deletes and writes nothing for a filled id that %s',
+    async (_what, value) => {
+      const { files, env } = goldenFilesOf('secrets');
+
+      const { failed, writes } = await pruned(
+        { [FILE]: withMember(files[FILE], '_id', '${ZZ_ID}') },
+        { ...env, ZZ_ID: value }
+      );
+
+      expect(failed).toBe(1);
+      expect(writes).toEqual([]);
+    }
+  );
 });
