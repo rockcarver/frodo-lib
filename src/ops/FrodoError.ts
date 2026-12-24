@@ -1,6 +1,7 @@
 import { inspect, type InspectOptions } from 'util';
 import { AxiosError, type AxiosResponse } from 'axios';
 import {
+  answerBodyOf,
   chargeCombinedMessageBudget,
   combinedMessageBudgetSpent,
   describeDetailOfCombinedMessage,
@@ -9,6 +10,7 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
+import { maskRequestUrl } from '../utils/RequestOutputUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -194,31 +196,15 @@ export class FrodoError extends Error {
       this.httpStatus = originalError['response']
         ? originalError['response'].status
         : null;
-      this.httpMessage = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.message
-          : null
-        : null;
-      this.httpDetail = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.detail
-          : null
-        : null;
-      this.httpErrorText = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.error
-          : null
-        : null;
-      this.httpErrorReason = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.reason
-          : null
-        : null;
-      this.httpDescription = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.error_description
-          : null
-        : null;
+      // the answer as a message may say it, without the values of the request that it repeats
+      const answer = originalError['response']
+        ? (answerBodyOf(originalError) as Record<string, any>)
+        : undefined;
+      this.httpMessage = answer ? answer.message : null;
+      this.httpDetail = answer ? answer.detail : null;
+      this.httpErrorText = answer ? answer.error : null;
+      this.httpErrorReason = answer ? answer.reason : null;
+      this.httpDescription = answer ? answer.error_description : null;
     }
 
     // a request that failed because of its proxy: the condition is the one the
@@ -258,9 +244,12 @@ export class FrodoError extends Error {
 
         case 'AxiosError':
           {
+            const answer = (originalError as AxiosError).response
+              ? (answerBodyOf(originalError) as Record<string, any>)
+              : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url
-              ? `\n${indent}  URL: ${(originalError as AxiosError).config.url}`
+              ? `\n${indent}  URL: ${maskRequestUrl(String((originalError as AxiosError).config.url)).url}`
               : '';
             combinedMessage += (originalError as AxiosError).response?.status
               ? `\n${indent}  Status: ${(originalError as AxiosError).response.status}`
@@ -268,30 +257,20 @@ export class FrodoError extends Error {
             combinedMessage += (originalError as AxiosError).code
               ? `\n${indent}  Code: ${(originalError as AxiosError).code}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['error']
-              ? `\n${indent}  Error: ${(originalError as AxiosError).response?.['data']?.['error']}`
+            combinedMessage += answer?.['error']
+              ? `\n${indent}  Error: ${answer['error']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['reason']
-              ? `\n${indent}  Reason: ${(originalError as AxiosError).response?.['data']?.['reason']}`
+            combinedMessage += answer?.['reason']
+              ? `\n${indent}  Reason: ${answer['reason']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['message']
-              ? `\n${indent}  Message: ${(originalError as AxiosError).response?.['data']?.['message']}`
+            combinedMessage += answer?.['message']
+              ? `\n${indent}  Message: ${answer['message']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['detail']
-              ? `\n${indent}  Detail: ${describeDetailOfCombinedMessage((originalError as AxiosError).response?.['data']?.['detail']) ?? (typeof (originalError as AxiosError).response?.['data']?.['detail'] === 'object' ? JSON.stringify((originalError as AxiosError).response?.['data']?.['detail']) : (originalError as AxiosError).response?.['data']?.['detail'])}`
+            combinedMessage += answer?.['detail']
+              ? `\n${indent}  Detail: ${describeDetailOfCombinedMessage(answer['detail']) ?? (typeof answer['detail'] === 'object' ? JSON.stringify(answer['detail']) : answer['detail'])}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['error_description']
-              ? `\n${indent}  Description: ${(originalError as AxiosError).response?.['data']?.['error_description']}`
+            combinedMessage += answer?.['error_description']
+              ? `\n${indent}  Description: ${answer['error_description']}`
               : '';
           }
           break;

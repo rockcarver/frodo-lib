@@ -1,12 +1,13 @@
 /**
  * Local change to the vendored module (see README.md in the parent folder): the
- * caller can pass a redactor, which sees every header value and the request body
- * before they are written into the command. Without one the command holds the
- * values as they are, as before.
+ * caller can pass a redactor, which sees every header value, the request body
+ * and the URL before they are written into the command. Without one the command
+ * holds the values as they are, as before.
  */
 export type CurlRedactor = {
   header?: (name: string, value: any) => any;
-  body?: (data: any) => any;
+  body?: (data: any, request?: any) => any;
+  url?: (url: string) => string;
 };
 
 export class CurlHelper {
@@ -61,7 +62,7 @@ export class CurlHelper {
       this.request.method.toUpperCase() !== 'GET'
     ) {
       const body = this.redactor.body
-        ? this.redactor.body(this.request.data)
+        ? this.redactor.body(this.request.data, this.request)
         : this.request.data;
       const data =
         typeof body === 'object' ||
@@ -107,7 +108,7 @@ export class CurlHelper {
       url += this.getQueryString();
     }
 
-    return url.trim();
+    return this.redactor.url ? this.redactor.url(url.trim()) : url.trim();
   }
 
   generateCommand() {

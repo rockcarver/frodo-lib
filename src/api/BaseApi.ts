@@ -32,8 +32,14 @@ import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
 import { ProxyAgent } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
 import {
+  answerWithoutRequestValues,
+  maskAnswer,
+  maskPrintedError,
+  maskRequestBody,
+  maskRequestUrl,
+} from '../utils/RequestOutputUtils';
+import {
   isSensitiveHeaderName,
-  redactBody,
   redactHeaderValue,
 } from '../utils/SensitiveDataUtils';
 import { assertRequestPath } from './RequestPathRefusal';
@@ -234,8 +240,19 @@ function createAxiosInstance(
       // interceptor that is registered later can hand it on (axios-retry is
       // registered ahead of it and only rejects the same error or sends the
       // request again through the instance): it writes itself as a view and not
-      // as the configuration of the request, see ErrorSerializationUtils
-      attachSafeSerialization(error, headerOverrideNames(state));
+      // as the configuration of the request, see ErrorSerializationUtils. A
+      // message that says the answer leaves out the values of the request that
+      // it repeats, see RequestOutputUtils
+      const headerNames = headerOverrideNames(state);
+      let answer: { body: unknown } | undefined;
+      attachSafeSerialization(
+        error,
+        headerNames,
+        () =>
+          (answer ??= {
+            body: answerWithoutRequestValues(error, headerNames),
+          }).body
+      );
       // the proxy the agent chose for this very request, see ProxyFailureUtils
       attachProxyFailure(error);
       await attachNameResolutionDiagnosis(error);
@@ -767,12 +784,14 @@ function warnCurlirizeSecrets(state: State) {
 
 /**
  * Decides, for every curl command, which values are printed. By default the
- * value of every credential header and every credential field of a body is
- * replaced by a placeholder, and the names stay. The header names to hide are
- * the shared list of sensitive names plus the names in the authentication and
- * configuration header overrides of the state and the name of the session
- * cookie, which are user-defined and read for every command. With `state.getCurlirizeSecrets()` the values are printed
- * as they are and `revealed` records that the command holds a credential.
+ * value of every credential header, of every credential in the URL and of every
+ * credential in the body is replaced by a placeholder, and the names stay; what
+ * holds no credential is printed as it is (see `RequestOutputUtils.ts`). The
+ * header names to hide are the shared list of sensitive names plus the names in
+ * the authentication and configuration header overrides of the state and the
+ * name of the session cookie, which are user-defined and read for every
+ * command. With `state.getCurlirizeSecrets()` the values are printed as they
+ * are and `revealed` records that the command holds a credential.
  * @param {State} state State object
  * @param {{ secrets: boolean }} revealed set to true when a real credential went into the command
  * @returns {CurlRedactor} the redactor for the curl command builder
@@ -792,14 +811,47 @@ function curlRedactor(
       }
       return redactHeaderValue(name, value);
     },
-    body: (data) => {
-      const redacted = redactBody(data);
+    body: (data, request) => {
+      const masked = maskRequestBody(
+        data,
+        `${request?.baseURL ?? ''}${request?.url ?? ''}`
+      );
       if (state.getCurlirizeSecrets()) {
-        if (redacted.found) revealed.secrets = true;
+        if (masked.found) revealed.secrets = true;
         return data;
       }
-      return redacted.data;
+      return masked.data;
     },
+    url: (url) => {
+      const masked = maskRequestUrl(url);
+      if (state.getCurlirizeSecrets()) {
+        if (masked.values.length) revealed.secrets = true;
+        return url;
+      }
+      return masked.url;
+    },
+  };
+}
+
+/**
+ * How the answer to a failed request, and an error that is not one, are printed:
+ * masked like the command (see `RequestOutputUtils.ts`), and as they are with
+ * `state.getCurlirizeSecrets()`.
+ * @param {State} state State object
+ * @param {unknown} config the configuration of the request that failed
+ */
+function curlOutput(state: State, config?: unknown) {
+  if (state.getCurlirizeSecrets()) {
+    return {
+      text: (value: unknown) => value,
+      headers: (headers: unknown) => headers,
+      error: (error: unknown) => error,
+    };
+  }
+  const names = headerOverrideNames(state);
+  return {
+    ...maskAnswer(config, names),
+    error: (error: unknown) => maskPrintedError(error, names),
   };
 }
 
@@ -813,35 +865,35 @@ function curlirizeCallback(state: State, revealed: { secrets: boolean }) {
     if (err) {
       if (axios.isAxiosError(err)) {
         // Access to config, request, and response
+        const output = curlOutput(state, err.config);
+        const data = err.response?.data;
         printMessage({
           message: `${err.response?.status}${
-            err.response?.data?.['reason']
-              ? ' ' + err.response?.data['reason']
-              : ''
+            data?.['reason'] ? ' ' + output.text(data['reason']) : ''
+          }${data?.['message'] ? ' - ' + output.text(data['message']) : ''}${
+            data?.['error'] ? ' - ' + output.text(data['error']) : ''
           }${
-            err.response?.data?.['message']
-              ? ' - ' + err.response?.data['message']
-              : ''
-          }${
-            err.response?.data?.['error']
-              ? ' - ' + err.response?.data['error']
-              : ''
-          }${
-            err.response?.data?.['error_description']
-              ? ' - ' + err.response?.data['error_description']
+            data?.['error_description']
+              ? ' - ' + output.text(data['error_description'])
               : ''
           }`,
           type: 'error',
           state,
         });
         printMessage({
-          message: err.response?.headers ? err.response.headers : '',
+          message: (err.response?.headers
+            ? output.headers(err.response.headers)
+            : '') as object,
           type: 'error',
           state,
         });
       } else {
         // Just a stock error
-        printMessage({ message: err, type: 'error', state });
+        printMessage({
+          message: curlOutput(state).error(err) as object,
+          type: 'error',
+          state,
+        });
       }
     } else if (result.command) {
       if (revealed.secrets) {

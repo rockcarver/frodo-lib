@@ -10678,6 +10678,16 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<void>} The promise that is fulfilled after the specified number of milliseconds",
   },
   {
+    typeName: "FrodoUtils",
+    methodName: "getPrintableResponseData",
+    signature: "getPrintableResponseData(error: unknown): unknown",
+    description: "The body of the answer to a failed request as it may be printed, for a caller that writes the answer of a request error itself: without the values of the request that the server repeats in it and without what is a credential by its shape. `error.response.data` stays as the server sent it, for code that decides on it. The error of a request is what it takes, not an error that wraps one.",
+    params: [
+      { name: "error", type: "unknown", description: "the error of a request", required: true },
+    ],
+    returns: "{unknown} the body, the same value when nothing in it is replaced",
+  },
+  {
     typeName: "HelpUtils",
     methodName: "getHelpMetadata",
     signature: "getHelpMetadata(): MethodHelpDoc[]",
