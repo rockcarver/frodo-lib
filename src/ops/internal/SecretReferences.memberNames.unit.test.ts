@@ -5,9 +5,9 @@
  *
  * The names of the members that a file-set pull looks at for a secret (`SECRET_MEMBER_NAMES` of `SecretReferences.ts`): the five
  * that were always looked at (`key`, `secret`, `password`, `sharedKey`, `clientSecret`), the seven that were added to them
- * (`apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`) and the names of the
- * confidential properties of connectors and SAML2 providers that were added after them (see `CONFIDENTIAL_NAMES`). The list is read by two
- * walks: the one that replaces a secret by a reference (the connector definitions and the remote proxies) and the one that
+ * (`apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`) and the names that were
+ * added after them: the confidential properties of connectors, a password of a key and of a trust store (see
+ * `CONFIDENTIAL_NAMES`). The list is read by two walks: the one that replaces a secret by a reference (the connector definitions and the remote proxies) and the one that
  * refuses a secret in the clear (the connector servers and the IDM authentication configuration). The tests pin
  *
  * - the list itself, and that a name is taken whole and never by a part of it;
@@ -27,6 +27,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from '@jest/globals';
 import { type IdObjectSkeletonInterface } from '../../api/ApiTypes';
+import { isSensitiveFieldName } from '../../utils/SensitiveDataUtils';
 import { splitConnectorDefinitionsConfig } from '../ConnectorOps';
 import {
   splitConnectorServersConfig,
@@ -267,6 +268,12 @@ describe('the names of the members that hold a secret', () => {
     for (const name of SECRET_MEMBER_NAMES) {
       expect(name).toBe(name.toLowerCase().replace(/[_-]/g, ''));
     }
+  });
+
+  it('are all hidden by the output of a request, except `key`, which is hidden by its place only', () => {
+    expect(
+      [...SECRET_MEMBER_NAMES].filter((name) => !isSensitiveFieldName(name))
+    ).toEqual(['key']);
   });
 
   it.each(SPELLINGS)(

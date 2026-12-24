@@ -3114,10 +3114,20 @@ releases missed):
   connector definitions, the applications, the remote proxies and the SAML2
   providers put a reference to an ESV in the place of a value; the connector
   servers, the IDM authentication configuration, the service objects and the
-  telemetry exporters refuse the object; and the digests of the security checks
+  telemetry exporters refuse the object when such a member holds a text in the
+  clear (a number, a boolean and a list or an object without a text at one of
+  these added names are written, as before); and the digests of the security checks
   count such a member as present or absent. Before you push a file that has a
   reference, the ESV of that name has to hold the value, as for the other names.
   A push writes what the file holds, as before.
+- **A member that is `null` or an empty text holds no secret for the connector
+  servers and the IDM authentication configuration.** `pullConnectorServersConfig`
+  and `pullIdmAuthenticationConfig` write such a member with one of the names as
+  the tenant has it, as the other pulls do, instead of refusing the object. A
+  server entry that was made from the template of IDM has `proxyPassword: null`.
+- **The curl output and the views of errors hide the names that the pulls take
+  for secrets.** Each of those names is hidden there too, except `key`, which is
+  hidden as the key of an entry of `remoteConnectorServers`.
 - **The curl output and the views of errors replace a key set that holds private
   or secret key material.** The lines that `curlirize` prints, what is printed
   with the answer to a failed request, and `toJSON` and `util.inspect` of an

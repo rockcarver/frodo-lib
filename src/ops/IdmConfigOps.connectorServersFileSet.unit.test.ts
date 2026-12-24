@@ -237,6 +237,8 @@ describe('the key of a connector server', () => {
   describe('is written as the tenant has it when it is', () => {
     it.each([
       ['absent', serverWith('rcs-one')],
+      ['`null`: there is no key', serverWith('rcs-one', null)],
+      ['an empty text: there is no key', serverWith('rcs-one', '')],
       ['a reference to a secret', serverWith('rcs-one', '&{esv.rcs.one.key}')],
       [
         'a reference with dots and dashes in its name',
@@ -369,8 +371,6 @@ describe('the key of a connector server', () => {
       ['a reference with a space before it and nothing else', ' &{a}', ''],
       ['a reference with a newline after it', '&{a}\n', ''],
       ['a reference with a letter that is not ASCII', '&{esv.é}', ''],
-      ['an empty text', '', ''],
-      ['`null`', null, ''],
       ['`false`', false, ''],
     ];
 

@@ -311,14 +311,14 @@ const CLEAR_VALUES: [string, unknown][] = [
   ['a text', CLEAR],
   ['a number', 40291377],
   ['a list', [CLEAR]],
-  ['`null`', null],
-  ['an empty text', ''],
   ['`false`', false],
   ['an object that is not an encrypted value', { other: CLEAR }],
 ];
 
-/** What a member of that name may hold besides nothing: a reference and an encrypted value. */
+/** What a member of that name may hold: nothing (`null` and an empty text are no secret), a reference and an encrypted value. */
 const KEPT_VALUES: [string, unknown][] = [
+  ['`null`', null],
+  ['an empty text', ''],
   ['a reference', '&{esv.some.secret}'],
   ['an encrypted value', REAL_ENVELOPE],
 ];
@@ -405,7 +405,7 @@ describe('a member that holds a secret by its name', () => {
         place,
       ])
     )(
-      'is refused when it holds anything but a reference or an encrypted value, in %s, and is accepted when it holds one',
+      'is refused when it holds anything but nothing, a reference or an encrypted value, in %s, and is accepted when it holds one of those',
       (_where, place) => {
         const wrong = CLEAR_VALUES.filter(
           ([, value]) =>
@@ -432,6 +432,71 @@ describe('a member that holds a secret by its name', () => {
         connector({ remoteConnectorServers: [{ key: undefined }] })
       )
     );
+  });
+
+  it.each([
+    ['an empty list', { credentials: [] }],
+    ['a flag', { passphrase: false }],
+    ['a number', { jwtKey: 5 }],
+    ['an object without a text', { credentials: { used: false } }],
+  ])(
+    'is accepted when it holds %s at a name that is a secret only when it holds a text, in both entities',
+    (_what, members) => {
+      expectAccepted(
+        splitConnector(connector({ remoteConnectorServers: [members] }))
+      );
+      expectAccepted(
+        splitAuthentication(authentication({ rsFilter: members }))
+      );
+    }
+  );
+
+  it.each([
+    ['a text', { refreshToken: CLEAR }],
+    ['a text in a list', { credentials: [CLEAR] }],
+    ['a secret of the first names below it', { credentials: { password: 5 } }],
+  ])(
+    'is refused when it holds %s at such a name, in both entities',
+    (_what, members) => {
+      expectRefused(
+        splitConnector(connector({ remoteConnectorServers: [members] }))
+      );
+      expectRefused(
+        splitAuthentication(authentication({ rsFilter: members })),
+        AUTHENTICATION_ID
+      );
+    }
+  );
+
+  it('is accepted in a server entry made from the template of IDM, whose proxy has no password, and the file holds the entry as the tenant has it', () => {
+    // the members that `createConnectorServerCoreConfig` answers for `remoteConnectorServer`, with a host, a name and an
+    // encrypted key put in
+    const entry = {
+      displayName: '',
+      proxyPassword: null,
+      proxyHost: null,
+      enabled: true,
+      usessl: false,
+      proxyPort: 8080,
+      port: 8759,
+      name: 'matrix-rcs',
+      host: 'rcs.matrix.example.com',
+      proxyUser: null,
+      housekeepingInterval: 20,
+      connectionGroupCheckInterval: 60,
+      pingPongInterval: 60,
+      key: REAL_ENVELOPE,
+      webSocketConnections: 2,
+    };
+
+    const result = splitConnector(
+      connector({ remoteConnectorServers: [entry] })
+    );
+
+    expectAccepted(result);
+    expect(
+      JSON.parse(result.fileSet.files[0].content).remoteConnectorServers
+    ).toEqual([entry]);
   });
 
   it.each(
@@ -1285,7 +1350,7 @@ describe('the IDM authentication configuration', () => {
         place,
       ])
     )(
-      'is refused when it holds anything but a reference or an encrypted value, in %s, and is accepted when it holds one',
+      'is refused when it holds anything but nothing, a reference or an encrypted value, in %s, and is accepted when it holds one of those',
       (_where, place) => {
         const wrong = CLEAR_VALUES.filter(
           ([, value]) =>

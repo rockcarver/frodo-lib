@@ -458,6 +458,39 @@ describe('splitTelemetryConfig', () => {
     }
   );
 
+  it.each([
+    ['a flag', { credentials: true }],
+    ['an empty list', { authToken: [] }],
+    ['an empty text', { passphrase: '' }],
+    ['an object without a text', { credentials: { used: false, count: 2 } }],
+    ['a reference', { refreshToken: '&{esv.matrix.token}' }],
+  ])(
+    'writes an exporter that holds %s at a name that is a secret only when it holds a text',
+    (_what, members) => {
+      const result = splitOtlp(otlp('zion-ok', members));
+
+      expect(result.findings).toEqual([]);
+      expect(pathsOf(result)).toEqual(['telemetry/otlp/zion-ok.json']);
+    }
+  );
+
+  it.each([
+    ['a text', { refreshToken: 'canary-clear-telemetry' }],
+    ['a text in a list', { credentials: ['canary-clear-telemetry'] }],
+    ['a secret of the first names below it', { credentials: { password: 5 } }],
+  ])(
+    'refuses an exporter that holds %s at such a name, and writes no value',
+    (_what, members) => {
+      const result = splitOtlp(otlp('zion-no', members));
+
+      expect(findingsOf(result.findings)).toEqual([
+        ['refused', 'otlp/zion-no'],
+      ]);
+      expect(pathsOf(result)).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain('canary-clear-telemetry');
+    }
+  );
+
   it('refuses an id with `${` also for an exporter without headers, where no placeholder name is made of the id', () => {
     const result = splitTelemetryConfig({
       telemetry: { otlp: [], splunk: [splunk('zion-${x}'), splunk('matrix')] },

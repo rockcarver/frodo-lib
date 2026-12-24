@@ -1,6 +1,10 @@
 import { createHash } from 'crypto';
 import { shownInMessage } from '../../utils/FileSetPathUtils';
 import { compareOrdinal } from '../../utils/FileSetUtils';
+import {
+  SECRET_MEMBER_NAMES,
+  TEXT_SECRET_MEMBER_NAMES,
+} from '../../utils/SensitiveDataUtils';
 import { type AfterOverrides } from './FileSetEngine';
 
 /**
@@ -32,58 +36,7 @@ const CHECKSUM_LENGTH = 8;
  */
 export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
-/**
- * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
- * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
- * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
- * `privateKey` and `token`; `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`,
- * `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
- * `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`,
- * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. The second group are the names of the
- * confidential properties (guarded strings) of the connectors in the connector reference of the platform, and `keyPassword` and
- * `trustStorePassword`, which hold a secret by what they are called. A certificate is public and is not in the list, although
- * the reference types two of them as confidential (`jwtCert`, `x509certificate`). A name that only holds one of these names
- * (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the list: a member is looked at by its whole name, and never by
- * a part of it.
- */
-export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
-  'key',
-  'secret',
-  'password',
-  'sharedkey',
-  'clientsecret',
-  'apikey',
-  'accesstoken',
-  'bindpassword',
-  'keystorepassword',
-  'ldappassword',
-  'privatekey',
-  'token',
-  // passwords of a proxy, a store, a key and a certificate
-  'proxypassword',
-  'httpproxypassword',
-  'truststorepassword',
-  'alternatekeystorepassword',
-  'clientcertpassword',
-  'domainconnectpassword',
-  'keypassword',
-  'passphrase',
-  // other confidential properties of connectors
-  'credentials',
-  'customsensitiveconfiguration',
-  'secretkey',
-  'secretaccesskey',
-  'refreshtoken',
-  'authtoken',
-  'bearertoken',
-  'oauthclientsecret',
-  'oauthrefreshtoken',
-  'adminapikey',
-  'aicclientprivatekey',
-  'jwtkey',
-  'jwtpem',
-  'toolsinventoryurl',
-]);
+export { SECRET_MEMBER_NAMES };
 
 /** The characters of the type of an encrypted value. */
 export const ENCRYPTION_TYPE = /^[A-Za-z0-9._-]+$/;
@@ -141,7 +94,72 @@ export function isEncryptedValue(value: unknown): boolean {
  * @returns {boolean} true for a name that holds a secret
  */
 export function isSecretMemberName(name: string): boolean {
-  return SECRET_MEMBER_NAMES.has(name.toLowerCase().replace(/[_-]/g, ''));
+  return SECRET_MEMBER_NAMES.has(comparedName(name));
+}
+
+/** A name in the form that {@link SECRET_MEMBER_NAMES} holds it in: lower case, with no `_` and no `-`. */
+const comparedName = (name: string): string =>
+  name.toLowerCase().replace(/[_-]/g, '');
+
+/**
+ * Whether a value is, or holds at any depth, a text that `isClear` says is a secret in the clear. The entries of a list are
+ * the places that a file holds (see {@link entryPlacesOf}), and an encrypted value of the closed shape is not looked into.
+ * It is done with a list of what is left to look at, and each object once.
+ * @param {unknown} value the value
+ * @param {(text: string) => boolean} isClear whether a text is a secret in the clear
+ * @returns {boolean} true if it holds one
+ */
+function holdsClearText(
+  value: unknown,
+  isClear: (text: string) => boolean
+): boolean {
+  const seen = new Set<object>();
+  const left: unknown[] = [value];
+  while (left.length) {
+    const next = left.pop();
+    if (typeof next === 'string') {
+      if (isClear(next)) return true;
+      continue;
+    }
+    if (
+      next === null ||
+      typeof next !== 'object' ||
+      seen.has(next) ||
+      isEncryptedValue(next)
+    ) {
+      continue;
+    }
+    seen.add(next);
+    const names = Array.isArray(next)
+      ? [
+          ...entryPlacesOf(next),
+          ...Object.keys(next).filter((name) => !isListIndexName(name)),
+        ]
+      : Object.keys(next);
+    for (const name of names) left.push(next[name]);
+  }
+  return false;
+}
+
+/**
+ * Whether a walk that refuses a secret in the clear looks at the value of a member as that of a secret: the name holds one,
+ * and, for a name of {@link TEXT_SECRET_MEMBER_NAMES}, the value holds a text in the clear. The walk takes any other value as
+ * it takes the value of any other member, and looks into it.
+ * @param {string} name the name of the member
+ * @param {unknown} value its value
+ * @param {(text: string) => boolean} isClear whether a text is a secret in the clear in the entity of the walk
+ * @returns {boolean} true if the value has to be one that may be written for a secret
+ */
+export function isSecretMember(
+  name: string,
+  value: unknown,
+  isClear: (text: string) => boolean
+): boolean {
+  return (
+    isSecretMemberName(name) &&
+    (!TEXT_SECRET_MEMBER_NAMES.has(comparedName(name)) ||
+      holdsClearText(value, isClear))
+  );
 }
 
 /**

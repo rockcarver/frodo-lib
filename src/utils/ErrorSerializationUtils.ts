@@ -1,5 +1,6 @@
 import { inspect, type InspectOptions } from 'util';
 import {
+  hideByPlace,
   holdsSecretKeySet,
   isSensitiveHeaderName,
   isSensitiveName,
@@ -793,6 +794,8 @@ export type StructureRules = {
   namesNext: (previous: unknown, list: unknown[]) => boolean;
   /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
   alsoNamed: (value: Record<string, unknown>) => boolean;
+  /** what stands for a key set that holds private or secret key material; without it, what `replace` says */
+  replaceKeySet?: (value: unknown) => unknown;
   /** what stands for a string that no name says is a secret */
   text: (value: string) => string;
 };
@@ -858,7 +861,7 @@ export function redactStructure(
       setOwn(result, key, rules.replace(item, key));
     } else if (holdsSecretKeySet(key, item)) {
       // a key set is replaced whole: no name of a member says which of it is secret
-      setOwn(result, key, rules.replace(item));
+      setOwn(result, key, (rules.replaceKeySet ?? rules.replace)(item));
     } else if (
       isSomething(item) &&
       ((callback && /^idtoken\d+$/i.test(key)) ||
@@ -876,7 +879,13 @@ export function redactStructure(
         )
       );
     } else {
-      setOwn(result, key, redactStructure(item, rules, depth + 1));
+      // what a member is by its place in a list, such as the key of a remote connector server
+      const written = redactStructure(item, rules, depth + 1);
+      setOwn(
+        result,
+        key,
+        hideByPlace(key, item, written, (value) => rules.replace(value))
+      );
     }
   }
   return result;

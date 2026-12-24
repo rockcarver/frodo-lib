@@ -144,12 +144,24 @@ function holdsValue(value: unknown, depth = 0): boolean {
   );
 }
 
-/** Adds every text and number of a value that is replaced. */
-function collect(value: unknown, into: Set<string>, depth = 0): void {
+/** The members of a key that are no secret: what kind of key it is, what it is for, and its public parts. */
+const PUBLIC_KEY_MEMBERS: ReadonlySet<string> = new Set(
+  'kty use key_ops alg kid crv n e x y x5c x5t x5t#S256 x5u'.split(' ')
+);
+
+/** Adds every text and number of a value that is replaced, without what stands at a name of `skip`. */
+function collect(
+  value: unknown,
+  into: Set<string>,
+  depth = 0,
+  skip?: ReadonlySet<string>
+): void {
   if (typeof value === 'string' || typeof value === 'number') {
     if (value !== '' && value !== REDACTED) into.add(String(value));
   } else if (isObject(value) && depth <= 64) {
-    for (const item of Object.values(value)) collect(item, into, depth + 1);
+    for (const [name, item] of Object.entries(value)) {
+      if (!skip?.has(name)) collect(item, into, depth + 1, skip);
+    }
   }
 }
 
@@ -238,6 +250,14 @@ function rulesOf(walk: Walk, nesting: number): StructureRules {
       !/^[A-Za-z-]*$/.test(String(list[1])),
     alsoNamed: (value) => walk.secretEndpoint || isPatchOfSecret(value),
     text: (value) => maskText(value, walk, nesting),
+    // of a set that is an object, what is public is no value of the request: an answer that
+    // names the algorithm or the type of the key stays readable
+    replaceKeySet: (value) => {
+      collect(value, walk.values, 0, PUBLIC_KEY_MEMBERS);
+      walk.found = true;
+      walk.named = true;
+      return REDACTED;
+    },
   };
   return rules;
 }
