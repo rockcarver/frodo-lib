@@ -27,6 +27,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   ROUND_TRIP_TEXTS,
   textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
@@ -876,6 +877,45 @@ describe('readFileSetJson', () => {
       })
     ).rejects.toThrow('Error reading file ../x.json');
   });
+
+  const read = (text: string, values: Record<string, string> = {}) => {
+    const state = stateOf('cloud');
+    state.setEnvs(values);
+    return readFileSetJson({
+      reader: readerOf({ 'a/x.json': text }),
+      path: 'a/x.json',
+      state,
+    });
+  };
+
+  it('reads an escaped `\\${` in the name of a member as text, as a pull writes it', async () => {
+    await expect(
+      read('{"\\\\${a}": ${B}, "\\\\${": "\\\\${c}"}', { B: '[true]' })
+    ).resolves.toEqual({ '${a}': [true], '${': '${c}' });
+  });
+
+  it.each([
+    ['a placeholder', '{"${K}": 1}'],
+    ['a part of the name', '{"a-${K}": 1}'],
+    ['an opener written as a JSON escape', '{"\\u0024{K}": 1}'],
+    // the fill reads `${K}` behind the letter `c`: the name would be a backslash and the value
+    [
+      'a placeholder behind a backslash written as a JSON escape',
+      '{"\\u005c${K}": 1}',
+    ],
+    ['the same in a member below the top', '{"a": [{"x\\u005C${K}": 1}]}'],
+    ['a member below the top', '{"a": [{"${K}": 1}]}'],
+  ])('refuses %s in the name of a member', async (_what, text) => {
+    await expect(read(text, { K: 'zq7x9' })).rejects.toThrow(
+      'The file a/x.json holds a placeholder in the name of a member.'
+    );
+  });
+
+  it('refuses a placeholder without quotes that follows a value, though its own value is one JSON value', async () => {
+    await expect(read('{"a": 1${N}}', { N: '2' })).rejects.toThrow(
+      'The file a/x.json holds a placeholder without quotes that does not stand where a value stands.'
+    );
+  });
 });
 
 describe('a text that is not JSON once its placeholders are filled', () => {
@@ -910,10 +950,9 @@ describe('a text that is not JSON once its placeholders are filled', () => {
             }).catch((e) => e);
 
             expect(error).toBeInstanceOf(FrodoError);
-            expect(error.message).toBe('Error parsing JSON from a/x.json');
+            expect(error.message).toBe(notOneJsonValue('a/x.json'));
             expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
             expect(parserErrors(error)).toEqual([]);
-            expect(messagesOf(error)[1]).toMatch(EXPLAINED);
           });
 
           it('is refused by `mergeSingleton`, for a type with an id and for one without', async () => {
@@ -927,7 +966,7 @@ describe('a text that is not JSON once its placeholders are filled', () => {
               }).catch((e) => e);
 
               expect(error).toBeInstanceOf(FrodoError);
-              expect(error.message).toBe('Error parsing JSON from dir/x.json');
+              expect(error.message).toBe(notOneJsonValue('dir/x.json'));
               expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
               expect(parserErrors(error)).toEqual([]);
             }
@@ -1096,7 +1135,10 @@ describe('a text that is not JSON once its placeholders are filled', () => {
       state.setEnv(FILL_NAMES.token, 'at position 7');
 
       const error = await readFileSetJson({
-        reader: readerOf({ 'a/x.json': `{"z": \${${FILL_NAMES.token}}` }),
+        // the value is in a string, and the parser fails behind it: its message quotes the text and gives no position
+        reader: readerOf({
+          'a/x.json': `{"z": "\${${FILL_NAMES.token}}", "y": x}`,
+        }),
         path: 'a/x.json',
         state,
       }).catch((e) => e);

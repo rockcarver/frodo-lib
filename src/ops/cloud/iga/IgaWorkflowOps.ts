@@ -250,7 +250,7 @@ export type Workflow = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the IGA workflows from a file set (Cloud with IGA only): read the folders below `iga/workflows` through the reader, in the order of their names, fill the placeholders (`${NAME}`) of their JSON files with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), put the steps back into each workflow, in the order of the names of their folders, with the text of each script, as it is, in the place of its reference, and write each workflow with `updateWorkflow`: published, or, with `draft`, as a draft. A workflow is never read from the tenant first, and nothing but the version that the files hold is written: a draft that the tenant holds besides a published workflow is not read, kept or written again. A workflow that is read only (its `mutable` is false or missing) is not written, its steps are not read and its outcome is `skipped`. The id of a workflow is the `id` that its file holds, never the name of its folder: it has to be one name that a request path can hold, a placeholder may not write or change it, and the later of two folders that hold one id, also in another case, fails. A workflow that cannot be used (its JSON or the JSON of a step is missing, is not JSON once its placeholders are filled or is not an object, its id is not usable, a reference to a script leaves the folder of its step, is made by a placeholder or names a file that is not there) is the error of its own outcome and sends no request, and the other workflows are written. Before a workflow is written, every string and every member name of it, with its scripts, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a workflow that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request. A folder that does not exist is nothing to push: the result is empty. A tenant that has no IGA gives one skipped outcome, reads no file and sends no request. The push takes no result callback: the outcomes say how it ended.
+   * Push the IGA workflows from a file set (Cloud with IGA only): read the folders below `iga/workflows` through the reader, in the order of their names, fill the placeholders (`${NAME}`) of their JSON files with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), put the steps back into each workflow, in the order of the names of their folders, with the text of each script, as it is, in the place of its reference, and write each workflow with `updateWorkflow`: published, or, with `draft`, as a draft. A workflow is never read from the tenant first, and nothing but the version that the files hold is written: a draft that the tenant holds besides a published workflow is not read, kept or written again. A workflow that is read only (its `mutable` is false or missing) is not written, its steps are not read and its outcome is `skipped`. The id of a workflow is the `id` that its file holds, never the name of its folder: once its placeholders are filled (a placeholder can make it) it has to be one name that a request path can hold, and the later of two folders that hold one id, also in another case, fails. A workflow that cannot be used (its JSON or the JSON of a step is missing, is not JSON once its placeholders are filled or is not an object, its id is not usable, a reference to a script leaves the folder of its step, is made by a placeholder or names a file that is not there) is the error of its own outcome and sends no request, and the other workflows are written. Before a workflow is written, every string and every member name of it, with its scripts, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a workflow that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request. A folder that does not exist is nothing to push: the result is empty. A tenant that has no IGA gives one skipped outcome, reads no file and sends no request. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {boolean} draft Optional. Save each workflow as a draft instead of publishing it. Default: false
    * @param {ObjectSelector} select Optional. Push only the workflow that this names, by its `id` (`{ id }`) or by the name that its file holds (`{ name }`); every workflow when it is left out. A selection by prefix is refused. The folders are listed and each JSON is read, filled and checked as they are for every workflow, and the workflow that it holds is matched. The folder of a workflow that was not selected is not used: its steps are not read, it has no outcome, nothing is sent for it and its ESVs are not checked. A folder that cannot be used has its error as its outcome, as it has when every workflow is pushed, unless a selected workflow was found in another folder: then its outcome is `skipped` and has no error, because it is not the one that was asked for. When no folder holds the selected workflow and no folder failed, there is one outcome with an error, whose id is the selected id (or `iga/workflows` for a name). A selection that is refused throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
@@ -1872,31 +1872,13 @@ async function objectOfFile(
 }
 
 /**
- * The id that the JSON of a workflow holds. It goes into the path of a request, so it has to be one name, and it has to be in the
- * text of the file as it is: a placeholder never writes or changes it. No message holds it.
+ * The id that the JSON of a workflow holds, once its placeholders are filled (a placeholder can make it). It goes into the path
+ * of a request, so it has to be one name. No message holds it.
  */
-function idOfWorkflowFile(
-  data: Record<string, unknown>,
-  text: string,
-  path: string
-): string {
-  let written: unknown;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    written = isJsonObject(parsed) ? ownMemberOf(parsed, 'id') : undefined;
-  } catch {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its id cannot be checked.`
-    );
-  }
+function idOfWorkflowFile(data: Record<string, unknown>, path: string): string {
   const id = ownMemberOf(data, 'id');
   if (typeof id !== 'string' || id === '') {
     throw new FrodoError(`The file ${path} holds no id that is a text.`);
-  }
-  if (id !== written) {
-    throw new FrodoError(
-      `The file ${path} holds an id that its placeholders write or change, which an id never does.`
-    );
   }
   if (refusalOfListId(id, '') !== undefined) {
     throw new FrodoError(`The file ${path} holds an id that is not one name.`);
@@ -2007,8 +1989,8 @@ export async function mergeIgaWorkflowsConfig(options: {
     let selected = false;
     try {
       path = jsonPathOfListed(IGA_WORKFLOWS_FOLDER, name);
-      const { data, text } = await objectOfFile(reader, path, state);
-      const id = idOfWorkflowFile(data, text, path);
+      const { data } = await objectOfFile(reader, path, state);
+      const id = idOfWorkflowFile(data, path);
       if (selector !== undefined) {
         // a workflow that is not selected is read up to its JSON as every workflow is, and then left out
         if (!isSelected(selector, { id, name: ownNameOf(data) })) continue;

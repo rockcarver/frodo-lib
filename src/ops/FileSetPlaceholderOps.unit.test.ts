@@ -90,6 +90,13 @@ describe('fillFileSetPlaceholders: it reads as what a push reads', () => {
         })
       );
 
+      if (where === 'in a key') {
+        // a push reads more strictly than this fills: no member name holds a placeholder
+        expect(pushed).toEqual({
+          fails: 'The file a.json holds a placeholder in the name of a member.',
+        });
+        continue;
+      }
       // the push names the file in front of what the parser says
       expect([where, 'fails' in filled]).toEqual([where, 'fails' in pushed]);
       if ('data' in pushed) {
@@ -184,8 +191,10 @@ describe('fillFileSetPlaceholders: a whole jwkSet', () => {
           JSON.parse(fill(text, { keySets: true }))
         );
         const read = await keySetRead(text, state);
-        // the list read also refuses a file that is no JSON before its fill; only what the parse says is the fill's
-        const parses = !String(read.error).includes('Error parsing JSON');
+        // the list read also refuses what a push refuses on top (an `_id`, a member name); only the text of a value is the fill's
+        const parses = !/Error parsing JSON|is not one JSON value/.test(
+          String(read.error)
+        );
         expect([value, 'data' in keyed]).toEqual([value, parses]);
         if (read.object) expect(keyed).toEqual({ data: read.object });
       }

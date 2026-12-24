@@ -43,6 +43,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   reachableTextOf,
   readerOf,
   restoreAdapter,
@@ -897,8 +898,8 @@ describe('mergeTelemetryConfig', () => {
     ['holds a `__proto__` member', '{"id":"zion-a","a":{"__proto__":1}}'],
     ['holds a placeholder without a value', file(otlp('a', { e: '${GONE}' }))],
     [
-      'holds a placeholder as its id',
-      file(otlp('${TELEMETRY_HEADER_OTLP_ZION_A_API_KEY}')),
+      'holds a placeholder that fills to no name as its id',
+      file(otlp('${TELEMETRY_HEADER_OTLP_ZION_A_API_KEY}/x')),
     ],
   ])(
     'makes one failed file, whose id is its path, of a file that %s, and reads the next',
@@ -1218,7 +1219,7 @@ describe('pushTelemetryConfig', () => {
     expect(tenant.seen()).toEqual([]);
   });
 
-  it('refuses a file that is not JSON until its placeholders are filled, also when the fill would make it JSON', async () => {
+  it('takes a placeholder without quotes for a whole value, and sends the value', async () => {
     const tenant = pushTenant();
     tenant.state.setEnv('PORT', '4317');
 
@@ -1229,12 +1230,14 @@ describe('pushTelemetryConfig', () => {
       state: tenant.state,
     });
 
-    expect(
-      chainOf(outcomes[0].error).map((e) => (e as Error).message)
-    ).toContain(
-      'The file telemetry/otlp/a.json is not JSON until its placeholders are filled, so its id cannot be checked.'
-    );
-    expect(tenant.seen()).toEqual([]);
+    expect(outcomes).toEqual([{ id: 'otlp/zion-a' }]);
+    expect(sent(tenant)).toEqual([
+      {
+        method: 'PUT',
+        path: '/environment/telemetry/otlp/zion-a',
+        body: { id: 'zion-a', type: 'HTTP', port: 4317 },
+      },
+    ]);
   });
 
   it('writes a value that looks like a second id as the value of its header, so that it cannot send the write to another exporter', async () => {
@@ -1277,7 +1280,7 @@ describe('pushTelemetryConfig', () => {
     expect(
       chainOf(outcomes[0].error).map((e) => (e as Error).message)
     ).toContain(
-      'The file telemetry/otlp/a.json holds an id that its placeholders changed, which an id never does.'
+      'The file telemetry/otlp/a.json holds a placeholder in the name of a member.'
     );
     expect(tenant.seen()).toEqual([]);
   });
@@ -1437,7 +1440,7 @@ describe.each(['state', 'environment'] as const)(
         expect(failed?.error).toBeInstanceOf(FrodoError);
         expect(
           chainOf(failed?.error).map((e) => (e as Error).message)
-        ).toContain(`Error parsing JSON from ${path('x')}`);
+        ).toContain(notOneJsonValue(path('x')));
         expect(everythingOf(failed?.error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(failed?.error)).toEqual([]);
         expect(inspect(outcomes, { depth: null })).not.toContain(
@@ -1449,10 +1452,10 @@ describe.each(['state', 'environment'] as const)(
       }
     );
 
-    it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+    it('refuses a whole file that is one value with an id that is none, with no part of the value in the message', async () => {
       const tenant = pushTenant();
       restore = holdFillValues(tenant.state, mode, {
-        [FILL_NAMES.document]: JSON.stringify({ id: 'a', z: FILL_SECRET }),
+        [FILL_NAMES.document]: JSON.stringify({ id: `a/${FILL_SECRET}` }),
       });
 
       const [read] = await mergeTelemetryConfig({
@@ -1464,7 +1467,7 @@ describe.each(['state', 'environment'] as const)(
         chainOf(read.error)
           .map((e) => (e as Error).message)
           .join('\n')
-      ).toContain('is not JSON until its placeholders are filled');
+      ).toContain('holds an id that is not one name');
       expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
     });
   }

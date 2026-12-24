@@ -65,6 +65,7 @@ import {
   holdFillValues,
   IDM_SCOPE,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -751,9 +752,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           const failure = await merge(text, stateHolding()).catch((e) => e);
 
           expect(failure).toBeInstanceOf(FrodoError);
-          expect((failure as Error).message).toBe(
-            `Error parsing JSON from ${row.path}`
-          );
+          expect((failure as Error).message).toBe(notOneJsonValue(row.path));
           expect(everythingOf(failure)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(failure)).toEqual([]);
         }
@@ -1154,7 +1153,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           expect(outcomes[0].error).toBeInstanceOf(FrodoError);
           expect(
             chainOf(outcomes[0].error).map((error) => (error as Error).message)
-          ).toContain(`Error parsing JSON from ${row.path}`);
+          ).toContain(notOneJsonValue(row.path));
           expect(everythingOf(outcomes[0].error)).not.toContain(
             FILL_SECRET_START
           );

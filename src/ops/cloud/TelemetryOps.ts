@@ -130,7 +130,7 @@ export type Telemetry = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the telemetry log exporters from a file set: read the `.json` files (the ending in any letter case) of the folders `telemetry/otlp` and `telemetry/splunk` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each exporter with `updateTelemetry`, the update that the import of an exporter uses, one request each, the exporters of `otlp` before those of `splunk`, and in the order of the ids. The exporter is what the filled file holds, as it is, secrets included: a secret may be given to the tenant in a file (usually as a placeholder). A value whose placeholder stands inside a string of the file is put in as the content of that string, so a quote, a backslash or a line break in it arrives as it is and cannot change what the file says. The category of an exporter is the folder of its file and its id is the `id` that the file holds, never the name of the file: it has to be one name that a request path can hold (no slash, `?`, `;` or blank at an end) and hold no `${`, and the later of two files of one category that hold one id fails. Nothing is deleted. A tenant may allow one exporter only: the refusal of another is the error of its outcome, and the others are written. A file that cannot be used (it is not a JSON object once its placeholders are filled, it holds a member named `__proto__`, no `id` of its own that is a text or an id that is not one name, or a placeholder has no value) is the error of its own outcome and sends no request. A folder below `telemetry` that is neither `otlp` nor `splunk` and holds a `.json` file is the error of one outcome, and nothing is sent for it; when a category is given only its folder is looked at. Before an exporter is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an exporter that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the values, are not in it. A folder `telemetry` that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the telemetry log exporters from a file set: read the `.json` files (the ending in any letter case) of the folders `telemetry/otlp` and `telemetry/splunk` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each exporter with `updateTelemetry`, the update that the import of an exporter uses, one request each, the exporters of `otlp` before those of `splunk`, and in the order of the ids. The exporter is what the filled file holds, as it is, secrets included: a secret may be given to the tenant in a file (usually as a placeholder). A value whose placeholder stands inside a string of the file is put in as the content of that string, so a quote, a backslash or a line break in it arrives as it is and cannot change what the file says. The category of an exporter is the folder of its file and its id is the `id` that the file holds once its placeholders are filled (a placeholder can make it), never the name of the file: it has to be one name that a request path can hold (no slash, `?`, `;` or blank at an end) and hold no `${`, and the later of two files of one category that hold one id fails. Nothing is deleted. A tenant may allow one exporter only: the refusal of another is the error of its outcome, and the others are written. A file that cannot be used (it is not a JSON object once its placeholders are filled, it holds a member named `__proto__`, no `id` of its own that is a text or an id that is not one name, or a placeholder has no value) is the error of its own outcome and sends no request. A folder below `telemetry` that is neither `otlp` nor `splunk` and holds a `.json` file is the error of one outcome, and nothing is sent for it; when a category is given only its folder is looked at. Before an exporter is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an exporter that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the values, are not in it. A folder `telemetry` that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {TelemetryExporterCategory} category Optional. Push only the exporters of this category, `otlp` or `splunk`; both when it is left out (`null` is left out too). Another value throws before a file is listed or read
    * @param {ObjectSelector} select Optional. Push only the exporter whose `id` is the id (`{ id }`); every exporter when it is left out. The exporters take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every exporter, and the exporter that a filled file holds is matched. The file of an exporter that was not selected is not used: it has no outcome, nothing is sent for it, and its ESVs are not checked. A file that cannot be used has its error as its outcome, unless a selected exporter was found in another file: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. When no file holds the selected exporter and no file failed, there is one outcome with an error whose id is the selected id. A selection that is refused throws before a file is listed or read, with a message that holds nothing of what the caller gave.
@@ -1019,9 +1019,8 @@ function listedPath(folder: string, name: string): string {
 /**
  * The exporter that a file holds, or the error that says why it holds none that can be written. No message holds a value of
  * the file: it can be what a placeholder was filled with. A value inside a string is the content of that string and cannot
- * close it, but a placeholder can still make the name of a member, and so give the file a second `id`: the file therefore has
- * to be JSON as it is written, with an `id` that holds no placeholder and that is the same after the fill, which is the rule
- * that the list functions of the engine have for an `_id`.
+ * close it, and a placeholder without quotes is one JSON value (the rules of `readFileSetJson`). A placeholder can make the
+ * `id`, so the filled one is what is checked: it goes into the path of a request, and has to be one name.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {string} options.path the path of the file
@@ -1038,40 +1037,12 @@ async function exporterOfFile({
   path: string;
   state: State;
 }): Promise<{ id: string; data: Record<string, unknown> }> {
-  // the text as the file holds it, kept for the check of the id below, while the file is read and filled as every file is
-  let text = '';
-  const watching: FileSetReader = {
-    listDirectory: (folder) => reader.listDirectory(folder),
-    async readFile(name) {
-      const read = await reader.readFile(name);
-      text = read as string;
-      return read;
-    },
-  };
-  const content = await readFileSetJson({ reader: watching, path, state });
+  const content = await readFileSetJson({ reader, path, state });
   if (content === undefined) {
     throw new FrodoError(`The file ${path} does not exist.`);
   }
-  let written: unknown;
-  let isWrittenJson = true;
-  try {
-    const raw: unknown = JSON.parse(text);
-    written = isReadableObject(raw) ? ownMemberOf(raw, 'id') : undefined;
-  } catch {
-    isWrittenJson = false;
-  }
-  if (typeof written === 'string' && written.includes('${')) {
-    throw new FrodoError(
-      `The file ${path} holds an id with a placeholder opener, which an id never holds.`
-    );
-  }
   if (!isReadableObject(content)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
-  }
-  if (!isWrittenJson) {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its id cannot be checked.`
-    );
   }
   let data: Record<string, unknown>;
   try {
@@ -1085,11 +1056,6 @@ async function exporterOfFile({
   if (typeof id !== 'string' || id === '') {
     throw new FrodoError(
       `The file ${path} holds no id of its own that is a text.`
-    );
-  }
-  if (id !== written) {
-    throw new FrodoError(
-      `The file ${path} holds an id that its placeholders changed, which an id never does.`
     );
   }
   if (!isPlainId(id) || id.includes('${')) {
