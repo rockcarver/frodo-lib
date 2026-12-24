@@ -120,6 +120,28 @@ export const FRODO_ERROR_CODES = [
    * `'2.0'`, or left out) and never holds the value that was given.
    */
   'NODE_VERSION_INVALID',
+  /**
+   * The connector server that was to be deleted is not in the configuration of the connector servers
+   * (`provisioner.openicf.connectorinfoprovider`). Nothing was written.
+   */
+  'CONNECTOR_SERVER_NOT_FOUND',
+  /**
+   * The configuration of the connector servers is not as the caller saw it: other server clusters list the connector
+   * server than the ones that the delete was told about. Nothing was written.
+   */
+  'CONNECTOR_SERVER_CONFIG_CHANGED',
+  /**
+   * The configuration of the connector servers did not read back as a delete of a connector server wrote it, and it was
+   * written back as it was before: nothing is deleted.
+   */
+  'CONNECTOR_SERVER_CONFIG_RESTORED',
+  /**
+   * The configuration of the connector servers was written by a delete of a connector server, and what it holds now is
+   * not known to be either what was written or what was there before: it could not be read again, or it did not read
+   * back as written and could not be written back. The connector server may be deleted and other members may differ. The
+   * message says what may differ.
+   */
+  'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

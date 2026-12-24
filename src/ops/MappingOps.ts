@@ -26,8 +26,18 @@ import {
   assertEsvPlaceholdersInDataBeforeWrite,
   resetEsvNamesWrittenInFiles,
 } from './internal/EsvPlaceholderPrecondition';
-import { runPerObject, withoutRequest } from './internal/FileSetEngine';
 import {
+  isSelectedEntry,
+  narrowedToSelection,
+  ownNameOf,
+  runPerObject,
+  selectionOfPull,
+  selectionOfPush,
+  withoutRequest,
+  type SelectionRules,
+} from './internal/FileSetEngine';
+import {
+  holdsScriptOutsideFolder,
   isJsonObject,
   mergeAndWriteObjectFolders,
   mergeObjectFolders,
@@ -49,6 +59,7 @@ import {
   ResultCallback,
   type ConfigTypeDescriptor,
   type ObjectReference,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -207,23 +218,29 @@ export type Mapping = {
   /**
    * Pull the connector mappings as a file set. A mapping is known by its `name`, and the file set has one folder for each mapping, `sync/mappings/<name>/`, which holds `<name>.json` and one file for each script that the mapping holds as a member of its top level (`<name>.<member>.js`, the script source as it is, and the JSON refers to it with `file` in the place of `source`). The keys of each JSON are in order, `_rev` is kept, the modified properties are left out and every `${` is escaped, so that a push reads it as text; a name that does not fit in a file name is cut and ends with a checksum, and every file of the mapping has the same cut name. The file set owns the folder `sync/mappings`, unless a mapping of the tenant could not be written (see below), because a caller that cleans an owned folder would remove its folder. Nothing is written: the caller writes the file set where it wants it, and narrows it to the mappings it wants. A mapping with no secret in it is not changed; the pull makes no reference to an ESV for a mapping.
    * By default the pull reads the mappings as `readMappings` does, two requests: the entries of the `sync` configuration (legacy mappings) and the configurations whose id starts with `mapping/` (new mappings), each with the `_id` (`sync/<name>` or `mapping/<name>`) and, derived from its place, the `syncAfter` that the library gives it (the names of the entries before it): the files are not what is stored, and a push writes the `_id` and the `syncAfter` of a file as it holds them, so the file set that a push gives back what the tenant stores is the one that a pull with `legacyOnly` gave. With `legacyOnly` it reads the `sync` configuration only, one request, and writes each entry as it is stored: with no `_id` and no `syncAfter` that was not stored. A tenant that has no `sync` configuration has no legacy mapping and that is no error; a `sync` configuration that holds no list of mappings, and an answer of the list read that holds no list, are errors and give no file set (an empty file set that owns the folder would let a caller that cleans remove every mapping). The order of the mappings is not kept: the folders have no order, and a push writes them in the order of their names.
-   * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a name that is not one name of a mapping configuration for a new mapping, a property of the top level that holds a script and has a name that a file cannot have, a source that is not a text (`refused`), and two entries with one folder name (`collision`: of a new and a legacy mapping with one name the legacy one is written, and of two entries with one name the first is). The pull then owns no folder.
+   * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a name that is not one name of a mapping configuration for a new mapping, a property of the top level that holds a script and has a name that a file cannot have, a source that is not a text (`refused`), and two entries with one folder name (`collision`: of a new and a legacy mapping with one name the legacy one is written, and of two entries with one name the first is). The pull then owns no folder. Given `select`, the pull keeps the selected mappings only: the mapping with a name (`{ id }` and `{ name }` both match the `name` of a mapping, which is what it is known by) or the mappings whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the requests of the pull of every mapping and splits the whole list, so that the folder names and the collisions are decided as they are for every mapping, and keeps the folders and the findings of the selected mappings; a finding has the `name` of the mapping. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no mapping with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {boolean} legacyOnly Optional. Read the entries of the `sync` configuration only, as they are stored (one request). Default: false, which reads the legacy and the new mappings
+   * @param {ObjectSelector} select Optional. The mappings to pull: `{ id }`, `{ name }` or `{ prefixes }`; every mapping when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the mappings cannot be read, or an answer holds no list
    */
-  pullConnectorMappingsConfig(legacyOnly?: boolean): Promise<PullResult>;
+  pullConnectorMappingsConfig(
+    legacyOnly?: boolean,
+    select?: ObjectSelector
+  ): Promise<PullResult>;
   /**
-   * Push the connector mappings from a file set: read the folders of `sync/mappings` through the reader, in the order of their names, put the text of each script file in the place of its reference (the member of the top level that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file passes as it is, because it names a file of the server), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping. The name of a mapping is the `name` that its JSON holds and never the name of its folder, and two folders that hold one name make the later fail. A JSON with no `_id` is a legacy mapping; one with `_id` `sync/<name>` is too, and one with `_id` `mapping/<name>` is a new mapping, and the `_id` of a JSON has to be one of the three. A script that is a reference to a file of the folder and lies below the top level of the mapping is refused, because a pull never writes one.
-   * By default each mapping is written one after the other, in the order of the folder names: a legacy mapping is one `GET config/sync` and one `PUT config/sync` of the configuration as it is stored, with this mapping put in the place of the entry that has its name, or added at the end, and every other entry and every other property of the configuration written back exactly as it was read (nothing is derived for them: no `_id` and no `syncAfter` is added to another entry), a new mapping is one `PUT config/mapping/<name>`. The mapping that the file holds is written as it is: a file set that the DEFAULT pull gave holds in every JSON the `_id` and the `syncAfter` that the library derives from the place of each entry, so the default push of it writes each mapping of the file set with those values, and they replace a `syncAfter` that was stored for it; the file set that is pushed back unchanged is the one that a pull with `legacyOnly` gave. Nothing is deleted: a mapping that the tenant has and the file set lacks stays. Before a mapping is written, every string and every member name of it, with the text of its script files put in and its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a mapping that names an ESV that the tenant does not hold is the error of the outcome of its folder, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A folder that cannot be read, a name or an `_id` that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other mappings are written. With `replaceAll` the `sync` configuration is replaced with the legacy mappings of the file set, in the order of the folder names, in one `PUT config/sync` of `{ _id: 'sync', mappings }`: every legacy mapping that the file set lacks is DELETED from the tenant, and every other property of the stored `sync` configuration is dropped. The body is what the JSON files hold: a file set that a pull gave without `legacyOnly` holds the `_id` and the `syncAfter` that the library derives in every JSON, and a replacement writes them into every entry of the stored configuration, so the pull that feeds a replacement is the one with `legacyOnly`. It is a replacement and not an addition, so it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a mapping names an ESV that the tenant does not hold (the check is of every mapping, before the one request: the mapping that is refused has the error, and each of the others the outcome that nothing was sent), when a folder is a new mapping (the replacement writes the `sync` configuration only), and when the file set holds no mapping at all (the call is rejected). A caller must not use it for a file set that lacks mappings that something else owns (the mappings that an application owns are in the `sync` configuration too). The push takes no result callback: the outcomes say how it ended.
+   * Push the connector mappings from a file set: read the folders of `sync/mappings` through the reader, in the order of their names, put the text of each script file in the place of its reference (the member of the top level that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file that stays in the folder passes as it is, because it names a file of the server; a mapping with a script (`text/javascript` with a `file`), at any depth, whose `file` leaves its folder (it goes up out of it, is absolute, starts with a drive letter, or is a value other than a text, such as a number or a list; a `file` that is empty, `null`, `false` or `0` is written as it is) is refused, and nothing is sent for it), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping. The name of a mapping is the `name` that its JSON holds and never the name of its folder, and two folders that hold one name make the later fail. A JSON with no `_id` is a legacy mapping; one with `_id` `sync/<name>` is too, and one with `_id` `mapping/<name>` is a new mapping, and the `_id` of a JSON has to be one of the three. A script that is a reference to a file of the folder and lies below the top level of the mapping is refused, because a pull never writes one.
+   * By default each mapping is written one after the other, in the order of the folder names: a legacy mapping is one `GET config/sync` and one `PUT config/sync` of the configuration as it is stored, with this mapping put in the place of the entry that has its name, or added at the end, and every other entry and every other property of the configuration written back exactly as it was read (nothing is derived for them: no `_id` and no `syncAfter` is added to another entry), a new mapping is one `PUT config/mapping/<name>`. The mapping that the file holds is written as it is: a file set that the DEFAULT pull gave holds in every JSON the `_id` and the `syncAfter` that the library derives from the place of each entry, so the default push of it writes each mapping of the file set with those values, and they replace a `syncAfter` that was stored for it; the file set that is pushed back unchanged is the one that a pull with `legacyOnly` gave. Nothing is deleted: a mapping that the tenant has and the file set lacks stays. Before a mapping is written, every string and every member name of it, with the text of its script files put in and its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a mapping that names an ESV that the tenant does not hold is the error of the outcome of its folder, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A folder that cannot be read, a name or an `_id` that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other mappings are written. With `replaceAll` the `sync` configuration is replaced with the legacy mappings of the file set, in the order of the folder names, in one `PUT config/sync` of `{ _id: 'sync', mappings }`: every legacy mapping that the file set lacks is DELETED from the tenant, and every other property of the stored `sync` configuration is dropped. The body is what the JSON files hold: a file set that a pull gave without `legacyOnly` holds the `_id` and the `syncAfter` that the library derives in every JSON, and a replacement writes them into every entry of the stored configuration, so the pull that feeds a replacement is the one with `legacyOnly`. It is a replacement and not an addition, so it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a mapping names an ESV that the tenant does not hold (the check is of every mapping, before the one request: the mapping that is refused has the error, and each of the others the outcome that nothing was sent), when a folder is a new mapping (the replacement writes the `sync` configuration only), and when the file set holds no mapping at all (the call is rejected). A caller must not use it for a file set that lacks mappings that something else owns (the mappings that an application owns are in the `sync` configuration too). The push takes no result callback: the outcomes say how it ended. Given `select`, the push writes the selected mappings only (by `{ id }` or `{ name }`, both the `name` of a mapping, or by prefixes of the name). The folders are read as they are for every mapping up to their JSON, with the placeholders filled, and the object that a JSON holds is matched before anything else of it is checked: the folder of another mapping is not used, whatever else is wrong with it (it has no outcome, its scripts are not read, its ESVs are not checked and nothing is sent for it). A folder whose JSON cannot be read as an object is left alone (`skipped`) when a selected mapping was found in another folder, and is the error of its outcome when none was; a folder that holds no JSON stays an error. Every selected folder that holds a name that another selected folder holds fails. When no folder holds the mapping that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other folders failed; a selection by prefix that matches nothing has none. `select` cannot be combined with `replaceAll`, which would delete the mappings that the selection does not name: the call is rejected before a folder is listed or read, and so is a selection that is refused (see `ObjectSelector`).
    * @param {FileSetReader} reader the reader of the file set
    * @param {boolean} replaceAll Optional. Replace the `sync` configuration with the legacy mappings of the file set, which deletes the ones that it lacks (one request). Default: false, which writes each mapping and deletes none
+   * @param {ObjectSelector} select Optional. The mappings to push: `{ id }`, `{ name }` or `{ prefixes }`; every folder when it is left out. Not with `replaceAll`
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the name of the mapping (the path of the JSON when the folder could not be used) and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `sync/mappings`, or `replaceAll` is set and the file set holds no mapping
+   * @throws {FrodoError} if the reader cannot list the folder `sync/mappings`, `replaceAll` is set and the file set holds no mapping, `select` is given with `replaceAll`, or the selection is refused
    */
   pushConnectorMappingsConfig(
     reader: FileSetReader,
-    replaceAll?: boolean
+    replaceAll?: boolean,
+    select?: ObjectSelector
   ): Promise<PushOutcome[]>;
 };
 
@@ -315,15 +332,17 @@ export default (state: State): Mapping => {
     },
     isLegacyMapping,
     async pullConnectorMappingsConfig(
-      legacyOnly?: boolean
+      legacyOnly?: boolean,
+      select?: ObjectSelector
     ): Promise<PullResult> {
-      return pullConnectorMappingsConfig({ legacyOnly, state });
+      return pullConnectorMappingsConfig({ legacyOnly, select, state });
     },
     async pushConnectorMappingsConfig(
       reader: FileSetReader,
-      replaceAll?: boolean
+      replaceAll?: boolean,
+      select?: ObjectSelector
     ): Promise<PushOutcome[]> {
-      return pushConnectorMappingsConfig({ reader, replaceAll, state });
+      return pushConnectorMappingsConfig({ reader, replaceAll, select, state });
     },
     // one name answers a list, a list of names answers an object: the
     // overloads of the type say which, this delegates both to the one function
@@ -1784,7 +1803,7 @@ function isScriptWithSource(value: unknown): value is Record<string, unknown> {
 /**
  * Whether a value is a reference to a file of the folder of the mapping, as a pull writes it in the place of a script source: a
  * `text/javascript` that has no source and a `file` that is a plain file name. A `file` with a path (`script/x.js`) is how IDM
- * names a file of its own, on the server, and is not read.
+ * names a file of its own, on the server, and is not read (a push refuses one that leaves the folder of the mapping).
  * @param {unknown} value the value of a member of a mapping
  * @returns {boolean} true for a reference to a file of the folder
  */
@@ -1798,6 +1817,18 @@ function isFileOfFolder(value: unknown): value is Record<string, unknown> {
     !/[\\/]/.test(value.file)
   );
 }
+
+/**
+ * How a selection names the mappings: a mapping is known by its `name`, a push leaves a folder that cannot be read alone when
+ * a selected mapping was found, and no two folders of one selected name are written.
+ */
+const CONNECTOR_MAPPINGS_SELECTION: SelectionRules = {
+  noun: 'connector mapping',
+  nameOf: ownNameOf,
+  idProperty: 'name',
+  leavesUnreadable: true,
+  refusesEveryDuplicate: true,
+};
 
 /**
  * The longest ending that a file of one mapping has after its name: `.json` for the JSON, and `.<member>.js` for each script. The
@@ -1875,6 +1906,7 @@ const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
   // a pull keeps `_rev`
   keepRev: true,
   missingFileFails: true,
+  selection: CONNECTOR_MAPPINGS_SELECTION,
   planOf: (entry, name) => {
     if (isNewMappingEntry(entry) && !isRequestSegment(name)) {
       throw new ObjectFolderRefusal(
@@ -1914,7 +1946,13 @@ const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
       },
     };
   },
-  referencesOf: (object): FileReference[] => {
+  referencesOf: (object, folderName): FileReference[] => {
+    const folder = `${CONNECTOR_MAPPINGS_FOLDER}/${folderName}`;
+    if (holdsScriptOutsideFolder(object, folder)) {
+      throw new ObjectFolderRefusal(
+        'a script of the mapping refers to a file outside the folder of the mapping'
+      );
+    }
     if (holdsDeeperFileReference(object)) {
       throw new ObjectFolderRefusal(
         'a script below the top level of the mapping refers to a file of the folder, which a pull never writes and a push does not read'
@@ -1984,24 +2022,45 @@ function withoutShadowedMappings(mappings: unknown[]): {
  * Of a new mapping and a legacy mapping with one name the legacy one is written and the new one is a `collision` (its message says
  * which is which, because the id of both findings is the name); the file set then owns no folder.
  * @param {unknown[]} mappings the mappings, as `readMappings` gives them or as the `sync` configuration stores them; they are not changed
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. Default: none, every mapping
  * @returns {PullResult} the file set and the findings
  * @throws {FrodoError} if the mappings are not a list
  */
-export function splitConnectorMappingsConfig(mappings: unknown[]): PullResult {
+export function splitConnectorMappingsConfig(
+  mappings: unknown[],
+  select?: ObjectSelector
+): PullResult {
   const { entries, shadowed } = withoutShadowedMappings(mappings);
   const { fileSet, findings } = splitObjectFolders({
     spec: CONNECTOR_MAPPINGS_SPEC,
     entries,
+    select,
   });
+  const shadowedOfSelection =
+    select === undefined
+      ? shadowed
+      : shadowed
+          .filter(({ id }) =>
+            isSelectedEntry(select, { name: id }, CONNECTOR_MAPPINGS_SELECTION)
+          )
+          .map((finding) => ({ ...finding, name: finding.id }));
   const unreadable = findings.filter(({ kind }) => kind === 'unreadable');
   const others = [
     ...findings.filter(({ kind }) => kind !== 'unreadable'),
-    ...shadowed,
+    ...shadowedOfSelection,
   ].sort((a, b) => compareOrdinal(a.id ?? '', b.id ?? ''));
-  return {
+  const result = {
     fileSet: shadowed.length > 0 ? { ...fileSet, ownedFolders: [] } : fileSet,
     findings: [...unreadable, ...others],
   };
+  return select === undefined
+    ? result
+    : narrowedToSelection(
+        result,
+        select,
+        CONNECTOR_MAPPINGS_SELECTION,
+        entries
+      );
 }
 
 /**
@@ -2135,22 +2194,25 @@ async function writeLegacyMapping({
 /**
  * Pull the connector mappings (see the facade method). Without `legacyOnly` they are read with `readMappings` (two requests); with
  * it, the entries of the `sync` configuration are read as they are stored (one request).
- * @param {boolean} legacyOnly Optional. Read the entries of the `sync` configuration only, as they are stored. Default: false
- * @param {State} state the state
+ * @param {boolean} options.legacyOnly Optional. Read the entries of the `sync` configuration only, as they are stored. Default: false
+ * @param {ObjectSelector} options.select Optional. The mappings to put into the file set (see the facade method); all of them when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set and the findings
  * @throws {FrodoError} if the mappings cannot be read, or an answer holds no list
  */
-export async function pullConnectorMappingsConfig({
-  legacyOnly = false,
-  state,
-}: {
+export async function pullConnectorMappingsConfig(options: {
   legacyOnly?: boolean;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
+  const { legacyOnly = false, state } = options;
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
   return splitConnectorMappingsConfig(
     legacyOnly
       ? await readStoredSyncMappings({ state })
-      : await readMappings({ state })
+      : await readMappings({ state }),
+    selector
   );
 }
 
@@ -2214,28 +2276,35 @@ function whyNotInReplacement(read: ObjectFolderRead): Error | undefined {
  * and only when every folder can be used and none is refused sends one `PUT config/sync` of `{ _id: 'sync', mappings }`, in the
  * order of the folder names. Each folder has an outcome: its own error, or that nothing was sent, or the failure of the one
  * request.
- * @param {FileSetReader} reader the reader of the file set
- * @param {boolean} replaceAll Optional. Replace the `sync` configuration, which deletes the legacy mappings that the file set lacks. Default: false
- * @param {State} state the state
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {boolean} options.replaceAll Optional. Replace the `sync` configuration, which deletes the legacy mappings that the file set lacks. Default: false
+ * @param {ObjectSelector} options.select Optional. The mappings to push (see the facade method); every folder when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
- * @throws {FrodoError} if the reader cannot list the folder, or `replaceAll` is set and the file set holds no mapping
+ * @throws {FrodoError} if the reader cannot list the folder, `replaceAll` is set and the file set holds no mapping, `select` is given with `replaceAll`, or the selection is refused
  */
-export async function pushConnectorMappingsConfig({
-  reader,
-  replaceAll = false,
-  state,
-}: {
+export async function pushConnectorMappingsConfig(options: {
   reader: FileSetReader;
   replaceAll?: boolean;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
-  resetEsvNamesWrittenInFiles(state);
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, replaceAll = false, state } = options;
+  const select = selectionOfPush(options);
+  // a replacement deletes what the file set lacks, and a selection would make the file set lack everything else
+  if (select !== undefined && replaceAll) {
+    throw new FrodoError(
+      'Nothing was sent: a selection cannot replace the sync configuration, which would delete every mapping that the selection does not name.'
+    );
+  }
   if (!replaceAll) {
     return mergeAndWriteObjectFolders({
       spec: CONNECTOR_MAPPINGS_SPEC,
       reader,
       state,
+      select,
       write: async (mapping, name) => {
         const mappingId = mappingIdOf(mapping, name);
         // a legacy mapping is one entry of the stored `sync` configuration, which is read and written back as it is

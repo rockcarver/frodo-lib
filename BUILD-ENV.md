@@ -47,7 +47,7 @@ then `scripts/postbuild-dist.cjs` finishes `dist/`:
 | Output                        | Role                                                                                                                                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `dist/index.mjs`              | the one JavaScript build (~7.5 MB): the target of `main` and of the `"import"` and `"require"` conditions. Its `createRequire(import.meta.url)` line is hardened by the post-build step         |
-| `dist/index.mjs.map`          | source map                                                                                                                                                                                       |
+| `dist/index.mjs.map`          | source map: line and column mapping, no source text (`sourcemapExcludeSources`); `npm run test:packed` fails on a map that embeds it                                                              |
 | `dist/index.d.mts`            | type surface (tsdown, oxc resolver). Since #687 (4.12.0), re-exports all 120 data-model type names from the root entry — this is the supported consumer type surface                             |
 | `dist/index.d.cts`            | a byte copy of `index.d.mts`, written by the post-build step; the `"require"` condition names it so that TypeScript under `node16` and `nodenext` accepts a `require`                            |
 | `dist/index.d.mts.map`        | declaration map                                                                                                                                                                                  |
@@ -308,10 +308,12 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
   auth cassette, 28 directives); migration DEFERRED — revisit when Node 28
   or a real breakage forces it.
 - Dev-tree security pins (2026-10, #679): `qs` bumped to ^6.16.0 (direct
-  devDep) and a root-level npm `overrides` pins `basic-ftp` to 6.2.1 (the
-  advisory chain `proxy-agent → get-uri → basic-ftp` has no upstream fix).
-  Production tree is clean; keep overrides root-level — nested scoped
-  overrides produce locks that `npm ci` on npm 10 rejects.
+  devDep) and a root-level npm `overrides` holds `basic-ftp` at ^6.2.6 (every
+  published `get-uri` of the `proxy-agent` 6 line asks for `basic-ftp` 5.x, which
+  is older and has advisories, so the override cannot simply be removed).
+  `basic-ftp` ships in `dist/` although it is a development dependency, so keep
+  the override a range that new fixes fit into. Keep overrides root-level —
+  nested scoped overrides produce locks that `npm ci` on npm 10 rejects.
 
 ---
 
@@ -506,4 +508,5 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 | 2026-12-18 | `pipeline.yml` gets a workflow-level `concurrency` block: a newer run for the same pull request or for `main` cancels the run in progress (full test cycles for outdated commits no longer pile up; superseded `main` runs no longer have to be cancelled by hand), while a manual run (`workflow_dispatch`: the release, `ci-only`) is never cancelled and has a group of manual runs only, so a second manual run on the same branch waits behind the running one (before, two ran side by side). `src/pipelineWorkflow.test.ts` evaluates the group and the cancel expression for each event. Required checks unchanged | this PR |
 | 2026-12-18 | The classifier counts more files as non-code: `.claude/rules/`, the pull request templates (`.github/PULL_REQUEST_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`) and the Record Keeper's pin and kit (`.github/record-keeper.yml`, `.github/record-keeper/`); `.claude/rules/` and `.github/record-keeper/` also start the `Validate guidance` job (`src/claudeRules.test.ts` and `src/decisionRecords.test.ts` read them), and the `push` trigger ignores them. `.gitattributes` stays code (`src/test/golden/** -text`), and so does `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule links to exists). `PIPELINE.md` names the four required checks of the ruleset (`Cross-Platform gate` and `Records integrity` were missing or stale). Required checks unchanged | this PR |
 | 2026-12-22 | The cross-platform tests run as three jobs instead of one matrix: Linux and Windows stay a matrix, and macOS is two jobs of its own, an arm64 job (`macos-latest`) and an Intel job (`macos-15-intel`), with the same steps. `Cross-Platform gate` passes when Linux, Windows and at least one macOS job passed and the other macOS job passed or got no runner (cancelled or abandoned); a macOS job that fails its tests keeps the gate red, and nothing has `continue-on-error`. Reason: a shortage of macOS arm64 runners at GitHub cancelled seven of nine macOS jobs on 2026-12-22 after 15 minutes in the queue, and that turned the gate red and blocked the release. `npm-release`, `release` and `doc` decide by the results of the jobs they need instead of the implicit `success()`, because GitHub skips a job whose chain of `needs` holds a failed job. Required checks unchanged | this PR |
+| 2026-12-24 | Override `basic-ftp` 6.2.1 →^6.2.6 (GHSA-5pm8-86m8-9m6r, GHSA-r4jh-29pc-gfqr; the package is bundled into `dist/`, and the exact pin kept Dependabot from fixing it) | this PR |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |
