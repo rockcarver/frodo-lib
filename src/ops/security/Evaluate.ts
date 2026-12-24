@@ -41,6 +41,7 @@ import type {
   SecuritySourceFailure,
   SecuritySourceName,
   SecuritySourceReader,
+  SecuritySubject,
   SecuritySubjectData,
 } from './SecurityTypes';
 
@@ -701,6 +702,8 @@ export interface RunSecurityChecksOptions {
   onFinding?: (capture: SecurityFindingCapture) => void;
   /** Whether the result says what each check read about the subject of each of its findings. Nothing else of the result depends on it. */
   subjects?: boolean;
+  /** Subjects that a check reported once: with `subjects`, the result also says what was read of each of them that is still there and that the check does not report now. */
+  gone?: ReadonlyArray<{ check: string; subject: SecuritySubject }>;
 }
 
 export interface RunSecurityChecksResult {
@@ -711,8 +714,8 @@ export interface RunSecurityChecksResult {
   unreadable: SecuritySourceFailure[];
   /** Checks that could not run because their source is not offered here. */
   notApplicable: SecurityNotApplicableCheck[];
-  /** What was read about the subject of each finding, by the finding; present only when it was asked for. A finding about whose subject nothing can be said has no entry. */
-  subjects?: Map<SecurityFinding, SecuritySubjectData>;
+  /** What was read about the subject of each finding, and about each subject of `gone` that is there and not reported; present only when it was asked for. */
+  subjects?: SecuritySubjectData[];
 }
 
 /**
@@ -1018,9 +1021,15 @@ function securityDataRead(
   );
 }
 
+/** What a check read about a subject, without the members that name it. */
+type SecuritySubjectRead = Pick<
+  SecuritySubjectData,
+  'wires' | 'labels' | 'multipleWays' | 'read'
+>;
+
 /** What the record of a journey says of what was read: digests only, so that a reader of a caller cannot put anything else into it. */
-function securityJourneyRead(record: unknown): SecuritySubjectData {
-  const data: SecuritySubjectData = {};
+function securityJourneyRead(record: unknown): SecuritySubjectRead {
+  const data: SecuritySubjectRead = {};
   const wires = securityOwnTexts(record, 'wires');
   if (wires?.length && wires.every((wire) => DIGEST.test(wire))) {
     data.wires = [...wires];
@@ -1031,6 +1040,8 @@ function securityJourneyRead(record: unknown): SecuritySubjectData {
         boundedSecurityText(securityOwnText(labels, wire) ?? ''),
       ])
     );
+    if (securityOwnMember(record, 'multipleWays') === true)
+      data.multipleWays = true;
   }
   const read = securityReadOf(record);
   if (isObject(read)) {
@@ -1044,26 +1055,42 @@ function securityJourneyRead(record: unknown): SecuritySubjectData {
         ([, digest]) => typeof digest === 'string' && DIGEST.test(digest)
       )
     )
-      data.read = Object.fromEntries(entries) as Record<string, string>;
+      // the keys are masked and ordered as the reader of the library writes them, whatever reader made the record
+      data.read = securityReadMap(entries as [string, string][]);
   }
   return data;
 }
 
-/** What a check read about the subject of a finding; nothing when it cannot be said, and never a failure of the check. */
-function securitySubjectData(
+/** What a check read about a subject; empty when it cannot be said, and never a failure of the check. */
+function securitySubjectRead(
   check: SecurityCheck,
   data: unknown,
   sourceData: unknown
-): SecuritySubjectData | undefined {
+): SecuritySubjectRead {
   try {
-    const found =
-      check.read === 'journeys'
-        ? securityJourneyRead(data)
-        : { read: securityDataRead(check, data, sourceData) };
-    return Object.keys(found).length ? found : undefined;
+    return check.read === 'journeys'
+      ? securityJourneyRead(data)
+      : { read: securityDataRead(check, data, sourceData) };
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+/** The subjects that are asked about whether or not a check reports them now, by check, each as its type and id. */
+function securityGoneSubjects(gone: unknown): Map<string, Set<string>> {
+  const wanted = new Map<string, Set<string>>();
+  for (const item of Array.isArray(gone) ? gone : []) {
+    const check = securityOwnText(item, 'check');
+    const subject = securityOwnMember(item, 'subject');
+    const type = securityOwnMember(subject, 'type');
+    const id = securityOwnMember(subject, 'id');
+    if (check && typeof type === 'string' && typeof id === 'string') {
+      let ids = wanted.get(check);
+      if (!ids) wanted.set(check, (ids = new Set()));
+      ids.add(JSON.stringify([type, id]));
+    }
+  }
+  return wanted;
 }
 
 /** Evaluate checks against caller-supplied source data, reading each source once. */
@@ -1078,6 +1105,7 @@ export async function runSecurityChecks({
   params = {},
   onFinding,
   subjects: saysSubjects = false,
+  gone,
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
   // The realm is part of every finding id, so a realm that cannot be hashed is
   // refused before any source is read.
@@ -1184,9 +1212,28 @@ export async function runSecurityChecks({
   };
 
   const findings: SecurityFinding[] = [];
-  const subjects = saysSubjects
-    ? new Map<SecurityFinding, SecuritySubjectData>()
+  const subjects: SecuritySubjectData[] | undefined = saysSubjects
+    ? []
     : undefined;
+  const wanted = securityGoneSubjects(saysSubjects ? gone : undefined);
+  /** Say what a check read about a subject, of the realm of its findings. */
+  const say = (
+    check: SecurityCheck,
+    subject: { type: string; id: string },
+    data: unknown,
+    sourceData: unknown
+  ): void => {
+    const component = securityComponentOfSource(
+      check.read
+    ) as SecurityComponent;
+    subjects?.push({
+      component,
+      check: check.id,
+      ...(component === 'am' ? { realm } : {}),
+      subject,
+      ...securitySubjectRead(check, data, sourceData),
+    });
+  };
   /** The whole subject id of each finding: the report shows it cut, the identity of the finding does not. */
   const wholeSubjectIds = new Map<SecurityFinding, string>();
   let skipped = 0;
@@ -1280,10 +1327,7 @@ export async function runSecurityChecks({
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
-    if (subjects) {
-      const said = securitySubjectData(check, data, planData);
-      if (said) subjects.set(finding, said);
-    }
+    if (subjects) say(check, { ...finding.subject }, data, planData);
     onFinding?.({
       finding,
       check,
@@ -1303,9 +1347,23 @@ export async function runSecurityChecks({
         realm,
         policy,
       });
+    /** A subject that the check does not report now: say what was read of it, when it was asked about. */
+    const unreported = (
+      context: { element?: DataObject },
+      read: unknown,
+      sourceData: unknown = read
+    ): void => {
+      const ids = wanted.get(check.id);
+      if (!ids) return;
+      const subject = subjectOf(context);
+      const shown = boundedSecurityText(subject.id);
+      if (ids.has(JSON.stringify([subject.type, shown])))
+        say(check, { type: subject.type, id: shown }, read, sourceData);
+    };
     if (evaluation.type === 'property') {
       if (testPredicate(evaluation, data, { policy }))
         add(check, subjectOf({}), data, {});
+      else unreported({}, data);
     } else if (evaluation.type === 'each') {
       if (data !== undefined && data !== null && !Array.isArray(data))
         throw new SecurityShapeError('The source did not answer a list');
@@ -1315,6 +1373,7 @@ export async function runSecurityChecks({
           testPredicate(evaluation.where, element, { policy })
         )
           add(check, subjectOf({ element }), element, { element });
+        else unreported({ element }, element);
       }
     } else if (evaluation.type === 'lacks') {
       if (
@@ -1325,6 +1384,7 @@ export async function runSecurityChecks({
         )
       )
         add(check, subjectOf({}), data, {});
+      else unreported({}, data);
     } else if (evaluation.type === 'select') {
       const element = (
         listAt(data, evaluation.from ?? '.') as DataObject[]
@@ -1338,6 +1398,7 @@ export async function runSecurityChecks({
         testPredicate(evaluation.then, element, { policy })
       )
         add(check, subjectOf({}), element, {}, data);
+      else unreported({}, element, data);
     }
   };
 
@@ -1351,10 +1412,9 @@ export async function runSecurityChecks({
     } catch (error) {
       failedChecks.add(check);
       for (let index = findings.length - 1; index >= 0; index--)
-        if (findings[index].check === check.id) {
-          subjects?.delete(findings[index]);
-          findings.splice(index, 1);
-        }
+        if (findings[index].check === check.id) findings.splice(index, 1);
+      for (let index = (subjects?.length ?? 0) - 1; index >= 0; index--)
+        if (subjects[index].check === check.id) subjects.splice(index, 1);
       unreadable.push({
         source: check.read,
         check: check.id,
