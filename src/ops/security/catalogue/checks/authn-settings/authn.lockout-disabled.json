@@ -40,7 +40,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Enable lockout: turn on Login Failure Lockout Mode in the realm's authentication settings (accountlockout.loginFailureLockoutMode). With the Login Failure Lockout Duration left at 0 this is persistent lockout, which the guide recommends (a positive duration of at least 15 minutes is the alternative).",
+      "summary": "Enable lockout: turn on Login Failure Lockout Mode in the realm's authentication settings. With the duration left at 0 this is persistent lockout, which the guide recommends (a positive duration of at least 15 minutes is the alternative).",
       "preconditions": [
         {
           "kind": "confirm",
@@ -54,7 +54,6 @@
       "reversible": true,
       "manual": {
         "docs": [
-          "aic:am-authentication/account-lockout",
           "am:security/account-lockout"
         ]
       },

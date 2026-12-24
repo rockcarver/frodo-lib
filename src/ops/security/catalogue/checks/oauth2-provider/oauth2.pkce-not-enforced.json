@@ -38,7 +38,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Enforce PKCE for authorization code grant clients: turn on Code Verifier Parameter Required in the realm's OAuth 2.0 provider (advancedOAuth2Config.codeVerifierEnforced).",
+      "summary": "Turn on Code Verifier Parameter Required in the realm's OAuth 2.0 provider, so that authorization code grant clients must use PKCE.",
       "preconditions": [
         {
           "kind": "references",
@@ -63,7 +63,6 @@
       "reversible": true,
       "manual": {
         "docs": [
-          "aic:am-oauth2/oauth2-authz-grant-pkce",
           "am:oauth2-authz-grant-pkce"
         ]
       }

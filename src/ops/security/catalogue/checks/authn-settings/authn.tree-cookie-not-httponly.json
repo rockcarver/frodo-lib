@@ -35,7 +35,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Turn on trees.authenticationTreeCookieHttpOnly in the realm's authentication settings (the documentation calls it Stops sending tokenId).",
+      "summary": "Turn on trees.authenticationTreeCookieHttpOnly in the authentication settings of the realm (named Stops sending tokenId).",
       "preconditions": [
         {
           "kind": "confirm",
@@ -60,7 +60,7 @@
       "reversible": true,
       "manual": {
         "docs": [
-          "am:am-authentication/authn-core-settings"
+          "am:core-authentication"
         ]
       }
     }

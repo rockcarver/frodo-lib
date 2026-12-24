@@ -41,13 +41,12 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Replace http and wildcard entries in the client's Redirection URIs (coreOAuth2ClientConfig.redirectionUris) with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
+      "summary": "Replace http and wildcard entries in the client's Redirection URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
       "preconditions": [],
       "reversible": false,
       "manual": {
         "docs": [
-          "aic:am-reference/oauth2-client-settings",
-          "am:am-oauth2/oauth2-register-client"
+          "am:client-registration"
         ]
       },
       "script": []

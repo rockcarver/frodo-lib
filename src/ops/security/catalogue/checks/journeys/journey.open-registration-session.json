@@ -35,15 +35,13 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Confirm that open registration is intended. If it is, add a verification step (for example an Email Suspend node with Object Lookup turned on) before Success, or set the journey to no session (noSession) and let the user log in afterwards.",
+      "summary": "Confirm that open registration is intended. If it is, add a verification step (for example an Email Suspend node with Object Lookup) before Success, or set the journey to no session and let the user log in afterwards.",
       "preconditions": [],
       "reversible": true,
       "manual": {
         "docs": [
-          "aic:plan-security#add-email-confirmation-to-registration-journeys",
-          "nodes:email-suspend",
-          "aic:am-authentication/configure-authentication-trees",
-          "am:am-authentication/configure-authentication-trees"
+          "node:email-suspend",
+          "aic:journeys"
         ]
       },
       "script": []

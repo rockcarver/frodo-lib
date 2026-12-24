@@ -37,15 +37,13 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Add a node that verifies the requester (for example a password with Identity Store Decision) before Success. If the journey is only a part of another journey, set it to inner tree only (innerTreeOnly), after checking that nothing calls it by name; if it should issue no session, set it to no session (noSession).",
+      "summary": "Add a node that verifies the requester (for example a password with Identity Store Decision) before Success. If the journey is only a part of another journey, set it to inner tree only, after checking that nothing calls it by name; if it should issue no session, set it to no session.",
       "preconditions": [],
       "reversible": true,
       "manual": {
         "docs": [
-          "nodes:identity-store-decision",
-          "nodes:data-store-decision",
-          "aic:am-authentication/configure-authentication-trees",
-          "am:am-authentication/configure-authentication-trees"
+          "node:identity-store",
+          "aic:journeys"
         ]
       },
       "script": []

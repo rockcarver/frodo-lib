@@ -3,10 +3,6 @@
     "title": "Advanced Identity Cloud — Account lockout",
     "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#account-lockout"
   },
-  "aic:plan-security#add-email-confirmation-to-registration-journeys": {
-    "title": "Advanced Identity Cloud — Add email confirmation to registration journeys",
-    "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#add-email-confirmation-to-registration-journeys"
-  },
   "aic:plan-security#encrypt-oidc-id-tokens": {
     "title": "Advanced Identity Cloud — Encrypt OIDC ID tokens",
     "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#encrypt-oidc-id-tokens"
@@ -18,46 +14,6 @@
   "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens": {
     "title": "Advanced Identity Cloud — Set expiry times for sessions and JWT tokens",
     "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#set-expiry-time-for-sessions-and-jwt-tokens"
-  },
-  "aic:am-authentication/account-lockout": {
-    "title": "Advanced Identity Cloud — Configure account lockout",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-authentication/account-lockout.html"
-  },
-  "aic:am-authentication/configure-authentication-trees": {
-    "title": "Advanced Identity Cloud — Configure journeys",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-authentication/configure-authentication-trees.html"
-  },
-  "aic:am-authentication/realm-auth-config": {
-    "title": "Advanced Identity Cloud — Core authentication attributes",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-authentication/realm-auth-config.html"
-  },
-  "aic:am-oauth2/oauth2-authz-grant-pkce": {
-    "title": "Advanced Identity Cloud — Authorization code grant with PKCE",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-oauth2/oauth2-authz-grant-pkce.html"
-  },
-  "aic:am-oidc1/encrypting-oidc-idtokens": {
-    "title": "Advanced Identity Cloud — Encrypt ID tokens",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-oidc1/encrypting-oidc-idtokens.html"
-  },
-  "aic:am-reference/oauth2-client-settings": {
-    "title": "Advanced Identity Cloud — OAuth 2.0 client application settings",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-reference/oauth2-client-settings.html"
-  },
-  "aic:am-sessions/session-state-session-termination": {
-    "title": "Advanced Identity Cloud — Session termination",
-    "url": "https://docs.pingidentity.com/pingoneaic/am-sessions/session-state-session-termination.html"
-  },
-  "aic:authentication/password-policy": {
-    "title": "Advanced Identity Cloud — Password policy",
-    "url": "https://docs.pingidentity.com/pingoneaic/authentication/password-policy.html"
-  },
-  "am:am-authentication/authn-core-settings": {
-    "title": "PingAM 8 — Core authentication attributes",
-    "url": "https://docs.pingidentity.com/pingam/8/am-authentication/authn-core-settings.html"
-  },
-  "am:am-authentication/configure-authentication-trees": {
-    "title": "PingAM 8 — Configure trees",
-    "url": "https://docs.pingidentity.com/pingam/8/am-authentication/configure-authentication-trees.html"
   },
   "am:security/account-lockout": {
     "title": "PingAM 8 — Account lockout",
@@ -87,18 +43,6 @@
     "title": "PingAM 8 — Authorization code grant with PKCE",
     "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-authz-grant-pkce.html"
   },
-  "am:am-oauth2/oauth2-register-client": {
-    "title": "PingAM 8 — Client application registration",
-    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-register-client.html"
-  },
-  "am:am-oauth2/oauth2-ropc-grant": {
-    "title": "PingAM 8 — Resource owner password credentials grant",
-    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-ropc-grant.html"
-  },
-  "am:am-oidc1/encrypting-oidc-idtokens": {
-    "title": "PingAM 8 — Encrypt ID tokens",
-    "url": "https://docs.pingidentity.com/pingam/8/am-oidc1/encrypting-oidc-idtokens.html"
-  },
   "am:oauth2-implicit-grant": {
     "title": "PingAM 8 — Implicit grant",
     "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-implicit-grant.html"
@@ -107,36 +51,36 @@
     "title": "PingIDM 8 — Manage password policies",
     "url": "https://docs.pingidentity.com/pingidm/8/security-guide/passwords.html"
   },
-  "nodes:ad-decision": {
-    "title": "Authentication nodes — AD Decision node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/ad-decision.html"
+  "aic:journeys": {
+    "title": "Advanced Identity Cloud — Configure journeys",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-authentication/configure-authentication-trees.html"
   },
-  "nodes:data-store-decision": {
-    "title": "Authentication nodes — Data Store Decision node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/data-store-decision.html"
+  "aic:id-token-encryption": {
+    "title": "Advanced Identity Cloud — Encrypt ID tokens",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-oidc1/encrypting-oidc-idtokens.html"
   },
-  "nodes:email-suspend": {
-    "title": "Authentication nodes — Email Suspend node",
+  "aic:password-policy": {
+    "title": "Advanced Identity Cloud — Password policy",
+    "url": "https://docs.pingidentity.com/pingoneaic/authentication/password-policy.html"
+  },
+  "am:core-authentication": {
+    "title": "PingAM 8 — Core authentication attributes",
+    "url": "https://docs.pingidentity.com/pingam/8/am-authentication/authn-core-settings.html"
+  },
+  "am:client-registration": {
+    "title": "PingAM 8 — Client application registration",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-register-client.html"
+  },
+  "am:ropc-grant": {
+    "title": "PingAM 8 — Resource owner password credentials grant",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-ropc-grant.html"
+  },
+  "node:email-suspend": {
+    "title": "Email Suspend node",
     "url": "https://docs.pingidentity.com/auth-node-ref/latest/email-suspend.html"
   },
-  "nodes:get-session-data": {
-    "title": "Authentication nodes — Get Session Data node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/get-session-data.html"
-  },
-  "nodes:identify-existing-user": {
-    "title": "Authentication nodes — Identify Existing User node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/identify-existing-user.html"
-  },
-  "nodes:identity-store-decision": {
-    "title": "Authentication nodes — Identity Store Decision node",
+  "node:identity-store": {
+    "title": "Identity Store Decision node",
     "url": "https://docs.pingidentity.com/auth-node-ref/latest/cloud/identity-store-decision.html"
-  },
-  "nodes:ldap-decision": {
-    "title": "Authentication nodes — LDAP Decision node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/ldap-decision.html"
-  },
-  "nodes:scripted-decision": {
-    "title": "Authentication nodes — Scripted Decision node",
-    "url": "https://docs.pingidentity.com/auth-node-ref/latest/scripted-decision.html"
   }
 }

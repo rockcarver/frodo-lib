@@ -38,13 +38,12 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Set the journey to inner tree only (innerTreeOnly) so that it cannot be started by name. Check first that no application, client, policy or provider names it as an entry point: the setting makes such a call fail.",
+      "summary": "Set the journey to inner tree only so that it cannot be started by name. Check first that no application, client, policy or provider names it as an entry point: the setting makes such a call fail.",
       "preconditions": [],
       "reversible": true,
       "manual": {
         "docs": [
-          "aic:am-authentication/configure-authentication-trees",
-          "am:am-authentication/configure-authentication-trees"
+          "aic:journeys"
         ]
       },
       "script": []

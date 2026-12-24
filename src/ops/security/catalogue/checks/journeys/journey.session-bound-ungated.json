@@ -36,14 +36,12 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Confirm that the journey fails without an existing session. If it does not, add a gate before Success or set the journey to inner tree only (innerTreeOnly).",
+      "summary": "Confirm that the journey fails without an existing session. If it does not, add a gate before Success or set the journey to inner tree only.",
       "preconditions": [],
       "reversible": true,
       "manual": {
         "docs": [
-          "nodes:get-session-data",
-          "aic:am-authentication/configure-authentication-trees",
-          "am:am-authentication/configure-authentication-trees"
+          "aic:journeys"
         ]
       },
       "script": []
