@@ -197,7 +197,7 @@ type Row = {
   make: Make;
   /** The realm to push, for a type that is pushed by realm. */
   realm?: string;
-  /** For a type whose push checks the text that its write checks, and no other member: it is left out of the cases that put the reference in a member. */
+  /** For a type whose push checks one member only (the scripts their text, the secrets the description of a secret that is created): it is left out of the cases that put the reference in any member. */
   textOnly?: true;
   /** For a type whose push writes on a Cloud tenant only: on another deployment it skips, and sends nothing. */
   cloudOnly?: true;
@@ -447,6 +447,24 @@ const ROWS: Row[] = [
       [`realms/alpha/secret-mappings/${name}.json`]: json({
         _id: `am.${name}`,
         secretId: `am.${name}`,
+        ...members,
+      }),
+    }),
+  },
+  {
+    // a secret is created with its description, which is the one text of a secret that the tenant may resolve; its values are
+    // never looked at, and the description of a secret that the tenant holds is not sent: the push has its own loop
+    key: 'secrets',
+    engine: 'no engine',
+    textOnly: true,
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`esvs/secrets/${name}.json`]: json({
+        _id: `esv-${name}`,
+        description: 'a sample description',
+        encoding: 'generic',
+        useInPlaceholders: true,
+        versions: [{ version: '1', valueBase64: 'a plain value' }],
         ...members,
       }),
     }),
@@ -818,7 +836,7 @@ describe('the rows of this table', () => {
   });
 });
 
-/** The rows whose push checks every member for the ESVs that it names (the scripts check the text only). */
+/** The rows whose push checks every member for the ESVs that it names (the scripts check the text only, the secrets a description). */
 const GENERIC_ROWS = ROWS.filter(({ textOnly }) => !textOnly);
 
 describe.each(GENERIC_ROWS)('the push of $key ($engine)', (row) => {
@@ -1518,6 +1536,87 @@ describe('the push of scripts checks the text that its write checks as script te
     expect(writes(tenant)).toHaveLength(1);
     expect(JSON.stringify(writes(tenant)[0])).toContain('&{esv.other.name}');
   });
+});
+
+describe('the push of secrets checks the description of a secret that it creates, and no other member', () => {
+  const secrets = ROWS.find(({ key }) => key === 'secrets') as Row;
+  const file = (members: Record<string, unknown>) => secrets.make('a', members);
+  const held = () => {
+    const tenant = tenantWith();
+    tenant.route({
+      'GET /environment/secrets': { data: page(['esv-a']) },
+      'GET /environment/secrets/esv-a': {
+        data: { _id: 'esv-a', encoding: 'generic', activeVersion: '1' },
+      },
+      'POST /environment/secrets/esv-a/versions?_action=create': {
+        data: { version: '2' },
+      },
+    });
+    return tenant;
+  };
+
+  it('refuses to create a secret whose description names a missing ESV: the error is its outcome and nothing writes it', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(REFUSAL);
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('creates it when the tenant holds the ESV', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(1);
+  });
+
+  it('writes the version of a secret that the tenant holds without a check: its description is not sent', async () => {
+    const tenant = held();
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(1);
+    expect(
+      esvReads(tenant).filter(({ path }) => path === '/environment/variables')
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['another member', { note: MISSING }],
+    ['a member name', { [MISSING]: 'x' }],
+    ['a value', { versions: [{ version: '1', valueBase64: MISSING }] }],
+    ['the one value', { versions: undefined, valueBase64: MISSING }],
+  ])(
+    'asks for no ESV for a reference in %s, and writes the secret',
+    async (_title, members) => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushRow(secrets, file(members), tenant);
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(writes(tenant)).toHaveLength(1);
+      expect(
+        esvReads(tenant).filter(({ path }) => path === '/environment/variables')
+      ).toEqual([]);
+    }
+  );
 });
 
 describe('the push of scripts with a selection checks the text of the selected scripts only, as the push of every script checks it', () => {

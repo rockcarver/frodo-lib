@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the authorization policies, the SAML2 providers and circles of trust, the IGA workflows, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the secrets, the telemetry exporters, the authorization policies, the SAML2 providers and circles of trust, the IGA workflows, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -61,6 +61,7 @@ import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
 import { pushIgaWorkflowsConfig } from './cloud/iga/IgaWorkflowOps';
+import { pushSecretsConfig } from './cloud/SecretsOps';
 import { pushTelemetryConfig } from './cloud/TelemetryOps';
 import { pushVariablesConfig } from './cloud/VariablesOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
@@ -315,6 +316,32 @@ const ROWS: Row[] = [
     push: ({ reader, state }) => {
       state.setForceUpdate(true);
       return pushVariablesConfig({ reader, state });
+    },
+  },
+  {
+    // a secret that the tenant does not hold is created: its description is in the body in the clear, beside the value, which is
+    // encoded; the list of the secrets is read first
+    type: 'secrets',
+    id: 'esv-zion',
+    files: {
+      'esvs/secrets/zion.json': textOf({
+        _id: 'esv-zion',
+        description: `${BODY} \${B1R3_FILLED}`,
+        encoding: 'generic',
+        useInPlaceholders: true,
+        valueBase64: 'a plain value',
+      }),
+    },
+    reads: {
+      '/environment/secrets': { result: [], pagedResultsCookie: null },
+    },
+    // the list of the secrets needs the scope that reads the ESVs, which the state of this table does not grant
+    push: ({ reader, state }) => {
+      state.setBearerTokenMeta({
+        ...state.getBearerTokenMeta(),
+        scope: `${state.getBearerTokenMeta().scope} fr:idc:esv:read`,
+      });
+      return pushSecretsConfig({ reader, state });
     },
   },
   {
@@ -1235,6 +1262,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'remote proxies': 'remote-proxies',
   'connector mappings': 'connector-mappings',
   variables: 'variables',
+  secrets: 'secrets',
   telemetry: 'telemetry',
   'authorization policies': 'authz-policies',
   'IGA workflows': 'iga-workflows',
@@ -1298,6 +1326,7 @@ const TYPES_THAT_LIST = new Set([
   'remote proxies',
   'connector mappings',
   'variables',
+  'secrets',
   'telemetry',
   'authorization policies',
   'IGA workflows',
