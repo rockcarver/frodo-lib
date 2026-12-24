@@ -1359,6 +1359,81 @@ describe('the "npm-release" job', () => {
 });
 
 /*
+ * The publish job has no checkout: it publishes the content of build.zip. From
+ * 1.0.1-1 to 5.0.0-92 the package had no LICENSE, README or CHANGELOG because
+ * the zip line did not hold them. PIPELINE.md, "npm-release".
+ */
+describe('what the published package holds', () => {
+  const CHECK =
+    'Refuse to publish a package without its licence, README and changelog';
+  const DOCUMENTS = ['LICENSE', 'README.md', 'CHANGELOG.md'];
+
+  test('everything that package.json publishes is in the zip line of the Build job', () => {
+    const line = job('build')
+      .split('\n')
+      .find((l) => l.includes('zip -r build.zip'))!;
+    const zipped = line.split('zip -r build.zip')[1].trim().split(/\s+/);
+    const published: string[] = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
+    ).files;
+    expect(published).toEqual(expect.arrayContaining(DOCUMENTS));
+    expect(zipped).toEqual(expect.arrayContaining(published));
+  });
+
+  test('the publish job checks for the documents before it publishes, on a release only', () => {
+    const text = job('npm-release');
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeGreaterThan(0);
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeLessThan(
+      text.indexOf('- name: Publish package')
+    );
+    // A pull request build never runs it.
+    expect(jobField('npm-release', 'if')).toContain(
+      "github.event_name == 'workflow_dispatch'"
+    );
+  });
+
+  /** Runs the check in a folder that holds these files of a package. */
+  function runCheck(files: Record<string, string>) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'x', version: '1.0.0', files: DOCUMENTS })
+    );
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    const result = spawnSync('bash', ['-c', stepScript('npm-release', CHECK)], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env },
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return result;
+  }
+
+  const all = Object.fromEntries(DOCUMENTS.map((name) => [name, 'text']));
+
+  bashTest('lets a package with all three documents through', () => {
+    expect(runCheck(all).status).toBe(0);
+  });
+
+  bashTest.each(DOCUMENTS)('stops a release without %s', (name) => {
+    const rest = { ...all };
+    delete rest[name];
+    // npm packs a LICENSE and a README whether package.json names them or not,
+    // so only the missing file can be missing.
+    const result = runCheck(rest);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`without: ${name}.`);
+    expect(result.stdout).toContain('Nothing was published');
+  });
+
+  bashTest('stops a release with an empty document', () => {
+    expect(runCheck({ ...all, LICENSE: '' }).status).toBe(1);
+  });
+});
+
+/*
  * The audit in the Build job only checks. `npm audit fix` rewrote the
  * lockfile inside the build, the artifact carried it, and the Release job
  * committed it to main, so the locked version of a dependency changed from
