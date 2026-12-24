@@ -34,12 +34,13 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Check that the link goes to the address of the account. Turn on object lookup on the Email Suspend node, so that it mails the address that is stored on the account, or find the account with Identify Existing User by the same attribute that the node mails, with nothing in between that can change the address or the account. If the journey is only a part of another journey, set it to inner tree only, after checking that nothing calls it by name.",
+      "summary": "Check that the link goes to the address of the account. Turn on Object Lookup on the Email Suspend node, so that it mails the address that is stored on the account, or find the account with Identify Existing User by the same attribute that the node mails, with nothing in between that can change the address or the account. If the journey is only a part of another journey, set it to inner tree only, after checking that nothing calls it by name.",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey>",
-        "docs": []
+        "docs": [
+          "node:email-suspend"
+        ]
       },
       "script": []
     }
