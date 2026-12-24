@@ -840,7 +840,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       includeBuiltIns: { defaultValue: false },
     },
     notes:
-      'Deletes every config entity but the built-in ones: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment with Identity Governance its endpoints, schedules and email templates. Pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
+      'Deletes every config entity but the built-in ones: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment that has or may have Identity Governance its endpoints, schedules and email templates. Pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
   },
   'idm.config.deleteConfigEntitiesByType': {
     excludeParameters: ['resultCallback'],
@@ -849,7 +849,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       includeBuiltIns: { defaultValue: false },
     },
     notes:
-      'Deletes every config entity of one type with namedArgs { type }. The built-in entities of the type are left: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment with Identity Governance its endpoints, schedules and email templates. Pass includeBuiltIns true to delete those too. Irreversible.',
+      'Deletes every config entity of one type with namedArgs { type }. The built-in entities of the type are left: endpoints whose script is a file on the server or whose context starts with util, endpoint/linkedView, and in an environment that has or may have Identity Governance its endpoints, schedules and email templates. Pass includeBuiltIns true to delete those too. Irreversible.',
   },
   // a pure check of a config entity that is already in hand: it makes no request and is not an operation of its own
   'idm.config.isBuiltInConfigEntity': { excluded: true },
@@ -2093,7 +2093,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       includeBuiltIns: { defaultValue: false },
     },
     notes:
-      'Deletes every email template. In an environment with Identity Governance its certification, delegation, request and violation templates are left; pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
+      'Deletes every email template. In an environment that has or may have Identity Governance its certification, delegation, request and violation templates are left; pass namedArgs { includeBuiltIns: true } to delete those too. Irreversible.',
   },
   'idm.system.readSystemObject': {
     argumentMode: 'named',

@@ -117,7 +117,7 @@ export type EmailTemplate = {
     resultCallback?: ResultCallback<EmailTemplateSkeleton>
   ): Promise<EmailTemplateSkeleton[]>;
   /**
-   * Delete all email templates. In an environment with Identity Governance the templates that it provides are left, unless `includeBuiltIns` is true (see `frodo.idm.config.isBuiltInConfigEntity`): they are not deleted and not returned.
+   * Delete all email templates. In an environment that has or may have Identity Governance the templates that it provides are left, unless `includeBuiltIns` is true (see `frodo.idm.config.isBuiltInConfigEntity`, also for when it is not known): they are not deleted and not returned.
    * @param {boolean} includeBuiltIns Optional. true to delete the built-in templates too. Only the value true does. Default: false
    * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects
    * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type), is empty or blank, or holds a `?` or a `;` is not deleted and counts as one that failed, and the others are tried.

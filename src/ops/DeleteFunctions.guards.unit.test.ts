@@ -78,9 +78,20 @@ const HOST = 'https://openam-matrix.example.com/am';
 const AM = `${HOST}/json/realms/root/realms/alpha`;
 const IDM = 'https://openam-matrix.example.com/openidm';
 
-function environment(isIGA: boolean, deploymentType = 'cloud'): Frodo {
-  const f = FrodoLib({ host: HOST, deploymentType, realm: 'alpha' });
-  f.state.setIsIGA(isIGA);
+/**
+ * A library instance of a deployment. `isIGA` is what the login found out about Identity Governance, `undefined` when none did;
+ * `deploymentType` is `null` when it is not known.
+ */
+function environment(
+  isIGA: boolean | undefined,
+  deploymentType: string | null = 'cloud'
+): Frodo {
+  const f = FrodoLib({
+    host: HOST,
+    realm: 'alpha',
+    ...(deploymentType !== null && { deploymentType }),
+  });
+  if (isIGA !== undefined) f.state.setIsIGA(isIGA);
   return f;
 }
 
@@ -303,6 +314,91 @@ describe('isBuiltInConfigEntity', () => {
       expect(is(governed, value)).toBe(false);
     }
     expect(getter).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a delete takes for built in, by what is known of Identity Governance', () => {
+  /** the situation, the environment, and whether the entities of Identity Governance are left by a delete */
+  const SITUATIONS: [string, () => Frodo, boolean][] = [
+    ['Cloud, known to have it', () => environment(true), true],
+    ['Cloud, known not to have it', () => environment(false), false],
+    ['Cloud, not known', () => environment(undefined), true],
+    [
+      'a deployment type that is not known',
+      () => environment(undefined, null),
+      true,
+    ],
+    ['ForgeOps', () => environment(undefined, 'forgeops'), false],
+    ['Classic', () => environment(undefined, 'classic'), false],
+  ];
+  const iga = () => IGA_BUILT_IN.filter((id) => ids(ALL).includes(id));
+
+  test.each(SITUATIONS)('%s', async (_what, make, left) => {
+    const f = make();
+    script = tenant(ALL);
+    const survivors = left ? iga() : [];
+
+    for (const id of [
+      ...IGA_ENDPOINTS,
+      ...IGA_SCHEDULES,
+      ...IGA_EMAIL_TEMPLATES,
+    ]) {
+      expect(f.idm.config.isBuiltInConfigEntity({ _id: id })).toBe(left);
+    }
+
+    await f.idm.config.deleteConfigEntities();
+    expect(deleted()).toEqual(without(ids(ALL), BUILT_IN, survivors));
+
+    calls.length = 0;
+    await f.idm.config.deleteConfigEntitiesByType('schedule');
+    expect(deleted()).toEqual(without(ids(SCHEDULES), survivors));
+
+    calls.length = 0;
+    await f.email.template.deleteEmailTemplates();
+    expect(deleted()).toEqual(without(ids(EMAIL_TEMPLATES), survivors));
+  });
+
+  test.each(SITUATIONS)(
+    '%s: includeBuiltIns deletes everything',
+    async (_what, make) => {
+      const f = make();
+      script = tenant(ALL);
+
+      await f.idm.config.deleteConfigEntities(undefined, true);
+
+      expect(deleted()).toEqual(ids(ALL));
+    }
+  );
+
+  test.each(SITUATIONS)(
+    '%s: the pull of the custom endpoints leaves the endpoints of Identity Governance out only when it is known to be there',
+    async (what, make) => {
+      const f = make();
+      script = tenant(ALL);
+
+      const { findings } = await f.idm.config.pullEndpointsConfig();
+
+      expect(
+        findings
+          .map(({ id }) => id)
+          .filter((id) => IGA_ENDPOINTS.includes(id as string))
+          .sort()
+      ).toEqual(
+        what === 'Cloud, known to have it' ? [...IGA_ENDPOINTS].sort() : []
+      );
+    }
+  );
+
+  test('the environment variable that says there is none lets a Cloud delete take them', async () => {
+    process.env.FRODO_IGA = 'false';
+    try {
+      const f = environment(undefined);
+      expect(
+        f.idm.config.isBuiltInConfigEntity({ _id: 'schedule/RefreshAllItems' })
+      ).toBe(false);
+    } finally {
+      delete process.env.FRODO_IGA;
+    }
   });
 });
 

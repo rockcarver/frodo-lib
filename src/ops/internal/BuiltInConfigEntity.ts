@@ -3,6 +3,7 @@
  * A delete of a type or of all configuration leaves them, the pull of the custom endpoints skips the built-in endpoints, and
  * `frodo.idm.config.isBuiltInConfigEntity` answers with it.
  */
+import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { listedIdOf, ownValueOf } from '../../utils/RequestPathUtils';
 
@@ -56,7 +57,7 @@ const IGA_IDS = new Set([
  * Why a config entity is built in.
  * @param {unknown} id the id of the entity
  * @param {unknown} entity the entity: only its own data properties `file` and `context` are read, and only for an endpoint
- * @param {boolean} isIGA true in an environment with Identity Governance
+ * @param {boolean} isIGA true to take the entities of Identity Governance for built in
  * @returns {string | undefined} the reason, a sentence that holds no value of the entity, or undefined for an entity that is not
  * built in
  */
@@ -89,8 +90,25 @@ export function builtInConfigEntityReason({
 }
 
 /**
+ * Whether the environment may have Identity Governance, which is what a delete asks, so that what it cannot know is left. Only
+ * PingOne Advanced Identity Cloud has it, and the login finds out whether an environment does: until then, and while the
+ * deployment type is not known, it may.
+ * @param {State} state the state
+ * @returns {boolean} false for a ForgeOps or classic deployment and for a Cloud environment that is known not to have it
+ */
+function mayHaveIdentityGovernance(state: State): boolean {
+  const deploymentType = state.getDeploymentType();
+  if (!deploymentType) return true;
+  return (
+    deploymentType === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    state.getIsIGA() !== false
+  );
+}
+
+/**
  * Whether a config entity is built in: one that the product, or Identity Governance, provides, which a delete of a type or of
- * all configuration leaves (see `isBuiltInConfigEntity` of the facade `frodo.idm.config`).
+ * all configuration leaves (see `isBuiltInConfigEntity` of the facade `frodo.idm.config`). Where it is not known whether the
+ * environment has Identity Governance, its entities are taken for built in.
  * @param {unknown} entity the config entity; only its own data properties are read, and a value that is not an object is not
  * built in
  * @param {unknown} id Optional. The id of the entity, from a caller that read it already and sends what it checked. Default: the
@@ -111,7 +129,7 @@ export function isBuiltInConfigEntity({
     builtInConfigEntityReason({
       id,
       entity,
-      isIGA: state.getIsIGA() === true,
+      isIGA: mayHaveIdentityGovernance(state),
     }) !== undefined
   );
 }

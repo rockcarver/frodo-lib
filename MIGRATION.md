@@ -3862,7 +3862,7 @@ releases missed):
   `frodo.idm.config.isBuiltInConfigEntity(entity)`:
   - an endpoint whose script is a file on the server (it holds a `file`), an
     endpoint whose `context` starts with `util`, and `endpoint/linkedView`;
-  - and only in an environment with Identity Governance, which the login finds
+  - and in an environment with Identity Governance, which the login finds
     out (no request is sent for it): the endpoints `iga-api`, `igaapi` and
     `igaScheduleHandler`; the schedules `CheckCampaignCreateJob`,
     `CheckDecisionExpirationDates`, `CheckDecisionRemediationDates`,
@@ -3876,6 +3876,12 @@ releases missed):
     `requestReminder`, `violationAssigned`, `violationEscalated`,
     `violationExpired`, `violationReassigned` and `violationReminder`.
 
+  Where it is not known whether there is Identity Governance, these are left as
+  well: on a PingOne Advanced Identity Cloud environment without a login that
+  found it out, and where the deployment type is not known. A ForgeOps or
+  classic deployment has none, so entities with these names are deleted there
+  like any other. `isBuiltInConfigEntity` answers the same way.
+
   The list of all configuration does not hold the `file` or the `context` of an
   endpoint, so `deleteConfigEntities` reads the endpoints, one request more,
   when the list holds one and `includeBuiltIns` is not `true`. If they cannot be
@@ -3884,7 +3890,7 @@ releases missed):
   other entity is still deleted before the call fails and names it.
 
 - **The pull of the custom endpoints skips the endpoints of Identity
-  Governance.** In an environment with Identity Governance,
+  Governance.** In an environment that is known to have Identity Governance,
   `frodo.idm.config.pullEndpointsConfig` reports `endpoint/iga-api`,
   `endpoint/igaapi` and `endpoint/igaScheduleHandler` as `not-of-type` findings
   and writes no files for them, as it already did for the other built-in
