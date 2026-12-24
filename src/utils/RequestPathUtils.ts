@@ -65,21 +65,61 @@ export function isPlainId(value: unknown): value is string {
 }
 
 /**
- * Read the id (`_id`) that an object of a list of the tenant holds, to hand it to a function that checks it (`assertPlainId`): the
- * value of the own data property `_id`, read once, and `undefined` for everything else, which that check refuses. The list is
- * parsed JSON, so every entry has its `_id` as an own data property; an entry that has it as an inherited property, as a getter
- * (a getter may answer another value the next time) or not at all, an entry that is not an object, and an entry that cannot be
- * read (a revoked proxy, a getter that throws) have no id that a delete may use. Nothing here throws.
+ * Read one member of an object that a list of the tenant, or a caller, gave: the value of the own data property `key`, read once,
+ * and `undefined` for everything else. The list is parsed JSON, so every entry has its members as own data properties; a member
+ * that is inherited, a getter (it may answer another value the next time) or absent, a value that is not an object, and an object
+ * that cannot be read (a revoked proxy) have none. Nothing here throws, and no code of the object runs apart from the traps of a
+ * proxy.
+ * @param {unknown} entity the object, for example one entry of a list that the tenant gave
+ * @param {string} key the name of the member
+ * @returns {unknown} the value of the member, or undefined if the object holds none that is an own data property
+ */
+export function ownValueOf(entity: unknown, key: string): unknown {
+  try {
+    if (entity === null || typeof entity !== 'object') return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(entity, key);
+    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read the id (`_id`) that an object of a list of the tenant holds, to hand it to a function that checks it (`assertPlainId`):
+ * the own data property `_id` (see `ownValueOf`), and `undefined` for everything else, which that check refuses.
  * @param {unknown} entity one entry of a list that the tenant gave
  * @returns {unknown} the `_id` of the entry, or undefined if it holds none that is an own data property
  */
 export function listedIdOf(entity: unknown): unknown {
-  try {
-    if (entity === null || typeof entity !== 'object') return undefined;
-    const descriptor = Object.getOwnPropertyDescriptor(entity, '_id');
-    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
-  } catch {
-    return undefined;
+  return ownValueOf(entity, '_id');
+}
+
+/**
+ * Whether a value is a text that is not empty and holds more than blanks.
+ * @param {unknown} value the value
+ * @returns {boolean} true if the value is such a text
+ */
+export function isFilledText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/**
+ * Refuse an id that a bulk delete took from a list and that a request cannot address as it is: one that is not a text, that is
+ * empty or blank, or that holds a `?` (the query starts there, so `a?b` addresses `a`) or a `;` (a server may cut path
+ * parameters off there). It is the check of the ids that may hold a `/` (a config entity `schedule/<name>`) or that no other
+ * rule is made for: the request path guard refuses what leaves the route and leaves these alone.
+ * @param {unknown} value the id, as it was listed
+ * @param {string} what what the value is, in the words of the message (`journey id`): a fixed text, never the value
+ * @throws {Error} if a request cannot address the value; the message never holds it, and nothing is requested then
+ */
+export function assertAddressableListedId(
+  value: unknown,
+  what: string
+): asserts value is string {
+  if (!isFilledText(value) || value.includes('?') || value.includes(';')) {
+    throw new Error(
+      `The ${what} is not one that a request can address (it is not a text, is empty or blank, or holds \`?\` or \`;\`).`
+    );
   }
 }
 

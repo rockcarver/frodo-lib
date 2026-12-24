@@ -3189,26 +3189,33 @@ function toInvocationArgs(
   }
   if (maybeArgs.namedArgs && typeof maybeArgs.namedArgs === 'object') {
     if (descriptor?.parameters && descriptor.parameters.length > 0) {
-      return descriptor.parameters
+      const sorted = descriptor.parameters
         .slice()
         .sort(
           (left, right) =>
             (left.position ?? Number.MAX_SAFE_INTEGER) -
             (right.position ?? Number.MAX_SAFE_INTEGER)
-        )
-        .map((parameter) => {
-          const providedValue = resolveNamedOrGenericParameterValue(
-            parameter,
-            maybeArgs
-          );
-          if (providedValue !== undefined) {
-            return providedValue;
-          }
-          if (parameter.defaultValue !== undefined) {
-            return cloneDefaultParameterValue(parameter.defaultValue);
-          }
-          return undefined;
-        });
+        );
+      const positional: unknown[] = [];
+      for (const parameter of sorted) {
+        // a parameter keeps the position of the signature also when the capability leaves out one in front of it (a result
+        // callback that is not the last parameter)
+        while (positional.length < (parameter.position ?? 0)) {
+          positional.push(undefined);
+        }
+        const providedValue = resolveNamedOrGenericParameterValue(
+          parameter,
+          maybeArgs
+        );
+        if (providedValue !== undefined) {
+          positional.push(providedValue);
+        } else if (parameter.defaultValue !== undefined) {
+          positional.push(cloneDefaultParameterValue(parameter.defaultValue));
+        } else {
+          positional.push(undefined);
+        }
+      }
+      return positional;
     }
     return [maybeArgs.namedArgs];
   }
