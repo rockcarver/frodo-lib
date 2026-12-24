@@ -107,10 +107,19 @@ describe('the notices file', () => {
       path.join(root, 'node_modules/tool/package.json'),
       JSON.stringify({ license: 'MIT' })
     );
+    write(
+      path.join(root, 'dist/index.d.mts.map'),
+      JSON.stringify({ sources: ['../node_modules/types-only/index.d.ts'] })
+    );
+    write(
+      path.join(root, 'node_modules/types-only/package.json'),
+      JSON.stringify({ license: 'MIT' })
+    );
     const entries = script.entriesOfBuild(root, 'dist', {
       packages: {
         'node_modules/a': { version: '1.0.0' },
         'node_modules/tool': { version: '1.0.0' },
+        'node_modules/types-only': { version: '2.0.0' },
       },
     });
     expect(entries).toEqual([
@@ -119,6 +128,7 @@ describe('the notices file', () => {
         version: '1.0.0',
         texts: ['Copyright A'],
       }),
+      expect.objectContaining({ name: 'types-only', version: '2.0.0' }),
     ]);
   });
 

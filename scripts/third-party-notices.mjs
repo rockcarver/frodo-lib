@@ -7,7 +7,8 @@
  *
  * It needs a build, and `npm run build` runs it. The packages are those of the
  * shipped list (scripts/shipped-dependencies.mjs): the ones whose code is in
- * dist/, read from its source maps, not the ones that package.json names.
+ * dist/, read from its source maps, not the ones that package.json names, and
+ * those whose type declarations are copied into the declaration files.
  * Licence and notice files come from the installed package. Code that is copied
  * into src/ext/ is added from the list below.
  *
@@ -17,7 +18,11 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { packagesOfBuild, unique } from './shipped-dependencies.mjs';
+import {
+  packagesOfBuild,
+  packagesOfSources,
+  unique,
+} from './shipped-dependencies.mjs';
 
 export const FILE = 'THIRD-PARTY-NOTICES.txt';
 
@@ -67,6 +72,23 @@ export function describePackage(manifest) {
 }
 
 /**
+ * The packages whose type declarations are copied into the declaration files:
+ * a package that is used for its types only is in no JavaScript, and its text
+ * is shipped all the same.
+ */
+function packagesOfDeclarations(root, folder, lock) {
+  return readdirSync(join(root, folder))
+    .filter((file) => /\.d\.[cm]?ts\.map$/.test(file))
+    .flatMap((file) =>
+      packagesOfSources(
+        JSON.parse(readFileSync(join(root, folder, file), 'utf8')).sources,
+        folder,
+        lock
+      )
+    );
+}
+
+/**
  * The third party packages of a build of the package in `root`, with their
  * notices.
  */
@@ -79,7 +101,10 @@ export function entriesOfBuild(root, buildFolder, lock) {
       key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
     folders.set(`${name}@${entry.version}`, key);
   }
-  return unique(packagesOfBuild(root, buildFolder, lock))
+  return unique([
+    ...packagesOfBuild(root, buildFolder, lock),
+    ...packagesOfDeclarations(root, buildFolder, lock),
+  ])
     .filter((p) => !p.name.startsWith('@rockcarver/'))
     .map((p) => {
       const folder = join(root, folders.get(`${p.name}@${p.version}`));
