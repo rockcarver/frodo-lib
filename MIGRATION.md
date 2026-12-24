@@ -3676,10 +3676,14 @@ releases missed):
     an OAuth2 client; a file with two different secrets is refused. A client
     attribute that the server refuses as invalid is left out and the client is
     sent again, as `importOAuth2Client` does.
-  - A client whose file holds no `userpassword` is sent without a secret.
-    Whether an update of a confidential client then keeps the stored secret is
-    not verified; the file that a pull writes for a confidential client holds
-    the variable of its secret.
+  - A confidential client whose file holds no `userpassword` refuses its
+    application, and nothing is written for it (the message names the file and
+    the variable that a pull writes there): the write replaces the client, and
+    the secret that the tenant holds may not survive it. A public client needs
+    none, and neither does a client whose file says that it authenticates
+    without a secret (`none`, `private_key_jwt`, `tls_client_auth` or
+    `self_signed_tls_client_auth`). The type of the client is the one of its
+    file, and when the file states none it is read from the tenant.
   - A mapping of the `sync` configuration is put into that configuration
     without writing its other entries anew.
   - Placeholders are filled as every push of a file set fills them: a value

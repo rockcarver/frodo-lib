@@ -541,7 +541,7 @@ export type Application = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (a client whose file holds no `userpassword` is sent without a secret, and whether an update of a confidential client then keeps the stored one is not verified); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
+   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (a confidential client whose file holds no secret refuses the application, with nothing written for it, because the write replaces the client and the secret that the tenant holds may not survive it; a public client needs none, and neither does a client whose file says that it authenticates without one, with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth`; the type of the client is the one of its file, and when the file states none it is read from the tenant); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {ObjectSelector} select Optional. The one application to push, `{ name }`, or `{ id }` of an application of the tenant (the applications of the realm are listed, and the folder with its name is pushed). A folder that cannot be read is left alone when the selected application is in another one
@@ -4198,12 +4198,30 @@ export function applicationVariableName(
   return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
 }
 
+/**
+ * A property of an OAuth2 client as a file or the tenant states it: the plain value, or the `value` of the writable shape.
+ * @returns {string | undefined} the value, or undefined when it is not stated as a text that is not empty
+ */
+function propertyOfClient(
+  client: unknown,
+  group: string,
+  property: string
+): string | undefined {
+  const held = isObject(client) ? ownMemberOf(client, group) : undefined;
+  const stated = isObject(held) ? ownMemberOf(held, property) : undefined;
+  const value = isObject(stated) ? ownMemberOf(stated, 'value') : stated;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** Whether a client type is the one of a confidential client, which has a secret. */
+const isConfidentialType = (type: string | undefined): boolean =>
+  type?.toLowerCase() === 'confidential';
+
 /** Whether an OAuth2 client is confidential, and so has a secret. */
 function isConfidentialClient(client: Record<string, unknown>): boolean {
-  const core = ownMemberOf(client, 'coreOAuth2ClientConfig');
-  const type = isObject(core) ? ownMemberOf(core, 'clientType') : undefined;
-  const value = isObject(type) ? ownMemberOf(type, 'value') : type;
-  return typeof value === 'string' && value.toLowerCase() === 'confidential';
+  return isConfidentialType(
+    propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType')
+  );
 }
 
 /** Whether a member holds a value. */
@@ -5603,6 +5621,75 @@ function clientToSend(
   return data;
 }
 
+/** The token endpoint authentication methods with which a client shows who it is without a secret. */
+const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
+  'none',
+  'private_key_jwt',
+  'tls_client_auth',
+  'self_signed_tls_client_auth',
+]);
+
+/**
+ * Refuse a confidential client that is to be written without its secret: the write replaces the client, and the secret that
+ * the tenant holds for it may not survive that. A public client needs none, and neither does one whose file says that it
+ * authenticates without a secret. The type of the client is the one of its file, and of the tenant when the file states none.
+ * @param {object} options the options
+ * @param {Record<string, unknown>} options.client the client that would be sent
+ * @param {string} options.path the path of its file
+ * @param {string} options.clientId its id
+ * @param {string} options.variable the variable that a pull writes for the secret of the client
+ * @param {string} options.realm the realm of the application
+ * @param {State} options.state the state
+ * @throws {FrodoError} if the client is confidential and there is no secret for it, or its type cannot be read
+ */
+async function assertClientHasItsSecret({
+  client,
+  path,
+  clientId,
+  variable,
+  realm,
+  state,
+}: {
+  client: Record<string, unknown>;
+  path: string;
+  clientId: string;
+  variable: string;
+  realm: string;
+  state: State;
+}): Promise<void> {
+  const core = ownMemberOf(client, 'coreOAuth2ClientConfig');
+  if (isObject(core) && isHeld(ownMemberOf(core, 'userpassword'))) return;
+  const method = propertyOfClient(
+    client,
+    'advancedOAuth2ClientConfig',
+    'tokenEndpointAuthMethod'
+  );
+  if (AUTHENTICATION_WITHOUT_SECRET.has(method)) return;
+  let type = propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType');
+  if (type === undefined) {
+    try {
+      const held = await inRealm({
+        realm,
+        state,
+        work: () => readOAuth2Client({ clientId, state }),
+      });
+      type = propertyOfClient(held, 'coreOAuth2ClientConfig', 'clientType');
+    } catch (error) {
+      // a client that the tenant does not have states nothing
+      if (!isNotFoundError(error)) {
+        throw new FrodoError(
+          `The type of the client of the file ${path}, which holds no userpassword, cannot be read: nothing was written for the application.`,
+          withoutRequest(error)
+        );
+      }
+    }
+  }
+  if (!isConfidentialType(type)) return;
+  throw new FrodoError(
+    `The file ${path} is of a confidential client and holds no userpassword, so the client would be written without its secret: a pull writes "userpassword": "\${${variable}}" there. Nothing was written for the application.`
+  );
+}
+
 /**
  * The record of an `application.json`, checked.
  * @throws {FrodoError} if the file cannot be used
@@ -6011,6 +6098,21 @@ async function applicationToPush({
     });
     if (texts.size > 0) application.circlesOfTrust = texts;
     application.data.push(...circles);
+  }
+  // last, so that a file that cannot be used is refused without a request
+  if (application.client) {
+    await assertClientHasItsSecret({
+      client: application.client.data,
+      path: `${folder}/oauth2-client.json`,
+      clientId: application.client.id,
+      variable: applicationVariableName(
+        realmFolder,
+        checked.name,
+        'CLIENT_SECRET'
+      ),
+      realm,
+      state,
+    });
   }
   return application;
 }

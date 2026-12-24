@@ -26,6 +26,7 @@ import {
 import {
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
+  CLIENT,
 } from '../test/utils/ApplicationFileSetKit';
 import {
   esvListRoutes,
@@ -254,22 +255,6 @@ describe('what a push writes', () => {
     const [body] = bodies(tenant, 'OAuth2Client/matrix-spa');
     expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
     expect(body).not.toHaveProperty('userpassword');
-  });
-
-  it('sends no secret for a userpassword that holds none', async () => {
-    const tenant = pushTenant();
-
-    await push(
-      tenant,
-      changed(`${PORTAL}/oauth2-client.json`, (client) => {
-        client.userpassword = '';
-      }),
-      only('Zion Portal')
-    );
-
-    const [body] = bodies(tenant, 'OAuth2Client');
-    expect(body).not.toHaveProperty('userpassword');
-    expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
   });
 
   it('refuses a client file whose coreOAuth2ClientConfig cannot hold the secret', async () => {
@@ -1043,6 +1028,199 @@ describe('what refuses an application, with no request at all', () => {
 
     expect(failureOf(outcomes)).toContain('zion');
     expect(writes(tenant)).toEqual([]);
+  });
+});
+
+describe('a confidential client whose file holds no secret', () => {
+  const READ = CLIENT('alpha', 'zion-portal');
+  const FILE = `${PORTAL}/oauth2-client.json`;
+
+  /** The golden files with the client of the portal without its `userpassword`, then changed. */
+  const portal = (change: (client: any) => void = () => undefined) =>
+    changed(FILE, (client) => {
+      delete client.userpassword;
+      change(client);
+    });
+  const type =
+    (clientType: unknown) =>
+    (client: any): void => {
+      client.coreOAuth2ClientConfig.clientType = clientType;
+    };
+  const method =
+    (name: string) =>
+    (client: any): void => {
+      client.advancedOAuth2ClientConfig.tokenEndpointAuthMethod = name;
+    };
+
+  it.each<[string, (client: any) => void]>([
+    ['says that the client is confidential', () => undefined],
+    ['says it in another case', type('CONFIDENTIAL')],
+    [
+      'says it in the writable shape',
+      type({ inherited: false, value: 'Confidential' }),
+    ],
+    [
+      'holds an empty userpassword',
+      (client) => void (client.userpassword = ''),
+    ],
+    [
+      'holds a userpassword that is null',
+      (client) => void (client.userpassword = null),
+    ],
+    [
+      'holds an empty one where a client keeps it',
+      (client) => void (client.coreOAuth2ClientConfig.userpassword = ''),
+    ],
+    ['says client_secret_basic', method('client_secret_basic')],
+    ['says client_secret_post', method('client_secret_post')],
+    ['says client_secret_jwt', method('client_secret_jwt')],
+  ])(
+    'is refused when the file %s, and nothing is written for the application',
+    async (_words, change) => {
+      const tenant = pushTenant();
+
+      const outcomes = await push(tenant, portal(change), only('Zion Portal'));
+
+      expect(failureOf(outcomes)).toContain(
+        `The file ${FILE} is of a confidential client and holds no userpassword`
+      );
+      expect(failureOf(outcomes)).toContain(
+        `a pull writes "userpassword": "\${${VARIABLE}}" there`
+      );
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it.each<[string, (client: any) => void]>([
+    ['a public client', type('Public')],
+    [
+      'a public client with an empty userpassword',
+      (client) => {
+        type('Public')(client);
+        client.userpassword = '';
+      },
+    ],
+    ['a client that says none', method('none')],
+    ['a client that says private_key_jwt', method('private_key_jwt')],
+    ['a client that says tls_client_auth', method('tls_client_auth')],
+    [
+      'a client that says self_signed_tls_client_auth',
+      method('self_signed_tls_client_auth'),
+    ],
+  ])(
+    'pushes %s without a secret, and reads nothing of it',
+    async (_words, change) => {
+      const tenant = pushTenant();
+
+      const outcomes = await push(tenant, portal(change), only('Zion Portal'));
+
+      expect(failed(outcomes)).toEqual([]);
+      const [body] = bodies(tenant, 'OAuth2Client');
+      expect(body).not.toHaveProperty('userpassword');
+      expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+      expect(tenant.seen()).not.toContain(READ);
+    }
+  );
+
+  it('is pushed when the file holds the secret where a client keeps it', async () => {
+    const tenant = pushTenant();
+
+    const outcomes = await push(
+      tenant,
+      portal(
+        (client) =>
+          void (client.coreOAuth2ClientConfig.userpassword = `\${${VARIABLE}}`)
+      ),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    expect(
+      bodies(tenant, 'OAuth2Client')[0].coreOAuth2ClientConfig.userpassword
+    ).toBe(SECRET);
+  });
+
+  it('asks no tenant for the type of a client whose file holds its secret', async () => {
+    const tenant = pushTenant();
+
+    const outcomes = await push(
+      tenant,
+      changed(
+        FILE,
+        (client) => void delete client.coreOAuth2ClientConfig.clientType
+      ),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    expect(tenant.seen()).not.toContain(READ);
+  });
+
+  describe('and states no type', () => {
+    const untyped = () =>
+      portal((client) => void delete client.coreOAuth2ClientConfig.clientType);
+    const holds = (clientType: unknown): Route => ({
+      data: { _id: 'zion-portal', coreOAuth2ClientConfig: { clientType } },
+    });
+
+    it.each<[string, Route]>([
+      ['as confidential', holds({ inherited: false, value: 'Confidential' })],
+      [
+        'as confidential by inheritance',
+        holds({ inherited: true, value: 'Confidential' }),
+      ],
+      ['as the plain value confidential', holds('Confidential')],
+    ])(
+      'is refused when the tenant holds it %s, and nothing is written',
+      async (_words, route) => {
+        const tenant = pushTenant({ [READ]: route });
+
+        const outcomes = await push(tenant, untyped(), only('Zion Portal'));
+
+        expect(failureOf(outcomes)).toContain(
+          'is of a confidential client and holds no userpassword'
+        );
+        expect(tenant.seen()).toContain(READ);
+        expect(writes(tenant)).toEqual([]);
+      }
+    );
+
+    it.each<[string, Route]>([
+      ['the tenant holds it as public', holds('Public')],
+      [
+        'the tenant does not have it',
+        { status: 404, data: { code: 404, message: 'Not Found' } },
+      ],
+      ['the tenant states no type either', holds(undefined)],
+    ])('is pushed when %s', async (_words, route) => {
+      const tenant = pushTenant({ [READ]: route });
+
+      const outcomes = await push(tenant, untyped(), only('Zion Portal'));
+
+      expect(failed(outcomes)).toEqual([]);
+      expect(tenant.seen()).toContain(READ);
+      expect(
+        bodies(tenant, 'OAuth2Client')[0].coreOAuth2ClientConfig
+      ).not.toHaveProperty('userpassword');
+    });
+
+    it('is refused when the type cannot be read, with an error that holds no request', async () => {
+      const tenant = pushTenant({
+        [READ]: { status: 500, data: { message: 'answered-500' } },
+      });
+
+      const outcomes = await push(tenant, untyped(), only('Zion Portal'));
+
+      expect(failureOf(outcomes)).toContain('cannot be read');
+      for (const shown of [
+        reachableTextOf(outcomes),
+        everythingOf(outcomes[0].error),
+      ]) {
+        expect(shown).toContain('500');
+        expect(shown).not.toContain('sample-bearer-token');
+      }
+      expect(writes(tenant)).toEqual([]);
+    });
   });
 });
 
