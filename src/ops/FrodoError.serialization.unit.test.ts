@@ -342,11 +342,14 @@ describe('a FrodoError that wraps the error of a failed request', () => {
     expect(view.combinedMessage.length).toBeLessThan(4100);
   });
 
-  test('13e: a URL without a scheme in the combined message is written with its user info replaced; the text of the error is what it was', () => {
+  test('13e: a URL without a scheme in the combined message is written with its user info replaced, in the text of the error and in its view', () => {
     const url = `//admin:${MARKER_C}@host.example.com/path`;
     const error = new FrodoError('Error', failure({ url }));
-    // the text of the error says the URL as it is
-    expect(error.getCombinedMessage()).toContain(`URL: ${url}`);
+    // the text of the error says the URL as the view does
+    expect(error.getCombinedMessage()).toContain(
+      'URL: //admin:<redacted>@host.example.com/path'
+    );
+    expect(error.getCombinedMessage()).not.toContain(MARKER_C);
     const view = JSON.parse(JSON.stringify(error));
     expect(view.combinedMessage).toContain(
       'URL: //admin:<redacted>@host.example.com/path'
