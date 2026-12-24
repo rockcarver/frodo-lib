@@ -442,10 +442,12 @@ merge in the minutes between it and the push of the release commit, so do not
 merge into `main` while a release run is in progress.
 
 `npm-release` has no checkout: it publishes the content of `build.zip`. Before
-it publishes, **Refuse to publish a package without its licence, README and
-changelog** lists what `npm pack` would put in the tarball and fails the run
-when `LICENSE`, `README.md` or `CHANGELOG.md` is not in it. Nothing is
-published then, and a fix of the zip line is followed by a new dispatch. The
+it publishes, **Refuse to publish a package without its documents and
+notices** lists what `npm pack` would put in the tarball and fails the run
+when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
+in it. Nothing is published then, and a fix of the zip line is followed by a new
+dispatch. `npm run build` writes the notices file
+(`scripts/third-party-notices.mjs`). The
 changelog in the package is the one of the commit the run was dispatched from:
 the entry of the version being published is written afterwards, by `Release`.
 

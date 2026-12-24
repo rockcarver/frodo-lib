@@ -22,7 +22,8 @@
     "types",
     "LICENSE",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "scripts": {
     "test": "npm run test:only",
@@ -41,9 +42,10 @@
     "clean-types": "rimraf types",
     "generate-types": "tsc && node scripts/deprecate-types-subpath.cjs",
     "generate-help": "node scripts/generate-help.mjs",
+    "generate-notices": "node scripts/third-party-notices.mjs",
     "generate-claude-rules": "node scripts/generate-claude-rules.mjs",
     "check-mcp-skill": "node scripts/check-mcp-skill.mjs",
-    "build": "npm run generate-help && npx tsdown && node scripts/postbuild-dist.cjs && npm run clean-types && npm run generate-types",
+    "build": "npm run generate-help && npx tsdown && node scripts/postbuild-dist.cjs && npm run clean-types && npm run generate-types && npm run generate-notices",
     "doc": "npx typedoc",
     "prettier:fix": "prettier --write \"src/**/*.ts\"",
     "dev": "npx tsdown --watch src --onSuccess 'npx tsdown --dts-only'",

@@ -275,7 +275,7 @@ jobs:
         # artifact-only npm ci in the release jobs. The `npm-release` job
         # publishes what this line holds and nothing else (it has no checkout),
         # so everything that package.json publishes is named here.
-        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs LICENSE README.md CHANGELOG.md
+        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt
 
       - uses: actions/upload-artifact@v7
         with:
@@ -729,12 +729,12 @@ jobs:
 
       # What the Build job's zip line leaves out is missing on npm, and a
       # version cannot be published a second time.
-      - name: Refuse to publish a package without its licence, README and changelog
+      - name: Refuse to publish a package without its documents and notices
         run: |
           set -euo pipefail
           packed="$(npm pack --dry-run --json --ignore-scripts)"
           missing=''
-          for file in LICENSE README.md CHANGELOG.md; do
+          for file in LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt; do
             if ! jq -e --arg file "${file}" '[.. | objects | select(.path? == $file and .size > 0)] | length > 0' <<<"${packed}" >/dev/null; then
               missing="${missing} ${file}"
             fi
@@ -743,7 +743,7 @@ jobs:
             echo "::error::The package would be published without:${missing}. See the zip line of the Build job. Nothing was published."
             exit 1
           fi
-          echo "The package holds LICENSE, README.md and CHANGELOG.md"
+          echo "The package holds LICENSE, README.md, CHANGELOG.md and THIRD-PARTY-NOTICES.txt"
 
       - name: Publish package
         id: npm-publish

@@ -1364,9 +1364,13 @@ describe('the "npm-release" job', () => {
  * the zip line did not hold them. PIPELINE.md, "npm-release".
  */
 describe('what the published package holds', () => {
-  const CHECK =
-    'Refuse to publish a package without its licence, README and changelog';
-  const DOCUMENTS = ['LICENSE', 'README.md', 'CHANGELOG.md'];
+  const CHECK = 'Refuse to publish a package without its documents and notices';
+  const DOCUMENTS = [
+    'LICENSE',
+    'README.md',
+    'CHANGELOG.md',
+    'THIRD-PARTY-NOTICES.txt',
+  ];
 
   test('everything that package.json publishes is in the zip line of the Build job', () => {
     const line = job('build')
@@ -1413,7 +1417,7 @@ describe('what the published package holds', () => {
 
   const all = Object.fromEntries(DOCUMENTS.map((name) => [name, 'text']));
 
-  bashTest('lets a package with all three documents through', () => {
+  bashTest('lets a package with all the documents through', () => {
     expect(runCheck(all).status).toBe(0);
   });
 
