@@ -200,6 +200,8 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
   'ops/cloud/idmFeature/AIAgentFeatureTenant.ts#function createAIAgentFeatureRepairTenant':
     'no file set',
   'ops/ConnectorOps.ts#function createConnector': 'legacy import',
+  // writes back the connector info provider configuration that it read, without one connector server
+  'ops/ConnectorOps.ts#function deleteConnectorServer': 'no file set',
   'ops/ConnectorOps.ts#function setConnectorEnabled': 'no file set',
   'ops/ConnectorOps.ts#function updateConnector': 'push and legacy import',
   'ops/EmailTemplateOps.ts#function createEmailTemplate':
