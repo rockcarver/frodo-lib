@@ -44,6 +44,12 @@ import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
+import {
+  narrowedToSelection,
+  ownMemberOf,
+  selectionOfPull,
+  selectionOfPush,
+} from './internal/FileSetEngine';
 import { normaliseNodeTypeVersion } from './internal/NodeVersionInput';
 import {
   mergeAndWriteObjectFolders,
@@ -57,6 +63,7 @@ import {
   ExportMetaData,
   ResultCallback,
   type ConfigTypeDescriptor,
+  type ObjectSelector,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -318,18 +325,23 @@ export type Node = {
    */
   getCustomNodeUsage(nodeId: string): Promise<CustomNodeUsage>;
   /**
-   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected custom nodes only: the node whose `_id` is an id (`{ id }`), the node with a display name (`{ name }`) or the nodes whose display name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the same one request and splits the whole list, so that the names of the folders and the collisions are decided as they are for every custom node, and keeps the folders and the findings of the selected nodes (a `collision` that names a selected node as the one that has the folder name among them); a finding has the `name` of the node when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no custom node with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * @param {ObjectSelector} select Optional. The custom nodes to pull: `{ id }`, `{ name }` (the display name) or `{ prefixes }` (of the display name); every custom node when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
    */
-  pullCustomNodesConfig(): Promise<PullResult>;
+  pullCustomNodesConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a custom node that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write: the error of a create names the custom node by its display name, and the URL of a failed update holds the id with the value of the state. A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a custom node that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write: the error of a create names the custom node by its display name, and the URL of a failed update holds the id with the value of the state. A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended. Given `select`, the push writes the selected custom nodes only (by `_id`, by display name or by prefixes of the display name, as the pull selects them). The folders are read as they are for every custom node up to their JSON, with the placeholders filled, and the object that a JSON holds is matched before anything else of it is checked: the folder of another node is not used, whatever else is wrong with it (it has no outcome, its script is not read, its ESVs are not checked and nothing is sent for it). A folder whose JSON cannot be read as an object, or is not there, is the error of its outcome also when a selected node was found in another folder, as it may have held the selected one. When no folder holds the node that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other folders failed; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
+   * @param {ObjectSelector} select Optional. The custom nodes to push: `{ id }`, `{ name }` (the display name) or `{ prefixes }` (of the display name); every folder when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the custom node (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its `_id` is one placeholder without quotes, and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `custom-nodes/nodes`
+   * @throws {FrodoError} if the reader cannot list the folder `custom-nodes/nodes`, or the selection is refused
    */
-  pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushCustomNodesConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Node => {
@@ -503,11 +515,14 @@ export default (state: State): Node => {
         state,
       });
     },
-    async pullCustomNodesConfig(): Promise<PullResult> {
-      return pullCustomNodesConfig({ state });
+    async pullCustomNodesConfig(select?: ObjectSelector): Promise<PullResult> {
+      return pullCustomNodesConfig({ select, state });
     },
-    async pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
-      return pushCustomNodesConfig({ reader, state });
+    async pushCustomNodesConfig(
+      reader: FileSetReader,
+      select?: ObjectSelector
+    ): Promise<PushOutcome[]> {
+      return pushCustomNodesConfig({ reader, select, state });
     },
   };
 };
@@ -1901,6 +1916,11 @@ const CUSTOM_NODES_FOLDER = 'custom-nodes/nodes';
 
 /** What the engine for a folder for each object is told about the custom nodes. */
 const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
+  // a selection names a custom node by its `_id`, and by its display name
+  selection: {
+    noun: 'custom node',
+    nameOf: (node) => ownMemberOf(node, 'displayName'),
+  },
   folder: CUSTOM_NODES_FOLDER,
   // the id of a custom node is made by the tenant (`<uuid>-1`): any one name
   idPrefix: '',
@@ -1944,10 +1964,21 @@ const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
  * Split the custom nodes that a tenant answered into a file set: a folder for each node with its JSON and its script. Pure: it
  * reads no tenant and no file. See `pullCustomNodesConfig` for what the folders hold and what a finding is.
  * @param {unknown[]} nodes the custom nodes, as `readCustomNodes` gives them; they are not changed
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. Default: none, every custom node
  * @returns {PullResult} the file set and the findings
  */
-export function splitCustomNodesConfig(nodes: unknown[]): PullResult {
-  return splitObjectFolders({ spec: CUSTOM_NODES_SPEC, entries: nodes });
+export function splitCustomNodesConfig(
+  nodes: unknown[],
+  select?: ObjectSelector
+): PullResult {
+  const result = splitObjectFolders({
+    spec: CUSTOM_NODES_SPEC,
+    entries: nodes,
+    select,
+  });
+  return select === undefined
+    ? result
+    : narrowedToSelection(result, select, CUSTOM_NODES_SPEC.selection, nodes);
 }
 
 /**
@@ -1970,36 +2001,43 @@ export async function mergeCustomNodesConfig({
 
 /**
  * Pull the custom nodes: read them with `readCustomNodes`, one request, and split them (see `pullCustomNodesConfig`).
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {ObjectSelector} options.select Optional. The custom nodes to put into the file set (see the facade method); all of them when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set and the findings
  * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
  */
-export async function pullCustomNodesConfig({
-  state,
-}: {
+export async function pullCustomNodesConfig(options: {
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
-  return splitCustomNodesConfig(await readCustomNodes({ state }));
+  const { state } = options;
+  // the selection is checked first: one that is refused is the whole answer, and nothing is sent
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
+  return splitCustomNodesConfig(await readCustomNodes({ state }), selector);
 }
 
 /**
  * Push the custom nodes: merge the folders, and import each node with `importCustomNodes` (see `pushCustomNodesConfig`).
- * @param {FileSetReader} reader the reader of the file set
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The custom nodes to push (see the facade method); every folder when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
- * @throws {FrodoError} if the reader cannot list the folder of the custom nodes
+ * @throws {FrodoError} if the reader cannot list the folder of the custom nodes, or the selection is refused
  */
-export async function pushCustomNodesConfig({
-  reader,
-  state,
-}: {
+export async function pushCustomNodesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, state } = options;
   return mergeAndWriteObjectFolders({
     spec: CUSTOM_NODES_SPEC,
     reader,
     state,
+    select: selectionOfPush(options),
     write: async (node, id) => {
       // one call for each node, as the command line made it: the requests are the same, and a failure is the node's
       await importCustomNodes({
