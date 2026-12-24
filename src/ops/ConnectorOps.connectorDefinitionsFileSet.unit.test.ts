@@ -1027,19 +1027,21 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     expect(
       instance().library.idm.connector.pushConnectorDefinitionsConfig.length
-    ).toBe(1);
+    ).toBe(2);
     expect(
       helpOf('pushConnectorDefinitionsConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader']);
+    ).toEqual(['reader', 'select']);
     expect(helpOf('pushConnectorDefinitionsConfig')?.signature).toBe(
-      'pushConnectorDefinitionsConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushConnectorDefinitionsConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullConnectorDefinitionsConfig')?.params).toEqual([]);
+    expect(
+      helpOf('pullConnectorDefinitionsConfig')?.params.map((p) => p.name)
+    ).toEqual(['select']);
     expect(helpOf('pullConnectorDefinitionsConfig')?.signature).toBe(
-      'pullConnectorDefinitionsConfig(): Promise<PullResult>'
+      'pullConnectorDefinitionsConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 
