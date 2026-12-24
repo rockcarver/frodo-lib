@@ -86,13 +86,12 @@ comma-sequenced constructor bodies (jose error classes) into invalid JS —
   0 `createRequire(import.meta.url)` lines in `index.mjs`). With splitting off
   the module stays in `index.mjs` as a lazily evaluated wrapper, so a process
   without `FRODO_MOCK` neither evaluates the Polly packages nor an extra file.
-  `test:packed` (T10) proves that with V8 coverage and with a second witness:
-  a process without `FRODO_MOCK` leaves `fs.close` and `fs.closeSync` alone
-  (graceful-fs, which Polly's file persister loads, replaces both the moment
-  it is evaluated, and the library used to evaluate it on every load; now only
-  a process with `FRODO_MOCK` has them replaced). Verified with tsdown 0.23.4
-  and rolldown 1.2.15; a bundler upgrade that hoists the wrapper fails T10 on
-  the next build.
+  `test:packed` (T10) proves that with the packages of record and replay
+  installed: a process without `FRODO_MOCK` loads none of them, and leaves
+  `fs.close` and `fs.closeSync` alone (graceful-fs, which Polly's file
+  persister loads, replaces both the moment it is evaluated, and the library
+  used to evaluate it on every load; now only a process with `FRODO_MOCK` has
+  them replaced). Verified with tsdown 0.23.4 and rolldown 1.2.15.
   Side effect of the option: rolldown no longer scope-hoists the whole bundle
   as one module but wraps every module in a lazy init function
   (`grep -c '^var init_' dist/index.mjs`: 1 before, 322 now; `index.mjs` about
@@ -116,6 +115,16 @@ false` keeps the `.mjs` and `.d.mts` names that `exports` points at.
   rely on the zero-install-weight design. Confirmed as the intended
   convention when the CLI hit exactly this trap with the `@inquirer/*`
   packages (cli #772, 2026-10).
+- **Record and replay is not bundled** (core 0032): `@pollyjs/*` are
+  `devDependencies` listed in `recordReplayPackages` of `tsdown.config.mts`,
+  so the published package holds no recorder. Listing them is not enough:
+  rolldown hoists a static import of an external package to the top of
+  `dist/index.mjs`, so `src/utils/SetupPollyForFrodoLib.ts` loads them with
+  `await import()` inside a `try` (a bundler such as esbuild leaves an
+  `import()` in a `try` that it cannot resolve for run time, which is what
+  keeps a consumer's bundle building). `test:packed` holds it: T9 (no static
+  import of a package, nothing of Polly bundled), T11 (record and replay with
+  the packages installed) and T13 (without them, refused before any request).
 - `target: 'es2022'`.
 - `npm run dev` (`tsdown --watch`, then `tsdown --dts-only`) does NOT run the
   post-build step: a watch build leaves `dist/` without `index.d.cts`, with the
@@ -505,4 +514,5 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 | 2026-12-22 | The cross-platform tests run as three jobs instead of one matrix: Linux and Windows stay a matrix, and macOS is two jobs of its own, an arm64 job (`macos-latest`) and an Intel job (`macos-15-intel`), with the same steps. `Cross-Platform gate` passes when Linux, Windows and at least one macOS job passed and the other macOS job passed or got no runner (cancelled or abandoned); a macOS job that fails its tests keeps the gate red, and nothing has `continue-on-error`. Reason: a shortage of macOS arm64 runners at GitHub cancelled seven of nine macOS jobs on 2026-12-22 after 15 minutes in the queue, and that turned the gate red and blocked the release. `npm-release`, `release` and `doc` decide by the results of the jobs they need instead of the implicit `success()`, because GitHub skips a job whose chain of `needs` holds a failed job. Required checks unchanged | this PR |
 | 2026-12-24 | Override `basic-ftp` 6.2.1 →^6.2.6 (GHSA-5pm8-86m8-9m6r, GHSA-r4jh-29pc-gfqr; the package is bundled into `dist/`, and the exact pin kept Dependabot from fixing it) | this PR |
 | 2026-12-24 | PAC proxy scripts dropped: `proxy-agent` is replaced by the library's own `ProxyAgent` over `http-proxy-agent`, `https-proxy-agent`, `socks-proxy-agent` and `proxy-from-env`, so the PAC packages (`basic-ftp` among them) leave the dependency tree and `dist/`, and the `basic-ftp` override goes with them | this PR |
+| 2026-12-24 | Record and replay leaves the published package: `@pollyjs/*` stay `devDependencies` but are no longer bundled (core `0032`); the setup loads them with `await import()` and a process that sets `FRODO_MOCK` without them is refused before any request; packed checks T9 (no static import), T10 and T11 (with the packages installed in the consumer) and the new T13 (refusal outside the repository) | this PR |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |
