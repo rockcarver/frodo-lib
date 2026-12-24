@@ -428,6 +428,9 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
   only the named tooling list merges without a person, and only when every
   lockfile version it adds is 7 days old. GitHub Actions updates are never
   auto-merged.
+- `lockfile-refresh.yml` (weekly, and by hand) moves the lockfile within the
+  declared ranges, with versions at least 7 days old, in one pull request that
+  a person merges (`PIPELINE.md`, "Lockfile refresh").
 - `dependabot.yml`: weekly npm + github-actions; `cooldown` of 7 days (security
   updates are not delayed; our own `gearsnlevers/*` actions are excluded); the
   npm group `tooling` is a named list of packages that do not end up in what we
