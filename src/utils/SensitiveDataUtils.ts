@@ -5,9 +5,14 @@
  * There is one list of sensitive header names and one of sensitive body fields,
  * and every place that prints or records a request uses them: the curl lines of
  * `curlirize` (`api/BaseApi.ts`) and the recordings of the tests
- * (`utils/PollyUtils.ts`). A name that belongs in a list is added here and
- * nowhere else.
+ * (`utils/PollyUtils.ts`). The names that a file-set pull takes for secrets are a
+ * list of their own, shorter, because a name that is wrong there changes a file
+ * ({@link SECRET_MEMBER_NAMES}); each of them except `key` is hidden in a request
+ * as well. A name that belongs in a list is added here and nowhere else. A key
+ * set, and the key of a remote connector server, are credentials that a name
+ * alone does not say (see `holdsSecretKeySet` and `hideByPlace`).
  */
+import { keySetState } from '../ops/internal/AgentKeySets';
 
 /** The text that takes the place of a value that must not be printed. */
 export const REDACTED = '<redacted>';
@@ -132,7 +137,85 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   'license_key',
   'otp',
   'pin',
+  // the names of {@link SECRET_MEMBER_NAMES} that no word of `SECRET_NAME_ENDINGS`
+  // and no name above covers
+  'shared_key',
+  'custom_sensitive_configuration',
+  'oauth_refresh_token',
+  'admin_api_key',
+  'aic_client_private_key',
+  'jwt_key',
+  'jwt_pem',
+  'tools_inventory_url',
 ];
+
+/** The names of {@link SECRET_MEMBER_NAMES} that hold a secret whatever their value is. */
+const FIRST_SECRET_MEMBER_NAMES: readonly string[] = [
+  'key',
+  'secret',
+  'password',
+  'sharedkey',
+  'clientsecret',
+  'apikey',
+  'accesstoken',
+  'bindpassword',
+  'keystorepassword',
+  'ldappassword',
+  'privatekey',
+  'token',
+];
+
+/**
+ * The names of {@link SECRET_MEMBER_NAMES} that were added to the first ones, whose value is a secret only when it is or holds
+ * a text or a number. A pull that refuses an object for a secret takes a boolean and a list or an object that holds no text
+ * and no number at them, and refuses any value of one of the first names that is not nothing, a reference or an encrypted
+ * value.
+ */
+export const ADDED_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
+  // passwords of a proxy, a store, a key and a certificate
+  'proxypassword',
+  'httpproxypassword',
+  'truststorepassword',
+  'alternatekeystorepassword',
+  'clientcertpassword',
+  'domainconnectpassword',
+  'keypassword',
+  'passphrase',
+  // other confidential properties of connectors
+  'credentials',
+  'customsensitiveconfiguration',
+  'secretkey',
+  'secretaccesskey',
+  'refreshtoken',
+  'authtoken',
+  'bearertoken',
+  'oauthclientsecret',
+  'oauthrefreshtoken',
+  'adminapikey',
+  'aicclientprivatekey',
+  'jwtkey',
+  'jwtpem',
+  'toolsinventoryurl',
+]);
+
+/**
+ * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
+ * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
+ * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+ * `privateKey` and `token`; `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`,
+ * `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
+ * `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`,
+ * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. The second group are the names of the
+ * confidential properties (guarded strings) of the connectors in the connector reference of the platform, and `keyPassword` and
+ * `trustStorePassword`, which hold a secret by what they are called. A certificate is public and is not in the list, although
+ * the reference types two of them as confidential (`jwtCert`, `x509certificate`). A name that only holds one of these names
+ * (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the list: a member is looked at by its whole name, and never by
+ * a part of it.
+ */
+export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
+  ...FIRST_SECRET_MEMBER_NAMES,
+  ...ADDED_SECRET_MEMBER_NAMES,
+]);
 
 /**
  * The words that a name of a secret may end in, in the form that {@link normalizeName} writes:
@@ -243,6 +326,77 @@ export function isSensitiveName(name: string): boolean {
     normalizedNames(SENSITIVE_HEADER_NAMES).has(key) ||
     endsInSecretWord(key)
   );
+}
+
+/** The names, as {@link normalizeName} writes them, of the members that hold a JSON Web Key Set. */
+const KEY_SET_FIELD_NAMES: ReadonlySet<string> = new Set(['jwkset', 'jwks']);
+
+/** A value that is only the name of a value that is filled in later, `&{esv.name}` or `${NAME}`. */
+const WHOLE_REFERENCE = /^[&$]\{[A-Za-z0-9._-]+\}$/;
+
+/**
+ * Whether a member holds a key set that must not be printed: it is called `jwkSet` or `jwks`, and its value holds private or
+ * secret key material, or is no key set that could be read and so could hold it (see `keySetState`, which also reads a set that
+ * is written as a text, in a wrapper or with a PEM block). A set of public keys, an empty one and a reference in its place are
+ * printed as they are.
+ * @param {string} name the name of the member, in any case, with or without hyphens and underscores
+ * @param {unknown} value the value of the member
+ * @returns {boolean} true if the whole value must not be printed
+ */
+export function holdsSecretKeySet(name: string, value: unknown): boolean {
+  if (!KEY_SET_FIELD_NAMES.has(normalizeName(name))) return false;
+  if (value === null || value === undefined || typeof value === 'boolean') {
+    return false;
+  }
+  if (typeof value === 'string' && WHOLE_REFERENCE.test(value)) return false;
+  const state = keySetState(value);
+  return state === 'secret' || state === 'unreadable';
+}
+
+/**
+ * The members of the entries of a list that are credentials by their place and not by their name, by the normalized name of
+ * the list: the key of a remote connector server. `key` alone is too common (a map of attributes, a list of settings) to be in
+ * the list of names.
+ */
+const SECRET_ENTRY_MEMBERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['remoteconnectorservers', new Set(['key'])],
+]);
+
+/**
+ * Replace, in the entries of a list that is written, the members that are credentials by their place (see
+ * {@link SECRET_ENTRY_MEMBERS}). A member that holds nothing (`null`, a boolean, an empty text) stays.
+ * @param {string} listName the name of the member that holds the list, in any case, with or without hyphens and underscores
+ * @param {unknown} list the list as it is
+ * @param {unknown} written the list as it is written so far; it is not changed
+ * @param {(value: unknown) => unknown} replace what stands for a value that is a credential
+ * @returns {unknown} `written` for a list that holds no such member by its place, else a copy of it with each one replaced
+ */
+export function hideByPlace(
+  listName: string,
+  list: unknown,
+  written: unknown,
+  replace: (value: unknown) => unknown
+): unknown {
+  const members = SECRET_ENTRY_MEMBERS.get(normalizeName(listName));
+  if (!members || !Array.isArray(list) || !Array.isArray(written)) {
+    return written;
+  }
+  return written.map((entry, place) => {
+    const original: unknown = list[place];
+    if (!isPlainObject(original) || !isPlainObject(entry)) return entry;
+    const result = { ...entry };
+    for (const [name, value] of Object.entries(original)) {
+      if (
+        members.has(normalizeName(name)) &&
+        value !== null &&
+        typeof value !== 'boolean' &&
+        value !== ''
+      ) {
+        result[name] = replace(value);
+      }
+    }
+    return result;
+  });
 }
 
 /**
@@ -630,10 +784,23 @@ function redactJson(
     const callback = isPasswordCallback(value);
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
+      if (holdsSecretKeySet(key, item)) {
+        context.found = true;
+        result[key] = REDACTED;
+        continue;
+      }
       result[key] =
         callback && key === 'input'
           ? redactCallbackInput(item, context)
-          : redactJson(item, context, isSensitiveFieldName(key));
+          : hideByPlace(
+              key,
+              item,
+              redactJson(item, context, isSensitiveFieldName(key)),
+              () => {
+                context.found = true;
+                return REDACTED;
+              }
+            );
     }
     return result;
   }

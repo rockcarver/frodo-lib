@@ -456,6 +456,53 @@ describe('the split of the service objects', () => {
     expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
   });
 
+  it.each([
+    ['an empty list', { credentials: [] }],
+    ['a flag', { passphrase: false }],
+    ['a list of nothing', { authToken: [true, null, ''] }],
+    ['an object without a text or a number', { credentials: { used: false } }],
+  ])(
+    'writes a file for %s at a name that is a secret only when it holds a text or a number',
+    (_what, members) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith(members))],
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ['a text', { refreshToken: CLEAR }, 'refreshToken'],
+    ['a text in a list', { credentials: [CLEAR] }, 'credentials'],
+    ['a text deeper down', { credentials: [{ v: CLEAR }] }, 'credentials'],
+    ['a number', { jwtKey: 40291377 }, 'jwtKey'],
+    [
+      'a number deeper down',
+      { credentials: { pin: [40291377] } },
+      'credentials',
+    ],
+    [
+      'no text and no number, but a secret of the first names below it',
+      { credentials: { password: false } },
+      'credentials.password',
+    ],
+  ])(
+    'writes no file for %s at such a name, and names the place and never the value',
+    (_what, members, place) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith(members))],
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(findingsOf(result)[0][2]).toContain(
+        `it holds a secret at ${place}:`
+      );
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+    }
+  );
+
   it('writes a file for a secret that is not there, `null` or empty, and for a property that only holds the word', () => {
     const result = splitServiceObjectsConfig({
       reads: [

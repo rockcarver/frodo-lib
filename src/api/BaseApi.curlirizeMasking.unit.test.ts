@@ -18,6 +18,7 @@ import { AxiosError, AxiosHeaders } from 'axios';
 import { createVersionOfSecret } from '../ops/cloud/SecretsOps';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl, { State } from '../shared/State';
+import { redactBody } from '../utils/SensitiveDataUtils';
 import { generateEnvApi, generateReleaseApi } from './BaseApi';
 
 const BASE_URL = 'http://masking.example.test';
@@ -825,5 +826,271 @@ describe('curl output: a request without a credential is printed byte for byte',
       '400 - Cannot disable the latest version of a secret'
     );
     expect(errorMessages(output)[1].message).toBe(error.response.headers);
+  });
+});
+
+describe('curl output and error output: the key set of a request', () => {
+  const K = 'sentinel-oct-key-material-3b7d1e95a2';
+  const D = 'sentinel-private-exponent-8c04a6f12e';
+  const P = 'sentinel-first-prime-factor-51aa0e7c';
+  const OCT = JSON.stringify({ keys: [{ kty: 'oct', k: K }] });
+  const RSA = JSON.stringify({
+    keys: [
+      { kty: 'RSA', kid: 'made-up', n: 'bW9kdWx1cw', e: 'AQAB', d: D, p: P },
+    ],
+  });
+  const CUT = `{"keys":[{"kty":"oct","k":"${K}`;
+  const client = (jwkSet: unknown) => ({
+    signEncOAuth2ClientConfig: { publicKeyLocation: 'jwks', jwkSet },
+  });
+
+  const BODIES: [string, unknown][] = [
+    ['a symmetric key as the JSON text of the set', client(OCT)],
+    ['a private RSA key as the JSON text of the set', client(RSA)],
+    ['a set as an object', client(JSON.parse(RSA))],
+    ['a set in a wrapper', client({ inherited: false, value: OCT })],
+    ['a set written into the text twice', client(JSON.stringify(OCT))],
+    ['a text that is cut and holds a private member', client(CUT)],
+    ['a member called jwks', { jwks: JSON.parse(OCT) }],
+    ['a member called JWK_SET', { JWK_SET: OCT }],
+    ['a member called jwk-set', { 'jwk-set': OCT }],
+    ['the set of an agent at the top', { jwkSet: RSA }],
+    ['a body that is a JSON text already', JSON.stringify(client(OCT))],
+  ];
+
+  test.each(BODIES)(
+    'does not show %s, and sends it unchanged',
+    async (_what, body) => {
+      const output = newOutput();
+      let sent: unknown;
+
+      const error = await send(
+        output,
+        'put',
+        '/a',
+        structuredClone(body),
+        (config) => {
+          sent = config.data;
+          return { data: { message: 'refused' } };
+        }
+      );
+
+      expect(sent).toBe(typeof body === 'string' ? body : JSON.stringify(body));
+      expect(output.lines[0]).toContain('<redacted>');
+      const shown = [
+        output.all(),
+        inspect(error, { depth: null }),
+        JSON.stringify(error),
+        String((error as Error).message),
+        new FrodoError('Error writing', error as Error).getCombinedMessage(),
+      ].join('\n');
+      expect(foundIn(shown, K, D, P)).toEqual([]);
+    }
+  );
+
+  test('does not show a key that the answer repeats', async () => {
+    const output = newOutput();
+
+    const error = await send(output, 'put', '/a', client(RSA), () => ({
+      data: {
+        message: `Invalid key ${D} of ${RSA}`,
+        detail: { echoed: JSON.parse(RSA), text: P },
+      },
+    }));
+
+    const shown = [
+      output.all(),
+      inspect(error, { depth: null }),
+      JSON.stringify(error),
+      new FrodoError('Error writing', error as Error).getCombinedMessage(),
+    ].join('\n');
+    expect(foundIn(shown, D, P)).toEqual([]);
+  });
+
+  test.each<[string, unknown]>([
+    [
+      'a set of public keys',
+      client(
+        JSON.stringify({
+          keys: [{ kty: 'RSA', kid: 'made-up', n: 'bW9kdWx1cw', e: 'AQAB' }],
+        })
+      ),
+    ],
+    ['an empty set', client('{"keys":[]}')],
+    ['a set that is not set', client('')],
+    [
+      'a set that holds nothing but what it inherits',
+      client({ inherited: true }),
+    ],
+    ['a reference to a secret in the place of a set', client('&{esv.made.up}')],
+    ['a placeholder in the place of a set', client('${MADE_UP_JWKSET}')],
+  ])('prints %s byte for byte', async (_what, body) => {
+    const output = newOutput();
+
+    await send(output, 'put', '/a', structuredClone(body));
+
+    expect(output.lines[0]).toContain(`--data '${JSON.stringify(body)}'`);
+  });
+
+  test('prints the set as it is, with a warning, when curlirize is asked to show secrets', async () => {
+    const output = newOutput();
+    output.state.setCurlirizeSecrets(true);
+
+    await send(output, 'put', '/a', client(OCT));
+
+    expect(output.lines[0]).toContain(K);
+  });
+});
+
+describe('curl output and error output: the secret names of the pulls, and the key of a connector server', () => {
+  const VALUE = 'sentinel-clear-value-6f20d9a4c1b7';
+  const NAMES = [
+    'sharedKey',
+    'shared_key',
+    'customSensitiveConfiguration',
+    'oauthRefreshToken',
+    'OAuthRefreshToken',
+    'adminApiKey',
+    'aicClientPrivateKey',
+    'jwtKey',
+    'jwtPem',
+    'toolsInventoryUrl',
+  ];
+  const ENCRYPTED = { $crypto: { type: 'x', value: { data: VALUE } } };
+
+  /** Sends a body and has the request refused, and gives the command and everything that was shown of the failure. */
+  async function sent(body: unknown) {
+    const output = newOutput();
+    let data: unknown;
+    const error = await send(
+      output,
+      'put',
+      '/openidm/config/a',
+      structuredClone(body),
+      (config) => {
+        data = config.data;
+        return { data: { message: 'refused' } };
+      }
+    );
+    const shown = [
+      output.all(),
+      inspect(error, { depth: null }),
+      JSON.stringify(error),
+      new FrodoError('Error writing', error as Error).getCombinedMessage(),
+    ].join('\n');
+    return { command: output.lines[0], data, shown };
+  }
+
+  test.each(NAMES)('does not show the value of `%s`', async (name) => {
+    for (const value of [VALUE, `https://matrix.example.com/i?sig=${VALUE}`]) {
+      const body = { configurationProperties: { [name]: value } };
+
+      const { command, data, shown } = await sent(body);
+
+      expect(data).toBe(JSON.stringify(body));
+      expect(command).toContain('<redacted>');
+      expect(foundIn(shown, VALUE)).toEqual([]);
+    }
+  });
+
+  test.each<[string, unknown]>([
+    ['as a text', VALUE],
+    ['as an encrypted value', ENCRYPTED],
+  ])(
+    'does not show the key of a connector server, held %s',
+    async (_words, key) => {
+      const entity = { remoteConnectorServers: [{ name: 'rcs-one', key }] };
+      for (const body of [
+        entity,
+        { result: [entity] },
+        JSON.stringify(entity),
+        { note: JSON.stringify(entity) },
+      ]) {
+        const { command, data, shown } = await sent(body);
+
+        expect(data).toBe(
+          typeof body === 'string' ? body : JSON.stringify(body)
+        );
+        expect(command).toContain('rcs-one');
+        expect(command).toContain('<redacted>');
+        expect(foundIn(shown, VALUE)).toEqual([]);
+      }
+    }
+  );
+
+  test.each<[string, unknown]>([
+    ['the key of an attribute map', { items: [{ key: VALUE, value: 'mail' }] }],
+    ['a key at the top', { key: VALUE }],
+    [
+      'the key of a connector client, which is not a server',
+      { remoteConnectorClients: [{ name: 'c', key: VALUE }] },
+    ],
+    [
+      'an empty key of a server',
+      { remoteConnectorServers: [{ name: 'a', key: '' }, { key: null }] },
+    ],
+  ])('prints %s byte for byte', async (_words, body) => {
+    const { command } = await sent(body);
+
+    expect(command).toContain(`--data '${JSON.stringify(body)}'`);
+  });
+
+  test('replaces the key of a connector server in a body that `redactBody` reads', () => {
+    const { data, found } = redactBody({
+      remoteConnectorServers: [{ name: 'rcs-one', key: VALUE }],
+      items: [{ key: 'mail' }],
+    });
+
+    expect(found).toBe(true);
+    expect(data).toEqual({
+      remoteConnectorServers: [{ name: 'rcs-one', key: '<redacted>' }],
+      items: [{ key: 'mail' }],
+    });
+  });
+
+  test('leaves a key of a connector server that holds nothing as it is, in a body that `redactBody` reads', () => {
+    const body = {
+      remoteConnectorServers: [{ key: '' }, { key: null }, { key: false }],
+    };
+
+    const { data, found } = redactBody(structuredClone(body));
+
+    expect(found).toBe(false);
+    expect(data).toEqual(body);
+  });
+
+  test('leaves what is public in a key set that is an object readable in the answer, and no private part', async () => {
+    const output = newOutput();
+    const d = 'sentinel-private-exponent-44be1c90';
+    const set = {
+      keys: [
+        {
+          kty: 'RSA',
+          use: 'sig',
+          alg: 'RS256',
+          kid: 'made-up-kid',
+          e: 'AQAB',
+          n: 'bW9kdWx1cw',
+          d,
+        },
+      ],
+    };
+    const message =
+      'Signing algorithm RS256 with key type RSA: use sig (kid made-up-kid, AQAB)';
+
+    const error = await send(
+      output,
+      'put',
+      '/a',
+      { signEncOAuth2ClientConfig: { jwkSet: set } },
+      () => ({ data: { message: `${message}, not ${d}` } })
+    );
+
+    const shown = [
+      output.all(),
+      new FrodoError('Error writing', error as Error).getCombinedMessage(),
+    ].join('\n');
+    expect(shown).toContain(message);
+    expect(foundIn(shown, d)).toEqual([]);
   });
 });

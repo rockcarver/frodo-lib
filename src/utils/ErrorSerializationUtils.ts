@@ -1,5 +1,7 @@
 import { inspect, type InspectOptions } from 'util';
 import {
+  hideByPlace,
+  holdsSecretKeySet,
   isSensitiveHeaderName,
   isSensitiveName,
   normalizeName,
@@ -792,6 +794,8 @@ export type StructureRules = {
   namesNext: (previous: unknown, list: unknown[]) => boolean;
   /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
   alsoNamed: (value: Record<string, unknown>) => boolean;
+  /** what stands for a key set that holds private or secret key material; without it, what `replace` says */
+  replaceKeySet?: (value: unknown) => unknown;
   /** what stands for a string that no name says is a secret */
   text: (value: string) => string;
 };
@@ -807,7 +811,8 @@ const VIEW_RULES: StructureRules = {
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
- * string that holds a JSON text), and so is the value that stands beside a name
+ * string that holds a JSON text), and so is a key set that holds private or secret
+ * key material (see `holdsSecretKeySet`), and the value that stands beside a name
  * that is a sensitive name (`{"name":"x-api-key","value":"..."}`, the member of a
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
  * name of the input of a callback that is a key included).
@@ -854,6 +859,9 @@ export function redactStructure(
     const item = redacted[key];
     if (isSomething(item) && isSensitiveKey(key)) {
       setOwn(result, key, rules.replace(item, key));
+    } else if (holdsSecretKeySet(key, item)) {
+      // a key set is replaced whole: no name of a member says which of it is secret
+      setOwn(result, key, (rules.replaceKeySet ?? rules.replace)(item));
     } else if (
       isSomething(item) &&
       ((callback && /^idtoken\d+$/i.test(key)) ||
@@ -871,7 +879,13 @@ export function redactStructure(
         )
       );
     } else {
-      setOwn(result, key, redactStructure(item, rules, depth + 1));
+      // what a member is by its place in a list, such as the key of a remote connector server
+      const written = redactStructure(item, rules, depth + 1);
+      setOwn(
+        result,
+        key,
+        hideByPlace(key, item, written, (value) => rules.replace(value))
+      );
     }
   }
   return result;

@@ -3102,6 +3102,41 @@ releases missed):
   properties are secret is not used, which would be a later change. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
 
+- **The file-set pulls treat more member names as secrets.** Added to the names
+  of the entry above, in any case and with or without `_` and `-`:
+  `proxyPassword`, `httpProxyPassword`, `trustStorePassword`,
+  `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`,
+  `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
+  `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`,
+  `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`,
+  `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. A name is
+  still taken whole. A pull does at these names what it does at the others: the
+  connector definitions, the applications, the remote proxies and the SAML2
+  providers put a reference to an ESV in the place of a value; the connector
+  servers, the IDM authentication configuration, the service objects and the
+  telemetry exporters refuse the object when such a member holds a text or a
+  number in the clear (a boolean, and a list or an object that holds no text and
+  no number, at one of these added names are written, as before); and the digests of the security checks
+  count such a member as present or absent. Before you push a file that has a
+  reference, the ESV of that name has to hold the value, as for the other names.
+  A push writes what the file holds, as before.
+- **A member that is `null` or an empty text holds no secret for the connector
+  servers and the IDM authentication configuration.** `pullConnectorServersConfig`
+  and `pullIdmAuthenticationConfig` write such a member with one of the names as
+  the tenant has it, as the other pulls do, instead of refusing the object. A
+  server entry that was made from the template of IDM has `proxyPassword: null`.
+- **The curl output and the views of errors hide the names that the pulls take
+  for secrets.** Each of those names is hidden there too, except `key`, which is
+  hidden as the key of an entry of `remoteConnectorServers`.
+- **The curl output and the views of errors replace a key set that holds private
+  or secret key material.** The lines that `curlirize` prints, what is printed
+  with the answer to a failed request, and `toJSON` and `util.inspect` of an
+  error show `<redacted>` for a member called `jwkSet` or `jwks` that holds a
+  private or symmetric key, a PEM private key, or a text that cannot be read as a
+  key set. A set of public keys and a reference in the place of a set are shown
+  as they are. The request that is sent is not changed, and the switch that shows
+  secrets in the curl output (`setCurlirizeSecrets`) shows the set too.
+
 - **`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
   optional `resultCallback` as its second argument and told it once how the push
   ended: the error, or the answer of the tenant to the write. The argument is
