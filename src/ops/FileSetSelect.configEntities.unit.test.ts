@@ -50,7 +50,10 @@ import {
   pullManagedObjectsConfig,
   pushManagedObjectsConfig,
 } from './ManagedObjectSchemaOps';
-import { pushConnectorMappingsConfig } from './MappingOps';
+import {
+  pullConnectorMappingsConfig,
+  pushConnectorMappingsConfig,
+} from './MappingOps';
 import { type ObjectSelector, type PushOutcome } from './OpsTypes';
 import {
   pullSecretMappingsConfig,
@@ -811,6 +814,111 @@ describe('managed objects', () => {
       },
     ]);
   });
+});
+
+describe('a mapping of the sync configuration with the name of a mapping configuration', () => {
+  const tenant = () =>
+    routedTenant({
+      'GET /openidm/config/sync': {
+        data: { _id: 'sync', mappings: [{ name: 'zion' }, { name: 'matrix' }] },
+      },
+      "GET /openidm/config?_queryFilter=_id%20sw%20'mapping'": listAnswer({
+        _id: 'mapping/zion',
+        name: 'zion',
+      }),
+    });
+  const collision = {
+    kind: 'collision',
+    id: 'zion',
+    firstId: 'zion',
+    name: 'zion',
+    message:
+      'a mapping of the sync configuration has the same name: it is written, and the mapping configuration is not',
+  };
+
+  it.each([
+    ['its own name', 'zion', [collision]],
+    ['another name', 'matrix', []],
+  ])(
+    'is a finding of a pull that is given %s only when that name is selected',
+    async (_words, name, findings) => {
+      const result = await pullConnectorMappingsConfig({
+        select: { name },
+        state: tenant().state,
+      });
+
+      expect(result.fileSet.files).toHaveLength(1);
+      expect(result.findings).toEqual(findings);
+    }
+  );
+});
+
+describe('a remote proxy with a name that no remote proxy can have', () => {
+  const type = CONFIG_LIST_TYPES['remote-proxies'];
+  const refused = {
+    kind: 'refused',
+    id: 'external.idm/a b',
+    name: 'a b',
+    message: 'its name is not a name that a remote proxy can have',
+  };
+
+  it.each([
+    ['its own name', 'a b', [refused]],
+    ['another name', 'zion', []],
+  ])(
+    'is a finding of a pull that is given %s only when that name is selected',
+    async (_words, name, findings) => {
+      const { result } = await pull(type, { name }, ['zion', 'a b']);
+
+      expect(result.findings.filter(({ kind }) => kind !== 'notice')).toEqual(
+        findings
+      );
+    }
+  );
+});
+
+describe('a selected managed object type that fails after its folder was matched', () => {
+  const type = CONFIG_LIST_TYPES['managed-objects'];
+
+  it.each([
+    ['its name is not one that a request can carry', 'zion#1', undefined],
+    [
+      'its schema folder cannot be listed',
+      'zion',
+      'managed-objects/zion1/schema',
+    ],
+  ])(
+    'is found when %s: no outcome says that it is missing, and a folder that cannot be read is left alone',
+    async (_words, name, unlistable) => {
+      const inner = readerOf({
+        ...type.files(name, {}, 'zion1'),
+        [type.jsonPath('broken')]: '{ not json',
+      });
+      const tenant = type.tenant(['zion']);
+
+      const outcomes = await pushManagedObjectsConfig({
+        reader: {
+          readFile: (path) => inner.readFile(path),
+          async listDirectory(path) {
+            if (path === unlistable) throw new Error('cannot be listed');
+            return inner.listDirectory(path);
+          },
+        },
+        select: { name },
+        state: tenant.state,
+      });
+
+      expect(tenant.requests()).toEqual([]);
+      expect(outcomes).toEqual([
+        {
+          id: type.jsonPath('broken'),
+          skipped:
+            'the folder cannot be used, and the folder of the managed object type that was selected cannot be used either, so this one is left alone',
+        },
+        { id: type.jsonPath('zion1'), error: expect.anything() },
+      ]);
+    }
+  );
 });
 
 describe('organization privileges', () => {

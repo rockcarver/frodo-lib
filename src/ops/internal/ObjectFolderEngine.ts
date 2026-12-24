@@ -566,9 +566,10 @@ function shownIdOf(
 /**
  * Whether a script of an object refers to a file that is not inside the folder of the object: a `text/javascript` that has a
  * `file`, at any depth below the object, whose `file` is not a path below the folder (it goes up and out of it, is absolute,
- * starts with a drive letter, or is no text). A `file` with a path that stays inside the folder names a file of the server or of
- * the folder and is kept; one that leaves it names no file of either, and a server would take it for a file of its own. The
- * walk keeps its own list of what is left to see, so that no depth can overflow it.
+ * starts with a drive letter, or is a value other than a text, such as a number or a list). A `file` that is empty, `null`,
+ * `false` or `0` names no file and is not looked at. A `file` with a path that stays inside the folder names a file of the
+ * server or of the folder and is kept; one that leaves it names no file of either, and a server would take it for a file of its
+ * own. The walk keeps its own list of what is left to see, so that no depth can overflow it.
  * @param {Record<string, unknown>} object the object, as its file holds it
  * @param {string} folder the folder of the object in the file set, which the references are relative to
  * @returns {boolean} true if there is one

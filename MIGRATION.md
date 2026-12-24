@@ -1845,9 +1845,10 @@ releases missed):
 - A push of the connector mappings, of the managed objects and of the
   applications refuses a mapping or a type with a script (`text/javascript` with a
   `file`) whose `file` leaves its folder: it goes up out of the folder, is
-  absolute, starts with a drive letter or is no text. Such a reference was sent to
-  the tenant as it was, where the commands refused it. A reference that stays in
-  the folder (`script/x.js`) is sent as before.
+  absolute, starts with a drive letter, or is a value other than a text, such as a
+  number or a list. Such a reference was sent to the tenant as it was, where the
+  commands refused it. A reference that stays in the folder (`script/x.js`) is
+  sent as before, and so is a `file` that is empty, `null`, `false` or `0`.
 
 - New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
   `pushConnectorDefinitionsConfig` (the connector definitions),
