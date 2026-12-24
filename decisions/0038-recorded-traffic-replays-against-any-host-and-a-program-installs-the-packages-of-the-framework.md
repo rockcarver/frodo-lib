@@ -18,7 +18,7 @@ supersedes:
 
 ## Context and problem statement
 
-This record keeps the rules of [0010](0010-recordings-replay-against-any-host.md) and changes one thing: the published package no longer contains the packages of record and replay ([core 0032](core/0032-published-packages-have-no-runtime-dependencies-and-do-not-contain-record-and-replay.md)). Contributors record against their own environment and everyone else must be able to replay those recordings; frodo-cli runs its end-to-end suite this way, and any tool built on frodo-lib can.
+This record keeps the rules of [0010](0010-recordings-replay-against-any-host.md) and changes one thing: the published package no longer contains the packages of record and replay ([core 0033](core/0033-published-packages-have-no-runtime-dependencies-and-do-not-contain-record-and-replay.md)). Contributors record against their own environment and everyone else must be able to replay those recordings; frodo-cli runs its end-to-end suite this way, and any tool built on frodo-lib can.
 
 ## Decision
 

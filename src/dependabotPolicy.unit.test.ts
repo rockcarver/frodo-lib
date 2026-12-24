@@ -89,7 +89,7 @@ const isManualName = (name: string) =>
 
 /**
  * The packages that shipped code imports: every bare import of the files reachable from src/index.ts, `import()`
- * included (the packages of record and replay are loaded that way and are not in the bundle, core record 0032).
+ * included (the packages of record and replay are loaded that way and are not in the bundle, core record 0033).
  */
 function bundledBySource(): Set<string> {
   const seen = new Set<string>();

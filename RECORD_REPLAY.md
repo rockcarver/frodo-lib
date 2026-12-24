@@ -30,7 +30,7 @@ npm install --save-dev @pollyjs/core@6 @pollyjs/adapter-node-http@6 @pollyjs/per
 
 Without them, a process that sets `FRODO_MOCK` is refused: every request fails with `FRODO_MOCK is set, but record and replay is not available ...`, and nothing is sent. A single-file build of a program, such as the native `frodo` binary of a release, cannot load packages that are installed beside it.
 
-In a clone of frodo-lib or frodo-cli nothing is to be installed: `npm ci` brings the packages as development dependencies.
+In a clone of frodo-lib nothing is to be installed: `npm ci` brings the packages as development dependencies. The same is true of a clone of frodo-cli once frodo-cli has them as its own development dependencies, which it needs from the version of the library that leaves them out.
 
 ## Quick start
 
