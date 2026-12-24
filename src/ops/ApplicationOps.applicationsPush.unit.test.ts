@@ -595,6 +595,27 @@ describe('what a push writes', () => {
     ).toEqual(['systemZionhrAccounts_managedUser']);
   });
 
+  it.each([
+    ['goes up and out of the folder', '../../outside.js'],
+    ['is absolute', '/outside.js'],
+    ['starts with a drive letter', 'C:outside.js'],
+  ])(
+    'writes nothing of an application whose mapping has a script reference that %s',
+    async (_words, file) => {
+      const tenant = pushTenant();
+      const files = changed(`${MAPPING}.json`, (mapping) => {
+        mapping.onUpdate = { type: 'text/javascript', file };
+      });
+
+      const outcomes = await push(tenant, files, only('Zion HR'));
+
+      expect(failureOf(outcomes)).toContain(
+        'a script of the mapping refers to a file outside the folder of the mapping'
+      );
+      expect(writes(tenant)).toEqual([]);
+    }
+  );
+
   it('pushes only the circles of trust that list a provider of the application', async () => {
     const tenant = pushTenant();
     const files = goldenFiles();

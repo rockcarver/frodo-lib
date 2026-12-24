@@ -28,11 +28,14 @@ import { FrodoError } from './FrodoError';
 import {
   mergeAndWriteRealmList,
   mergeRealmList,
+  ownMemberOf,
   readAndSplitRealmList,
+  selectionOf,
   splitRealmList,
   type ListRead,
   type RealmRead,
   type RealmSpecOf,
+  type SelectionRules,
 } from './internal/FileSetEngine';
 import {
   itemsOfPage,
@@ -44,6 +47,7 @@ import {
   ExportMetaData,
   ResultCallback,
   type ConfigTypeDescriptor,
+  type ObjectSelector,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -247,21 +251,27 @@ export type SecretStore = {
    */
   canSecretStoreHaveMappings(secretStoreTypeId: string): boolean;
   /**
-   * Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`) is a `collision` finding that names its folder and the folder of the earlier realm, and the earlier realm is written. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`) is a `collision` finding that names its folder and the folder of the earlier realm, and the earlier realm is written. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected mappings only, in every realm that was read: the mapping whose `_id` is an id (`{ id }`), the mapping with a name (`{ name }`, which is its `_id` too, as a mapping has no other name) or the mappings whose `_id` starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the requests of the pull of every mapping and splits every list whole, so that the names and the collisions are decided as they are for every mapping, and keeps the files and the findings of the selected mappings; a finding has the `name` of the mapping, and the findings about a realm or the list of realms are kept. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A realm that was read and has no mapping with the id or the name is one `unreadable` finding (`<realm folder>/<id>` for an id; the name, and no id, for a name), so a caller that looks for one mapping finds it when any realm gives its file; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {ObjectSelector} select Optional. The mappings to pull: `{ id }`, `{ name }` or `{ prefixes }`; every mapping when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
-  pullSecretMappingsConfig(realm?: string): Promise<PullResult>;
+  pullSecretMappingsConfig(
+    realm?: string,
+    select?: ObjectSelector
+  ): Promise<PullResult>;
   /**
-   * Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used. Given `select`, the push writes the selected mappings only (by `_id`, by name, which is the `_id` too, or by prefixes of it), in every realm that the push visits. The files of a realm are read as they are for every mapping, with the placeholders filled, and the object that a file holds is matched before anything of it is checked: the file of another mapping is not used, whatever else is wrong with it (it has no outcome, its ESVs are not checked and nothing is sent for it). A file that cannot be read as an object is left alone (`skipped`) when a selected mapping was found in another file of its realm, and is the error of its outcome when none was. Every selected file of a realm that holds an id that another selected file of it holds fails. A realm in which no file holds the mapping that an id or a name selects, and none failed, has one outcome with an error, whose id is the realm folder (also a realm folder that holds no mappings at all), so a caller that looks for one mapping finds it when any realm has its outcome; a selection by prefix has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @param {ObjectSelector} select Optional. The mappings to push: `{ id }`, `{ name }` or `{ prefixes }`; every file when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused
    */
   pushSecretMappingsConfig(
     reader: FileSetReader,
-    realm?: string
+    realm?: string,
+    select?: ObjectSelector
   ): Promise<PushOutcome[]>;
 };
 
@@ -446,11 +456,11 @@ export default (state: State): SecretStore => {
       });
     },
     canSecretStoreHaveMappings,
-    async pullSecretMappingsConfig(realm) {
-      return pullSecretMappingsConfig({ realm, state });
+    async pullSecretMappingsConfig(realm, select) {
+      return pullSecretMappingsConfig({ realm, select, state });
     },
-    async pushSecretMappingsConfig(reader, realm) {
-      return pushSecretMappingsConfig({ reader, realm, state });
+    async pushSecretMappingsConfig(reader, realm, select) {
+      return pushSecretMappingsConfig({ reader, realm, select, state });
     },
   };
 };
@@ -1318,6 +1328,18 @@ export const secretMappingsConfigType: ConfigTypeDescriptor = {
 };
 
 /**
+ * How a selection names the secret mappings: a mapping has no name of its own, so its `_id` is its name, a push leaves a file
+ * that cannot be read alone when a selected mapping was found in another file of the realm, and no two files of one selected id
+ * are written.
+ */
+const SECRET_MAPPINGS_SELECTION: SelectionRules = {
+  noun: 'secret mapping',
+  nameOf: (object) => ownMemberOf(object, '_id'),
+  leavesUnreadable: true,
+  refusesEveryDuplicate: true,
+};
+
+/**
  * What the engine needs to know about the folder of the secret mappings of a realm: where it is, and that an id is one name. A
  * file is called after the id of its mapping, with every character of a path written as `%XX`.
  */
@@ -1325,6 +1347,7 @@ const secretMappingsSpecOf: RealmSpecOf = ({ realmFolder }) => ({
   folder: `realms/${realmFolder}/secret-mappings`,
   idPrefix: '',
   type: secretMappingsConfigType,
+  selection: SECRET_MAPPINGS_SELECTION,
 });
 
 /**
@@ -1422,18 +1445,20 @@ async function readSecretMappingsOfRealm({
  * of its realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder would
  * remove every mapping that it holds. Two realms whose folders are one folder on a file system that ignores case or Unicode form
  * are a finding of the kind `collision` for the later one, and not a failure of the pull.
- * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
- * @param {State} state the state
+ * @param {string} options.realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {ObjectSelector} options.select Optional. The mappings to put into the file set (see the facade method); all of them when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings
  */
-export async function pullSecretMappingsConfig({
-  realm,
-  state,
-}: {
+export async function pullSecretMappingsConfig(options: {
   realm?: string;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
+  const { realm, state } = options;
   return readAndSplitRealmList({
+    // the selection counts only when the options hold it themselves, and what it is is checked by the engine
+    select: selectionOf(options) as ObjectSelector | undefined,
     realm,
     realmNames: async () => (await getRealms({ state })).map((r) => r.name),
     readRealm: (visit) => readSecretMappingsOfRealm({ realm: visit, state }),
@@ -1450,22 +1475,23 @@ export async function pullSecretMappingsConfig({
  * one request for each, in the order of the ids. The request is made for the `secretId` of the mapping, so a file whose `secretId`
  * is not its `_id` fails before any request. The root realm receives nothing. The push takes no result callback: the outcomes say
  * how it ended.
- * @param {FileSetReader} reader the reader of the file set
- * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
- * @param {State} state the state
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {string} options.realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {ObjectSelector} options.select Optional. The mappings to push (see the facade method); every file when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file
- * @throws {FrodoError} if the reader cannot list the folder `realms`
+ * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused
  */
-export async function pushSecretMappingsConfig({
-  reader,
-  realm,
-  state,
-}: {
+export async function pushSecretMappingsConfig(options: {
   reader: FileSetReader;
   realm?: string;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, realm, state } = options;
   return mergeAndWriteRealmList({
+    // the selection counts only when the options hold it themselves, and what it is is checked by the engine
+    select: selectionOf(options) as ObjectSelector | undefined,
     reader,
     realm,
     specOf: secretMappingsSpecOf,

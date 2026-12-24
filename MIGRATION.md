@@ -1550,9 +1550,8 @@ releases missed):
   - The narrowing by name that the commands had (`-n`: one secret mapping on a
     pull and on a push, one entity on a pull of the organization privileges, the
     one file of a push of the organization privileges, each with an error for a
-    name that matches nothing) is not in these functions, which take a realm and
-    no name. It stays with the command line: it can choose among the files of the
-    file set that a pull gave, or give a push a reader that holds only the file.
+    name that matches nothing) is `select` of these functions (see the entry on
+    the selection of one object).
   - A push that has nothing to push gives no outcome and says nothing: a file set
     without the folder `org-privileges`, a named realm of the secret mappings
     without its folder, and the named root realm of a Cloud deployment (the
@@ -1813,6 +1812,44 @@ releases missed):
   - The filter for the names of the script files stays with the caller: it can give
     the push a reader that lists only the folders that it keeps.
 
+- A pull and a push of the organization privileges, the secret mappings, the
+  remote proxies, the connector definitions, the connector mappings and the
+  managed objects take `select` too (the `ObjectSelector` of the entry above),
+  after the other arguments: `pullSecretMappingsConfig(realm?, select?)`,
+  `pushConnectorMappingsConfig(reader, replaceAll?, select?)` and so on. `{ id }`
+  and `{ name }` match the `_id` of an organization privileges entity and of a
+  secret mapping, and the `name` of a mapping and of a managed object type; the
+  name of a remote proxy and of a connector definition is the part of its `_id`
+  after `external.idm/` or `provisioner.openicf/`. Without it nothing changes. A
+  pull sends the requests of the pull of every object, keeps the files of the
+  selected ones, byte for byte, and owns no folder; a push uses the files of the
+  selected objects only. A command line that narrowed by itself changes with it in
+  these ways:
+  - The findings of a pull about a selected object have its `name`. A selected
+    object that the tenant does not have is one `unreadable` finding (`the list
+    holds no ...`). The secret mappings are pulled by realm: each realm that was
+    read and has no such mapping has one (`the realm has no object with this id`,
+    or `... with this name ...`), also when another realm gives its file.
+  - A push leaves a file or a folder that cannot be read as an object alone
+    (`skipped`) when the selected object was found in another one, and fails it
+    when none was. It refuses every selected file or folder that holds an id (a
+    name, for mappings and managed objects) that another selected one holds. When
+    nothing holds the selected object there is one outcome more with an error; for
+    the secret mappings that is one outcome for each realm that has none, so the
+    object was found when any realm has its outcome.
+  - `select` cannot be combined with `replaceAll` (mappings and managed objects):
+    the call is rejected with nothing listed or read, because the replacement
+    would delete everything that the selection does not name.
+  - A push of managed objects with `select` leaves a folder that holds no JSON of
+    its name alone (`skipped`); without `select` it stays a failure.
+- A push of the connector mappings, of the managed objects and of the
+  applications refuses a mapping or a type with a script (`text/javascript` with a
+  `file`) whose `file` leaves its folder: it goes up out of the folder, is
+  absolute, starts with a drive letter, or is a value other than a text, such as a
+  number or a list. Such a reference was sent to the tenant as it was, where the
+  commands refused it. A reference that stays in the folder (`script/x.js`) is
+  sent as before, and so is a `file` that is empty, `null`, `false` or `0`.
+
 - New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
   `pushConnectorDefinitionsConfig` (the connector definitions),
   `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
@@ -1871,9 +1908,9 @@ releases missed):
     bad. A push of connector definitions does the same. A failed write keeps its
     error without the request, so that the bearer token and the body, which holds
     the secrets, are not in it.
-  - A pull cannot be narrowed to one object, and a push has no name to select one:
-    the caller narrows the file set that a pull gives, and a push pushes every
-    folder that the file set holds. A pull of one connector or one remote proxy by
+  - A pull and a push can be narrowed with `select` (see the entry on the
+    selection of one object), which reads as a pull of every object does. A pull of
+    one connector or one remote proxy by
     its name was a read of that object (`GET config/provisioner.openicf/<name>` or
     `GET config/external.idm/<name>`); it is now the one list request, and the
     recordings of a command line that pulls one object by its name have to be
@@ -1934,8 +1971,9 @@ releases missed):
   - A script of a mapping is read back only when it is a reference to a file of
     the folder at the top level of the mapping (`{ "type": "text/javascript",
     "file": "<name>.<member>.js" }`); a reference to a file of the server passes
-    as it is, and a reference to a file of the folder below the top level is
-    refused, where the commands read a reference at any depth.
+    as it is, one that leaves the folder of the mapping refuses the mapping, and a
+    reference to a file of the folder below the top level is refused, where the
+    commands read a reference at any depth.
   - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
     reads it as text, as for the types above.
   - The three types are in the registry (`connector-definitions` 350 for a pull
@@ -2261,6 +2299,7 @@ releases missed):
     request), where the commands left the reference as it was. A reference to a file of
     the server (`{ "type": "text/javascript", "file": "roles/onDelete-roles.js" }`)
     passes untouched, in a pull and in a push, and is never looked for in the folder.
+    A push refuses a type whose reference leaves its folder.
   - Each type is its own outcome, in the order of the names of the folders: a failure
     of one type is its error and the others are written. The id of the outcome of a
     schema file is `<type>/schema/<file name>`.

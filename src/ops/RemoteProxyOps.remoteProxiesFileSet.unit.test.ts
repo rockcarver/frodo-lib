@@ -969,19 +969,21 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     expect(
       instance().library.idm.remoteProxy.pushRemoteProxiesConfig.length
-    ).toBe(1);
+    ).toBe(2);
     expect(
       helpOf('pushRemoteProxiesConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader']);
+    ).toEqual(['reader', 'select']);
     expect(helpOf('pushRemoteProxiesConfig')?.signature).toBe(
-      'pushRemoteProxiesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushRemoteProxiesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullRemoteProxiesConfig')?.params).toEqual([]);
+    expect(
+      helpOf('pullRemoteProxiesConfig')?.params.map((p) => p.name)
+    ).toEqual(['select']);
     expect(helpOf('pullRemoteProxiesConfig')?.signature).toBe(
-      'pullRemoteProxiesConfig(): Promise<PullResult>'
+      'pullRemoteProxiesConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 
