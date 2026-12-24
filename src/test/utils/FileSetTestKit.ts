@@ -256,6 +256,8 @@ export function holdFillValues(
 export function textsThatFailAfterTheFill(
   members: string
 ): { name: string; text: string }[] {
+  // the value of the two names is no JSON value: a file-set push refuses each of these at the fill (`notOneJsonValue`), before
+  // its text is parsed, and `readJsonFile`, which puts a value in as it is, fails to parse it
   const { token, number } = FILL_NAMES;
   return [
     { name: 'a whole text that is a placeholder', text: `\${${token}}` },
@@ -273,6 +275,14 @@ export function textsThatFailAfterTheFill(
     },
   ];
 }
+
+/**
+ * What a push of a file set says of a file with a placeholder without quotes whose value is not one JSON value.
+ * @param {string} path the path of the file
+ * @returns {string} the message
+ */
+export const notOneJsonValue = (path: string): string =>
+  `The file ${path} holds a placeholder without quotes whose value is not one JSON value.`;
 
 /**
  * The path of every function on the facade, as the capability registry writes it (`idm.config.pullKbaConfig`).

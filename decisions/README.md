@@ -97,3 +97,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0033 | [The push of a file set takes no per-object result callback](0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md) | proposed |
 | 0034 | [A security capability on MCP takes a fixed list of inputs, returns a bounded view, and writes nothing](0034-a-security-capability-on-mcp-takes-a-fixed-list-of-inputs-returns-a-bounded-view-and-writes-nothing.md) | proposed |
 | 0035 | [A security baseline records the unguarded ways of a journey and what the check read, and only a new way or a higher risk reopens](0035-a-security-baseline-records-the-unguarded-ways-of-a-journey-and-what-the-check-read-and-only-a-new-way-or-a-higher-risk-reopens.md) | proposed |
+| 0036 | [A push of a file set takes a placeholder for any value and never for the name of a member](0036-a-push-of-a-file-set-takes-a-placeholder-for-any-value-and-never-for-the-name-of-a-member.md) | proposed |

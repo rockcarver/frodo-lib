@@ -21,7 +21,6 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import { parseExportJson } from '../utils/ExportFileFormatUtils';
 import {
   convertBase64TextToArray,
   convertBase64UrlTextToArray,
@@ -57,6 +56,7 @@ import {
   ownMemberOf,
   ownNameOf,
   ownPlainMember,
+  parseAsWritten,
   readAndSplitRealmList,
   readFileSetJson,
   realmFolderIfName,
@@ -2166,14 +2166,7 @@ async function providerOfFile({
   if (data === undefined) {
     throw new FrodoError(`The file ${path} does not exist.`);
   }
-  let raw: unknown;
-  try {
-    raw = parseExportJson(text as string);
-  } catch {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its entity id cannot be checked.`
-    );
-  }
+  const raw = parseAsWritten(text as string);
   const config = isObject(data) ? ownMemberOf(data, 'config') : undefined;
   const entityId = isObject(config)
     ? ownMemberOf(config, 'entityId')
