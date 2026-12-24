@@ -96,6 +96,8 @@ const HANDED_ON: ReadLists['handedOn'] = {
     'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
   'ops/cloud/TelemetryOps.ts#method readFile':
     'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
+  'ops/cloud/SecretsOps.ts#method readFile':
+    'a reader that reads each file once for the two goes of a merge of a list, which parses what it gives with parseFileSetText',
   'ops/PolicySetOps.ts#method readFile':
     'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
   'ops/Saml2Ops.ts#method readFile':
@@ -107,7 +109,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fourteen pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fifteen pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // an application is several objects, so the push is its own: it asks for the ESVs of everything that it writes for one application
   // before the first write of it, and writes the record and the OAuth2 client itself and every other object with the push of its type
@@ -149,6 +151,12 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // push is its own, so that it checks a file by the members that the file holds itself (the engine of the lists takes an `_id` that
   // only `Object.prototype` holds) before it writes
   'ops/cloud/VariablesOps.ts#function pushVariablesConfig': ['updateVariable'],
+  // a secret is created, and each of its versions written, with the functions of the module, and only a secret that is created
+  // sends a text that can name an ESV (its description), so the push is its own
+  'ops/cloud/SecretsOps.ts#function pushSecretsConfig': [
+    'deleteSelectedVersions',
+    'writeSecretVersions',
+  ],
   // an exporter of telemetry has an `id` and not an `_id`, so the push is its own, and asks for the ESVs of each exporter before
   // it writes it
   'ops/cloud/TelemetryOps.ts#function pushTelemetryConfig': ['updateTelemetry'],
@@ -235,6 +243,7 @@ const PUSHES: Record<string, string[]> = {
     'mergeAndWriteSingleton',
   ],
   'ops/cloud/VariablesOps.ts#pushVariablesConfig': ['runPerObject'],
+  'ops/cloud/SecretsOps.ts#pushSecretsConfig': ['runPerObject'],
   'ops/cloud/TelemetryOps.ts#pushTelemetryConfig': ['runPerObject'],
   'ops/cloud/iga/IgaWorkflowOps.ts#pushIgaWorkflowsConfig': ['runPerObject'],
   'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
@@ -796,13 +805,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the nineteen that the list names: the five engines and the fourteen pushes without one', () => {
+  test('2: the sites that write through runPerObject are the twenty that the list names: the five engines and the fifteen pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 42 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 43 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(42);
+    expect(Object.keys(report.pushes)).toHaveLength(43);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

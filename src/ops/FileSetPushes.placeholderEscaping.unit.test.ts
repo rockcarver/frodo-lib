@@ -21,6 +21,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { readJsonFile } from '../utils/ExportImportUtils';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
+import { pushSecretsConfig, splitSecretsConfig } from './cloud/SecretsOps';
 import { pushTelemetryConfig } from './cloud/TelemetryOps';
 import {
   pushVariablesConfig,
@@ -156,6 +157,64 @@ describe('pushVariablesConfig: the value of a variable', () => {
             valueBase64: b64(value),
             description: 'the description',
             expressionType: 'string',
+          },
+        }),
+      ]);
+    }
+  );
+});
+
+describe('pushSecretsConfig: the value of a secret', () => {
+  const tenantOfSecrets = () =>
+    routedTenant(
+      {
+        'GET /environment/secrets': {
+          data: { result: [], pagedResultsCookie: null },
+        },
+        'PUT /environment/secrets/*': { data: { activeVersion: '1' } },
+      },
+      { scope: 'fr:idc:esv:read fr:idc:esv:update' }
+    );
+  /** The files that a pull writes for one secret with a description. */
+  const pulled = (description: string): Record<string, string> =>
+    Object.fromEntries(
+      splitSecretsConfig({
+        secrets: {
+          result: [
+            {
+              _id: 'esv-a',
+              activeVersion: '1',
+              description,
+              encoding: 'generic',
+              useInPlaceholders: true,
+            },
+          ],
+        },
+        versions: new Map([['esv-a', [{ version: '1', status: 'ENABLED' }]]]),
+      }).fileSet.files.map(({ path, content }) => [path, content])
+    );
+
+  it.each(VALUES)(
+    'goes to the tenant as %s is, after a pull of it',
+    async (_what, value) => {
+      const tenant = tenantOfSecrets();
+      tenant.state.setEnv('ESV_A_1', value);
+
+      const outcomes = await pushSecretsConfig({
+        reader: readerOf(pulled('a ${DESCRIPTION} that a pull escapes')),
+        state: tenant.state,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(
+        tenant.requests().filter(({ method }) => method === 'PUT')
+      ).toEqual([
+        expect.objectContaining({
+          body: {
+            valueBase64: b64(value),
+            description: 'a ${DESCRIPTION} that a pull escapes',
+            encoding: 'generic',
+            useInPlaceholders: true,
           },
         }),
       ]);
