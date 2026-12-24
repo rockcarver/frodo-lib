@@ -158,6 +158,13 @@ otherwise stays where it is until something else moves it.
   ([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
 - A commit of a person on the open pull request stops the updates of it until
   it is merged or closed.
+- The pull request brings dependency versions that nobody has looked at yet,
+  and its checks run them. Like those of a Dependabot pull request they get **no
+  secret and a token that only reads**: no job of `pipeline.yml` that runs for a
+  pull request refers to a secret, and `Build`, `Test` and the cross-platform
+  jobs have `contents: read` and no `id-token` on every run.
+  `src/pipelineWorkflow.test.ts` fails when that stops being true. Do not
+  dispatch the pipeline on the branch: a dispatched run is not a pull request.
 
 ## Jobs
 

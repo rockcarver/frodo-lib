@@ -432,7 +432,8 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
   auto-merged.
 - `lockfile-refresh.yml` (weekly, and by hand) moves the lockfile within the
   declared ranges, with versions at least 7 days old, in one pull request that
-  a person merges (`PIPELINE.md`, "Lockfile refresh").
+  a person merges; its checks get no secret and a token that only reads
+  (`PIPELINE.md`, "Lockfile refresh").
 - `dependabot.yml`: weekly npm + github-actions; `cooldown` of 7 days (security
   updates are not delayed; our own `gearsnlevers/*` actions are excluded); the
   npm group `tooling` is a named list of packages that do not end up in what we

@@ -196,6 +196,10 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     if: github.repository_owner == 'rockcarver'
+    # This job and the test jobs run the code of the dependencies, also that of
+    # the lockfile refresh pull request, and need no right to write.
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -293,6 +297,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     strategy:
       matrix:
         node-version: [26, 24, 22]
@@ -455,6 +461,8 @@ jobs:
     # a matrix is one value for all its legs.
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -527,6 +535,8 @@ jobs:
     name: 'Cross-Platform Tests (Credential File Permissions) (macos-latest)'
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -569,6 +579,8 @@ jobs:
     name: 'Cross-Platform Tests (Credential File Permissions) (macos-15-intel)'
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     runs-on: macos-15-intel
     steps:
       - name: Checkout repository
