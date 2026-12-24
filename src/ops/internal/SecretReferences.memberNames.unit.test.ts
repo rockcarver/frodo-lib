@@ -27,7 +27,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from '@jest/globals';
 import { type IdObjectSkeletonInterface } from '../../api/ApiTypes';
-import { isSensitiveFieldName } from '../../utils/SensitiveDataUtils';
+import {
+  ADDED_SECRET_MEMBER_NAMES,
+  isSensitiveFieldName,
+} from '../../utils/SensitiveDataUtils';
 import { splitConnectorDefinitionsConfig } from '../ConnectorOps';
 import {
   splitConnectorServersConfig,
@@ -36,6 +39,7 @@ import {
 import { type PullResult } from '../OpsTypes';
 import {
   createReferenceNamer,
+  createSecretMemberTest,
   entryPlacesOf,
   isListIndexName,
   isSecretMemberName,
@@ -268,6 +272,53 @@ describe('the names of the members that hold a secret', () => {
     for (const name of SECRET_MEMBER_NAMES) {
       expect(name).toBe(name.toLowerCase().replace(/[_-]/g, ''));
     }
+  });
+
+  it('are secrets only when the value holds a text or a number for every name after the first twelve, and for no other', () => {
+    expect([...ADDED_SECRET_MEMBER_NAMES].sort()).toEqual(
+      CONFIDENTIAL_NAMES.map((name) => name.toLowerCase()).sort()
+    );
+  });
+
+  it.each(CONFIDENTIAL_NAMES)(
+    'take a flag, an empty list and nothing at `%s` for no secret, and a text and a number for one',
+    (name) => {
+      const isSecret = createSecretMemberTest((text) => text !== '');
+
+      for (const value of [false, true, null, '', [], {}, [false, '']]) {
+        expect(isSecret(name, value)).toBe(false);
+      }
+      for (const value of [CLEAR, 0, 7, [7], { a: [{ b: CLEAR }] }]) {
+        expect(isSecret(name, value)).toBe(true);
+      }
+    }
+  );
+
+  it('are asked of each object of a chain once, whatever its depth, when every member of it has such a name', () => {
+    const depth = 100000;
+    let reads = 0;
+    const chain: object[] = [];
+    let value: unknown = true;
+    for (let level = 0; level < depth; level += 1) {
+      const child = value;
+      value = Object.defineProperty({}, 'credentials', {
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return child;
+        },
+      });
+      chain.push(value as object);
+    }
+    const isSecret = createSecretMemberTest((text) => text !== '');
+
+    // from the top down, as a walk asks
+    const secret = chain
+      .reverse()
+      .filter((level) => isSecret('credentials', level));
+
+    expect(secret).toHaveLength(0);
+    expect(reads).toBe(depth);
   });
 
   it('are all hidden by the output of a request, except `key`, which is hidden by its place only', () => {
@@ -1828,6 +1879,32 @@ describe('the member token', () => {
       );
       expect(isWritten(split({ holder: { token: crypto() } }))).toBe(true);
       expect(isWritten(split({ holder: { tokenEndpoint: CLEAR } }))).toBe(true);
+    }
+  );
+});
+
+describe('a chain of members that are secrets only when they hold a text or a number', () => {
+  it.each(WALKS)(
+    'are walked through %s at a cost that grows with the depth of a chain and not with its square',
+    (_entity, split) => {
+      const depth = 2000;
+      let reads = 0;
+      let value: unknown = true;
+      for (let level = 0; level < depth; level += 1) {
+        const child = value;
+        value = Object.defineProperty({}, 'credentials', {
+          enumerable: true,
+          get: () => {
+            reads += 1;
+            return child;
+          },
+        });
+      }
+
+      split({ holder: value });
+
+      // the walk, the test of the names and the writing of the file each read a member a fixed number of times
+      expect(reads).toBeLessThan(10 * depth);
     }
   );
 });

@@ -437,10 +437,11 @@ describe('a member that holds a secret by its name', () => {
   it.each([
     ['an empty list', { credentials: [] }],
     ['a flag', { passphrase: false }],
-    ['a number', { jwtKey: 5 }],
-    ['an object without a text', { credentials: { used: false } }],
+    ['a list of nothing', { authToken: [true, null, ''] }],
+    ['an object without a text or a number', { credentials: { used: false } }],
+    ['a list of encrypted values', { credentials: [REAL_ENVELOPE] }],
   ])(
-    'is accepted when it holds %s at a name that is a secret only when it holds a text, in both entities',
+    'is accepted when it holds %s at a name that is a secret only when it holds a text or a number, in both entities',
     (_what, members) => {
       expectAccepted(
         splitConnector(connector({ remoteConnectorServers: [members] }))
@@ -454,7 +455,13 @@ describe('a member that holds a secret by its name', () => {
   it.each([
     ['a text', { refreshToken: CLEAR }],
     ['a text in a list', { credentials: [CLEAR] }],
-    ['a secret of the first names below it', { credentials: { password: 5 } }],
+    ['a number', { passphrase: 40291377 }],
+    ['a number in a list', { jwtKey: [40291377] }],
+    ['a number in an object', { credentials: { pin: 40291377 } }],
+    [
+      'a secret of the first names below it',
+      { credentials: { password: false } },
+    ],
   ])(
     'is refused when it holds %s at such a name, in both entities',
     (_what, members) => {

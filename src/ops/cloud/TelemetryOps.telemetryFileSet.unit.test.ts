@@ -462,10 +462,10 @@ describe('splitTelemetryConfig', () => {
     ['a flag', { credentials: true }],
     ['an empty list', { authToken: [] }],
     ['an empty text', { passphrase: '' }],
-    ['an object without a text', { credentials: { used: false, count: 2 } }],
+    ['an object without a text or a number', { credentials: { used: false } }],
     ['a reference', { refreshToken: '&{esv.matrix.token}' }],
   ])(
-    'writes an exporter that holds %s at a name that is a secret only when it holds a text',
+    'writes an exporter that holds %s at a name that is a secret only when it holds a text or a number',
     (_what, members) => {
       const result = splitOtlp(otlp('zion-ok', members));
 
@@ -477,7 +477,12 @@ describe('splitTelemetryConfig', () => {
   it.each([
     ['a text', { refreshToken: 'canary-clear-telemetry' }],
     ['a text in a list', { credentials: ['canary-clear-telemetry'] }],
-    ['a secret of the first names below it', { credentials: { password: 5 } }],
+    ['a number', { jwtKey: 40291377 }],
+    ['a number in an object', { credentials: { pin: 40291377 } }],
+    [
+      'a secret of the first names below it',
+      { credentials: { password: false } },
+    ],
   ])(
     'refuses an exporter that holds %s at such a name, and writes no value',
     (_what, members) => {

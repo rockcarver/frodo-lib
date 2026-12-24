@@ -3114,9 +3114,9 @@ releases missed):
   connector definitions, the applications, the remote proxies and the SAML2
   providers put a reference to an ESV in the place of a value; the connector
   servers, the IDM authentication configuration, the service objects and the
-  telemetry exporters refuse the object when such a member holds a text in the
-  clear (a number, a boolean and a list or an object without a text at one of
-  these added names are written, as before); and the digests of the security checks
+  telemetry exporters refuse the object when such a member holds a text or a
+  number in the clear (a boolean, and a list or an object that holds no text and
+  no number, at one of these added names are written, as before); and the digests of the security checks
   count such a member as present or absent. Before you push a file that has a
   reference, the ESV of that name has to hold the value, as for the other names.
   A push writes what the file holds, as before.

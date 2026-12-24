@@ -1048,6 +1048,17 @@ describe('curl output and error output: the secret names of the pulls, and the k
     });
   });
 
+  test('leaves a key of a connector server that holds nothing as it is, in a body that `redactBody` reads', () => {
+    const body = {
+      remoteConnectorServers: [{ key: '' }, { key: null }, { key: false }],
+    };
+
+    const { data, found } = redactBody(structuredClone(body));
+
+    expect(found).toBe(false);
+    expect(data).toEqual(body);
+  });
+
   test('leaves what is public in a key set that is an object readable in the answer, and no private part', async () => {
     const output = newOutput();
     const d = 'sentinel-private-exponent-44be1c90';

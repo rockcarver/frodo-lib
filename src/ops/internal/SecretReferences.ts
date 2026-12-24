@@ -2,8 +2,8 @@ import { createHash } from 'crypto';
 import { shownInMessage } from '../../utils/FileSetPathUtils';
 import { compareOrdinal } from '../../utils/FileSetUtils';
 import {
+  ADDED_SECRET_MEMBER_NAMES,
   SECRET_MEMBER_NAMES,
-  TEXT_SECRET_MEMBER_NAMES,
 } from '../../utils/SensitiveDataUtils';
 import { type AfterOverrides } from './FileSetEngine';
 
@@ -101,65 +101,88 @@ export function isSecretMemberName(name: string): boolean {
 const comparedName = (name: string): string =>
   name.toLowerCase().replace(/[_-]/g, '');
 
-/**
- * Whether a value is, or holds at any depth, a text that `isClear` says is a secret in the clear. The entries of a list are
- * the places that a file holds (see {@link entryPlacesOf}), and an encrypted value of the closed shape is not looked into.
- * It is done with a list of what is left to look at, and each object once.
- * @param {unknown} value the value
- * @param {(text: string) => boolean} isClear whether a text is a secret in the clear
- * @returns {boolean} true if it holds one
- */
-function holdsClearText(
-  value: unknown,
-  isClear: (text: string) => boolean
-): boolean {
-  const seen = new Set<object>();
-  const left: unknown[] = [value];
-  while (left.length) {
-    const next = left.pop();
-    if (typeof next === 'string') {
-      if (isClear(next)) return true;
-      continue;
-    }
-    if (
-      next === null ||
-      typeof next !== 'object' ||
-      seen.has(next) ||
-      isEncryptedValue(next)
-    ) {
-      continue;
-    }
-    seen.add(next);
-    const names = Array.isArray(next)
-      ? [
-          ...entryPlacesOf(next),
-          ...Object.keys(next).filter((name) => !isListIndexName(name)),
-        ]
-      : Object.keys(next);
-    for (const name of names) left.push(next[name]);
-  }
-  return false;
+/** The members of an object and the entries of a list, as a walk for secrets reads them (see {@link entryPlacesOf}). */
+function membersOf(holder: object): unknown[] {
+  const names: (string | number)[] = Array.isArray(holder)
+    ? [
+        ...entryPlacesOf(holder),
+        ...Object.keys(holder).filter((name) => !isListIndexName(name)),
+      ]
+    : Object.keys(holder);
+  return names.map((name) => (holder as Record<string, unknown>)[name]);
 }
 
 /**
- * Whether a walk that refuses a secret in the clear looks at the value of a member as that of a secret: the name holds one,
- * and, for a name of {@link TEXT_SECRET_MEMBER_NAMES}, the value holds a text in the clear. The walk takes any other value as
- * it takes the value of any other member, and looks into it.
- * @param {string} name the name of the member
- * @param {unknown} value its value
- * @param {(text: string) => boolean} isClear whether a text is a secret in the clear in the entity of the walk
- * @returns {boolean} true if the value has to be one that may be written for a secret
+ * Make the question whether a value is, or holds at any depth, a value in the clear: a number, or a text that `isClear` says
+ * is a secret. An encrypted value of the closed shape is not looked into. It remembers the answer for each object that it
+ * looked at, so that the questions of one walk about values that lie in each other cost the size of the values once, and it
+ * is done with lists of what is left to do and not with calls, so that no depth makes it fail.
+ * @param {(text: string) => boolean} isClear whether a text is a secret in the clear
+ * @returns {(value: unknown) => boolean} the question
  */
-export function isSecretMember(
-  name: string,
-  value: unknown,
+function createClearValueTest(
   isClear: (text: string) => boolean
-): boolean {
-  return (
+): (value: unknown) => boolean {
+  const known = new WeakMap<object, boolean>();
+  const isClearScalar = (value: unknown): boolean =>
+    typeof value === 'number' || (typeof value === 'string' && isClear(value));
+  return (value) => {
+    if (value === null || typeof value !== 'object') {
+      return isClearScalar(value);
+    }
+    const answer = known.get(value);
+    if (answer !== undefined) return answer;
+    // the objects that are new, each with the new objects that hold it, and the ones that hold a value in the clear
+    const holders = new Map<object, object[]>([[value, []]]);
+    const holding: object[] = [];
+    const left: object[] = [value];
+    for (let next = left.pop(); next; next = left.pop()) {
+      if (isEncryptedValue(next)) continue;
+      for (const member of membersOf(next)) {
+        if (member === null || typeof member !== 'object') {
+          if (isClearScalar(member)) holding.push(next);
+          continue;
+        }
+        const before = known.get(member);
+        if (before === true) holding.push(next);
+        if (before !== undefined) continue;
+        const above = holders.get(member);
+        if (above) {
+          above.push(next);
+        } else {
+          holders.set(member, [next]);
+          left.push(member);
+        }
+      }
+    }
+    for (const object of holders.keys()) known.set(object, false);
+    // what holds a value in the clear passes that on to everything that holds it
+    for (let next = holding.pop(); next; next = holding.pop()) {
+      if (known.get(next)) continue;
+      known.set(next, true);
+      for (const holder of holders.get(next)) holding.push(holder);
+    }
+    return known.get(value);
+  };
+}
+
+/**
+ * Make the question of one walk that refuses a secret in the clear: whether it looks at the value of a member as that of a
+ * secret. It does when the name holds one, and, for a name of {@link ADDED_SECRET_MEMBER_NAMES}, the value is or holds a
+ * number or a text in the clear. The walk takes any other value as it takes the value of any other member, and looks into
+ * it. Make one for each walk: it remembers what it looked at (see {@link createClearValueTest}).
+ * @param {(text: string) => boolean} isClear whether a text is a secret in the clear in the entity of the walk
+ * @returns {(name: string, value: unknown) => boolean} the question: true if the value has to be one that may be written for a
+ * secret
+ */
+export function createSecretMemberTest(
+  isClear: (text: string) => boolean
+): (name: string, value: unknown) => boolean {
+  const holdsClearValue = createClearValueTest(isClear);
+  return (name, value) =>
     isSecretMemberName(name) &&
-    (!TEXT_SECRET_MEMBER_NAMES.has(comparedName(name)) ||
-      holdsClearText(value, isClear))
-  );
+    (!ADDED_SECRET_MEMBER_NAMES.has(comparedName(name)) ||
+      holdsClearValue(value));
 }
 
 /**

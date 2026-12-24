@@ -459,11 +459,10 @@ describe('the split of the service objects', () => {
   it.each([
     ['an empty list', { credentials: [] }],
     ['a flag', { passphrase: false }],
-    ['a number', { jwtKey: 5 }],
-    ['a list without a text', { authToken: [1, true, null, ''] }],
-    ['an object without a text', { credentials: { count: 3, used: false } }],
+    ['a list of nothing', { authToken: [true, null, ''] }],
+    ['an object without a text or a number', { credentials: { used: false } }],
   ])(
-    'writes a file for %s at a name that is a secret only when it holds a text',
+    'writes a file for %s at a name that is a secret only when it holds a text or a number',
     (_what, members) => {
       const result = splitServiceObjectsConfig({
         reads: [read('alpha_user', 'a', answerWith(members))],
@@ -478,9 +477,15 @@ describe('the split of the service objects', () => {
     ['a text', { refreshToken: CLEAR }, 'refreshToken'],
     ['a text in a list', { credentials: [CLEAR] }, 'credentials'],
     ['a text deeper down', { credentials: [{ v: CLEAR }] }, 'credentials'],
+    ['a number', { jwtKey: 40291377 }, 'jwtKey'],
     [
-      'no text, but a secret of the first names below it',
-      { credentials: { password: 5 } },
+      'a number deeper down',
+      { credentials: { pin: [40291377] } },
+      'credentials',
+    ],
+    [
+      'no text and no number, but a secret of the first names below it',
+      { credentials: { password: false } },
       'credentials.password',
     ],
   ])(
