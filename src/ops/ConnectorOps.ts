@@ -24,6 +24,13 @@ import {
   type ApplicationRecords,
 } from './internal/ApplicationRecords';
 import {
+  clustersListing,
+  describeFields,
+  differingFields,
+  holdsConnectorServer,
+  removeConnectorServerFromEntity,
+} from './internal/ConnectorServerEntity';
+import {
   mergeAndWriteList,
   mergeList,
   splitList,
@@ -242,6 +249,17 @@ export type Connector = {
       ConnectorServerReference
     >
   >;
+  /**
+   * Delete a connector server: its entry in `remoteConnectorClients` of the configuration `provisioner.openicf.connectorinfoprovider`, matched by its exact name (every entry of the name), and its name in the lists of the server clusters (`remoteConnectorClientsGroups`) of that same document, in one write. The configuration is read, written once and read again to see that IDM kept what was sent: three requests. If anything else differs after the write, the configuration is written back as it was and read once more, and the error says whether that worked. The document has no revision, so a change that someone else makes between the read and the write is lost. Connectors that name the connector server are not changed: they name one that does not exist afterwards (see `findConnectorServerReferences`, which also gives the server clusters for `seenClusters`). Entries of other lists, `remoteConnectorServers` included, are not touched.
+   * @param {string} serverName the exact name of the connector server
+   * @param {ConnectorServerDeleteOptions} options Optional. `removeFromClusters`: the server clusters whose list loses the name (every cluster that lists it when left out, none for an empty list). `seenClusters`: every server cluster that listed the name when the caller looked; when other clusters list it by now, nothing is written (not compared when left out)
+   * @returns {Promise<ConnectorServerDeletion>} a promise that resolves to the server clusters whose list lost the name (`removedFrom`) and those that list no connector server any more because of it (`emptied`)
+   * @throws {FrodoError} With the code `CONNECTOR_SERVER_NOT_FOUND` if no connector server has the name, `CONNECTOR_SERVER_CONFIG_CHANGED` if the server clusters that list it are not the ones in `seenClusters` (nothing is written for both), and `CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN` if the configuration was written and does not read back as it was sent, or cannot be read. Without a code if the name or the options are not usable (nothing is requested) or a request fails.
+   */
+  deleteConnectorServer(
+    serverName: string,
+    options?: ConnectorServerDeleteOptions
+  ): Promise<ConnectorServerDeletion>;
 };
 
 export default (state: State): Connector => {
@@ -349,6 +367,12 @@ export default (state: State): Connector => {
         serverNames,
         state,
       })) as Connector['findConnectorServerReferences'],
+    async deleteConnectorServer(
+      serverName: string,
+      options?: ConnectorServerDeleteOptions
+    ): Promise<ConnectorServerDeletion> {
+      return deleteConnectorServer({ serverName, options, state });
+    },
   };
 };
 
@@ -1250,6 +1274,28 @@ export type ConnectorServerReference = ObjectReference<
   'server-cluster' | 'connector'
 >;
 
+/** What a delete of a connector server does besides removing its entry, see `deleteConnectorServer`. */
+export interface ConnectorServerDeleteOptions {
+  /**
+   * The server clusters whose list of connector servers loses the name, in the write that removes the connector server.
+   * Every cluster that lists the name when it is left out; an empty list leaves every cluster as it is.
+   */
+  removeFromClusters?: string[];
+  /**
+   * Every server cluster that listed the name when the caller looked (`findConnectorServerReferences`). When other
+   * clusters list it by now, nothing is written. Not compared when it is left out.
+   */
+  seenClusters?: string[];
+}
+
+/** What a delete of a connector server changed besides the connector server itself. */
+export type ConnectorServerDeletion = {
+  /** The server clusters whose list lost the name. */
+  removedFrom: string[];
+  /** The server clusters that list no connector server any more because of it. */
+  emptied: string[];
+};
+
 const MAPPING_PREFIX = 'mapping/';
 const SCHEDULE_PREFIX = 'schedule/';
 const CONNECTOR_INFO_PROVIDER = 'provisioner.openicf.connectorinfoprovider';
@@ -1708,6 +1754,180 @@ export async function findConnectorServerReferences({
     ids: serverNames,
     subject: 'connector server',
   });
+}
+
+/**
+ * The options of a delete of a connector server, checked and copied: the two lists of names, each undefined if the options do
+ * not hold the member themselves. No options, and `null` (how a JSON payload leaves an argument out), are no lists.
+ */
+function connectorServerDeleteOptions(
+  options: unknown
+): ConnectorServerDeleteOptions {
+  const read = (key: keyof ConnectorServerDeleteOptions) => {
+    const value = Object.hasOwn(options as object, key)
+      ? (options as Record<string, unknown>)[key]
+      : undefined;
+    if (value === undefined) return undefined;
+    // `Array.from` reads a hole as `undefined`, which is not a text
+    const names = Array.isArray(value)
+      ? Array.from(value as unknown[])
+      : [null];
+    if (!names.every((name) => typeof name === 'string')) {
+      throw new Error(`The option ${key} is not a list of texts.`);
+    }
+    return names as string[];
+  };
+  if (options === undefined || options === null) return {};
+  try {
+    // a list in the place of the options would be read as no options
+    if (typeof options !== 'object' || Array.isArray(options)) {
+      throw new Error('The options are not an object.');
+    }
+    return {
+      removeFromClusters: read('removeFromClusters'),
+      seenClusters: read('seenClusters'),
+    };
+  } catch (error) {
+    throw new FrodoError(
+      'The options of the delete of the connector server cannot be used: nothing was requested.',
+      error
+    );
+  }
+}
+
+/**
+ * Delete a connector server, see the facade method. The connector servers and the server clusters are one configuration
+ * document that holds no revision, so the delete is one write (they change together or not at all), after a check that the
+ * document is as the caller saw it, and it is read again to see that IDM kept all of it. If anything else changed (a write that
+ * replaces what it is not sent, or normalises it), the document is written back as it was before.
+ * @param {string} serverName the exact name of the connector server
+ * @param {ConnectorServerDeleteOptions} options Optional. The server clusters that lose the name, and those that were seen
+ * @returns {Promise<ConnectorServerDeletion>} the server clusters that lost the name, and those that it left empty
+ * @throws {FrodoError} see the facade method
+ */
+export async function deleteConnectorServer({
+  serverName,
+  options,
+  state,
+}: {
+  serverName: string;
+  options?: ConnectorServerDeleteOptions;
+  state: State;
+}): Promise<ConnectorServerDeletion> {
+  debugMessage({ message: `ConnectorOps.deleteConnectorServer: start`, state });
+  // the input is checked first: nothing is requested for input that is refused
+  if (typeof serverName !== 'string' || serverName === '') {
+    throw new FrodoError(
+      'The name of the connector server is not a text or is empty: nothing was requested.'
+    );
+  }
+  const { removeFromClusters, seenClusters } =
+    connectorServerDeleteOptions(options);
+  const failure = `Error deleting connector server ${serverName}`;
+  const entityId = CONNECTOR_INFO_PROVIDER;
+  const read = () => getConfigEntity({ entityId, state });
+  const write = (entityData: IdObjectSkeletonInterface) =>
+    putConfigEntity({ entityId, entityData, state });
+
+  let before: IdObjectSkeletonInterface;
+  let found: boolean;
+  try {
+    before = await read();
+    found = holdsConnectorServer(before, serverName);
+  } catch (error) {
+    throw new FrodoError(failure, error);
+  }
+  if (!found) {
+    throw new FrodoError(
+      `Connector server '${serverName}' is not in the configuration ${entityId}: nothing was written.`,
+      null,
+      'CONNECTOR_SERVER_NOT_FOUND'
+    );
+  }
+  const listing = clustersListing(before, serverName);
+  if (seenClusters) {
+    // two clusters that have one name are one name, to this check and to the write
+    const seen = new Set(seenClusters);
+    if (
+      seen.size !== listing.length ||
+      !listing.every((name) => seen.has(name))
+    ) {
+      throw new FrodoError(
+        `The server clusters that list connector server '${serverName}' are not the ones that were seen (seen: ${[...seen].join(', ') || 'none'}; now: ${listing.join(', ') || 'none'}): nothing was written.`,
+        null,
+        'CONNECTOR_SERVER_CONFIG_CHANGED'
+      );
+    }
+  }
+  const {
+    entity: expected,
+    removedFrom,
+    emptied,
+  } = removeConnectorServerFromEntity(
+    before,
+    serverName,
+    removeFromClusters ?? listing
+  );
+  try {
+    await write(expected);
+  } catch (error) {
+    throw new FrodoError(failure, error);
+  }
+
+  let after: IdObjectSkeletonInterface;
+  try {
+    after = await read();
+  } catch (error) {
+    // the configuration was written and cannot be looked at: it stays as it is
+    throw new FrodoError(
+      `The configuration '${entityId}' was written, but it could not be read again to check it. Connector server '${serverName}' is probably deleted and the server clusters may be changed: check them.`,
+      error,
+      'CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN'
+    );
+  }
+  const wrong = differingFields(expected, after);
+  if (wrong.length === 0) {
+    debugMessage({ message: `ConnectorOps.deleteConnectorServer: end`, state });
+    return {
+      // in the order that the caller gave, when it gave the clusters
+      removedFrom: removeFromClusters
+        ? [...new Set(removeFromClusters)].filter((name) =>
+            removedFrom.includes(name)
+          )
+        : removedFrom,
+      emptied,
+    };
+  }
+
+  // the write did not leave the configuration as it was sent: put it back
+  const changed = `The configuration '${entityId}' changed in more than the connector server and the server clusters that were named: ${describeFields(wrong)}.`;
+  let remaining = wrong;
+  let problem: string;
+  let cause: Error = null;
+  try {
+    await write(before);
+    try {
+      remaining = differingFields(before, await read());
+      if (remaining.length > 0) {
+        problem =
+          'the write was accepted, but the configuration still differs from the original';
+      }
+    } catch (error) {
+      problem = 'the write was accepted, but the check read after it failed';
+      cause = error;
+    }
+  } catch (error) {
+    problem = 'the write failed';
+    cause = error;
+  }
+  const message = problem
+    ? `${changed} It could NOT be written back as it was before: ${problem}; it differs from the original in ${describeFields(remaining)}. Check the connector servers and the server clusters: connector server '${serverName}' may be gone, and the server clusters may differ.`
+    : `${changed} It was written back as it was before, and connector server '${serverName}' is not deleted.`;
+  throw new FrodoError(
+    message,
+    cause,
+    'CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN'
+  );
 }
 
 // ── The connector definitions as a file set ─────────────────────────────────────────────────────────────────────────

@@ -250,6 +250,8 @@ export type { ConnectionProfileInterface } from './ops/ConnectionProfileOps';
 
 export type {
   ConnectorReference,
+  ConnectorServerDeleteOptions,
+  ConnectorServerDeletion,
   ConnectorServerReference,
   ConnectorSkeleton,
 } from './ops/ConnectorOps';

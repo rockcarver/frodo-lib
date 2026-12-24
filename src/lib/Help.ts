@@ -2014,6 +2014,17 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<object>} a promise that resolves to an object with `references` (the references to each name, as the single form returns them) and `unreadable` (the sources that could not be read)",
   },
   {
+    typeName: "Connector",
+    methodName: "deleteConnectorServer",
+    signature: "deleteConnectorServer( serverName: string, options?: ConnectorServerDeleteOptions ): Promise<ConnectorServerDeletion>",
+    description: "Delete a connector server: its entry in `remoteConnectorClients` of the configuration `provisioner.openicf.connectorinfoprovider`, matched by its exact name (every entry of the name), and its name in the lists of the server clusters (`remoteConnectorClientsGroups`) of that same document, in one write. The configuration is read, written once and read again to see that IDM kept what was sent: three requests. If anything else differs after the write, the configuration is written back as it was and read once more, and the error says whether that worked. The document has no revision, so a change that someone else makes between the read and the write is lost. Connectors that name the connector server are not changed: they name one that does not exist afterwards (see `findConnectorServerReferences`, which also gives the server clusters for `seenClusters`). Entries of other lists, `remoteConnectorServers` included, are not touched.",
+    params: [
+      { name: "serverName", type: "string", description: "the exact name of the connector server", required: true },
+      { name: "options", type: "ConnectorServerDeleteOptions", description: "Optional. `removeFromClusters`: the server clusters whose list loses the name (every cluster that lists it when left out, none for an empty list). `seenClusters`: every server cluster that listed the name when the caller looked; when other clusters list it by now, nothing is written (not compared when left out)", required: false },
+    ],
+    returns: "{Promise<ConnectorServerDeletion>} a promise that resolves to the server clusters whose list lost the name (`removedFrom`) and those that list no connector server any more because of it (`emptied`)",
+  },
+  {
     typeName: "EmailTemplate",
     methodName: "createEmailTemplateExportTemplate",
     signature: "createEmailTemplateExportTemplate(): EmailTemplateExportInterface",
