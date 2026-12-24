@@ -15,11 +15,13 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
+import { assertAddressableListedId } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   AIC_PROTECTED_ENTITIES,
   readConfigEntitiesByType,
 } from './IdmConfigOps';
+import { isBuiltInConfigEntity } from './internal/BuiltInConfigEntity';
 import {
   nameAfterPrefix,
   refusalOfListId,
@@ -112,11 +114,14 @@ export type EmailTemplate = {
     resultCallback?: ResultCallback<EmailTemplateSkeleton>
   ): Promise<EmailTemplateSkeleton[]>;
   /**
-   * Delete all email templates
-   * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
-   * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type) is not deleted and counts as one that failed, and the others are tried.
+   * Delete all email templates. In an environment with Identity Governance the templates that it provides are left, unless `includeBuiltIns` is true (see `frodo.idm.config.isBuiltInConfigEntity`): they are not deleted and not returned.
+   * @param {boolean} includeBuiltIns Optional. true to delete the built-in templates too. Only the value true does. Default: false
+   * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects
+   * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type), is empty or blank, or holds a `?` or a `;` is not deleted and counts as one that failed, and the others are tried.
    */
-  deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]>;
+  deleteEmailTemplates(
+    includeBuiltIns?: boolean
+  ): Promise<EmailTemplateSkeleton[]>;
   /**
    * Delete email template
    * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
@@ -179,8 +184,10 @@ export default (state: State): EmailTemplate => {
     ): Promise<EmailTemplateSkeleton[]> {
       return importEmailTemplates({ importData, resultCallback, state });
     },
-    async deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]> {
-      return deleteEmailTemplates({ state });
+    async deleteEmailTemplates(
+      includeBuiltIns = false
+    ): Promise<EmailTemplateSkeleton[]> {
+      return deleteEmailTemplates({ includeBuiltIns, state });
     },
     async deleteEmailTemplate(
       templateId: string
@@ -486,13 +493,16 @@ export async function importEmailTemplates({
 }
 
 /**
- * Delete all email templates
- * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
- * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type) is not deleted and counts as one that failed, and the others are tried.
+ * Delete all email templates. The built-in templates (see `frodo.idm.config.isBuiltInConfigEntity`) are left, unless `includeBuiltIns` is true.
+ * @param {boolean} includeBuiltIns Optional. true to delete the built-in templates too. Default: false
+ * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects
+ * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type), is empty or blank, or holds a `?` or a `;` is not deleted and counts as one that failed, and the others are tried.
  */
 export async function deleteEmailTemplates({
+  includeBuiltIns = false,
   state,
 }: {
+  includeBuiltIns?: boolean;
   state: State;
 }): Promise<EmailTemplateSkeleton[]> {
   const errors: Error[] = [];
@@ -504,6 +514,17 @@ export async function deleteEmailTemplates({
     const result: EmailTemplateSkeleton[] = [];
     const templates = await readEmailTemplates({ state });
     for (const template of templates) {
+      // only the value true deletes the built-in templates
+      if (
+        includeBuiltIns !== true &&
+        isBuiltInConfigEntity({ entity: template, state })
+      ) {
+        debugMessage({
+          message: `EmailTemplateOps.deleteEmailTemplates: left the built-in '${template['_id']}'`,
+          state,
+        });
+        continue;
+      }
       try {
         // the list is read with a filter on the start of the id, and an entity of another type can start with the same letters: it
         // is not an email template, and it is one failed template, as before, and the others are tried
@@ -512,6 +533,7 @@ export async function deleteEmailTemplates({
           `${EMAIL_TEMPLATE_TYPE}/`,
           'email template id'
         );
+        assertAddressableListedId(template['_id'], 'email template id');
         debugMessage({
           message: `EmailTemplateOps.deleteEmailTemplates: '${template['_id']}'`,
           state,

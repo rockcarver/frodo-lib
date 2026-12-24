@@ -39,7 +39,12 @@ import { type FileSetReader } from '../utils/FileSetUtils';
 import { applyNameCollisionPolicy } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
 import { cloneDeep } from '../utils/JsonUtils';
-import { assertPlainId, listedIdOf } from '../utils/RequestPathUtils';
+import {
+  assertAddressableListedId,
+  assertPlainId,
+  listedIdOf,
+  ownValueOf,
+} from '../utils/RequestPathUtils';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -309,7 +314,7 @@ export type Node = {
    */
   findOrphanedNodes(): Promise<NodeSkeleton[]>;
   /**
-   * Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others.
+   * Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others. A node whose id or node type is not a text, is empty or blank, or holds a `?` or a `;` (the id `a?b` addresses `a`) is not deleted and counts as one that failed: no request is sent for it. A hole in the list, or `undefined`, is not an entry and is skipped.
    * @param {NodeSkeleton[]} orphanedNodes Pass in an array of orphaned node configuration objects to remove
    * @param {ResultCallback<NodeSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every node is passed to it as it happens (a failed node as an error that names it and carries the cause) and the error of a failed node is not printed. Without it, the error of a failed node is printed and nothing is passed on.
    * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an array nodes that encountered errors deleting
@@ -1812,18 +1817,26 @@ export async function removeOrphanedNodes({
   state: State;
 }): Promise<NodeSkeleton[]> {
   const errorNodes = [];
-  const errorNodeIds = new Set<string>();
 
-  const orphanedNodeMap = new Map<string, NodeSkeleton>();
+  // the id and the type of a node are read as own data properties: what is checked is what is sent, and an entry that is not a
+  // node has none
+  const nodeTypeOf = (node: unknown) =>
+    listedIdOf(ownValueOf(node, '_type')) as string;
+  const orphanedNodeMap = new Map<unknown, NodeSkeleton>();
   for (const node of orphanedNodes) {
-    if (!orphanedNodeMap.has(node._id)) {
-      orphanedNodeMap.set(node._id, node);
+    // a hole of a list is read as `undefined`: it is no entry
+    if (node === undefined) continue;
+    const id = listedIdOf(node);
+    // an entry without an id is kept as itself, so that each is one failed node
+    const key = typeof id === 'string' ? id : node;
+    if (!orphanedNodeMap.has(key)) {
+      orphanedNodeMap.set(key, node);
     }
   }
   const uniqueOrphanedNodes = Array.from(orphanedNodeMap.values());
   const orderedOrphanedNodes = uniqueOrphanedNodes.sort((a, b) => {
-    const aIsContainer = containerNodes.includes(a['_type']?._id);
-    const bIsContainer = containerNodes.includes(b['_type']?._id);
+    const aIsContainer = containerNodes.includes(nodeTypeOf(a));
+    const bIsContainer = containerNodes.includes(nodeTypeOf(b));
     if (aIsContainer === bIsContainer) {
       return 0;
     }
@@ -1844,21 +1857,24 @@ export async function removeOrphanedNodes({
     state,
   });
   for (const node of orderedOrphanedNodes) {
-    const nodeTypeVersion = resolveNodeTypeVersion({ node, state });
+    const nodeId = listedIdOf(node) as string;
+    const nodeType = nodeTypeOf(node);
+    const idText = typeof nodeId === 'string' ? nodeId : '(not text)';
+    const typeText = typeof nodeType === 'string' ? nodeType : '(not text)';
+    let nodeTypeVersion = '1.0';
     updateProgressIndicator({
       id: indicatorId,
-      message: `Removing ${node['_id']}...`,
+      message: `Removing ${idText}...`,
       state,
     });
     let deleteFailed = false;
     let deleteError: Error;
     try {
-      await deleteNode({
-        nodeId: node['_id'],
-        nodeType: node['_type']['_id'],
-        nodeTypeVersion,
-        state,
-      });
+      // `a?b` addresses `a`: a node that a request cannot address is a failed node, and no request is sent for it
+      assertAddressableListedId(nodeId, 'node id');
+      assertAddressableListedId(nodeType, 'node type');
+      nodeTypeVersion = resolveNodeTypeVersion({ node, state });
+      await deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
     } catch (error) {
       deleteFailed = true;
       deleteError = error as Error;
@@ -1867,13 +1883,10 @@ export async function removeOrphanedNodes({
       if (resultCallback) resultCallback(undefined, node);
       continue;
     }
-    if (!errorNodeIds.has(node._id)) {
-      errorNodeIds.add(node._id);
-      errorNodes.push(node);
-    }
+    errorNodes.push(node);
     const nodeContext =
-      `Failed to delete orphaned node ${node['_id']} ` +
-      `(${node['_type']['_id']} v${nodeTypeVersion})`;
+      `Failed to delete orphaned node ${idText} ` +
+      `(${typeText} v${nodeTypeVersion})`;
     if (resultCallback) {
       // the caller reports the failure: name the node and keep the cause
       resultCallback(new FrodoError(nodeContext, deleteError), undefined);
