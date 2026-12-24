@@ -2162,7 +2162,10 @@ export async function pullConnectorMappingsConfig({
  * @returns {string} the id
  * @throws {FrodoError} if the `_id` is not one of the two ids of the name, or the name cannot be the name of a mapping configuration
  */
-function mappingIdOf(mapping: Record<string, unknown>, name: string): string {
+export function mappingIdOf(
+  mapping: Record<string, unknown>,
+  name: string
+): string {
   const id = mapping._id;
   if (id === undefined || id === `${SYNC_MAPPING_PREFIX}${name}`) {
     return `${SYNC_MAPPING_PREFIX}${name}`;

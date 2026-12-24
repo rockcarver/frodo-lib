@@ -3585,7 +3585,7 @@ releases missed):
     objects that it refers to stay).
 
 - New in 5.x: `frodo.app.pullApplicationsConfig` (the applications as a file
-  set, one folder for each application, Cloud and ForgeOps; the push follows).
+  set, one folder for each application, Cloud and ForgeOps).
   It carries the logic that the config-manager pull of applications of frodo-cli
   had, with the folder layout of that command,
   `realms/<realm>/applications/<name>/`, and, for what applications share,
@@ -3715,6 +3715,62 @@ releases missed):
   - A push with `prune` deletes versions of the secret that the filled `_id`
     names, so where a placeholder makes the id, the environment decides whose
     versions are pruned.
+
+- New in 5.x: `frodo.app.pushApplicationsConfig` (the push of the folders that
+  `pullApplicationsConfig` writes). It carries the logic that the
+  config-manager push of applications of frodo-cli had. It takes an optional
+  realm, an optional `select` (the `name` of one application, or the `id` of an
+  application of the tenant) and an optional order of the realms (`realm-name`,
+  or `folder-name`, the order of the command). What it does:
+  - Everything that one application needs is read and checked before anything
+    of it is written: its files, the shared scripts and circles of trust, and
+    the ESVs that its record and objects name. A file that cannot be used, a
+    placeholder without a value and an ESV that the tenant does not hold leave
+    the whole application as it was (the command could fail part way). The
+    text of a script is checked when the script is written.
+  - A file that names another object than its record (another client id, entity
+    id, connector or mapping) refuses the application. A provider that both ids
+    of the record name needs `saml/idp.json` only (the command asked for
+    `saml/sp.json` too).
+  - Of two folders whose records have one name the later one is refused.
+  - The secret of a client is taken from `userpassword` of its file and sent as
+    `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
+    an OAuth2 client; a file with two different secrets is refused. A client
+    attribute that the server refuses as invalid is left out and the client is
+    sent again, as `importOAuth2Client` does, but never without its secret.
+  - Only a text that is not empty counts as the secret of a client, in the
+    plain shape or the writable one. A client that needs a secret and has none
+    in its file refuses its application, and nothing is written for it (the
+    message says why and names the variable that a pull writes): the write
+    replaces the client, and the secret that the tenant holds may not survive
+    it. A public client needs none, and neither does a client that
+    authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
+    `self_signed_tls_client_auth` and signs and encrypts no token with its
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    is what the client is once its file is written: what the file states, else
+    what the agent group that the file names holds, else what the client of the
+    tenant inherits. A value that the client of the tenant has of its own is
+    not kept by a file that leaves it out. What cannot be told, also because a
+    group or a client cannot be read, counts as needing the secret, so a new
+    client of a tenant that states neither its type nor a method is refused.
+  - A mapping of the `sync` configuration is put into that configuration
+    without writing its other entries anew.
+  - Placeholders are filled as every push of a file set fills them: a value
+    that stands in a string of a file is the content of that string, and a
+    `${` that a pull escaped is text again.
+  - Each script, connector, mapping, provider and circle of trust is written by
+    the push of its type, with the checks of that push.
+
+- `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
+  write a client with it, no longer send a client again without its
+  `userpassword` when the server does not list it among the attributes that it
+  takes: the write fails and says so.
+
+- `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
+  `validateApplication`, `validateApplicationByName`, `validateApplications`
+  and the pull of the applications no longer send a request for the id of a
+  script that is not one name (it holds `/`, `..`, `${` or a control
+  character). It is reported as a reference that cannot be read.
 
 **Deprecation**:
 

@@ -11,6 +11,7 @@ import { jest } from '@jest/globals';
 
 const exportOAuth2Client = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./OAuth2ClientOps', () => ({
+  updateOAuth2Client: jest.fn(),
   deleteOAuth2Client: jest.fn(),
   exportOAuth2Client,
   getOAuth2ClientScriptReferences: jest.fn(() => []),

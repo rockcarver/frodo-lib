@@ -71,6 +71,8 @@ jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
 }));
 jest.unstable_mockModule('./CirclesOfTrustOps', () => ({
+  mergeCirclesOfTrustConfig: jest.fn(),
+  pushCirclesOfTrustConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readCircleOfTrust: jest.fn(),
   splitCirclesOfTrustConfig: jest.fn(),
@@ -97,6 +99,8 @@ jest.unstable_mockModule('./cloud/iga/IgaRequestTypeOps', () => ({
   readRequestType: unused,
 }));
 jest.unstable_mockModule('./ConnectorOps', () => ({
+  mergeConnectorDefinitionsConfig: jest.fn(),
+  pushConnectorDefinitionsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   CONNECTOR_TYPE: 'provisioner.openicf',
   readConnectors: jest.fn(),
@@ -121,12 +125,16 @@ jest.unstable_mockModule('./ManagedObjectOps', () => ({
   updateManagedObject: unused,
 }));
 jest.unstable_mockModule('./MappingOps', () => ({
+  mappingIdOf: jest.fn(),
+  mergeConnectorMappingsConfig: jest.fn(),
+  pushConnectorMappingsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   splitMappingsIntoFolder: jest.fn(),
   deleteMapping: unused,
   readMappings: unused,
 }));
 jest.unstable_mockModule('./OAuth2ClientOps', () => ({
+  updateOAuth2Client: jest.fn(),
   deleteOAuth2Client: unused,
   exportOAuth2Client: unused,
   getOAuth2ClientScriptReferences: unused,
@@ -134,6 +142,8 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
   readOAuth2Client: unused,
 }));
 jest.unstable_mockModule('./Saml2Ops', () => ({
+  mergeSaml2ProvidersConfig: jest.fn(),
+  pushSaml2ProvidersConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readNamedProvider: jest.fn(),
   splitSaml2ProvidersConfig: jest.fn(),
@@ -145,6 +155,8 @@ jest.unstable_mockModule('./Saml2Ops', () => ({
   readSaml2Provider: unused,
 }));
 jest.unstable_mockModule('./ScriptOps', () => ({
+  mergeScriptsConfig: jest.fn(),
+  pushScriptsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readScripts: jest.fn(),
   splitScriptsConfig: jest.fn(),

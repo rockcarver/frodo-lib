@@ -165,6 +165,26 @@ function tenantOfGolden(): RoutedTenant {
   return made;
 }
 
+/** An id as a push makes one for an object that the tenant does not hold. */
+const UUID =
+  /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
+
+/** The requests with each id that the push made itself written the same way, so that two pushes can be compared. */
+function withoutMadeIds<T>(
+  requests: T,
+  files: Record<string, string>,
+  env: Record<string, string>
+): T {
+  const given = new Set(
+    [...Object.values(files), ...Object.values(env)].join('\n').match(UUID)
+  );
+  return JSON.parse(
+    JSON.stringify(requests).replace(UUID, (id) =>
+      given.has(id) ? id : 'an-id-that-the-push-made'
+    )
+  ) as T;
+}
+
 /** What became of each object, with the message of its error and of every error below it. */
 const told = (outcomes: PushOutcome[]) =>
   outcomes.map(({ id, error }) => ({
@@ -192,13 +212,14 @@ export async function pushOfGolden(
   const outcomes = told(
     await push!({ reader: readerOf(files), state: made.state })
   );
+  const requests = withoutMadeIds(made.requests(), files, env);
   return {
     outcomes,
     failed: outcomes.filter(({ errors }) => errors.length > 0).length,
     errors: outcomes.flatMap(({ errors }) => errors),
-    requests: made.requests(),
-    writes: made
-      .requests()
-      .filter(({ method }) => ['PUT', 'PATCH', 'POST'].includes(method)),
+    requests,
+    writes: requests.filter(({ method }) =>
+      ['PUT', 'PATCH', 'POST'].includes(method)
+    ),
   };
 }

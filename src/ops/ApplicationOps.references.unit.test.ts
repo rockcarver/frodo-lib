@@ -92,6 +92,8 @@ jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
 }));
 jest.unstable_mockModule('./CirclesOfTrustOps', () => ({
+  mergeCirclesOfTrustConfig: jest.fn(),
+  pushCirclesOfTrustConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readCircleOfTrust: jest.fn(),
   splitCirclesOfTrustConfig: jest.fn(),
@@ -118,6 +120,8 @@ jest.unstable_mockModule('./cloud/iga/IgaRequestTypeOps', () => ({
   readRequestType,
 }));
 jest.unstable_mockModule('./ConnectorOps', () => ({
+  mergeConnectorDefinitionsConfig: jest.fn(),
+  pushConnectorDefinitionsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   CONNECTOR_TYPE: 'provisioner.openicf',
   readConnectors: jest.fn(),
@@ -142,12 +146,16 @@ jest.unstable_mockModule('./ManagedObjectOps', () => ({
   updateManagedObject: unused,
 }));
 jest.unstable_mockModule('./MappingOps', () => ({
+  mappingIdOf: jest.fn(),
+  mergeConnectorMappingsConfig: jest.fn(),
+  pushConnectorMappingsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   splitMappingsIntoFolder: jest.fn(),
   deleteMapping: unused,
   readMappings,
 }));
 jest.unstable_mockModule('./OAuth2ClientOps', () => ({
+  updateOAuth2Client: jest.fn(),
   deleteOAuth2Client: unused,
   exportOAuth2Client: unused,
   getOAuth2ClientScriptReferences,
@@ -155,6 +163,8 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
   readOAuth2Client,
 }));
 jest.unstable_mockModule('./Saml2Ops', () => ({
+  mergeSaml2ProvidersConfig: jest.fn(),
+  pushSaml2ProvidersConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readNamedProvider: jest.fn(),
   splitSaml2ProvidersConfig: jest.fn(),
@@ -166,6 +176,8 @@ jest.unstable_mockModule('./Saml2Ops', () => ({
   readSaml2Provider,
 }));
 jest.unstable_mockModule('./ScriptOps', () => ({
+  mergeScriptsConfig: jest.fn(),
+  pushScriptsConfig: jest.fn(),
   // imported by the module under test and not used by these tests
   readScripts: jest.fn(),
   splitScriptsConfig: jest.fn(),
@@ -487,6 +499,29 @@ describe('readApplicationReferences: the scripts', () => {
     ]);
     expect(result.problems).toEqual([]);
   });
+
+  test.each(['a/b', '..', '../../global-config', '${x}', 'a\u0001b'])(
+    'a script id %j, which is not one name of a request, is reported and never asked for',
+    async (id) => {
+      readOAuth2Client.mockResolvedValue({
+        _id: 'web-client',
+        scripts: { validateScopesScript: id },
+      });
+
+      const result = await readApplicationReferences({
+        applicationId: oidcApp._id,
+        state: state(),
+      });
+
+      expect(readScript).not.toHaveBeenCalled();
+      expect(result.problems).toMatchObject([
+        { kind: 'script', reason: 'unreadable', reference: { id } },
+      ]);
+      expect(result.problems[0].error.message).toContain(
+        'not one name that a request can have'
+      );
+    }
+  );
 
   test('the scripts of a SAML provider are shared, with the field that refers to them', async () => {
     scripts = { 'script-map': script('script-map', 'Attribute mapper') };
