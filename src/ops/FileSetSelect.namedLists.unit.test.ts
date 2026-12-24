@@ -425,11 +425,15 @@ describe.each(NAMED_KEYS)('%s: a push that is given a selection', (key) => {
     expect(outcomes).toHaveLength(2);
     const broken = outcomes.find((outcome) => outcome.id !== type.idOf('zion'));
     if (key === 'email-templates') {
-      expect(broken).toEqual({
-        id: type.jsonPath('broken'),
-        skipped:
-          'the folder cannot be used, and the email template that was selected is in another folder, so this one is left alone',
-      });
+      // the whole list: a folder that is left alone must not move the outcome of the template that was written
+      expect(outcomes).toEqual([
+        {
+          id: type.jsonPath('broken'),
+          skipped:
+            'the folder cannot be used, and the email template that was selected is in another folder, so this one is left alone',
+        },
+        { id: type.idOf('zion') },
+      ]);
     } else {
       expect(broken?.id).toBe(type.jsonPath('broken'));
       expect(broken?.error).toBeDefined();
@@ -500,6 +504,49 @@ describe.each(NAMED_KEYS)('%s: a push that is given a selection', (key) => {
       expect(failed).toHaveLength(1);
     }
   });
+
+  if (key === 'email-templates') {
+    it('says of a folder that is left alone that no folder of the selected template can be used, when every one was refused', async () => {
+      const { outcomes, requests } = await push(
+        type,
+        {
+          ...type.files('zion'),
+          ...type.files('zion', {}, 'zion-again'),
+          [type.jsonPath('broken')]: '{ not json',
+        },
+        { id: type.idOf('zion') }
+      );
+
+      expect(requests).toEqual([]);
+      expect(outcomes).toHaveLength(3);
+      expect(outcomes[0]).toEqual({
+        id: type.jsonPath('broken'),
+        skipped:
+          'the folder cannot be used, and the folder of the email template that was selected cannot be used either, so this one is left alone',
+      });
+      expect(outcomes.slice(1).every((outcome) => outcome.error)).toBe(true);
+    });
+
+    it('writes a template once for a reader that lists its folder twice', async () => {
+      const tenant = listingTenant();
+      const inner = readerOf(filesOf(type));
+
+      const outcomes = await type.push({
+        reader: {
+          readFile: (path) => inner.readFile(path),
+          async listDirectory(path) {
+            const entries = await inner.listDirectory(path);
+            return entries && [...entries, ...entries];
+          },
+        },
+        select: { name: 'zion' },
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: type.idOf('zion') }]);
+      expect(writesOf(tenant.requests())).toEqual([type.write('zion')]);
+    });
+  }
 
   it('gives no outcome but the one of a selected object that is missing for a folder that is not there', async () => {
     const { outcomes, requests } = await push(type, {}, { name: 'zion' });
