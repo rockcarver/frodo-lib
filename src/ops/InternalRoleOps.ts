@@ -29,8 +29,14 @@ import { isRequestSegment, listedIdOf } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
+  isSelectedEntry,
   mergeAndWriteList,
   mergeList,
+  narrowedToSelection,
+  ownMemberOf,
+  ownNameOf,
+  selectionOfPull,
+  selectionOfPush,
   splitList,
   withoutRequest,
   type ListRead,
@@ -40,6 +46,7 @@ import { assertCookieMovedOn } from './internal/PagedResults';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -204,18 +211,23 @@ export type InternalRole = {
     resultCallback?: ResultCallback<InternalRoleSkeleton>
   ): Promise<InternalRoleSkeleton[]>;
   /**
-   * Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). A role whose id holds a `;` is no finding here and is written as a file, but `pushInternalRolesConfig` refuses that file, so such a role does not round-trip. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). A role whose id holds a `;` is no finding here and is written as a file, but `pushInternalRolesConfig` refuses that file, so such a role does not round-trip. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected internal roles only: the role whose `_id` is an id (`{ id }`), the role with a name (`{ name }`) or the roles whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It reads and splits the whole list as it does for every role, so that the names of the files and the collisions are decided as they are for all of them, and keeps the files and the findings of the selected roles (a `collision` that names a selected role as the one that has the file name among them); a finding has the `name` of the role when it has one. When that leaves no file and no finding because the selected role grants no privilege, the role is one `notice` finding that says so. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no role with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * @param {ObjectSelector} select Optional. The internal roles to pull: `{ id }`, `{ name }` or `{ prefixes }`; every role that grants privileges when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it
    * @throws {FrodoError} if the internal roles cannot be read
    */
-  pullInternalRolesConfig(): Promise<PullResult>;
+  pullInternalRolesConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file. It has to be one name, with no `;` anywhere in it, and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`, `a;b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.
+   * Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file. It has to be one name, with no `;` anywhere in it, and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`, `a;b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`. Given `select`, the push writes the selected internal roles only (by `_id`, by name or by prefixes of the name). The files are read as they are for every role, with the placeholders filled, and the object that a file holds is matched before anything of it is checked: the file of another role is not used, whatever else is wrong with it (it has no outcome, its ESVs are not checked and nothing is sent for it). A file that cannot be filled is left out too when its text as it is written is the JSON of another role. A file that cannot be read, whose text is not JSON, or whose JSON is a number, a text or `null`, is the error of its outcome also when a selected role was found in another file, as it may have held the selected one. Of two files with one selected id the later one fails. When no file holds the role that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other files failed; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) throws before a file is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
+   * @param {ObjectSelector} select Optional. The internal roles to push: `{ id }`, `{ name }` or `{ prefixes }`; every file when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the role (the path of the file when it could not be used) and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `internal-roles`
+   * @throws {FrodoError} if the reader cannot list the folder `internal-roles`, or the selection is refused
    */
-  pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushInternalRolesConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): InternalRole => {
@@ -316,13 +328,16 @@ export default (state: State): InternalRole => {
     ): Promise<InternalRoleSkeleton[]> {
       return importInternalRoles({ importData, resultCallback, state });
     },
-    async pullInternalRolesConfig(): Promise<PullResult> {
-      return pullInternalRolesConfig({ state });
+    async pullInternalRolesConfig(
+      select?: ObjectSelector
+    ): Promise<PullResult> {
+      return pullInternalRolesConfig({ select, state });
     },
     async pushInternalRolesConfig(
-      reader: FileSetReader
+      reader: FileSetReader,
+      select?: ObjectSelector
     ): Promise<PushOutcome[]> {
-      return pushInternalRolesConfig({ reader, state });
+      return pushInternalRolesConfig({ reader, select, state });
     },
   };
 };
@@ -1056,6 +1071,8 @@ const INTERNAL_ROLES_SPEC: ListSpec = {
   folder: INTERNAL_ROLES_FOLDER,
   idPrefix: '',
   type: internalRolesConfigType,
+  // a selection names a role by its `_id`, and by its member `name`
+  selection: { noun: 'internal role', nameOf: ownNameOf },
 };
 
 /**
@@ -1078,9 +1095,13 @@ function isRoleObject(value: unknown): value is Record<string, unknown> {
  * one name or holds `${`, a role that has no name that can be a file name, and a role whose file name another one has (the id
  * that sorts first keeps it, also on a file system that ignores case or Unicode form).
  * @param {unknown[]} roles what the tenant answered, one entry for each internal role; they are not changed
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it (see `pullInternalRolesConfig` of the facade). Default: none, every role that grants privileges
  * @returns {PullResult} the file set, and the findings
  */
-export function splitInternalRolesConfig(roles: unknown[]): PullResult {
+export function splitInternalRolesConfig(
+  roles: unknown[],
+  select?: ObjectSelector
+): PullResult {
   const written = roles.filter(
     (role) =>
       !(
@@ -1114,9 +1135,13 @@ export function splitInternalRolesConfig(roles: unknown[]): PullResult {
       if (!names.has(id)) names.set(id, file);
       named.push(role);
     } catch {
+      // a selection keeps the findings about the selected roles only, and says which role each is about
+      if (select !== undefined && !isSelectedEntry(select, role)) continue;
+      const name = ownNameOf(role);
       unnamed.push({
         kind: 'refused',
         id,
+        ...(select !== undefined && typeof name === 'string' ? { name } : {}),
         message:
           'its name is missing, is not a text or is not a name that a file can have: the file of a role is named after its name',
       });
@@ -1128,19 +1153,42 @@ export function splitInternalRolesConfig(roles: unknown[]): PullResult {
     nameOf: (id) => names.get(id) as string,
     keepRev: true,
     keepModifiedProperties: false,
+    select,
   });
-  if (unnamed.length === 0) return result;
   // the findings are in the order that the engine gives them: the entries that have no id as they came, then the others by id
-  return {
-    fileSet: result.fileSet,
-    findings: [
-      ...result.findings.filter((finding) => finding.kind === 'unreadable'),
-      ...[
-        ...result.findings.filter((finding) => finding.kind !== 'unreadable'),
-        ...unnamed,
-      ].sort((a, b) => compareOrdinal(a.id as string, b.id as string)),
-    ],
-  };
+  const findings =
+    unnamed.length === 0
+      ? result.findings
+      : [
+          ...result.findings.filter((finding) => finding.kind === 'unreadable'),
+          ...[
+            ...result.findings.filter(
+              (finding) => finding.kind !== 'unreadable'
+            ),
+            ...unnamed,
+          ].sort((a, b) => compareOrdinal(a.id as string, b.id as string)),
+        ];
+  if (select === undefined) return { fileSet: result.fileSet, findings };
+  // a selected role that is not written because it grants nothing is told, when nothing else says anything of the selection
+  if (result.fileSet.files.length === 0 && findings.length === 0) {
+    const kept = new Set(written);
+    for (const role of roles) {
+      if (kept.has(role) || !isSelectedEntry(select, role)) continue;
+      const name = ownNameOf(role as object);
+      findings.push({
+        kind: 'notice',
+        id: ownMemberOf(role as object, '_id') as string,
+        ...(typeof name === 'string' ? { name } : {}),
+        message: 'it grants no privilege, so no file is written for it',
+      });
+    }
+  }
+  return narrowedToSelection(
+    { fileSet: result.fileSet, findings },
+    select,
+    INTERNAL_ROLES_SPEC.selection,
+    roles
+  );
 }
 
 /**
@@ -1184,16 +1232,21 @@ export async function mergeInternalRolesConfig({
  * them. A read that fails gives no file set, as a failed read does: an empty file set would own the folder `internal-roles`, and
  * a consumer that cleans an owned folder would remove every role that it holds. A role whose id holds a `;` is written as a file and
  * is no finding, but the push refuses that file, so such a role does not round-trip.
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {ObjectSelector} options.select Optional. The internal roles to put into the file set (see the facade method); every role that grants privileges when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
  * @throws {FrodoError} if the internal roles cannot be read
  */
-export async function pullInternalRolesConfig({
-  state,
-}: {
+export async function pullInternalRolesConfig(options: {
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
-  return splitInternalRolesConfig(await readInternalRoles({ state }));
+  const { state } = options;
+  // the selection is checked first: one that is refused is the whole answer, and nothing is sent
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
+  return splitInternalRolesConfig(await readInternalRoles({ state }), selector);
 }
 
 /**
@@ -1202,22 +1255,24 @@ export async function pullInternalRolesConfig({
  * empty. A file that cannot be used, and a role that the tenant refuses, are the error of their outcome, and the other roles are
  * pushed. A file whose id is not one name, with no `;` anywhere in it, is refused and nothing is sent for it. The push takes no result
  * callback: the outcomes say how it ended.
- * @param {FileSetReader} reader the reader of the file set
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The internal roles to push (see the facade method); every file when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the role, or the path of the file when it could not be used, and the error
- * @throws {FrodoError} if the reader cannot list the folder
+ * @throws {FrodoError} if the reader cannot list the folder, or the selection is refused
  */
-export async function pushInternalRolesConfig({
-  reader,
-  state,
-}: {
+export async function pushInternalRolesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, state } = options;
   return mergeAndWriteList({
     ...INTERNAL_ROLES_SPEC,
     reader,
     state,
+    select: selectionOfPush(options),
     write: async (role, id) => {
       try {
         return await importInternalRoles({

@@ -806,17 +806,20 @@ describe('the methods of the facade', () => {
     expect(tenant.seen()).toEqual([`${PUT}/groovy`, `${PUT}/javascript`]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
-    expect(instance().library.idm.config.pushEndpointsConfig.length).toBe(1);
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
+    expect(instance().library.idm.config.pushEndpointsConfig.length).toBe(2);
     expect(helpOf('pushEndpointsConfig')?.params.map((p) => p.name)).toEqual([
       'reader',
+      'select',
     ]);
     expect(helpOf('pushEndpointsConfig')?.signature).toBe(
-      'pushEndpointsConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushEndpointsConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullEndpointsConfig')?.params).toEqual([]);
+    expect(helpOf('pullEndpointsConfig')?.params.map((p) => p.name)).toEqual([
+      'select',
+    ]);
     expect(helpOf('pullEndpointsConfig')?.signature).toBe(
-      'pullEndpointsConfig(): Promise<PullResult>'
+      'pullEndpointsConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 

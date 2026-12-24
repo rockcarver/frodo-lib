@@ -956,17 +956,20 @@ describe('the methods of the facade', () => {
     );
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
-    expect(instance().library.idm.config.pushSchedulesConfig.length).toBe(1);
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
+    expect(instance().library.idm.config.pushSchedulesConfig.length).toBe(2);
     expect(helpOf('pushSchedulesConfig')?.params.map((p) => p.name)).toEqual([
       'reader',
+      'select',
     ]);
     expect(helpOf('pushSchedulesConfig')?.signature).toBe(
-      'pushSchedulesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushSchedulesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullSchedulesConfig')?.params).toEqual([]);
+    expect(helpOf('pullSchedulesConfig')?.params.map((p) => p.name)).toEqual([
+      'select',
+    ]);
     expect(helpOf('pullSchedulesConfig')?.signature).toBe(
-      'pullSchedulesConfig(): Promise<PullResult>'
+      'pullSchedulesConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 

@@ -190,9 +190,10 @@ const ROWS: Row[] = [
     facade: {
       pull: 'pullLocalesConfig',
       push: 'pushLocalesConfig',
-      pullSignature: 'pullLocalesConfig(): Promise<PullResult>',
+      pullSignature:
+        'pullLocalesConfig(select?: ObjectSelector): Promise<PullResult>',
       pushSignature:
-        'pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>',
+        'pushLocalesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>',
       pullId: 'idm.config.pullLocalesConfig',
       pushId: 'idm.config.pushLocalesConfig',
       call: (library) => ({
@@ -272,9 +273,10 @@ const ROWS: Row[] = [
     facade: {
       pull: 'pullInternalRolesConfig',
       push: 'pushInternalRolesConfig',
-      pullSignature: 'pullInternalRolesConfig(): Promise<PullResult>',
+      pullSignature:
+        'pullInternalRolesConfig(select?: ObjectSelector): Promise<PullResult>',
       pushSignature:
-        'pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>',
+        'pushInternalRolesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>',
       pullId: 'role.pullInternalRolesConfig',
       pushId: 'role.pushInternalRolesConfig',
       call: (library) => ({
@@ -1732,16 +1734,19 @@ describe.each(ROWS)('the methods of the facade of $key', (row) => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     const { facade } = row;
 
     expect(
       (methods(instance())[facade.push] as (...a: unknown[]) => unknown).length
-    ).toBe(1);
-    expect(helpOf(facade.push)?.params.map((p) => p.name)).toEqual(['reader']);
+    ).toBe(2);
+    expect(helpOf(facade.push)?.params.map((p) => p.name)).toEqual([
+      'reader',
+      'select',
+    ]);
     expect(helpOf(facade.push)?.signature).not.toContain('resultCallback');
     expect(helpOf(facade.push)?.signature).toBe(facade.pushSignature);
-    expect(helpOf(facade.pull)?.params).toEqual([]);
+    expect(helpOf(facade.pull)?.params.map((p) => p.name)).toEqual(['select']);
     expect(helpOf(facade.pull)?.signature).toBe(facade.pullSignature);
   });
 

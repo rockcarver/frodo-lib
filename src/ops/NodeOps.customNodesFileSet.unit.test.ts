@@ -715,17 +715,20 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
-    expect(instance().library.authn.node.pushCustomNodesConfig.length).toBe(1);
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
+    expect(instance().library.authn.node.pushCustomNodesConfig.length).toBe(2);
     expect(helpOf('pushCustomNodesConfig')?.params.map((p) => p.name)).toEqual([
       'reader',
+      'select',
     ]);
     expect(helpOf('pushCustomNodesConfig')?.signature).toBe(
-      'pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushCustomNodesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullCustomNodesConfig')?.params).toEqual([]);
+    expect(helpOf('pullCustomNodesConfig')?.params.map((p) => p.name)).toEqual([
+      'select',
+    ]);
     expect(helpOf('pullCustomNodesConfig')?.signature).toBe(
-      'pullCustomNodesConfig(): Promise<PullResult>'
+      'pullCustomNodesConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 
