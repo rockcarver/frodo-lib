@@ -239,6 +239,7 @@ export type { Callback, CallbackHandler } from './ops/CallbackOps';
 export type { CirclesOfTrustExportInterface } from './ops/CirclesOfTrustOps';
 
 export type {
+  ConfigTypeInfo,
   FullExportInterface,
   FullExportOptions,
   FullGlobalExportInterface,
