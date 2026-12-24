@@ -184,13 +184,15 @@ describe('a record is about a finding by its identity, never by its key', () => 
       'reopened',
       'new',
     ]);
-    expect(result.resolved.map(({ id }) => id)).toEqual([finding(5).id]);
+    expect(result.gone.map(({ id }) => id)).toEqual([finding(5).id]);
     expect(result.summary).toEqual({
       new: 1,
       known: 1,
       acknowledged: 1,
       reopened: 1,
       resolved: 1,
+      withdrawn: 0,
+      superseded: 0,
     });
   });
 
@@ -201,7 +203,7 @@ describe('a record is about a finding by its identity, never by its key', () => 
       now: NOW,
     });
     expect(statuses(result)).toEqual(['known']);
-    expect(result.resolved).toEqual([]);
+    expect(result.gone).toEqual([]);
     expect(Object.keys(result.nextBaseline.findings)).toEqual([finding(1).id]);
   });
 
@@ -219,7 +221,7 @@ describe('a record is about a finding by its identity, never by its key', () => 
       prune: true,
     });
     expect(statuses(result)).toEqual(['known', 'acknowledged', 'known']);
-    expect(result.resolved).toEqual([]);
+    expect(result.gone).toEqual([]);
     expect(Object.keys(result.nextBaseline.findings)).toEqual([
       'SEC-ATH-NEW00000',
       'SEC-ATH-NEW00001',
@@ -256,9 +258,7 @@ describe('a record is about a finding by its identity, never by its key', () => 
       now: NOW,
     });
     expect(statuses(result)).toEqual(['new']);
-    expect(result.resolved.map(({ subject }) => subject.id)).toEqual([
-      'subject-2',
-    ]);
+    expect(result.gone.map(({ subject }) => subject.id)).toEqual(['subject-2']);
     // both are in the file, and neither took the place of the other
     const records = Object.entries(result.nextBaseline.findings);
     expect(records.map(([, record]) => record.subject.id).sort()).toEqual([
@@ -300,7 +300,7 @@ describe('a record is about a finding by its identity, never by its key', () => 
         now: NOW,
       });
       expect(statuses(result)).toEqual(['new']);
-      expect(result.resolved.map(({ id }) => id)).toEqual([base.id]);
+      expect(result.gone.map(({ id }) => id)).toEqual([base.id]);
     }
   );
 
@@ -334,7 +334,7 @@ describe('a record is about a finding by its identity, never by its key', () => 
       now: NOW,
       prune: true,
     });
-    expect(result.resolved.map(({ id }) => id)).toEqual([
+    expect(result.gone.map(({ id }) => id)).toEqual([
       finding(2).id.replace('SEC-ATH', 'OLD'),
     ]);
     expect(Object.keys(result.nextBaseline.findings)).toEqual([finding(1).id]);
@@ -576,7 +576,7 @@ describe('two findings of one identity are matched to nothing', () => {
       });
       expect(statuses(result)).toEqual(['new', 'new']);
       expect(result.findings.map(({ fails }) => fails)).toEqual([true, true]);
-      expect(result.resolved).toEqual([]);
+      expect(result.gone).toEqual([]);
       expect(result.summary.resolved).toBe(0);
       expect(result.nextBaseline.findings).toEqual(accepted.findings);
     }
@@ -990,7 +990,7 @@ describe('a file that 5.0.0-77 wrote is read without loss', () => {
     ];
     const result = compareSecurityBaseline(current, { baseline, now: NOW });
     expect(statuses(result)).toEqual(['known', 'acknowledged', 'known']);
-    expect(result.resolved).toEqual([]);
+    expect(result.gone).toEqual([]);
     expect(JSON.stringify(result.nextBaseline)).toBe(
       JSON.stringify(JSON.parse(file))
     );
@@ -1064,7 +1064,7 @@ describe('file keys and finding ids are never the names of members of a result',
       prune: true,
     });
     expect(statuses(result)).toEqual(['known']);
-    expect(result.resolved.map(({ id }) => id)).toEqual([
+    expect(result.gone.map(({ id }) => id)).toEqual([
       'constructor',
       'k'.repeat(5000),
     ]);

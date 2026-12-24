@@ -9,6 +9,7 @@ import {
   assertSecurityRisk,
   canonicalSecurityRealm,
   compareSecurityBaseline,
+  securityBaselineGoneSubjects,
   securityRealmProblem,
   validateSecurityBaseline,
   type AcceptSecurityBaselineOptions,
@@ -52,9 +53,11 @@ import type {
   SecurityBaseline,
   SecurityCatalogueInput,
   SecurityCatalogueStatus,
+  SecurityCheck,
   SecurityChecksValidationResult,
   SecurityCheckTestResult,
   SecurityComponent,
+  SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
   SecurityMitigationLevel,
@@ -97,11 +100,11 @@ export type SecurityChecks = {
 
 export type SecurityBaselines = {
   /**
-   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A comparison resolves and prunes only the records of the components it covered (`components`, all when left out) and, for a record of the component `am`, of the realm it was narrowed to; a record that has no realm (every record of another component) is never resolved or pruned by a realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there. A record is about a finding when the two have one identity: the same component, check, realm (in its canonical form), subject type and subject id as the finding shows it. The id that a scan prints is a handle, a label for a person to quote; it is the key that the next baseline files a record under, and it is never read to decide whether a record is about a finding, so a record is found again whatever id its finding has now. Two findings of one identity cannot be told apart: each is reported as new, none is written, and a record of that identity is neither changed nor resolved. The records of the next baseline are in the order of their keys by UTF-16 code unit, whatever the locale.
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A comparison resolves and prunes only the records of the components it covered (`components`, all when left out) and, for a record of the component `am`, of the realm it was narrowed to; a record that has no realm (every record of another component) is never resolved or pruned by a realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there. A record is about a finding when the two have one identity: the same component, check, realm (in its canonical form), subject type and subject id as the finding shows it. The id that a scan prints is a handle, a label for a person to quote; it is the key that the next baseline files a record under, and it is never read to decide whether a record is about a finding, so a record is found again whatever id its finding has now. Two findings of one identity cannot be told apart: each is reported as new, none is written, and a record of that identity is neither changed nor resolved. A finding that has a record is `reopened` when its risk is higher than that of the record, when the acknowledgement has expired or the record was marked mitigated, when there is a way to Success that no gate stops and that the record does not hold (`newSteps` names its steps), and, where one side has no ways, when the fingerprint differs; it is also reopened when it comes back after its record was resolved or superseded. Ways that are gone do not reopen it (`reduced`), and neither does a rename of a step. Of an acknowledged finding, what the check read and differs from what was accepted is listed in `changed` until it is accepted again. The records that no finding is about any more are listed in `gone`: `superseded` when another bundled journey check now reports the same journey (the new finding names them in `supersedes`), `withdrawn` when everything that was read is as it was, so that a newer library or catalogue, or a changed policy, no longer reports it, and `resolved` otherwise. A record that holds digests of what was read is judged only when the `subjects` of the run say what is there now: without them, or when a subject is there and could not be read whole, the record is left as it is. `prune` removes the resolved and the superseded records and keeps the withdrawn ones. The first comparison that finds a record without ways writes them as they are now, so what is there then is accepted with the record; `multipleWays` lists the acknowledged journey findings for which there is more than one way. The records of the next baseline are in the order of their keys by UTF-16 code unit, whatever the locale.
    * @experimental
    * @param {SecurityFinding[]} findings Current security findings
    * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
-   * @returns {SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline
+   * @returns {SecurityBaselineComparison} the status of each finding, the records that are gone, the summary and the next baseline
    * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document (a baseline whose records carry no component included, a record that has no subject with a text type and a text id, or two records that are about one finding), or a finding has no text component, check, id or subject, or would make a record that the library refuses
    */
   compare(
@@ -166,7 +169,7 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. With a baseline the scan also reads what tells the records that are gone apart (see `baseline.compare`); the records of the bundled journey checks are judged only when every one of them that applies ran, so a scan of selected checks leaves them as they are. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.
    * @experimental
    * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
@@ -320,6 +323,34 @@ export interface SecurityWriteResult {
 }
 
 /**
+ * The checks whose records a comparison may say are gone. A journey can be
+ * reported by another journey check than before, so that the records of the
+ * bundled journey checks are judged only when every one of them that applies
+ * ran: one that the caller left out, or that failed, could be the one that
+ * reports the journey now.
+ */
+function securityResolvableChecks(
+  checks: SecurityCheck[],
+  evaluated: string[],
+  deployment: SecurityDeployment
+): string[] {
+  const journeys = new Set(
+    checks
+      .filter(
+        (check) =>
+          check.read === 'journeys' &&
+          (check.origin ?? 'frodo') === 'frodo' &&
+          check.applies.deployments.includes(deployment)
+      )
+      .map((check) => check.id)
+  );
+  const ran = new Set(evaluated);
+  return [...journeys].every((id) => ran.has(id))
+    ? evaluated
+    : evaluated.filter((id) => !journeys.has(id));
+}
+
+/**
  * Scan one realm with declarative checks and explicit source coverage. The host of the connection goes into the environment of the
  * report and of the baseline that the scan makes, without its user info: a host typed as `https://user:password@host/am` shows as
  * `https://host/am`, and a host without user info is written as it is.
@@ -407,9 +438,20 @@ export async function scanSecurity({
       components: selected,
       readSource: sourceReader,
       only: checkIds ?? null,
+      // what was read about each finding, and about each record of the baseline that may be gone: what tells the two apart
+      subjects: true,
+      gone: securityBaselineGoneSubjects(baseline, {
+        components: selected,
+        realm: scanRealm,
+      }),
     });
     const compared = compareSecurityBaseline(evaluated.findings, {
-      evaluatedChecks: evaluated.evaluatedChecks,
+      evaluatedChecks: securityResolvableChecks(
+        loaded.checks,
+        evaluated.evaluatedChecks,
+        deployment
+      ),
+      subjects: evaluated.subjects,
       realm: scanRealm,
       components: selected,
       baseline,
@@ -443,7 +485,9 @@ export async function scanSecurity({
     const byStatus = Object.fromEntries(
       Object.keys(compared.summary).map((status) => [status, 0])
     ) as SecurityScanReport['summary']['byStatus'];
-    if (!findingIds?.length) byStatus.resolved = compared.summary.resolved;
+    if (!findingIds?.length)
+      for (const status of ['resolved', 'withdrawn', 'superseded'] as const)
+        byStatus[status] = compared.summary[status];
     for (const finding of comparedFindings) byStatus[finding.status]++;
     const byRisk: SecurityScanReport['summary']['byRisk'] = {};
     for (const finding of comparedFindings)
@@ -511,6 +555,10 @@ export async function scanSecurity({
         byStatus,
       },
       findings: comparedFindings,
+      gone: findingIds?.length ? [] : compared.gone,
+      multipleWays: findingIds?.length
+        ? compared.multipleWays.filter((id) => findingIds.includes(id))
+        : compared.multipleWays,
       failOn,
       exitCode,
       deploymentValidated: deployment === 'cloud',
