@@ -3102,6 +3102,31 @@ releases missed):
   properties are secret is not used, which would be a later change. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
 
+- **The file-set pulls treat more member names as secrets.** Added to the names
+  of the entry above, in any case and with or without `_` and `-`:
+  `proxyPassword`, `httpProxyPassword`, `trustStorePassword`,
+  `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`,
+  `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
+  `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`,
+  `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`,
+  `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. A name is
+  still taken whole. A pull does at these names what it does at the others: the
+  connector definitions, the applications, the remote proxies and the SAML2
+  providers put a reference to an ESV in the place of a value; the connector
+  servers, the IDM authentication configuration, the service objects and the
+  telemetry exporters refuse the object; and the digests of the security checks
+  count such a member as present or absent. Before you push a file that has a
+  reference, the ESV of that name has to hold the value, as for the other names.
+  A push writes what the file holds, as before.
+- **The curl output and the views of errors replace a key set that holds private
+  or secret key material.** The lines that `curlirize` prints, what is printed
+  with the answer to a failed request, and `toJSON` and `util.inspect` of an
+  error show `<redacted>` for a member called `jwkSet` or `jwks` that holds a
+  private or symmetric key, a PEM private key, or a text that cannot be read as a
+  key set. A set of public keys and a reference in the place of a set are shown
+  as they are. The request that is sent is not changed, and the switch that shows
+  secrets in the curl output (`setCurlirizeSecrets`) shows the set too.
+
 - **`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
   optional `resultCallback` as its second argument and told it once how the push
   ended: the error, or the answer of the tenant to the write. The argument is

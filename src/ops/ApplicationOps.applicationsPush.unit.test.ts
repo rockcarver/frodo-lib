@@ -11,6 +11,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import axios, {
   AxiosError,
   type AxiosHeaders,
@@ -27,6 +28,7 @@ import {
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
   CLIENT,
+  sampleInput,
 } from '../test/utils/ApplicationFileSetKit';
 import {
   esvListRoutes,
@@ -37,7 +39,10 @@ import {
   SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
-import { pushApplicationsConfig } from './ApplicationOps';
+import {
+  pushApplicationsConfig,
+  splitApplicationsConfig,
+} from './ApplicationOps';
 import { FrodoError } from './FrodoError';
 import { type ObjectSelector, type PushOutcome } from './OpsTypes';
 
@@ -1893,4 +1898,146 @@ describe('the selection and the realm', () => {
     );
     expect(tenant.requests()).toEqual([]);
   });
+});
+
+describe('the secret members of a connector and of a SAML2 provider, pulled and then pushed', () => {
+  const MADE_UP = {
+    proxyPassword: 'canary-proxy-password-1c8e',
+    trustStorePassword: 'canary-trust-store-2b9a',
+    secretKey: 'canary-secret-key-7d40',
+    keyPassword: 'canary-key-password-5e12',
+  };
+  const values = Object.values(MADE_UP);
+
+  /** The files of a pull of the sample applications, whose connector and identity provider hold the made-up members. */
+  function pulled(): Record<string, string> {
+    const input = sampleInput();
+    const apps = input.applications.alpha as any[];
+    const hr = apps.find(({ record }) => record.name === 'Zion HR');
+    Object.assign(hr.connector.configurationProperties, {
+      proxyPassword: MADE_UP.proxyPassword,
+      trustStorePassword: MADE_UP.trustStorePassword,
+      nested: { secretKey: MADE_UP.secretKey },
+    });
+    const sso = apps.find(({ record }) => record.name === 'Matrix SSO');
+    sso.identityProvider.config.identityProvider.assertionContent = {
+      signingAndEncryption: { keyPassword: MADE_UP.keyPassword },
+    };
+    const { fileSet } = splitApplicationsConfig(input);
+    return Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content])
+    );
+  }
+
+  /** The ids of the ESVs that a set of files names. */
+  const esvIdsOf = (files: Record<string, string>): string[] =>
+    Object.values(files).flatMap((text) =>
+      [...text.matchAll(/&\{esv\.([^}|]+)\}/g)].map(
+        (match) => `esv-${match[1].replace(/\./g, '-')}`
+      )
+    );
+
+  const written = (tenant: RoutedTenant) =>
+    JSON.stringify(writeRequests(tenant).map(({ body }) => body));
+
+  it('has a reference in the place of each of them, and no value in any file', () => {
+    const files = pulled();
+
+    const all = JSON.stringify(files);
+    for (const value of values) expect(all).not.toContain(value);
+    const connector = JSON.parse(files[`${HR}/connector.json`]);
+    expect(connector.configurationProperties).toMatchObject({
+      nested: { secretKey: '&{esv.connector.zionhr.nested.secretkey}' },
+      proxyPassword: '&{esv.connector.zionhr.proxypassword}',
+      trustStorePassword: '&{esv.connector.zionhr.truststorepassword}',
+    });
+    const provider = JSON.parse(files[`${SSO}/saml/idp.json`]);
+    expect(
+      provider.config.identityProvider.assertionContent.signingAndEncryption
+        .keyPassword
+    ).toMatch(/^&\{esv\.saml\.provider\..*\.[0-9a-f]{8}\}$/);
+  });
+
+  it('writes the references as they are, with no value, and deletes nothing', async () => {
+    const files = pulled();
+    const tenant = pushTenant(esvListRoutes(esvIdsOf(files)));
+
+    const outcomes = await push(tenant, files, { realm: 'alpha' });
+
+    expect(failed(outcomes)).toEqual([]);
+    for (const value of values) expect(written(tenant)).not.toContain(value);
+    const [connector] = bodies(tenant, 'openidm/config/provisioner.openicf');
+    expect(connector.configurationProperties).toMatchObject({
+      nested: { secretKey: '&{esv.connector.zionhr.nested.secretkey}' },
+      proxyPassword: '&{esv.connector.zionhr.proxypassword}',
+      trustStorePassword: '&{esv.connector.zionhr.truststorepassword}',
+    });
+    expect(written(tenant)).toContain('"keyPassword":"&{esv.saml.provider.');
+    expect(
+      tenant.requests().filter(({ method }) => method === 'DELETE')
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['Zion HR', 'openidm/config/provisioner.openicf'],
+    ['Matrix SSO', 'realm-config/saml2/hosted'],
+  ])(
+    'writes nothing of the application %s when the tenant holds no ESV for its reference',
+    async (name, part) => {
+      const files = pulled();
+      const tenant = pushTenant(esvListRoutes([]));
+
+      const outcomes = await push(tenant, files, only(name));
+
+      expect(failureOf(outcomes)).toContain('&{esv.');
+      expect(bodies(tenant, part)).toEqual([]);
+      expect(writes(tenant)).toEqual([]);
+    }
+  );
+});
+
+describe('the key set of a client, filled from its variable, with curlirize on', () => {
+  const PRIVATE = 'canary-private-key-material-93be07';
+  const KEYS = JSON.stringify({ keys: [{ kty: 'oct', k: PRIVATE }] });
+  const files = () =>
+    changed(`${PORTAL}/oauth2-client.json`, (client) => {
+      client.signEncOAuth2ClientConfig.jwkSet =
+        '${APP_ALPHA_ZION_PORTAL_JWKSET}';
+    });
+
+  it.each<[string, Record<string, Route>]>([
+    ['is taken', {}],
+    [
+      'is refused',
+      {
+        [`PUT ${ALPHA}/realm-config/agents/OAuth2Client/zion-portal`]: ({
+          body,
+        }) => ({ status: 500, data: { message: JSON.stringify(body) } }),
+      },
+    ],
+  ])(
+    'sends the set as it is and shows none of it when the client %s',
+    async (_words, routes) => {
+      const tenant = pushTenant(routes);
+      const shown: string[] = [];
+      tenant.state.setEnv('APP_ALPHA_ZION_PORTAL_JWKSET', KEYS);
+      tenant.state.setCurlirize(true);
+      tenant.state.setCurlirizeHandler((message) => shown.push(message));
+      tenant.state.setPrintHandler((message) => shown.push(inspect(message)));
+
+      const outcomes = await push(tenant, files(), only('Zion Portal'));
+
+      const [client] = bodies(tenant, 'OAuth2Client');
+      expect(client.signEncOAuth2ClientConfig.jwkSet).toBe(KEYS);
+      const all = [
+        ...shown,
+        reachableTextOf(outcomes.map(({ id, error }) => ({ id, error }))),
+        ...outcomes.map(({ error }) =>
+          error ? (error as FrodoError).getCombinedMessage() : ''
+        ),
+      ].join('\n');
+      expect(shown.join('\n')).toContain('"jwkSet":"<redacted>"');
+      expect(all).not.toContain(PRIVATE);
+    }
+  );
 });

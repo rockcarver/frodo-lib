@@ -4,14 +4,15 @@
  *        npm run test:only -- src/ops/internal/SecretReferences.memberNames
  *
  * The names of the members that a file-set pull looks at for a secret (`SECRET_MEMBER_NAMES` of `SecretReferences.ts`): the five
- * that were always looked at (`key`, `secret`, `password`, `sharedKey`, `clientSecret`) and the seven that were added to them
- * (`apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`). The list is read by two
+ * that were always looked at (`key`, `secret`, `password`, `sharedKey`, `clientSecret`), the seven that were added to them
+ * (`apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`) and the names of the
+ * confidential properties of connectors and SAML2 providers that were added after them (see `CONFIDENTIAL_NAMES`). The list is read by two
  * walks: the one that replaces a secret by a reference (the connector definitions and the remote proxies) and the one that
  * refuses a secret in the clear (the connector servers and the IDM authentication configuration). The tests pin
  *
  * - the list itself, and that a name is taken whole and never by a part of it;
  * - a table for the walk that makes references: every name, in every spelling, in every place, with every shape of value, and
- *   the expectation is one table for all twelve names, so that the seven new names behave exactly as the five old ones;
+ *   the expectation is one table for all names, so that each added name behaves exactly as the five old ones;
  * - the input that a tenant never sends but a caller can give (an inherited member, a member that is not enumerable, an own
  *   member called `__proto__`, a symbol, a getter that throws, a revoked proxy, a list with another iterator, a list with holes
  *   or of the longest length, an entry of a list that is not enumerable, is a getter, is inherited or is served by a proxy that
@@ -57,7 +58,35 @@ const NEW_NAMES = [
   'privateKey',
   'token',
 ];
-const NAMES = [...OLD_NAMES, ...NEW_NAMES];
+/**
+ * The names of the confidential properties of IDM connectors (the properties that the connector reference types as guarded
+ * strings), a password of a proxy, a trust store and a key, and `secretKey`.
+ */
+const CONFIDENTIAL_NAMES = [
+  'proxyPassword',
+  'httpProxyPassword',
+  'trustStorePassword',
+  'alternateKeyStorePassword',
+  'clientCertPassword',
+  'domainConnectPassword',
+  'keyPassword',
+  'passphrase',
+  'credentials',
+  'customSensitiveConfiguration',
+  'secretKey',
+  'secretAccessKey',
+  'refreshToken',
+  'authToken',
+  'bearerToken',
+  'oauthClientSecret',
+  'oauthRefreshToken',
+  'adminApiKey',
+  'aicClientPrivateKey',
+  'jwtKey',
+  'jwtPem',
+  'toolsInventoryUrl',
+];
+const NAMES = [...OLD_NAMES, ...NEW_NAMES, ...CONFIDENTIAL_NAMES];
 
 /**
  * The spellings of a name that are the same name: as it is written, lower case, upper case, with an underscore or a hyphen
@@ -88,7 +117,7 @@ const SPELLINGS: [string, string][] = NAMES.flatMap((name) =>
   spellingsOf(name).map((spelling): [string, string] => [name, spelling])
 );
 
-/** Names that only hold one of the twelve, or are another word: they are taken whole, so they are none of them. */
+/** Names that only hold one of the names, or are another word: they are taken whole, so they are none of them. */
 const NOT_NAMES = [
   'headerPassword',
   'myApiKeyId',
@@ -104,8 +133,37 @@ const NOT_NAMES = [
   'apiKeys',
   'accessTokens',
   'tokens',
-  'refreshToken',
   'idToken',
+  'refreshTokenEndpoint',
+  'proxyHost',
+  'proxyUsername',
+  'trustStorePath',
+  'trustStoreType',
+  'keyPasswordPolicy',
+  'secretKeyAlias',
+  'secretId',
+  'secretIdIdentifier',
+  'integrationKey',
+  'accessKey',
+  'accessKeyId',
+  'keyColumn',
+  'passwordColumn',
+  'passwordAttribute',
+  'passwordHashAlgorithm',
+  'credentialsType',
+  'credentialsExpiration',
+  'useDefaultCredentialsProvider',
+  'keyCredentials',
+  'passwordCredentials',
+  'allowCredentials',
+  'userCredential',
+  'customConfiguration',
+  'jwtAlgorithm',
+  'jwtClaims',
+  'jwtCert',
+  'x509certificate',
+  'authTokenUrl',
+  'toolsInventoryFilePath',
   'apiKeyName',
   'passwordPolicy',
   'bindPasswordEnabled',
@@ -167,7 +225,7 @@ function walk(
 }
 
 describe('the names of the members that hold a secret', () => {
-  it('are these twelve, in the form that a name is compared in', () => {
+  it('are these, in the form that a name is compared in', () => {
     expect([...SECRET_MEMBER_NAMES].sort()).toEqual(
       [
         'key',
@@ -182,6 +240,28 @@ describe('the names of the members that hold a secret', () => {
         'ldappassword',
         'privatekey',
         'token',
+        'proxypassword',
+        'httpproxypassword',
+        'truststorepassword',
+        'alternatekeystorepassword',
+        'clientcertpassword',
+        'domainconnectpassword',
+        'keypassword',
+        'passphrase',
+        'credentials',
+        'customsensitiveconfiguration',
+        'secretkey',
+        'secretaccesskey',
+        'refreshtoken',
+        'authtoken',
+        'bearertoken',
+        'oauthclientsecret',
+        'oauthrefreshtoken',
+        'adminapikey',
+        'aicclientprivatekey',
+        'jwtkey',
+        'jwtpem',
+        'toolsinventoryurl',
       ].sort()
     );
     for (const name of SECRET_MEMBER_NAMES) {
@@ -401,7 +481,7 @@ describe('the walk that makes references', () => {
   });
 
   it.each(NOT_NAMES)(
-    'leaves a clear text at the member `%s`, a name that is none of the twelve, as it is, in every place',
+    'leaves a clear text at the member `%s`, a name that is none of the list, as it is, in every place',
     (name) => {
       for (const mode of MODES) {
         for (const place of PLACES) {
@@ -1492,7 +1572,7 @@ describe.each(WALKS)(
     );
 
     it.each(NOT_NAMES)(
-      'writes a clear value at the member %s, which is none of the twelve names, as the tenant has it',
+      'writes a clear value at the member %s, which is none of the names, as the tenant has it',
       (name) => {
         const result = split({ holder: { [name]: 'a-public-value' } });
 

@@ -8,8 +8,9 @@
  *
  * - Masked in a request are the values whose names say that they are
  *   credentials, in the body and in the URL, what is one by its shape (a private
- *   key, a token, a `Basic` login, the password of a URL), and, on the
- *   {@link SECRET_ENDPOINTS}, every member that holds a value.
+ *   key, a token, a `Basic` login, the password of a URL), a key set that holds
+ *   private or secret key material, and, on the {@link SECRET_ENDPOINTS}, every
+ *   member that holds a value.
  * - A request with a value that is a credential by its name or its place holds
  *   a credential. Its answer is written as the view of an error writes it, and
  *   no value of the request is left in it, in any of the ways it may be written

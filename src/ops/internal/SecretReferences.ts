@@ -36,8 +36,15 @@ export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
  * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
  * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
  * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
- * `privateKey` and `token`. A name that only holds one of these (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the
- * list: a member is looked at by its whole name, and never by a part of it.
+ * `privateKey` and `token`; `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`,
+ * `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
+ * `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`,
+ * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. The second group are the names of the
+ * confidential properties (guarded strings) of the connectors in the connector reference of the platform, and `keyPassword` and
+ * `trustStorePassword`, which hold a secret by what they are called. A certificate is public and is not in the list, although
+ * the reference types two of them as confidential (`jwtCert`, `x509certificate`). A name that only holds one of these names
+ * (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the list: a member is looked at by its whole name, and never by
+ * a part of it.
  */
 export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'key',
@@ -52,6 +59,30 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'ldappassword',
   'privatekey',
   'token',
+  // passwords of a proxy, a store, a key and a certificate
+  'proxypassword',
+  'httpproxypassword',
+  'truststorepassword',
+  'alternatekeystorepassword',
+  'clientcertpassword',
+  'domainconnectpassword',
+  'keypassword',
+  'passphrase',
+  // other confidential properties of connectors
+  'credentials',
+  'customsensitiveconfiguration',
+  'secretkey',
+  'secretaccesskey',
+  'refreshtoken',
+  'authtoken',
+  'bearertoken',
+  'oauthclientsecret',
+  'oauthrefreshtoken',
+  'adminapikey',
+  'aicclientprivatekey',
+  'jwtkey',
+  'jwtpem',
+  'toolsinventoryurl',
 ]);
 
 /** The characters of the type of an encrypted value. */

@@ -194,6 +194,28 @@ describe('splitConnectorDefinitionsConfig', () => {
     'ldapPassword',
     'privateKey',
     'token',
+    'proxyPassword',
+    'httpProxyPassword',
+    'trustStorePassword',
+    'alternateKeyStorePassword',
+    'clientCertPassword',
+    'domainConnectPassword',
+    'keyPassword',
+    'passphrase',
+    'credentials',
+    'customSensitiveConfiguration',
+    'secretKey',
+    'secretAccessKey',
+    'refreshToken',
+    'authToken',
+    'bearerToken',
+    'OAuthClientSecret',
+    'OAuthRefreshToken',
+    'adminApiKey',
+    'aicClientPrivateKey',
+    'jwtKey',
+    'jwtPem',
+    'toolsInventoryUrl',
   ])(
     'replaces the member %s below the properties, whether it holds a text, a reference with a default or an encrypted value',
     (name) => {
@@ -218,7 +240,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   );
 
-  it('takes the twelve names in any case and with or without an underscore or a hyphen, and no other name', () => {
+  it('takes the names in any case and with or without an underscore or a hyphen, and no other name', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector('zion', {
         Client_Secret: CLEAR,
@@ -227,16 +249,16 @@ describe('splitConnectorDefinitionsConfig', () => {
         API_KEY: CLEAR,
         'access-token': CLEAR,
         Token: CLEAR,
-        proxyPassword: CLEAR,
+        headerPassword: CLEAR,
         tokenEndpoint: CLEAR,
         privateKeyId: CLEAR,
       }),
     ]);
 
     expect(findings).toHaveLength(6);
-    // a name that only holds one of the twelve is not one of them: nothing is guessed from a part of a name
+    // a name that only holds one of the names is not one of them: nothing is guessed from a part of a name
     expect(dataOf(fileSet).configurationProperties).toMatchObject({
-      proxyPassword: CLEAR,
+      headerPassword: CLEAR,
       tokenEndpoint: CLEAR,
       privateKeyId: CLEAR,
     });

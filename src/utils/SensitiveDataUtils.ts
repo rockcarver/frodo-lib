@@ -6,8 +6,10 @@
  * and every place that prints or records a request uses them: the curl lines of
  * `curlirize` (`api/BaseApi.ts`) and the recordings of the tests
  * (`utils/PollyUtils.ts`). A name that belongs in a list is added here and
- * nowhere else.
+ * nowhere else. A key set is a credential only when it holds private or secret
+ * key material, which its name alone does not say (see `holdsSecretKeySet`).
  */
+import { keySetState } from '../ops/internal/AgentKeySets';
 
 /** The text that takes the place of a value that must not be printed. */
 export const REDACTED = '<redacted>';
@@ -243,6 +245,31 @@ export function isSensitiveName(name: string): boolean {
     normalizedNames(SENSITIVE_HEADER_NAMES).has(key) ||
     endsInSecretWord(key)
   );
+}
+
+/** The names, as {@link normalizeName} writes them, of the members that hold a JSON Web Key Set. */
+const KEY_SET_FIELD_NAMES: ReadonlySet<string> = new Set(['jwkset', 'jwks']);
+
+/** A value that is only the name of a value that is filled in later, `&{esv.name}` or `${NAME}`. */
+const WHOLE_REFERENCE = /^[&$]\{[A-Za-z0-9._-]+\}$/;
+
+/**
+ * Whether a member holds a key set that must not be printed: it is called `jwkSet` or `jwks`, and its value holds private or
+ * secret key material, or is no key set that could be read and so could hold it (see `keySetState`, which also reads a set that
+ * is written as a text, in a wrapper or with a PEM block). A set of public keys, an empty one and a reference in its place are
+ * printed as they are.
+ * @param {string} name the name of the member, in any case, with or without hyphens and underscores
+ * @param {unknown} value the value of the member
+ * @returns {boolean} true if the whole value must not be printed
+ */
+export function holdsSecretKeySet(name: string, value: unknown): boolean {
+  if (!KEY_SET_FIELD_NAMES.has(normalizeName(name))) return false;
+  if (value === null || value === undefined || typeof value === 'boolean') {
+    return false;
+  }
+  if (typeof value === 'string' && WHOLE_REFERENCE.test(value)) return false;
+  const state = keySetState(value);
+  return state === 'secret' || state === 'unreadable';
 }
 
 /**
@@ -630,6 +657,11 @@ function redactJson(
     const callback = isPasswordCallback(value);
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
+      if (holdsSecretKeySet(key, item)) {
+        context.found = true;
+        result[key] = REDACTED;
+        continue;
+      }
       result[key] =
         callback && key === 'input'
           ? redactCallbackInput(item, context)

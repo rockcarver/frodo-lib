@@ -1,5 +1,6 @@
 import { inspect, type InspectOptions } from 'util';
 import {
+  holdsSecretKeySet,
   isSensitiveHeaderName,
   isSensitiveName,
   normalizeName,
@@ -807,7 +808,8 @@ const VIEW_RULES: StructureRules = {
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
- * string that holds a JSON text), and so is the value that stands beside a name
+ * string that holds a JSON text), and so is a key set that holds private or secret
+ * key material (see `holdsSecretKeySet`), and the value that stands beside a name
  * that is a sensitive name (`{"name":"x-api-key","value":"..."}`, the member of a
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
  * name of the input of a callback that is a key included).
@@ -854,6 +856,9 @@ export function redactStructure(
     const item = redacted[key];
     if (isSomething(item) && isSensitiveKey(key)) {
       setOwn(result, key, rules.replace(item, key));
+    } else if (holdsSecretKeySet(key, item)) {
+      // a key set is replaced whole: no name of a member says which of it is secret
+      setOwn(result, key, rules.replace(item));
     } else if (
       isSomething(item) &&
       ((callback && /^idtoken\d+$/i.test(key)) ||

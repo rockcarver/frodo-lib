@@ -827,3 +827,114 @@ describe('curl output: a request without a credential is printed byte for byte',
     expect(errorMessages(output)[1].message).toBe(error.response.headers);
   });
 });
+
+describe('curl output and error output: the key set of a request', () => {
+  const K = 'sentinel-oct-key-material-3b7d1e95a2';
+  const D = 'sentinel-private-exponent-8c04a6f12e';
+  const P = 'sentinel-first-prime-factor-51aa0e7c';
+  const OCT = JSON.stringify({ keys: [{ kty: 'oct', k: K }] });
+  const RSA = JSON.stringify({
+    keys: [
+      { kty: 'RSA', kid: 'made-up', n: 'bW9kdWx1cw', e: 'AQAB', d: D, p: P },
+    ],
+  });
+  const CUT = `{"keys":[{"kty":"oct","k":"${K}`;
+  const client = (jwkSet: unknown) => ({
+    signEncOAuth2ClientConfig: { publicKeyLocation: 'jwks', jwkSet },
+  });
+
+  const BODIES: [string, unknown][] = [
+    ['a symmetric key as the JSON text of the set', client(OCT)],
+    ['a private RSA key as the JSON text of the set', client(RSA)],
+    ['a set as an object', client(JSON.parse(RSA))],
+    ['a set in a wrapper', client({ inherited: false, value: OCT })],
+    ['a set written into the text twice', client(JSON.stringify(OCT))],
+    ['a text that is cut and holds a private member', client(CUT)],
+    ['a member called jwks', { jwks: JSON.parse(OCT) }],
+    ['the set of an agent at the top', { jwkSet: RSA }],
+    ['a body that is a JSON text already', JSON.stringify(client(OCT))],
+  ];
+
+  test.each(BODIES)(
+    'does not show %s, and sends it unchanged',
+    async (_what, body) => {
+      const output = newOutput();
+      let sent: unknown;
+
+      const error = await send(
+        output,
+        'put',
+        '/a',
+        structuredClone(body),
+        (config) => {
+          sent = config.data;
+          return { data: { message: 'refused' } };
+        }
+      );
+
+      expect(sent).toBe(typeof body === 'string' ? body : JSON.stringify(body));
+      expect(output.lines[0]).toContain('<redacted>');
+      const shown = [
+        output.all(),
+        inspect(error, { depth: null }),
+        JSON.stringify(error),
+        String((error as Error).message),
+        new FrodoError('Error writing', error as Error).getCombinedMessage(),
+      ].join('\n');
+      expect(foundIn(shown, K, D, P)).toEqual([]);
+    }
+  );
+
+  test('does not show a key that the answer repeats', async () => {
+    const output = newOutput();
+
+    const error = await send(output, 'put', '/a', client(RSA), () => ({
+      data: {
+        message: `Invalid key ${D} of ${RSA}`,
+        detail: { echoed: JSON.parse(RSA), text: P },
+      },
+    }));
+
+    const shown = [
+      output.all(),
+      inspect(error, { depth: null }),
+      JSON.stringify(error),
+      new FrodoError('Error writing', error as Error).getCombinedMessage(),
+    ].join('\n');
+    expect(foundIn(shown, D, P)).toEqual([]);
+  });
+
+  test.each<[string, unknown]>([
+    [
+      'a set of public keys',
+      client(
+        JSON.stringify({
+          keys: [{ kty: 'RSA', kid: 'made-up', n: 'bW9kdWx1cw', e: 'AQAB' }],
+        })
+      ),
+    ],
+    ['an empty set', client('{"keys":[]}')],
+    ['a set that is not set', client('')],
+    [
+      'a set that holds nothing but what it inherits',
+      client({ inherited: true }),
+    ],
+    ['a reference to a secret in the place of a set', client('&{esv.made.up}')],
+    ['a placeholder in the place of a set', client('${MADE_UP_JWKSET}')],
+  ])('prints %s byte for byte', async (_what, body) => {
+    const output = newOutput();
+
+    await send(output, 'put', '/a', structuredClone(body));
+
+    expect(output.lines[0]).toContain(`--data '${JSON.stringify(body)}'`);
+  });
+
+  test('prints the set as it is, with a warning, when curlirize is asked to show secrets', async () => {
+    const output = newOutput();
+    output.state.setCurlirizeSecrets(true);
+
+    await send(output, 'put', '/a', client(OCT));
+
+    expect(output.lines[0]).toContain(K);
+  });
+});

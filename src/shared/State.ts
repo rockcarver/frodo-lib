@@ -391,7 +391,8 @@ export type State = {
    * credential and replaces its value with a placeholder
    * (`-H "Authorization:Bearer <redacted>"`, `-H "Cookie:iPlanetDirectoryPro=<redacted>"`),
    * and does the same for the password, token and secret values of a request
-   * body and of its URL. The answer of a failed request is printed with the
+   * body and of its URL, and for a key set (`jwkSet`, `jwks`) that holds private
+   * or secret key material. The answer of a failed request is printed with the
    * same masking. The header overrides (`setAuthenticationHeaderOverrides`,
    * `setConfigurationHeaderOverrides`) are all masked. To see the real values,
    * call `setCurlirizeSecrets(true)`.
