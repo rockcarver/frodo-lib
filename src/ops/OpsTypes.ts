@@ -131,6 +131,8 @@ export type PullFinding = {
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.
  * - `prefixes`: the objects whose name starts with one of these texts; the list holds at least one text, and no text is empty.
+ * What the name of an object is depends on the type (the member `name`, the display name, or the part of the id after its
+ * prefix), and the documentation of the methods that take a selection says it.
  * The selection is applied in each realm that the pull or the push visits, to the objects that it reads anyway. It is a way to
  * leave objects out of a pull or a push that was going to read them; it never adds an object.
  */

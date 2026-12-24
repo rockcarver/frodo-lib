@@ -1193,6 +1193,18 @@ export function selectionOf(options: object): unknown {
 }
 
 /**
+ * The selection of a push as the engine takes it: the checked copy of the one that the options hold themselves (see
+ * {@link selectionOf}).
+ * @param {object} options the options that the caller gave
+ * @returns {ObjectSelector | undefined} the copy, or undefined when the options hold no selection
+ * @throws {FrodoError} if the selection is refused (see {@link checkSelector}); the message holds nothing of what the caller gave
+ */
+export function selectionOfPush(options: object): ObjectSelector | undefined {
+  const select = selectionOf(options);
+  return select === undefined ? undefined : selectorOrThrow(select);
+}
+
+/**
  * A member of a checked selection, which is `undefined` for a member that the selection does not hold itself: the prototype chain
  * of the selection is never asked.
  * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
@@ -1266,22 +1278,123 @@ export function isSelected(
 }
 
 /**
+ * What a type says about the selection of its objects where the default of the engine does not serve. By default a name is the
+ * member `name` of an object, and a push checks the id of a file before it matches its object. A type with these rules has one
+ * list for the tenant and no realm; its push matches the object that a file holds, with its placeholders filled, before anything
+ * else of it is checked, so that the file of another object is not used at all, whatever is wrong with it.
+ * @property {string} noun what one object of the type is called in a message (`endpoint`)
+ * @property {(object: Record<string, unknown>) => unknown} nameOf what a selection by name or by prefix matches. It reads the
+ *   members that the object holds itself only
+ * @property {boolean} leavesOutScalars Optional. For a type with a list of objects: a file whose JSON is a number, a text, a
+ *   boolean or `null` is left out like the file of another object. Default: it is a file that cannot be used
+ * @property {boolean} leavesUnreadable Optional. For a type with a folder for each object: a folder whose JSON cannot be read
+ *   as an object is left alone (`skipped`) when the selected object was found in another folder. Default: it fails
+ * @property {boolean} refusesEveryDuplicate Optional. For a type with a folder for each object: every selected folder that holds
+ *   an id that another selected folder holds fails. Default: the later one fails
+ */
+export type SelectionRules = {
+  noun: string;
+  nameOf: (object: Record<string, unknown>) => unknown;
+  leavesOutScalars?: boolean;
+  leavesUnreadable?: boolean;
+  refusesEveryDuplicate?: boolean;
+};
+
+/**
+ * The rules of the selection that the spec of a type holds itself; one that only the prototype chain holds is none.
+ * @param {object} spec the spec of a type
+ * @returns {SelectionRules | undefined} the rules, or undefined for a type that has none
+ */
+export function selectionRulesOf(spec: object): SelectionRules | undefined {
+  return ownMemberOf(spec, 'selection') as SelectionRules | undefined;
+}
+
+/**
+ * The name that a selection by name or by prefix matches an object by.
+ * @param {object} object the object of the answer of a tenant, or of a file
+ * @param {SelectionRules} rules Optional. The rules of the type. Default: the name is the member `name` of the object
+ * @returns {unknown} the name, or undefined
+ */
+export function selectionNameOf(
+  object: object,
+  rules?: SelectionRules
+): unknown {
+  return rules === undefined
+    ? ownNameOf(object)
+    : rules.nameOf(object as Record<string, unknown>);
+}
+
+/**
+ * The name of the objects of a type whose id is a prefix and a name (`endpoint/<name>`): the part of the own `_id` of the object
+ * after the prefix. It is a function declaration, so that a module can call it while the modules that import each other load.
+ * @param {string} prefix the prefix of the ids of the type
+ * @returns {(object: Record<string, unknown>) => string | undefined} gives the name, or undefined for an object whose `_id` is not a text that starts with the prefix
+ */
+export function nameAfterPrefix(
+  prefix: string
+): (object: Record<string, unknown>) => string | undefined {
+  return (object) => {
+    const id = ownMemberOf(object, '_id');
+    return typeof id === 'string' && id.startsWith(prefix)
+      ? id.slice(prefix.length)
+      : undefined;
+  };
+}
+
+/**
  * Whether an entry of the answer of a tenant is an object that a selection names.
  * @param {ObjectSelector} selector the selection
  * @param {unknown} entry one entry of the answer
- * @returns {boolean} true if the entry is an object whose own `_id` or own `name` the selection names: one that only `Object.prototype` holds is none
+ * @param {SelectionRules} rules Optional. The rules of the type, which say what the name of an object is
+ * @returns {boolean} true if the entry is an object whose own `_id` or name the selection names: one that only `Object.prototype` holds is none
  */
 export function isSelectedEntry(
   selector: ObjectSelector,
-  entry: unknown
+  entry: unknown,
+  rules?: SelectionRules
 ): boolean {
   return (
     isJsonObject(entry) &&
     isSelected(selector, {
       id: ownMemberOf(entry, '_id'),
-      name: ownNameOf(entry),
+      name: selectionNameOf(entry, rules),
     })
   );
+}
+
+/**
+ * What a pull of a type with one list for the tenant gives for a selection: the file set of the selected objects owns no folder,
+ * so that a caller that cleans owned folders removes nothing, and a list that holds no object that an id or a name selects says
+ * so with a finding.
+ * @param {PullResult} result what the split gave for the selection
+ * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
+ * @param {SelectionRules} rules the rules of the type
+ * @param {unknown[]} entries what the tenant answered, one entry for each object
+ * @returns {PullResult} the result with no owned folder, and the finding of a selected object that the list does not hold
+ */
+export function narrowedToSelection(
+  result: PullResult,
+  selector: ObjectSelector,
+  rules: SelectionRules,
+  entries: unknown[]
+): PullResult {
+  const findings = [...result.findings];
+  const id = ownSelectorMember(selector, 'id') as string | undefined;
+  const name = ownSelectorMember(selector, 'name') as string | undefined;
+  if (
+    (id !== undefined || name !== undefined) &&
+    !entries.some((entry) => isSelectedEntry(selector, entry, rules))
+  ) {
+    findings.push({
+      kind: 'unreadable',
+      ...(id !== undefined ? { id } : { name }),
+      message: `the list holds no ${rules.noun} with this ${id !== undefined ? 'id' : 'name'}`,
+    });
+  }
+  return {
+    fileSet: { ...result.fileSet, ownedFolders: [] },
+    findings,
+  };
 }
 
 /**
@@ -1408,6 +1521,54 @@ export function skippedOf(read: SelectionRead): string | undefined {
   return ownMemberOf(read, 'skipped') as string | undefined;
 }
 
+/**
+ * Say what a push of a type with one list for the tenant makes of what it read for a selection. A file that cannot be used stays
+ * a failure, unless the rules of the type leave a folder whose JSON cannot be read (`unreadable`) alone when a selected object
+ * was found elsewhere. When nothing holds the object that an id or a name selects, there is one outcome more that says so, also
+ * when other files failed, as the caller cannot tell it from their outcomes.
+ * @param {R[]} reads the reads, one for each file or folder that has an outcome
+ * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
+ * @param {SelectionRules} rules the rules of the type
+ * @param {string} folder the folder of the type in the file set
+ * @param {'file' | 'folder'} holder what holds one object of the type
+ * @returns {{ reads: R[]; missing: PushOutcome | undefined }} the reads, those that are left alone with `skipped`, and the outcome for a selected object that nothing holds
+ */
+export function settleListSelection<
+  R extends SelectionRead & { unreadable?: boolean },
+>(
+  reads: R[],
+  selector: ObjectSelector,
+  rules: SelectionRules,
+  folder: string,
+  holder: 'file' | 'folder'
+): { reads: R[]; missing: PushOutcome | undefined } {
+  const found = reads.some((read) => isFoundRead(read));
+  const leaves = found && ownMemberOf(rules, 'leavesUnreadable') === true;
+  const wanted = (ownSelectorMember(selector, 'id') ??
+    ownSelectorMember(selector, 'name')) as string | undefined;
+  return {
+    reads: leaves
+      ? reads.map((read) =>
+          ownMemberOf(read, 'unreadable') === true
+            ? {
+                ...read,
+                skipped: `the ${holder} cannot be used, and the ${rules.noun} that was selected is in another ${holder}, so this one is left alone`,
+              }
+            : read
+        )
+      : reads,
+    missing:
+      found || wanted === undefined
+        ? undefined
+        : {
+            id: wanted,
+            error: new FrodoError(
+              `No ${holder} of the folder ${folder} holds the ${rules.noun} that was selected.`
+            ),
+          },
+  };
+}
+
 /** Why a push that was given a selection fails for a realm in which no file holds the object that it names. */
 const NO_FILE_HOLDS_THE_SELECTION =
   'No file of the realm holds the object that was selected.';
@@ -1459,6 +1620,7 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
  * @property {boolean} anyCaseJsonEnding Optional. For a push of a type whose files are read whatever the letter case of the ending `.json`: two names of one folder that differ in the letter case of the ending only are both errors, so that neither is picked without a word. Default: false: only names that end in `.json`
  * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
+ * @property {SelectionRules} selection Optional. How a selection names the objects of the type, and which files a push that was given one leaves out (see {@link SelectionRules}). Default: none, and a name is the member `name`
  */
 export type ListSpec = {
   folder: string;
@@ -1467,6 +1629,7 @@ export type ListSpec = {
   nameOf?: (name: string) => string;
   companions?: ListCompanions;
   anyCaseJsonEnding?: boolean;
+  selection?: SelectionRules;
 };
 
 /**
@@ -1786,6 +1949,7 @@ export function splitList(
   } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
+  const rules = selectionRulesOf(options);
   assertBounded(type);
   const unreadable: PullFinding[] = [];
   const entries: { id: string; object: Record<string, unknown> }[] = [];
@@ -1797,9 +1961,12 @@ export function splitList(
   const namesOfIds = new Map<string, string>();
   for (const entry of objects) {
     const id = isJsonObject(entry) ? entry._id : undefined;
-    const ownName = isJsonObject(entry) ? ownNameOf(entry) : undefined;
+    const ownName = isJsonObject(entry)
+      ? selectionNameOf(entry, rules)
+      : undefined;
     const entryName = typeof ownName === 'string' ? ownName : undefined;
-    const isMine = select !== undefined && isSelectedEntry(select, entry);
+    const isMine =
+      select !== undefined && isSelectedEntry(select, entry, rules);
     if (typeof id !== 'string' || id === '') {
       // a selection keeps an entry that holds no usable id only when it names the entry by its name
       if (select === undefined || isMine) {
@@ -1975,31 +2142,21 @@ function otherSpellingsOf(names: string[]): Map<string, string[]> {
 }
 
 /**
- * Read one file of a type with a list of objects, and check the id that it holds, before anything is sent for it: the
- * placeholders are filled and the text parsed, as for every file of a file set (see {@link parseFileSetText}), and the `_id`
- * that the file holds then is a text that is not empty and an id of the type (see {@link ListSpec}). A placeholder can make the
- * `_id`, so the filled one is what is checked, by the one rule for every id, whether a person wrote it or a value made it.
- * @param {string} text the text of the file
+ * Check the id that a file of a type with a list of objects holds, before anything is sent for it: the `_id` that the file holds
+ * once its placeholders are filled (see {@link parseFileSetText}) is a text that is not empty and an id of the type (see
+ * {@link ListSpec}). A placeholder can make the `_id`, so the filled one is what is checked, by the one rule for every id,
+ * whether a person wrote it or a value made it.
+ * @param {unknown} object what the file holds, with its placeholders filled
  * @param {string} path the path of the file
  * @param {string | null} idPrefix what the id of the type looks like
- * @param {State} state the state, which holds the values of the placeholders
- * @param {FillValuesOf} fillValuesOf Optional. Gives the values for the names that need a form of their own (see {@link FillValuesOf}); asked once, with the text as it is written
- * @returns {Record<string, unknown>} the object with its placeholders filled
+ * @returns {Record<string, unknown>} the object
  * @throws {FrodoError} if the file cannot be used; the message names the path and never an id
  */
 function objectOfListFile(
-  text: string,
+  object: unknown,
   path: string,
-  idPrefix: string | null,
-  state: State,
-  fillValuesOf?: FillValuesOf
+  idPrefix: string | null
 ): Record<string, unknown> {
-  const object = parseFileSetText(
-    text,
-    path,
-    state,
-    fillValuesOf?.({ text, state })
-  ) as unknown;
   const id = isJsonObject(object) ? object._id : undefined;
   if (id === undefined || id === null) {
     throw new FrodoError(`The file ${path} holds no _id.`);
@@ -2027,6 +2184,42 @@ function objectOfListFile(
     );
   }
   return object as Record<string, unknown>;
+}
+
+/**
+ * Whether the JSON value of a file can be told to be no object that a selection names, by the rules of the type: an object or a
+ * list that the selection does not name, and, for a type that says so, a number, a text, a boolean or `null`.
+ * @param {unknown} value the value
+ * @param {ObjectSelector} selector the selection
+ * @param {SelectionRules} rules the rules of the type
+ * @returns {boolean} true if the file is left out
+ */
+function isAnotherObject(
+  value: unknown,
+  selector: ObjectSelector,
+  rules: SelectionRules
+): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return ownMemberOf(rules, 'leavesOutScalars') === true;
+  }
+  return !isSelected(selector, {
+    id: ownMemberOf(value, '_id'),
+    name: selectionNameOf(value, rules),
+  });
+}
+
+/**
+ * What a text that cannot be filled holds as it is written, for a selection: the file of another object is left out, whatever is
+ * wrong with its placeholders, and the file of a selected object is one that was found.
+ * @param {string} text the text of the file
+ * @returns {{ value: unknown } | undefined} the JSON value that the text holds, or undefined when it is not JSON as it is
+ */
+function valueAsWritten(text: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -2097,6 +2290,7 @@ export async function mergeList(
   const { anyCaseJsonEnding } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
+  const rules = selectionRulesOf(options);
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -2143,15 +2337,33 @@ export async function mergeList(
         throw new FrodoError(`The file ${path} does not exist.`);
       }
       const text = textOfContent(content, path);
-      const object = objectOfListFile(
-        text,
-        path,
-        idPrefix,
-        state,
-        fillValuesOf
-      );
+      let parsed: unknown;
+      try {
+        parsed = parseFileSetText(
+          text,
+          path,
+          state,
+          fillValuesOf?.({ text, state })
+        );
+      } catch (error) {
+        const written =
+          select !== undefined && rules !== undefined
+            ? valueAsWritten(text)
+            : undefined;
+        if (written !== undefined) {
+          if (isAnotherObject(written.value, select, rules)) continue;
+          isMine = isJsonObject(written.value);
+        }
+        throw error;
+      }
+      // a type with rules of selection matches the object of a file before anything of it is checked
+      if (select !== undefined && rules !== undefined) {
+        if (isAnotherObject(parsed, select, rules)) continue;
+        isMine = isJsonObject(parsed);
+      }
+      const object = objectOfListFile(parsed, path, idPrefix);
       const id = object._id as string;
-      if (select !== undefined) {
+      if (select !== undefined && rules === undefined) {
         // a file that holds an object that is not selected is read as every file is, and then left out: nothing is done for it
         if (!isSelected(select, { id, name: ownNameOf(object) })) continue;
         isMine = true;
@@ -2200,29 +2412,37 @@ export async function mergeList(
  * @param {(object: Record<string, unknown>, id: string) => Promise<R>} write writes one object to the tenant; what it gives back is not kept
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write, and none is checked when it says `esvCheckedByWriteOnly`
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it, for a type with rules of selection (see {@link SelectionRules}): only the files of the selected objects are used (see {@link mergeList}), and when none holds the object that an id or a name selects there is one outcome more, with an error, whose id is that id or name
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder
  */
-export async function mergeAndWriteList<R>({
-  folder,
-  idPrefix,
-  type,
-  reader,
-  state,
-  write,
-  fillValuesOf,
-  companions,
-  anyCaseJsonEnding,
-}: ListSpec & {
-  reader: FileSetReader;
-  state: State;
-  fillValuesOf?: FillValuesOf;
-  write: (object: Record<string, unknown>, id: string) => Promise<R>;
-}): Promise<PushOutcome[]> {
+export async function mergeAndWriteList<R>(
+  options: ListSpec & {
+    reader: FileSetReader;
+    state: State;
+    fillValuesOf?: FillValuesOf;
+    select?: ObjectSelector;
+    write: (object: Record<string, unknown>, id: string) => Promise<R>;
+  }
+): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
-  resetEsvNamesWrittenInFiles(state);
+  resetEsvNamesWrittenInFiles(options.state);
+  const {
+    folder,
+    idPrefix,
+    type,
+    reader,
+    state,
+    write,
+    fillValuesOf,
+    companions,
+    anyCaseJsonEnding,
+  } = options;
+  // both count only as members of the options themselves
+  const select = selectionOf(options) as ObjectSelector | undefined;
+  const rules = selectionRulesOf(options);
   // `mergeList` refuses an unbounded type before it lists or reads anything
-  const reads = await mergeList({
+  let reads = await mergeList({
     folder,
     idPrefix,
     type,
@@ -2231,9 +2451,21 @@ export async function mergeAndWriteList<R>({
     fillValuesOf,
     companions,
     anyCaseJsonEnding,
+    selection: rules,
+    select,
   });
+  let missing: PushOutcome | undefined;
+  if (select !== undefined && rules !== undefined) {
+    ({ reads, missing } = settleListSelection(
+      reads,
+      select,
+      rules,
+      folder,
+      'file'
+    ));
+  }
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
-  return runPerObject({
+  const outcomes = await runPerObject({
     objects: reads,
     work: async ({ object }) => {
       if (object.error) throw object.error;
@@ -2253,6 +2485,7 @@ export async function mergeAndWriteList<R>({
       return write(object.object as Record<string, unknown>, object.id);
     },
   });
+  return missing === undefined ? outcomes : [...outcomes, missing];
 }
 
 /**
