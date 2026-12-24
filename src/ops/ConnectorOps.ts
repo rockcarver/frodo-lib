@@ -26,11 +26,16 @@ import {
 import {
   mergeAndWriteList,
   mergeList,
+  nameAfterPrefix,
+  narrowedToSelection,
+  selectionOfPull,
+  selectionOfPush,
   splitList,
   withoutRequest,
   type AfterOverrides,
   type ListRead,
   type ListSpec,
+  type SelectionRules,
 } from './internal/FileSetEngine';
 import {
   defineReferenceSource,
@@ -50,6 +55,7 @@ import {
   ExportMetaData,
   type ConfigTypeDescriptor,
   type ObjectReference,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -166,18 +172,23 @@ export type Connector = {
     resultCallback?: ResultCallback<ConnectorSkeleton>
   ): Promise<ConnectorSkeleton[]>;
   /**
-   * Pull the connector definitions as a file set. The pull reads the configuration entities whose id starts with `provisioner.openicf` with `readConnectors`, one request, and splits what it read; it does not read the connectors one by one, and it cannot be narrowed to one connector (narrow the file set that it gives). The file set holds one file for each connector definition, `sync/connectors/<name>.json`, with `_rev` kept, the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text, and owns the folder `sync/connectors` (unless a connector could not be written, see below). The entity that holds the connector servers (`provisioner.openicf.connectorinfoprovider`) is not a connector definition and is not read here. A secret is never written to a file in the clear, and the pull does not refuse the connector for it: a value of the properties of the connector (`configurationProperties`) that is called `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`, `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`, `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` or `toolsInventoryUrl` (in any case, with or without an underscore or a hyphen) and is a text that is not empty and is not a reference, a reference with a default (`&{name|value}`), and a value that the tenant has encrypted (an object that has `$crypto` as a member, in the closed shape that IDM writes or not, whatever else it holds) at any depth of the connector and under any name, are replaced by a reference to an ESV, `&{esv.connector.<name of the connector>.<place of the value>}`, with the words of the name and of the place in lower case. A member that is called like that and holds a list or an object is a secret as a whole: every text in it, at any depth, is replaced (the member or the number of the entry goes on in the place), and an object in it that has `$crypto` as a member, whatever else it holds, is replaced as a whole. A reference without a default, `null`, an empty text, a number, a boolean and a member that is absent stay as they are. Each reference that the pull made is a `notice` finding of the connector: it names the place of the value and the reference, never the value (a hidden character in a name of a member, such as an override of the direction, a zero width space or a line separator, is written as an escape), and says that an ESV with that name must hold the value before the connector is pushed. An entry whose id does not start with `provisioner.openicf/` is not a connector definition. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an id that is not that prefix and one name or holds `${`, an entry that has no id, a name that leaves no name of a file, and a name whose file another connector has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a connector could not be written owns no folder, so that a caller that cleans owned folders cannot remove the file of a connector that the pull lacks. A name that does not fit in a file name is shortened and ends with a checksum of the whole name. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the connector definitions as a file set. The pull reads the configuration entities whose id starts with `provisioner.openicf` with `readConnectors`, one request, and splits what it read; it does not read the connectors one by one. The file set holds one file for each connector definition, `sync/connectors/<name>.json`, with `_rev` kept, the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text, and owns the folder `sync/connectors` (unless a connector could not be written, see below). The entity that holds the connector servers (`provisioner.openicf.connectorinfoprovider`) is not a connector definition and is not read here. A secret is never written to a file in the clear, and the pull does not refuse the connector for it: a value of the properties of the connector (`configurationProperties`) that is called `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`, `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`, `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` or `toolsInventoryUrl` (in any case, with or without an underscore or a hyphen) and is a text that is not empty and is not a reference, a reference with a default (`&{name|value}`), and a value that the tenant has encrypted (an object that has `$crypto` as a member, in the closed shape that IDM writes or not, whatever else it holds) at any depth of the connector and under any name, are replaced by a reference to an ESV, `&{esv.connector.<name of the connector>.<place of the value>}`, with the words of the name and of the place in lower case. A member that is called like that and holds a list or an object is a secret as a whole: every text in it, at any depth, is replaced (the member or the number of the entry goes on in the place), and an object in it that has `$crypto` as a member, whatever else it holds, is replaced as a whole. A reference without a default, `null`, an empty text, a number, a boolean and a member that is absent stay as they are. Each reference that the pull made is a `notice` finding of the connector: it names the place of the value and the reference, never the value (a hidden character in a name of a member, such as an override of the direction, a zero width space or a line separator, is written as an escape), and says that an ESV with that name must hold the value before the connector is pushed. An entry whose id does not start with `provisioner.openicf/` is not a connector definition. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an id that is not that prefix and one name or holds `${`, an entry that has no id, a name that leaves no name of a file, and a name whose file another connector has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a connector could not be written owns no folder, so that a caller that cleans owned folders cannot remove the file of a connector that the pull lacks. A name that does not fit in a file name is shortened and ends with a checksum of the whole name. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected connector definitions only: the connector definition whose `_id` is an id (`{ id }`), the connector definition with a name (`{ name }`) or the connector definitions whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of a connector definition is the part of its id after `provisioner.openicf/`. It sends the same one request and splits the whole list, so that the names, the collisions and the references of the secrets are decided as they are for every connector definition, and keeps the files and the findings of the selected connector definitions (a `collision` that names a selected connector definition as the one that has the name among them); a finding has the `name` of the connector definition when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no connector definition with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * @param {ObjectSelector} select Optional. The connector definitions to pull: `{ id }`, `{ name }` or `{ prefixes }`; every connector definition when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the connectors cannot be read, or the answer of the tenant holds no list
    */
-  pullConnectorDefinitionsConfig(): Promise<PullResult>;
+  pullConnectorDefinitionsConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the connector definitions from a file set: read the `.json` files of the folder `sync/connectors` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each connector definition with one update request, `PUT config/provisioner.openicf/<name>`, one after the other in the order of their ids; no connector is read first and none is deleted. The id of a connector is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file: it has to be `provisioner.openicf/` and one name and hold no `${`, and the later of two files that hold one id fails. A text is written as it is, and so is an encrypted value. Before a connector definition is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default, which the references of a pull are): a connector that names an ESV that the tenant does not hold is the error of the outcome of its file, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it, so the file that a pull wrote is refused until the ESV for each of its references exists; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A file that cannot be read, is not JSON once its placeholders are filled, has a placeholder without a value, or holds an id that is not one of a connector, is the error of the outcome of that file and sends no request, and the other connectors are pushed. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the connector, with its secrets) of the request are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the connector definitions from a file set: read the `.json` files of the folder `sync/connectors` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each connector definition with one update request, `PUT config/provisioner.openicf/<name>`, one after the other in the order of their ids; no connector is read first and none is deleted. The id of a connector is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file: it has to be `provisioner.openicf/` and one name and hold no `${`, and the later of two files that hold one id fails. A text is written as it is, and so is an encrypted value. Before a connector definition is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default, which the references of a pull are): a connector that names an ESV that the tenant does not hold is the error of the outcome of its file, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it, so the file that a pull wrote is refused until the ESV for each of its references exists; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A file that cannot be read, is not JSON once its placeholders are filled, has a placeholder without a value, or holds an id that is not one of a connector, is the error of the outcome of that file and sends no request, and the other connectors are pushed. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the connector, with its secrets) of the request are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended. Given `select`, the push writes the selected connector definitions only (by `_id`, by name, the part of the id after `provisioner.openicf/`, or by prefixes of the name). The files are read as they are for every connector definition, with the placeholders filled, and the object that a file holds is matched before anything of it is checked: the file of another connector definition is not used, whatever else is wrong with it (it has no outcome, its ESVs are not checked and nothing is sent for it). A file that cannot be read as an object (the reader cannot read it, it is not JSON once its placeholders are filled, a placeholder has no value, or it holds no object) is left alone (`skipped`) when a selected connector definition was found in another file, and is the error of its outcome when none was. Every selected file that holds an id that another selected file holds fails. When no file holds the connector definition that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other files failed; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) throws before a file is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
+   * @param {ObjectSelector} select Optional. The connector definitions to push: `{ id }`, `{ name }` or `{ prefixes }`; every file when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, in the order of the ids: the id of the connector (the path of the file when the file could not be used) and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `sync/connectors`
+   * @throws {FrodoError} if the reader cannot list the folder `sync/connectors`, or the selection is refused
    */
-  pushConnectorDefinitionsConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushConnectorDefinitionsConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
   /**
    * Enable a connector, the way the Admin UI does it, and wait until the connector answers its connection test. A connector that is enabled already is left alone (`changed` is false) but is still waited for. A connector that is enabled but does not answer in time is not an error: `ready` is false and `error` holds the last answer of the test.
    * @param {string} connectorId id/name of the connector without the type prefix
@@ -314,13 +325,16 @@ export default (state: State): Connector => {
     ): Promise<ConnectorSkeleton[]> {
       return importConnectors({ importData, options, resultCallback, state });
     },
-    async pullConnectorDefinitionsConfig(): Promise<PullResult> {
-      return pullConnectorDefinitionsConfig({ state });
+    async pullConnectorDefinitionsConfig(
+      select?: ObjectSelector
+    ): Promise<PullResult> {
+      return pullConnectorDefinitionsConfig({ select, state });
     },
     async pushConnectorDefinitionsConfig(
-      reader: FileSetReader
+      reader: FileSetReader,
+      select?: ObjectSelector
     ): Promise<PushOutcome[]> {
-      return pushConnectorDefinitionsConfig({ reader, state });
+      return pushConnectorDefinitionsConfig({ reader, select, state });
     },
     async enableConnector(
       connectorId: string,
@@ -1751,10 +1765,18 @@ export const connectorDefinitionsConfigType: ConfigTypeDescriptor = {
  * name as it is when it is one name of a file and writes any other with `%XX` for the characters of a path, and shortens one
  * that does not fit.
  */
+const CONNECTOR_DEFINITIONS_SELECTION: SelectionRules = {
+  noun: 'connector definition',
+  nameOf: nameAfterPrefix(CONNECTOR_ID_PREFIX),
+  leavesUnreadable: true,
+  refusesEveryDuplicate: true,
+};
+
 const CONNECTOR_DEFINITIONS_SPEC: ListSpec = {
   folder: CONNECTOR_DEFINITIONS_FOLDER,
   idPrefix: CONNECTOR_ID_PREFIX,
   type: connectorDefinitionsConfigType,
+  selection: CONNECTOR_DEFINITIONS_SELECTION,
 };
 
 /**
@@ -1823,10 +1845,12 @@ export function splitConnectorFileTexts(connectors: unknown[]): {
  * when there is no connector, unless one of those could not be written: a consumer that cleans an owned folder would remove the
  * file of that connector.
  * @param {unknown[]} connectors what the tenant answered, one entry for each connector definition; they are not changed
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. Default: none, every connector definition
  * @returns {PullResult} the file set, and the findings
  */
 export function splitConnectorDefinitionsConfig(
-  connectors: unknown[]
+  connectors: unknown[],
+  select?: ObjectSelector
 ): PullResult {
   const { fileSet, findings } = splitList({
     ...CONNECTOR_DEFINITIONS_SPEC,
@@ -1834,14 +1858,23 @@ export function splitConnectorDefinitionsConfig(
     keepRev: true,
     keepModifiedProperties: false,
     afterOverrides: replaceConnectorSecrets(),
+    select,
   });
   const complete = !findings.some(({ kind }) =>
     MISSING_CONNECTOR_FINDINGS.includes(kind)
   );
-  return {
+  const result = {
     fileSet: complete ? fileSet : { ...fileSet, ownedFolders: [] },
     findings,
   };
+  return select === undefined
+    ? result
+    : narrowedToSelection(
+        result,
+        select,
+        CONNECTOR_DEFINITIONS_SELECTION,
+        connectors
+      );
 }
 
 /**
@@ -1869,19 +1902,23 @@ export async function mergeConnectorDefinitionsConfig({
  * is put back as a placeholder), and split them. An answer that holds no list is an error and gives no file set: an empty file
  * set would own the folder `sync/connectors`, and a consumer that cleans an owned folder would remove every connector that it
  * holds.
- * @param {State} state the state
+ * @param {ObjectSelector} options.select Optional. The connector definitions to put into the file set (see the facade method); all of them when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it, and a notice for each reference that was made for a secret
  * @throws {FrodoError} if the connectors cannot be read, or the answer of the tenant holds no list
  */
-export async function pullConnectorDefinitionsConfig({
-  state,
-}: {
+export async function pullConnectorDefinitionsConfig(options: {
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
+  const { state } = options;
+  // the selection is checked first: one that is refused is the whole answer
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
   // `readConnectors` rejects for an answer that holds no list, so a file set that owns the folder and holds nothing is never made
   // from one
   const connectors = await readConnectors({ state });
-  return splitConnectorDefinitionsConfig(connectors);
+  return splitConnectorDefinitionsConfig(connectors, selector);
 }
 
 /**
@@ -1889,21 +1926,22 @@ export async function pullConnectorDefinitionsConfig({
  * `updateConnector`, one update request for each, in the order of the ids; nothing is read first and nothing is deleted. A file
  * that cannot be used, and a connector that the tenant refuses, are the error of their outcome, and the other connectors are
  * pushed. The push takes no result callback: the outcomes say how it ended.
- * @param {FileSetReader} reader the reader of the file set
- * @param {State} state the state
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The connector definitions to push (see the facade method); every file when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the connector, or the path of the file when it could not be used, and the error
- * @throws {FrodoError} if the reader cannot list the folder
+ * @throws {FrodoError} if the reader cannot list the folder, or the selection is refused
  */
-export async function pushConnectorDefinitionsConfig({
-  reader,
-  state,
-}: {
+export async function pushConnectorDefinitionsConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, state } = options;
   return mergeAndWriteList({
     ...CONNECTOR_DEFINITIONS_SPEC,
     reader,
+    select: selectionOfPush(options),
     state,
     write: async (connector, id) => {
       try {
