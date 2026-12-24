@@ -11,6 +11,11 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import axios, {
+  AxiosError,
+  type AxiosHeaders,
+  type AxiosRequestConfig,
+} from 'axios';
 import {
   amRealm,
   listAnswer,
@@ -150,6 +155,10 @@ const writes = (tenant: RoutedTenant) =>
       ({ method, path }) =>
         `${method} ${path.replace(/_application\/[0-9a-f-]{36}/, '_application/<new>')}`
     );
+
+/** The requests that write, as they were sent. */
+const writeRequests = (tenant: RoutedTenant) =>
+  tenant.requests().filter(({ method }) => method !== 'GET');
 
 /** The bodies of the requests that write to a path that holds a text. */
 const bodies = (tenant: RoutedTenant, part: string): any[] =>
@@ -368,6 +377,113 @@ describe('what a push writes', () => {
     expect(bodies(tenant, '_application/')[0]._id).toBe('the-portal');
   });
 
+  it('asks the tenant to create only an application that it has none of by name, and updates the one that it has', async () => {
+    const tenant = pushTenant({
+      [APPLICATIONS('alpha')]: listAnswer({ _id: 'hr-id', name: 'Zion HR' }),
+    });
+    // a create and an update are one request but for this header: the tenant refuses `*` for an id that it holds
+    const sent: [string, unknown][] = [];
+    const tenantAdapter = axios.defaults.adapter as (
+      config: AxiosRequestConfig
+    ) => Promise<never>;
+    axios.defaults.adapter = async (config) => {
+      if (config.method === 'put' && config.url.includes('_application/')) {
+        sent.push([
+          JSON.parse(config.data as string).name,
+          (config.headers as AxiosHeaders).get('If-None-Match') ?? 'none',
+        ]);
+      }
+      return tenantAdapter(config);
+    };
+
+    await push(tenant, goldenFiles(), { realm: 'alpha' });
+
+    expect(sent).toEqual([
+      ['Matrix SSO', '*'],
+      ['Zion HR', 'none'],
+      ['Zion Portal', '*'],
+    ]);
+  });
+
+  it('sends the same writes when the same files are pushed again to the tenant that they made', async () => {
+    const first = pushTenant();
+    expect(failed(await push(first))).toEqual([]);
+    const made = (realm: string) =>
+      listAnswer(
+        ...writeRequests(first)
+          .filter(({ path }) => path.includes(`/${realm}_application/`))
+          .map(({ body }) => {
+            const { _id, name } = body as { _id: string; name: string };
+            return { _id, name };
+          })
+      );
+    const writtenFirst = writeRequests(first);
+    const second = pushTenant({
+      [APPLICATIONS('alpha')]: made('alpha'),
+      [APPLICATIONS('bravo')]: made('bravo'),
+    });
+
+    expect(failed(await push(second))).toEqual([]);
+
+    expect(writeRequests(second)).toEqual(writtenFirst);
+  });
+
+  it('reads each file once, so that what is written is what was checked', async () => {
+    const inner = readerOf(goldenFiles());
+    const read = new Set<string>();
+    const reader: FileSetReader = {
+      listDirectory: (path) => inner.listDirectory(path),
+      async readFile(path) {
+        if (read.has(path)) throw new Error(`${path} was read before`);
+        read.add(path);
+        return inner.readFile(path);
+      },
+    };
+    const tenant = pushTenant();
+
+    expect(failed(await push(tenant, reader))).toEqual([]);
+
+    expect(writes(tenant)).toHaveLength(15);
+  });
+
+  it.each([
+    [
+      'the identity provider',
+      `${SSO}/saml/idp.json`,
+      (config: any) => {
+        config.identityProvider.assertionProcessing = {
+          attributeMapper: { attributeMapperScript: SCRIPT_ID },
+        };
+      },
+    ],
+    [
+      'the service provider',
+      `${SSO}/saml/sp.json`,
+      (config: any) => {
+        config.serviceProvider.assertionProcessing = {
+          adapter: { spAdapterScript: SCRIPT_ID },
+        };
+      },
+    ],
+  ])(
+    'writes a script that %s uses before the providers',
+    async (_words, path, names) => {
+      const tenant = pushTenant();
+
+      const outcomes = await push(
+        tenant,
+        changed(path, ({ config }) => names(config)),
+        only('Matrix SSO')
+      );
+
+      expect(failed(outcomes)).toEqual([]);
+      expect(writes(tenant)[0]).toBe(`PUT ${ALPHA}/scripts/${SCRIPT_ID}`);
+      expect(
+        writes(tenant).filter((line) => line.includes('/saml2/'))
+      ).not.toHaveLength(0);
+    }
+  );
+
   it('writes one provider once when both ids of the record name it', async () => {
     const tenant = pushTenant();
     const files = without(
@@ -419,41 +535,57 @@ describe('what a push writes', () => {
     expect(bodies(tenant, '/saml2/hosted/')[0].entityId).toBe('urn:matrix:sp');
   });
 
-  it('writes a library before the script that requires it, and leaves a script that is in no file to the tenant', async () => {
-    const tenant = pushTenant();
-    const files = goldenFiles();
-    files['realms/alpha/scripts/scripts-config/lib.json'] = `${JSON.stringify({
-      _id: 'lib',
-      context: 'LIBRARY',
-      default: false,
-      language: 'JAVASCRIPT',
-      name: 'zionLib',
-      script: { file: 'scripts-content/LIBRARY/zionLib.js' },
-    })}\n`;
-    files['realms/alpha/scripts/scripts-content/LIBRARY/zionLib.js'] =
-      'exports.zion = 1;\n';
-    files[
-      'realms/alpha/scripts/scripts-content/OAUTH2_VALIDATE_SCOPE/Zion Scope Check.js'
-    ] = "var lib = require('zionLib');\n";
-    const client = changed(
-      `${PORTAL}/oauth2-client.json`,
-      (data) => {
-        data.overrideOAuth2ClientConfig.accessTokenModificationScript =
-          'b2000000-0000-4000-8000-000000000002';
-      },
-      files
-    );
+  it.each([
+    "require('zionLib')",
+    'require("zionLib")',
+    "require( 'zionLib' )",
+    "require(\n  'zionLib'\n)",
+  ])(
+    'writes the library of %j before the script that requires it, and leaves a script that is in no file to the tenant',
+    async (call) => {
+      const tenant = pushTenant();
+      const files = goldenFiles();
+      files['realms/alpha/scripts/scripts-config/lib.json'] = `${JSON.stringify(
+        {
+          _id: 'lib',
+          context: 'LIBRARY',
+          default: false,
+          language: 'JAVASCRIPT',
+          name: 'zionLib',
+          script: { file: 'scripts-content/LIBRARY/zionLib.js' },
+        }
+      )}\n`;
+      files['realms/alpha/scripts/scripts-content/LIBRARY/zionLib.js'] =
+        'exports.zion = 1;\n';
+      files[
+        'realms/alpha/scripts/scripts-content/OAUTH2_VALIDATE_SCOPE/Zion Scope Check.js'
+      ] = `var lib = ${call};\n`;
+      const client = changed(
+        `${PORTAL}/oauth2-client.json`,
+        (data) => {
+          data.overrideOAuth2ClientConfig.accessTokenModificationScript =
+            'b2000000-0000-4000-8000-000000000002';
+        },
+        files
+      );
 
-    expect(failed(await push(tenant, client, only('Zion Portal')))).toEqual([]);
-    expect(writes(tenant).filter((line) => line.includes('/scripts/'))).toEqual(
-      [`PUT ${ALPHA}/scripts/lib`, `PUT ${ALPHA}/scripts/${SCRIPT_ID}`]
-    );
-  });
+      expect(failed(await push(tenant, client, only('Zion Portal')))).toEqual(
+        []
+      );
+      expect(
+        writes(tenant).filter((line) => line.includes('/scripts/'))
+      ).toEqual([
+        `PUT ${ALPHA}/scripts/lib`,
+        `PUT ${ALPHA}/scripts/${SCRIPT_ID}`,
+      ]);
+    }
+  );
 
   it('writes only what the record names, whatever else the folder holds', async () => {
     const tenant = pushTenant();
     const files = goldenFiles();
     files[`${HR}/mappings/other/other.json`] = '{"name":"other"}\n';
+    files[`${HR}/mappings/broken/broken.json`] = '{';
     files[`${HR}/oauth2-client.json`] = '{"_id":"not-named"}\n';
     files[`${HR}/saml/idp.json`] = files[`${SSO}/saml/idp.json`];
 
@@ -889,6 +1021,18 @@ describe('what refuses an application, with no request at all', () => {
     }
   );
 
+  it('an ESV that only a circle of trust of a provider names', async () => {
+    const tenant = pushTenant();
+    const files = changed(CIRCLE, (circle) => {
+      circle.description = '&{esv.zion.nowhere}';
+    });
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(failureOf(outcomes)).toContain('does not exist');
+    expect(writes(tenant)).toEqual([]);
+  });
+
   it('an ESV that only the record names', async () => {
     const tenant = pushTenant();
     const files = changed(`${PORTAL}/application.json`, (record) => {
@@ -905,26 +1049,56 @@ describe('what refuses an application, with no request at all', () => {
 describe('a step that fails', () => {
   const refusing: Route = { status: 500, data: { message: 'answered-500' } };
 
+  const CONNECTOR_PUT = 'PUT /openidm/config/provisioner.openicf/zionhr';
+  const NEW_PUT =
+    'PUT /openidm/config/mapping/managedUser_systemZionhrAccounts';
+  const SYNC_PUT = 'PUT /openidm/config/sync';
+  const SCRIPT_PUT = `PUT ${ALPHA}/scripts/${SCRIPT_ID}`;
+  const CLIENT_PUT = `PUT ${ALPHA}/realm-config/agents/OAuth2Client/zion-portal`;
+  const HOSTED_CREATE = `POST ${ALPHA}/realm-config/saml2/hosted/?_action=create`;
+  const HOSTED_UPDATE = `PUT ${ALPHA}/realm-config/saml2/hosted/aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vc2FtbDI`;
+  const REMOTE_WRITES = [
+    `POST ${ALPHA}/realm-config/saml2/remote/?_action=importEntity`,
+    `PUT ${ALPHA}/realm-config/saml2/remote/dXJuOm1hdHJpeDpzcA`,
+  ];
+  const CIRCLE_CREATE = `POST ${ALPHA}/realm-config/federation/circlesoftrust/?_action=create`;
+
+  // one step is the push of a type, which writes every object of the step that it can: nothing of a later step is written
   it.each([
+    ['a script', 'Zion Portal', [SCRIPT_PUT], [SCRIPT_PUT]],
+    ['the connector', 'Zion HR', [CONNECTOR_PUT], [CONNECTOR_PUT]],
     [
-      'the connector',
+      'a mapping configuration',
       'Zion HR',
-      'PUT /openidm/config/provisioner.openicf/zionhr',
-      ['PUT /openidm/config/provisioner.openicf/zionhr'],
+      [NEW_PUT],
+      [CONNECTOR_PUT, NEW_PUT, SYNC_PUT],
     ],
     [
-      'the client',
-      'Zion Portal',
-      `PUT ${ALPHA}/realm-config/agents/OAuth2Client/zion-portal`,
-      [
-        `PUT ${ALPHA}/scripts/${SCRIPT_ID}`,
-        `PUT ${ALPHA}/realm-config/agents/OAuth2Client/zion-portal`,
-      ],
+      'a mapping of the sync configuration',
+      'Zion HR',
+      [SYNC_PUT],
+      [CONNECTOR_PUT, NEW_PUT, SYNC_PUT],
+    ],
+    ['the client', 'Zion Portal', [CLIENT_PUT], [SCRIPT_PUT, CLIENT_PUT]],
+    [
+      'a SAML2 provider',
+      'Matrix SSO',
+      // the push of a provider updates the one that it cannot create
+      [HOSTED_CREATE, HOSTED_UPDATE],
+      [HOSTED_CREATE, HOSTED_UPDATE, ...REMOTE_WRITES],
+    ],
+    [
+      'a circle of trust',
+      'Matrix SSO',
+      [CIRCLE_CREATE],
+      [HOSTED_CREATE, ...REMOTE_WRITES, CIRCLE_CREATE],
     ],
   ])(
-    'ends the application at %s: nothing after it is written, the record included',
-    async (_words, name, route, written) => {
-      const tenant = pushTenant({ [route]: refusing });
+    'ends the application at %s: nothing of a later step is written, the record included',
+    async (_words, name, routes, written) => {
+      const tenant = pushTenant(
+        Object.fromEntries(routes.map((route) => [route, refusing]))
+      );
 
       const outcomes = await push(tenant, goldenFiles(), only(name));
 
@@ -951,6 +1125,43 @@ describe('a step that fails', () => {
       expect(shown).not.toContain('sample-bearer-token');
     }
   });
+
+  it.each([
+    ['read a file', 'readFile', `${PORTAL}/oauth2-client.json`],
+    ['list a folder', 'listDirectory', 'realms/alpha/applications'],
+  ] as const)(
+    'keeps no request of the error of a reader that cannot %s',
+    async (_words, member, failing) => {
+      const inner = readerOf(goldenFiles());
+      const config = {
+        headers: { Authorization: 'Bearer canary-reader-token' },
+      };
+      const reader: FileSetReader = {
+        listDirectory: (path) => inner.listDirectory(path),
+        readFile: (path) => inner.readFile(path),
+        [member]: async (path: string) => {
+          if (path === failing) {
+            throw new AxiosError(
+              'Request failed with status code 403',
+              'ERR_BAD_REQUEST',
+              config as never
+            );
+          }
+          return inner[member](path);
+        },
+      };
+      const tenant = pushTenant();
+
+      const outcomes = await push(tenant, reader, only('Zion Portal'));
+
+      const [error] = outcomes.flatMap(({ error }) => error ?? []);
+      for (const shown of [reachableTextOf(outcomes), everythingOf(error)]) {
+        expect(shown).toContain('403');
+        expect(shown).not.toContain('canary-reader-token');
+      }
+      expect(writes(tenant)).toEqual([]);
+    }
+  );
 
   it('does not end the applications after it', async () => {
     const tenant = pushTenant({
