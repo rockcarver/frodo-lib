@@ -460,6 +460,9 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
   hand with the dry run on (`gh workflow run dependabot-auto-merge.yml -f
   dry-run=true`), reads the verdicts in the log, and only then lets the next
   Dependabot pull request through.
+- `shipped-dependencies.yml` (daily, and by hand) lists what `dist/` holds of
+  other people's code and keeps the advisories for it in one issue; it blocks
+  nothing (`PIPELINE.md`, "Shipped dependencies").
 - Known GitHub quirk (hit 3× on 2026-10-03): mergeability lags behind green
   check-runs — combined commit status `pending` with 0 statuses,
   `mergeStateStatus` BLOCKED/UNKNOWN despite all-success check-runs. Wait
