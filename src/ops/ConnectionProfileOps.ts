@@ -83,7 +83,8 @@ export type ConnectionProfile = {
    * overrides are stored encrypted with the master key. The names of the
    * headers are encrypted with their values. Saving a profile that holds the
    * plain header overrides an older version wrote replaces them with the
-   * encrypted ones.
+   * encrypted ones. Whether a Cloud environment has Identity Governance is saved
+   * only when it was found out; else the profile keeps what it holds.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
    * @returns {Promise<boolean>} true if the operation succeeded, false otherwise
    */
@@ -938,9 +939,14 @@ export async function loadConnectionProfileByHost({
   state.setIdmHost(state.getIdmHost() || conn.idmHost);
   state.setAllowInsecureConnection(conn.allowInsecureConnection);
   state.setDeploymentType(state.getDeploymentType() || conn.deploymentType);
-  state.setIsIGA(
-    state.getIsIGA() === undefined ? conn.isIGA : state.getIsIGA()
-  );
+  // only Cloud has Identity Governance, and `getIsIGA` answers false for every other deployment type, also for one that is not
+  // known yet: that false must not be kept, or the login would take it for found out. Unknown stays unknown
+  if (
+    state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    state.getIsIGA() === undefined
+  ) {
+    state.setIsIGA(conn.isIGA);
+  }
   state.setAdminClientId(state.getAdminClientId() || conn.adminClientId);
   state.setAdminClientRedirectUri(
     state.getAdminClientRedirectUri() || conn.adminClientRedirectUri
@@ -1099,9 +1105,12 @@ export async function saveConnectionProfile({
     if (state.getDeploymentType())
       profile.deploymentType = state.getDeploymentType();
 
-    // is IGA
-    if (state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
-      profile.isIGA = !!state.getIsIGA();
+    // is IGA: only what was found out. A status that is not known would be saved as false and never be found out again
+    if (
+      state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+      state.getIsIGA() !== undefined
+    )
+      profile.isIGA = state.getIsIGA();
 
     // admin client id
     if (state.getAdminClientId())

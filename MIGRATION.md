@@ -3121,6 +3121,21 @@ releases missed):
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
+- **A connection profile keeps only what was found out about Identity
+  Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
+  for a PingOne Advanced Identity Cloud environment whose status was not known
+  (saved without a login, or by the save that a login makes before it finds the
+  status out), and `loadConnectionProfileByHost` used to set `false` for a
+  profile without a deployment type. In both cases the environment was taken to
+  have no Identity Governance from then on, because a login only asks when the
+  status is not known. An unknown status is now neither saved nor loaded as
+  `false`: a later login asks for the scopes of service accounts to find it
+  out, and a save that does not know it keeps what the profile holds. A profile
+  that holds `false` already is not changed, as nothing in it says whether that
+  was found out. If it is wrong, set the environment variable `FRODO_IGA` to
+  `true`, or remove `isIGA` from the profile so that the next login finds it
+  out.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities

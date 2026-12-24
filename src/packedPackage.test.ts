@@ -39,6 +39,7 @@ const EXPECTED_IDS = [
   'T10-polly-lazy',
   'T10-polly-lazy-esm',
   'T11-mock-roundtrip',
+  'T12-source-lines',
 ];
 
 interface CheckResult {
@@ -244,6 +245,47 @@ describe('the exit code of scripts/pack-smoke.mjs', () => {
       expect(report.results.map((r) => [r.id, r.ok])).toEqual([
         ['T9-static', true],
       ]);
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
+
+  test(
+    'fails T1 for a source map that embeds source text or maps nothing',
+    () => {
+      const tarball = (map: object, extra: Record<string, string> = {}) => {
+        fs.rmSync(path.join(folder, 'package'), {
+          recursive: true,
+          force: true,
+        });
+        return fakeTarball(
+          folder,
+          FAKE_BUNDLE(HARDENED_LINE),
+          {},
+          { 'index.mjs.map': JSON.stringify(map) },
+          extra
+        );
+      };
+      const detail = (made: string) =>
+        String(runOn(made, 'T1-tarball').report.results[0].detail);
+      const map = { version: 3, sources: ['../src/a.ts'], mappings: 'AAAA' };
+
+      expect(detail(tarball({ ...map, sourcesContent: ['code'] }))).toContain(
+        '1 source map(s) embed source text: dist/index.mjs.map'
+      );
+      expect(
+        detail(
+          tarball(map, {
+            'types/a.d.ts.map': JSON.stringify({ sourcesContent: ['code'] }),
+          })
+        )
+      ).toContain('1 source map(s) embed source text: types/a.d.ts.map');
+      expect(detail(tarball({ ...map, mappings: '' }))).toContain(
+        'dist/index.mjs.map maps nothing'
+      );
+      // a map that lists its sources and embeds none of their text is as it has to be
+      const clean = detail(tarball({ ...map, sourcesContent: [null] }));
+      expect(clean).not.toContain('source text');
+      expect(clean).not.toContain('maps nothing');
     },
     WHOLE_RUN_TIMEOUT_MS
   );
