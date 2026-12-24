@@ -723,7 +723,7 @@ export async function resolveVariable({
 //
 // One file for each variable, `esvs/variables/<name>.json`. The file never holds the value of the variable: its `valueBase64` is
 // the placeholder `${ESV_<ID>}`, which a push fills with the value that the caller supplies for that name. The id of a variable is
-// the `_id` that its file holds and never the name of the file. A pull reads the one list of the variables and splits it; a push
+// the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file. A pull reads the one list of the variables and splits it; a push
 // reads each variable and writes it only when it differs from the tenant's (`updateVariable`).
 
 /** The folder of the variables in a file set. */
@@ -759,7 +759,6 @@ const VARIABLES_SPEC: ListSpec = {
   type: variablesConfigType,
   // a person writes placeholders into these files by hand: also for a whole value and into the `_id`, and in files whose name
   // ends in `.json` in any letter case
-  fillBeforeRead: true,
   anyCaseJsonEnding: true,
 };
 

@@ -491,7 +491,7 @@ describe('splitVariablesConfig', () => {
         expect(kindsOf(result.findings)).toEqual([['refused', id]]);
         // the sentence is the engine's, which says what an id is: the id is refused for that, and not for its placeholder
         expect(result.findings[0].message).toMatch(
-          /^its id (is not an id of this type|holds a placeholder opener): /
+          /^its id (is not an id of this type: |holds a placeholder opener, )/
         );
         // no message holds the id (the text that says what an id is names `.` and `..` itself)
         for (const finding of result.findings) {

@@ -1295,12 +1295,21 @@ describe('the push of the service objects', () => {
     }
   });
 
-  it('takes ids that a request path can hold, and refuses the others: a slash, `..`, a placeholder, a leading `;`, a lone surrogate', async () => {
+  it('takes ids that a request path can hold, one that a placeholder makes too, and refuses the others: a slash, `..`, an escaped `${`, a leading `;`, a lone surrogate', async () => {
     const tenant = writingTenant();
-    const refused = ['a/b', '..', '${x}', ';a', 'a\ud800', 'a?b', 'a#b', ' a'];
+    const refused = [
+      'a/b',
+      '..',
+      '\\${x}',
+      ';a',
+      'a\ud800',
+      'a?b',
+      'a#b',
+      ' a',
+    ];
     const written = ['A', 'a', 'a;b', 'x'.repeat(300)];
     const files = Object.fromEntries(
-      [...refused, ...written].map((id, index) => [
+      [...refused, ...written, '${x}'].map((id, index) => [
         `${FOLDER}/alpha_user/${index}.json`,
         JSON.stringify({ _id: id }),
       ])
@@ -1314,7 +1323,9 @@ describe('the push of the service objects', () => {
 
     expect(outcomes.filter(({ error }) => error)).toHaveLength(refused.length);
     expect(puts(tenant).map(({ path }) => path)).toEqual(
-      written.sort().map((id) => `/openidm/managed/alpha_user/${id}`)
+      [...written, 'value']
+        .sort()
+        .map((id) => `/openidm/managed/alpha_user/${id}`)
     );
   });
 

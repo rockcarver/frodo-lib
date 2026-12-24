@@ -1615,10 +1615,10 @@ describe('the push', () => {
   it.each([
     ['is not JSON', '{ "config": ', 'hosted', 'Error parsing JSON from'],
     [
-      'is not JSON until its placeholders are filled',
-      '{"config": ${CONFIG}}',
+      'holds a value without quotes that is more than one JSON value',
+      '{"config": ${CONFIG}, "metadata": ${TWO}}',
       'hosted',
-      'is not JSON until its placeholders are filled',
+      'is not one JSON value',
     ],
     ['is a list', '[]', 'hosted', 'holds no config.entityId'],
     [
@@ -1747,6 +1747,7 @@ describe('the push', () => {
           OPEN: 'urn:secret${x',
           EMPTY: '',
           CONFIG: '{"entityId":"urn:a"}',
+          TWO: '"urn:secret","config":{"entityId":"urn:secret"}',
         },
       });
 
@@ -1757,6 +1758,16 @@ describe('the push', () => {
       expect(tenant.seen()).toEqual([]);
     }
   );
+
+  it('takes a placeholder without quotes for a value, also one that holds the entity id', async () => {
+    const { outcomes, tenant } = await pushOne('{"config": ${CONFIG}}', {
+      location: 'hosted',
+      envs: { CONFIG: '{"entityId":"urn:a"}' },
+    });
+
+    expect(outcomes).toEqual([{ id: 'alpha/urn:a' }]);
+    expect(JSON.stringify(tenant.requests())).toContain('"entityId":"urn:a"');
+  });
 
   it('takes no `config`, no `metadata` and no entity id of the prototype chain', async () => {
     const prototype = Object.prototype as Record<string, unknown>;

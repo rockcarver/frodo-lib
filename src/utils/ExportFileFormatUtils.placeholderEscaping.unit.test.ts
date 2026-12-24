@@ -11,6 +11,7 @@
 import {
   asJsonStringContent,
   resolvePlaceholders,
+  wholeValuePlaceholdersAsNull,
 } from './ExportFileFormatUtils';
 
 /** The values that every test of a value in a string goes through. */
@@ -222,5 +223,33 @@ describe('resolvePlaceholders with `formatOutsideString`', () => {
         '{ "a": null, "b": "x value of B y", "c": "${C} \\" value of D", "d": null }'
       );
     }
+  });
+});
+
+describe('wholeValuePlaceholdersAsNull', () => {
+  it.each([
+    ['a whole value', '{"a": ${N}}', '{"a": null}'],
+    ['two in a list', '[${N}, ${BASE64:M}]', '[null, null]'],
+    ['the whole text', '${N}', 'null'],
+    ['one inside a string', '{"a": "x ${N} y"}', '{"a": "x ${N} y"}'],
+    [
+      'one behind an escaped quote of a string',
+      '{"a": "\\"${N}\\""}',
+      '{"a": "\\"${N}\\""}',
+    ],
+    [
+      'an escaped one, inside and outside a string',
+      '{"a": "\\\\${N}", "b": \\\\${N}}',
+      '{"a": "\\\\${N}", "b": \\\\${N}}',
+    ],
+    [
+      'one behind a string that ends in a backslash',
+      '{"a": "c:\\\\", "b": ${N}}',
+      '{"a": "c:\\\\", "b": null}',
+    ],
+    ['an opener that is not closed', '{"a": "${N"}', '{"a": "${N"}'],
+    ['a text without one', '{"a": 1}', '{"a": 1}'],
+  ])('reads %s', (_what, text, written) => {
+    expect(wholeValuePlaceholdersAsNull(text)).toBe(written);
   });
 });

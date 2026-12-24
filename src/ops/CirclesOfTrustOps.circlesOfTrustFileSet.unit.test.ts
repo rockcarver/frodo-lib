@@ -998,7 +998,10 @@ describe('the push', () => {
       ['holds no id', '{}'],
       ['holds an id that is no text', '{"_id":7}'],
       ['holds an empty id', '{"_id":""}'],
-      ['holds a placeholder as its id', '{"_id":"${ID}"}'],
+      [
+        'holds a placeholder that fills to no name as its id',
+        '{"_id":"${ID}"}',
+      ],
       ['holds `..` as its id', '{"_id":".."}'],
       ['holds a path as its id', '{"_id":"a/b"}'],
       ['holds a query as its id', '{"_id":"a?b"}'],
@@ -1008,7 +1011,7 @@ describe('the push', () => {
       ['holds a lone surrogate in its id', '{"_id":"a\\ud800"}'],
     ])('%s: an error that names the file, and no request', async (_w, text) => {
       const tenant = routedTenant({});
-      tenant.state.setEnv('ID', 'zion');
+      tenant.state.setEnv('ID', 'zion/x');
 
       const [outcome] = await pushCirclesOfTrustConfig({
         reader: readerOf({ [`${FOLDER('alpha')}/x.json`]: text }),
