@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-89] - 2026-12-24
+
+### Added
+- Added the ability to pull and push ESV secrets as a library file set using `frodo.cloud.secret.pullSecretsConfig(select?, activeOnly?)`, `pushSecretsConfig(reader, select?, prune?)`, and `findSecretsConfigVersionsToPrune(reader, select?)`. This feature supports the type `secrets` in the file-set registry, applicable globally and for Cloud only (#1434).
+
+### Security
+- Implemented security checks that identify which journey paths are open and what data they access. This enhancement provides essential data for future security comparisons, although it is not yet utilized by any feature (#1433).
+
 ## [v5.0.0-88] - 2026-12-23
 
 ### Added
@@ -3453,6 +3461,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-89]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-88...v5.0.0-89
 [v5.0.0-88]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-87...v5.0.0-88
 [v5.0.0-87]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-86...v5.0.0-87
 [v5.0.0-86]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-85...v5.0.0-86
