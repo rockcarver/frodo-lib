@@ -56,6 +56,7 @@ import {
   pushAiAgentsConfig,
   pushSoftwarePublishersConfig,
 } from './AgentOps';
+import { pushApplicationsConfig } from './ApplicationOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
@@ -605,6 +606,22 @@ const ROWS: Row[] = [
     // a merge reads the managed configuration and writes it back with the type of the files
     reads: { '/config/managed': { _id: 'managed', objects: [] } },
     push: pushManagedObjectsConfig,
+  },
+  {
+    // a record that names no other object: the list of the applications is read, and the create fails
+    type: 'applications',
+    id: 'alpha/zion',
+    files: {
+      'realms/alpha/applications/zion/application.json': textOf({
+        name: 'zion',
+      }),
+    },
+    reads: {
+      '/openidm/managed/alpha_application?_queryFilter=true&_pageSize=1000&_fields=authoritative,connectorId,description,icon,mappingNames,name,ssoEntities,templateName,templateVersion,uiConfig,url':
+        { result: [], resultCount: 0, pagedResultsCookie: null },
+    },
+    push: ({ reader, state }) =>
+      pushApplicationsConfig({ reader, realm: 'alpha', state }),
   },
   {
     // a hosted provider: the create fails, then the update
@@ -1237,6 +1254,7 @@ const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 /** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
 const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'circles of trust': 'saml-circles-of-trust',
+  applications: 'applications',
   'SAML providers': 'saml-providers',
   'secret mappings': 'secret-mappings',
   scripts: 'scripts',
@@ -1308,6 +1326,7 @@ const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
 
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
+  'applications',
   'circles of trust',
   'SAML providers',
   'secret mappings',

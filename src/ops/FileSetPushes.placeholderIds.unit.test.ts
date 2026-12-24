@@ -61,6 +61,13 @@ type Row = {
   drop?: string;
   /** For the comparison with an id that is written out: the values that are left out, with the reason at the row. */
   skip?: string[];
+  /** True where the object is the whole folder of the file, whatever the file is called. */
+  folderOfFile?: true;
+  /**
+   * False for a name that goes into no path of a request: it is judged as the same name written out is, and what is refused
+   * for an id in a path is not refused for it.
+   */
+  inPath?: false;
 };
 
 const agents = 'realms/alpha/realm-config/agents';
@@ -73,6 +80,21 @@ const ROWS: Row[] = [
     type: 'aiagents',
     file: `${agents}/AIAgent/banking-assistant.json`,
     member: '_id',
+  },
+  // the name of an application is looked for in the list of the tenant; the `_id` of its client goes into a path
+  {
+    type: 'applications',
+    file: 'realms/alpha/applications/Zion Portal/application.json',
+    member: 'name',
+    folderOfFile: true,
+    inPath: false,
+  },
+  {
+    type: 'applications',
+    file: 'realms/alpha/applications/Zion Portal/oauth2-client.json',
+    member: '_id',
+    // an application has one client file
+    twice: false,
   },
   {
     type: 'authz-policies',
@@ -289,7 +311,7 @@ const VALUES_OF_AN_ID = [
 
 /** What the types say of the later of two files of one id. */
 const A_SECOND_FILE_OF_AN_ID =
-  /holds the same|is the id of the file|holds the config\.entityId of the file|holds the service of the file/;
+  /holds the same|is the id of the file|holds the config\.entityId of the file|holds the service of the file|holds the name of the application of/;
 
 /**
  * The files of a type with a second file for the object of a row: the folder of the object again (its files under their names,
@@ -302,20 +324,22 @@ const A_SECOND_FILE_OF_AN_ID =
  */
 function twoFilesOf(
   files: Record<string, string>,
-  { file, member }: Row,
+  { file, member, folderOfFile }: Row,
   first: string,
   second: string
 ): Record<string, string> {
   const parts = file.split('/');
   const name = (parts.pop() as string).replace(/\.json$/, '');
   const folder = parts.join('/');
-  const isOwnFolder = parts[parts.length - 1] === name;
+  const isOwnFolder = folderOfFile || parts[parts.length - 1] === name;
   const copies: Record<string, string> = {};
   for (const [path, text] of Object.entries(files)) {
     if (path === file) {
-      const to = isOwnFolder
-        ? `${folder}~copy/${name}~copy.json`
-        : path.replace(/\.json$/, '~copy.json');
+      const to = folderOfFile
+        ? `${folder}~copy/${name}.json`
+        : isOwnFolder
+          ? `${folder}~copy/${name}~copy.json`
+          : path.replace(/\.json$/, '~copy.json');
       copies[to] = withMember(text, member, second);
     } else if (isOwnFolder && path.startsWith(`${folder}/`)) {
       const inCopy = path.replace(`${folder}/`, `${folder}~copy/`);
@@ -390,24 +414,26 @@ describe.each(TESTED)('the push of $type ($member of $file)', (row) => {
   });
 
   // said of the filled id alone: a comparison with the written id cannot see a rule that both lose
-  it.each([
-    ['is not safe', 'zzUnsafe/../../x\u0001'],
-    ['holds a `${`', 'zzUnsafe${a}'],
-  ])(
-    'refuses a filled id that %s, and writes nothing that holds it',
-    async (_what, value) => {
-      const { files, env } = goldenFilesOf(type);
+  if (row.inPath !== false) {
+    it.each([
+      ['is not safe', 'zzUnsafe/../../x\u0001'],
+      ['holds a `${`', 'zzUnsafe${a}'],
+    ])(
+      'refuses a filled id that %s, and writes nothing that holds it',
+      async (_what, value) => {
+        const { files, env } = goldenFilesOf(type);
 
-      const { failed, writes } = await pushOfGolden(
-        type,
-        { ...files, [file]: withMember(files[file], member, '${ZZ_ID}') },
-        { ...env, ZZ_ID: value }
-      );
+        const { failed, writes } = await pushOfGolden(
+          type,
+          { ...files, [file]: withMember(files[file], member, '${ZZ_ID}') },
+          { ...env, ZZ_ID: value }
+        );
 
-      expect(failed).toBeGreaterThan(0);
-      expect(JSON.stringify(writes)).not.toContain('zzUnsafe');
-    }
-  );
+        expect(failed).toBeGreaterThan(0);
+        expect(JSON.stringify(writes)).not.toContain('zzUnsafe');
+      }
+    );
+  }
 
   if (row.twice !== false) {
     it('takes two files whose filled ids differ only in case as it takes two written ids that do', async () => {

@@ -105,8 +105,20 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fourteen pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fifteen pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
+  // an application is several objects, so the push is its own: it asks for the ESVs of everything that it writes for one application
+  // before the first write of it, and writes the record and the OAuth2 client itself and every other object with the push of its type
+  'ops/ApplicationOps.ts#function pushApplicationsConfig': [
+    'pushScriptsConfig',
+    'pushConnectorDefinitionsConfig',
+    'pushConnectorMappingsConfig',
+    'updateOAuth2Client',
+    'pushSaml2ProvidersConfig',
+    'pushCirclesOfTrustConfig',
+    'updateApplication',
+    'createApplication',
+  ],
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
     'updateReportOnlyContentSecurityPolicy',
@@ -215,6 +227,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/AgentOps.ts#pushAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushAiAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushSoftwarePublishersConfig': ['mergeAndWriteRealmList'],
+  'ops/ApplicationOps.ts#pushApplicationsConfig': ['runPerObject'],
   'ops/AuthenticationSettingsOps.ts#pushAuthenticationSettingsConfig': [
     'mergeAndWriteRealmSingletons',
   ],
@@ -788,13 +801,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the nineteen that the list names: the five engines and the fourteen pushes without one', () => {
+  test('2: the sites that write through runPerObject are the twenty that the list names: the five engines and the fifteen pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 42 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 43 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(42);
+    expect(Object.keys(report.pushes)).toHaveLength(43);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {
@@ -846,6 +859,7 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(untold.reads).toEqual(
       [
         ...Object.keys(HANDED_ON),
+        'ops/ApplicationOps.ts#function readApplicationFileText',
         'ops/internal/ObjectFolderEngine.ts#function readCompanionText',
         'ops/IdmConfigOps.ts#function textOfTranslation',
       ].sort()

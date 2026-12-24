@@ -43,6 +43,7 @@ import { facadeOf } from '../test/utils/ThemesServicesKit';
 import {
   applicationsConfigType,
   pullApplicationsConfig,
+  pushApplicationsConfig,
   splitApplicationsConfig,
   type ApplicationContents,
 } from './ApplicationOps';
@@ -127,6 +128,7 @@ describe('the applications on the registry', () => {
       exportOrder: 390,
       importOrder: 1390,
       pull: pullApplicationsConfig,
+      push: pushApplicationsConfig,
     });
     expect(ConfigTypeRegistry).toContain(applicationsConfigType);
     const keys = ConfigTypeRegistry.map(({ key }) => key);
@@ -136,12 +138,15 @@ describe('the applications on the registry', () => {
     expect(keys.indexOf('applications')).toBeLessThan(keys.indexOf('aiagents'));
   });
 
-  it('have a pull on the facade, excluded from MCP, and no split or merge there', () => {
-    expect(facadePaths(frodo)).toContain('app.pullApplicationsConfig');
+  it('have a pull and a push on the facade, excluded from MCP, and no split or merge there', () => {
+    for (const path of [
+      'app.pullApplicationsConfig',
+      'app.pushApplicationsConfig',
+    ]) {
+      expect(facadePaths(frodo)).toContain(path);
+      expect(resolveCapabilityMeta(path)).toMatchObject({ excluded: true });
+    }
     expect(facadePaths(frodo)).not.toContain('app.splitApplicationsConfig');
-    expect(resolveCapabilityMeta('app.pullApplicationsConfig')).toMatchObject({
-      excluded: true,
-    });
   });
 });
 
@@ -1075,7 +1080,7 @@ describe('the pull of the applications', () => {
     expect(without.fileSet.ownedFolders).toEqual([ALPHA]);
   });
 
-  it('does not read a script whose id is not one name again, and writes no file for it', async () => {
+  it('sends no request for a script whose id is not one name, says so and writes no file for it', async () => {
     const [content, routes] = scriptedClient([script('a/b')]);
     const tenant = tenantOf([content], routes);
 
@@ -1084,16 +1089,17 @@ describe('the pull of the applications', () => {
       state: tenant.state,
     });
 
-    // the read of the references makes the one request
-    expect(
-      tenant.seen().filter((line) => line.endsWith('/scripts/a/b'))
-    ).toHaveLength(1);
-    expect(failures(result)).toMatchObject([
-      { kind: 'refused', id: 'alpha/a/b' },
-    ]);
-    expect(failures(result)[0].message).toContain(
-      'a script that an application uses: '
+    expect(tenant.seen().filter((line) => line.includes('/scripts/a'))).toEqual(
+      []
     );
+    expect(failures(result)).toEqual([
+      {
+        kind: 'refused',
+        id: `alpha/${(content.record as { name: string }).name}`,
+        message:
+          "the script 'a/b' that overrideOAuth2ClientConfig.validateScopeScript names is not one name that a request can have",
+      },
+    ]);
     expect(
       result.fileSet.files.filter(({ path }) => path.includes('/scripts/'))
     ).toEqual([]);
