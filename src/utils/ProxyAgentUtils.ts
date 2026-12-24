@@ -1,20 +1,28 @@
-import type { ClientRequest } from 'http';
+import { AgentOptions, ClientRequest, Agent as HttpAgent } from 'http';
+import { Agent as HttpsAgent } from 'https';
 import type { Socket } from 'net';
 import { TLSSocket } from 'tls';
 import { inspect } from 'util';
-import {
-  ProxyAgent as BaseProxyAgent,
-  proxies,
-  ProxyAgentOptions,
-} from 'proxy-agent';
+import { Agent, AgentConnectOpts } from 'agent-base';
+import type { HttpProxyAgentOptions } from 'http-proxy-agent';
+import type { HttpsProxyAgentOptions } from 'https-proxy-agent';
+import { getProxyForUrl as getProxyForUrlFromEnvironment } from 'proxy-from-env';
+import type { SocksProxyAgentOptions } from 'socks-proxy-agent';
 import { noteProxyDecision } from './ProxyFailureUtils';
 
 /**
  * The proxy agent of the library's HTTP layer.
  *
+ * It chooses, for each request, the proxy that the environment names for it
+ * (proxy-from-env), and hands the connection to the agent that speaks to that
+ * proxy: http-proxy-agent or https-proxy-agent for an HTTP or HTTPS proxy,
+ * socks-proxy-agent for a SOCKS proxy. A proxy setting that asks for a proxy
+ * auto-config (PAC) script (`pac+...`) is refused: the library fetches and runs
+ * no such script.
+ *
  * The URL of a proxy can carry a user name and a password
  * (`http://user:password@host`), and http-proxy-agent has no other way to
- * receive them, so the agents that proxy-agent makes for a proxy keep that URL.
+ * receive them, so the agents that are made for a proxy keep that URL.
  * The config of a request refers to the shared agent, and axios puts the config
  * on the error of a failed request. The config has to keep the agent: a request
  * that is sent again (retry, renewal of a credential) is sent with the config
@@ -25,19 +33,18 @@ import { noteProxyDecision } from './ProxyFailureUtils';
  * - The agent writes itself as `[ProxyAgent]` for `JSON.stringify` and for
  *   `util.inspect`, so an error no longer holds the agents' proxy URLs. What the
  *   agent uses is not changed.
- * - A proxy URL with a scheme that proxy-agent has no agent for is refused with
- *   the message proxy-agent uses for it, but with the scheme, host and port of
- *   the URL only (proxy-agent prints the whole URL). A proxy URL that cannot be
- *   parsed is refused without the URL, which the `TypeError` of `new URL()`
- *   would keep as a property.
+ * - A proxy URL with a scheme that there is no agent for is refused with a
+ *   message that names the scheme, host and port of the URL only. A proxy URL
+ *   that cannot be parsed is refused without the URL, which the `TypeError` of
+ *   `new URL()` would keep as a property. A PAC setting is refused without the
+ *   URL too.
  * - The decision of the agent for each request is recorded for the error of
  *   the request, so that the error can say that a proxy was used and which
  *   (see ProxyFailureUtils). Only the proxy URL without its user info is passed
  *   on.
- * - A request for an https: target that goes through a proxy (a CONNECT proxy,
- *   a SOCKS proxy, and whatever a PAC file names, an answer of `DIRECT`
- *   included) gets its socket when the TLS handshake with the target is done,
- *   and not before (see holdTunnelSocketUntilSecure).
+ * - A request for an https: target that goes through a proxy (a CONNECT proxy
+ *   or a SOCKS proxy) gets its socket when the TLS handshake with the target is
+ *   done, and not before (see holdTunnelSocketUntilSecure).
  */
 
 /** What an agent is named when it is serialised or inspected. */
@@ -54,20 +61,69 @@ export function proxyUrlWithoutUserinfo(proxy: URL): string {
 }
 
 /**
+ * A proxy setting that asks for a proxy auto-config (PAC) script: it starts
+ * with `pac+`.
+ */
+const PAC_SETTING = /^\s*pac\+/i;
+
+/**
+ * The same setting after proxy-from-env has put the scheme of the request in
+ * front of it, which it does with a value that holds no `://` (`pac+data:...`).
+ * A user name that looks alike is followed by an `@`, and does not match.
+ */
+const PAC_SETTING_WITH_SCHEME =
+  /^(https?|wss?):\/\/pac\+(data|file|ftp|https?):[^@/?#]*([/?#]|$)/i;
+
+/** The message a PAC setting is refused with. It never holds the value. */
+const PAC_REFUSED =
+  'Proxy auto-config (PAC) scripts are not supported: the proxy setting starts with "pac+" and the request was not sent. Set the proxy variable to the address of the proxy server itself (the one the script names, for example http://proxy.example.com:3128) and list the hosts that need no proxy in the no-proxy variable.';
+
+/** Loads the class of the agent that speaks to one sort of proxy. */
+type ProxyAgentLoader = () => Promise<
+  new (proxy: string, options?: ProxyAgentOptions) => HttpAgent
+>;
+
+// Each agent is loaded when the first request needs it: a program that uses no
+// proxy never evaluates them.
+const httpProxy: ProxyAgentLoader = async () =>
+  (await import('http-proxy-agent')).HttpProxyAgent;
+const httpsProxy: ProxyAgentLoader = async () =>
+  (await import('https-proxy-agent')).HttpsProxyAgent;
+const socksProxy: ProxyAgentLoader = async () =>
+  (await import('socks-proxy-agent')).SocksProxyAgent;
+
+/**
+ * The agent for a proxy, by the scheme of the proxy URL: the one for a request
+ * to an http: target, and the one for an https: target or a WebSocket.
+ */
+const PROXY_AGENTS: Record<string, [ProxyAgentLoader, ProxyAgentLoader]> = {
+  http: [httpProxy, httpsProxy],
+  https: [httpProxy, httpsProxy],
+  socks: [socksProxy, socksProxy],
+  socks4: [socksProxy, socksProxy],
+  socks4a: [socksProxy, socksProxy],
+  socks5: [socksProxy, socksProxy],
+  socks5h: [socksProxy, socksProxy],
+};
+
+/**
  * Check the proxy that was chosen for a request.
  * @param {string | undefined} proxy the proxy URL, empty if the request goes direct
  * @returns {string | undefined} the proxy URL, unchanged
- * @throws {Error} if the URL cannot be parsed or its scheme is not supported
+ * @throws {Error} if the setting asks for a PAC script, if the URL cannot be parsed or if its scheme is not supported
  */
 function assertSupportedProxy(proxy: string | undefined): string | undefined {
   if (!proxy) return proxy;
+  if (PAC_SETTING.test(proxy) || PAC_SETTING_WITH_SCHEME.test(proxy)) {
+    throw new Error(PAC_REFUSED);
+  }
   let url: URL;
   try {
     url = new URL(proxy);
   } catch {
     throw new TypeError('Invalid proxy URL');
   }
-  if (!Object.keys(proxies).includes(url.protocol.replace(':', ''))) {
+  if (!Object.keys(PROXY_AGENTS).includes(url.protocol.replace(':', ''))) {
     throw new Error(
       `Unsupported protocol for proxy URL: ${proxyUrlWithoutUserinfo(url)}`
     );
@@ -237,16 +293,42 @@ function waitForHandshake(
   }
 }
 
+/** The options of a {@link ProxyAgent}: they are also the options of the agents it makes for the proxies. */
+export type ProxyAgentOptions = HttpProxyAgentOptions<''> &
+  HttpsProxyAgentOptions<''> &
+  SocksProxyAgentOptions & {
+    /** The agent of a request to an http: target that uses no proxy. */
+    httpAgent?: HttpAgent;
+    /** The agent of a request to an https: target that uses no proxy. */
+    httpsAgent?: HttpAgent;
+    /** Says which proxy a request uses, instead of the environment. */
+    getProxyForUrl?: (
+      url: string,
+      req: ClientRequest
+    ) => string | Promise<string>;
+  };
+
 /**
  * The agent for requests that may go through a proxy named by the environment
- * (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY and their lower case names).
- * It is proxy-agent's `ProxyAgent`; which proxy a request uses, and which
- * requests use none, is decided exactly as before.
+ * (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY and their lower case names),
+ * read when each request is sent.
  */
-export class ProxyAgent extends BaseProxyAgent {
+export class ProxyAgent extends Agent {
+  /** The agents made for proxies, by the protocol of the request and the proxy URL. */
+  readonly cache = new Map<string, HttpAgent>();
+  readonly connectOpts?: ProxyAgentOptions;
+  httpAgent: HttpAgent;
+  httpsAgent: HttpAgent;
+  getProxyForUrl: (url: string, req: ClientRequest) => Promise<string>;
+
   constructor(options?: ProxyAgentOptions) {
-    super(options);
-    const decide = this.getProxyForUrl;
+    super(options as AgentOptions);
+    this.connectOpts = options;
+    this.httpAgent =
+      options?.httpAgent || new HttpAgent(options as AgentOptions);
+    this.httpsAgent =
+      options?.httpsAgent || new HttpsAgent(options as AgentOptions);
+    const decide = options?.getProxyForUrl || getProxyForUrlFromEnvironment;
     this.getProxyForUrl = async (url, req) => {
       const proxy = assertSupportedProxy(await decide.call(this, url, req));
       noteProxyDecision(
@@ -259,22 +341,58 @@ export class ProxyAgent extends BaseProxyAgent {
   }
 
   /**
-   * What proxy-agent does, and for a request that goes through a proxy to an
-   * https: target: the request is given its socket when the TLS handshake with
-   * the target is done (see holdTunnelSocketUntilSecure). A request that goes
-   * straight to its target is left as it is.
+   * Choose the agent that makes the connection of a request: the plain agent for
+   * a request that uses no proxy, otherwise the agent for its proxy. A request
+   * that goes through a proxy to an https: target is given its socket when the
+   * TLS handshake with the target is done (see holdTunnelSocketUntilSecure). A
+   * request that goes straight to its target is left as it is.
    * @param {ClientRequest} req the request
-   * @param {Parameters<BaseProxyAgent['connect']>[1]} opts what proxy-agent is told about the connection
-   * @returns {Promise<Agent>} the agent that makes the connection
+   * @param {AgentConnectOpts} opts what is known about the connection
+   * @returns {Promise<HttpAgent>} the agent that makes the connection
    */
   async connect(
     req: ClientRequest,
-    opts: Parameters<BaseProxyAgent['connect']>[1]
-  ): ReturnType<BaseProxyAgent['connect']> {
-    const agent = await super.connect(req, opts);
+    opts: AgentConnectOpts
+  ): Promise<HttpAgent> {
+    const agent = await this.agentFor(req, opts);
     if (opts.secureEndpoint && agent !== this.httpsAgent)
       holdTunnelSocketUntilSecure(req);
     return agent;
+  }
+
+  private async agentFor(
+    req: ClientRequest,
+    opts: AgentConnectOpts
+  ): Promise<HttpAgent> {
+    const { secureEndpoint } = opts;
+    const isWebSocket = req.getHeader('upgrade') === 'websocket';
+    const protocol = secureEndpoint
+      ? isWebSocket
+        ? 'wss:'
+        : 'https:'
+      : isWebSocket
+        ? 'ws:'
+        : 'http:';
+    const url = new URL(req.path, `${protocol}//${req.getHeader('host')}`).href;
+    const proxy = await this.getProxyForUrl(url, req);
+    if (!proxy) return secureEndpoint ? this.httpsAgent : this.httpAgent;
+
+    const key = `${protocol}+${proxy}`;
+    if (!this.cache.has(key)) {
+      const scheme = new URL(proxy).protocol.replace(':', '');
+      const load = PROXY_AGENTS[scheme][secureEndpoint || isWebSocket ? 1 : 0];
+      const ProxyAgentClass = await load();
+      // a request that was made at the same time may have made it meanwhile
+      if (!this.cache.has(key)) {
+        this.cache.set(key, new ProxyAgentClass(proxy, this.connectOpts));
+      }
+    }
+    return this.cache.get(key);
+  }
+
+  destroy(): void {
+    for (const agent of this.cache.values()) agent.destroy();
+    super.destroy();
   }
 
   toJSON(): string {

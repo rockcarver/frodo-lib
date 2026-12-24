@@ -69,7 +69,7 @@ describe('BaseApi agent keep-alive configuration (unit)', () => {
   test('an http: target that goes through a proxy never reuses a connection, an https: target does (lib#985)', async () => {
     delete process.env.FRODO_NO_KEEPALIVE;
     const { httpAgent, httpsAgent } = await generateAgentPair();
-    // connectOpts are the options of the agents that proxy-agent makes for the
+    // connectOpts are the options of the agents that ProxyAgent makes for the
     // proxies: for an http: target (http-proxy-agent) a kept-alive connection
     // loses the absolute request line and the proxy credentials, for an https:
     // target (https-proxy-agent) the CONNECT tunnel is reused as a whole
@@ -144,7 +144,7 @@ describe('BaseApi scoped (per-call) https agent variant (unit)', () => {
     // This cell documents the contract by asserting the runtime shape the
     // ProxyAgent exposes for those options.
     delete process.env.FRODO_NO_KEEPALIVE;
-    const { ProxyAgent } = (await import('proxy-agent')) as any;
+    const { ProxyAgent } = (await import('../utils/ProxyAgentUtils')) as any;
     const agent = new ProxyAgent({
       maxSockets: 500,
       maxFreeSockets: 16,
