@@ -12,10 +12,16 @@
  * Licence and notice files come from the installed package. Code that is copied
  * into src/ext/ is added from the list below.
  *
- * A package that ships no licence file is listed with what its package.json
- * declares, and named in the output of the run.
+ * A package that ships no licence file but holds its licence text in the
+ * licence section of its README is listed with that section. One that has
+ * neither is listed with what its package.json declares, and named in the
+ * output of the run.
+ *
+ * It never fails a build: when the file cannot be written there is none and a
+ * warning says why. A release refuses to publish without it (`npm-release` in
+ * pipeline.yml), and that is the only check that does.
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -50,6 +56,51 @@ export function noticeTexts(folder) {
       readFileSync(join(folder, name), 'utf8').replace(/\r\n?/g, '\n').trim()
     )
     .filter(Boolean);
+}
+
+/** The words that a licence grants with; a section without them only names one. */
+const GRANT =
+  /permission is hereby granted|permission to use, copy|redistribution and use in source and binary forms/i;
+
+/**
+ * The licence section of the README of a package, for one that ships its
+ * licence only there; null when there is no such section or it holds no text
+ * of a licence.
+ */
+export function readmeLicence(folder) {
+  const name = readdirSync(folder).find((file) =>
+    /^readme(\.(md|markdown|txt))?$/i.test(file)
+  );
+  if (!name) return null;
+  const lines = readFileSync(join(folder, name), 'utf8')
+    .replace(/\r\n?/g, '\n')
+    .split('\n');
+  // A heading is `## Title`, or a line with `===` or `---` under it.
+  const heading = (i) => {
+    const hash = /^(#{1,6})\s+(.*?)[\s#]*$/.exec(lines[i]);
+    if (hash) return { depth: hash[1].length, title: hash[2], lines: 1 };
+    const under = /^(=+|-{2,})\s*$/.exec(lines[i + 1] ?? '');
+    return under && lines[i].trim()
+      ? { depth: under[1][0] === '=' ? 1 : 2, title: lines[i].trim(), lines: 2 }
+      : null;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const found = heading(i);
+    if (!found || !/^licen[cs]e$/i.test(found.title)) continue;
+    let end = i + found.lines;
+    while (end < lines.length && !(heading(end)?.depth <= found.depth)) end++;
+    const text = lines
+      .slice(i + found.lines, end)
+      // The definitions of the links of a README are no part of a licence.
+      .filter((line) => !/^\[[^\]]+\]:\s/.test(line))
+      .join('\n')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&')
+      .trim();
+    if (GRANT.test(text)) return text;
+  }
+  return null;
 }
 
 /** What the package.json of a package says about its licence and origin. */
@@ -111,11 +162,14 @@ export function entriesOfBuild(root, buildFolder, lock) {
       const manifest = JSON.parse(
         readFileSync(join(folder, 'package.json'), 'utf8')
       );
+      let texts = noticeTexts(folder);
+      const readme = texts.length === 0 ? readmeLicence(folder) : null;
+      if (readme) texts = [readme];
       return {
         name: p.name,
         version: p.version,
         ...describePackage(manifest),
-        texts: noticeTexts(folder),
+        texts,
       };
     });
 }
@@ -154,6 +208,8 @@ export function render(product, entries) {
 }
 
 function main(root) {
+  // A file of an earlier build must not stand in for one that fails now.
+  rmSync(join(root, FILE), { force: true });
   const read = (file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
   const { name, version } = read('package.json');
   const built = entriesOfBuild(root, 'dist', read('package-lock.json'));
@@ -167,7 +223,7 @@ function main(root) {
   writeFileSync(join(root, FILE), render(`${name} ${version}`, entries));
   const without = entries.filter((e) => e.texts.length === 0);
   console.log(
-    `${FILE}: ${entries.length} packages, ${without.length} without a licence file${without.map((e) => `\n  ${e.name} ${e.version} (${e.license || 'no licence declared'})`).join('')}`
+    `${FILE}: ${entries.length} packages, ${without.length} without a licence text${without.map((e) => `\n  ${e.name} ${e.version} (${e.license || 'no licence declared'})`).join('')}`
   );
 }
 
@@ -178,7 +234,6 @@ if (
   try {
     main(process.cwd());
   } catch (error) {
-    console.error(error.message);
-    process.exit(1);
+    console.log(`::warning::${FILE} was not written: ${error.message}`);
   }
 }

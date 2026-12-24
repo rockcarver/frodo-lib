@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isolatedChildEnv } from '../test/support/runWorkers';
 
 /*
  * scripts/third-party-notices.mjs writes the licence notices of the packages
@@ -22,6 +24,7 @@ type Entry = {
 type Script = {
   COPIED: { name: string; folder: string }[];
   noticeTexts: (folder: string) => string[];
+  readmeLicence: (folder: string) => string | null;
   describePackage: (manifest: object) => {
     license?: string;
     source?: string;
@@ -86,6 +89,69 @@ describe('the notices of a package', () => {
         author: { name: 'B', email: 'b@example.com' },
       })
     ).toEqual({ license: 'MIT OR ISC', source: undefined, author: 'B' });
+  });
+});
+
+describe('a licence that is only in the README', () => {
+  const GRANT = 'Permission is hereby granted, free of charge, to any person';
+  const folderWith = (readme: string) => {
+    const dir = makeTemp();
+    write(path.join(dir, 'Readme.md'), readme);
+    return dir;
+  };
+
+  test.each([
+    [
+      'a heading with #',
+      `# a\n\ntext\n\n## License \n\n(The MIT License)\n\n${GRANT}\n`,
+    ],
+    [
+      'an underlined heading',
+      `a\n=\n\nLicense\n-------\n\n(The MIT License)\n\n${GRANT}\r\n`,
+    ],
+  ])('is the section below %s', (_, readme) => {
+    expect(script.readmeLicence(folderWith(readme))).toBe(
+      `(The MIT License)\n\n${GRANT}`
+    );
+  });
+
+  test('ends at the next heading, without link definitions and with its characters', () => {
+    const readme = `## License\n\nCopyright (c) A &lt;a&gt;\n\n${GRANT}\n\n[x]: https://example.com\n\n## Bugs\n\nnone\n`;
+    expect(script.readmeLicence(folderWith(readme))).toBe(
+      `Copyright (c) A <a>\n\n${GRANT}`
+    );
+  });
+
+  test.each([
+    ['names a licence without its text', '## License\n\nMIT\n'],
+    ['has no licence section', `## Usage\n\n${GRANT}\n`],
+  ])('is not taken from a README that %s', (_, readme) => {
+    expect(script.readmeLicence(folderWith(readme))).toBeNull();
+  });
+
+  test('is not looked for in a folder without a README', () => {
+    expect(script.readmeLicence(makeTemp())).toBeNull();
+  });
+});
+
+describe('a run that cannot write the file', () => {
+  test('warns and passes, and leaves no file of an earlier run behind', () => {
+    const root = makeTemp();
+    write(path.join(root, 'package.json'), '{"name":"x","version":"1.0.0"}');
+    write(path.join(root, 'package-lock.json'), '{"packages":{}}');
+    write(path.join(root, 'THIRD-PARTY-NOTICES.txt'), 'of an earlier run');
+    const result = spawnSync(process.execPath, [SCRIPT], {
+      cwd: root,
+      encoding: 'utf8',
+      env: isolatedChildEnv(),
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      '::warning::THIRD-PARTY-NOTICES.txt was not written'
+    );
+    expect(fs.existsSync(path.join(root, 'THIRD-PARTY-NOTICES.txt'))).toBe(
+      false
+    );
   });
 });
 

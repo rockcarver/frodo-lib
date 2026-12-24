@@ -447,7 +447,8 @@ notices** lists what `npm pack` would put in the tarball and fails the run
 when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
 in it. Nothing is published then, and a fix of the zip line is followed by a new
 dispatch. `npm run build` writes the notices file
-(`scripts/third-party-notices.mjs`). The
+(`scripts/third-party-notices.mjs`); when it cannot, the build passes with a
+warning and this check is what stops the release. The
 changelog in the package is the one of the commit the run was dispatched from:
 the entry of the version being published is written afterwards, by `Release`.
 
