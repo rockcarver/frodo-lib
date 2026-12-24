@@ -2606,7 +2606,7 @@ releases missed):
     change that inner text, for example the `X` of
     `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
   - A placeholder that stands for a whole value, written without quotes
-    (`"count": ${COUNT}`), is filled as before: the value is put in as it is.
+    (`"count": ${COUNT}`), has rules of its own: see the next entry.
   - The import of an IDM config object fills a `${NAME}` that is left a second
     time, for a name that the state holds, as before: one in a script file, and
     (a known limit) one that the file holds escaped or that a value holds. For
@@ -2622,6 +2622,53 @@ releases missed):
     old fill, and `readJsonFile`, can read another file than the push reads. For a
     file of agents, CIMD profiles or trusted JWT issuers it takes
     `{ keySets: true }`, as the pushes of those types treat a `jwkSet`.
+- **Breaking change: every push of a file set takes a placeholder without quotes,
+  as one JSON value.** A placeholder can stand without quotes for a whole value
+  (`"count": ${COUNT}`, `"enabled": ${FLAG}`, `"list": ${LIST}`) in a file of
+  every type that is pushed from a file set, as the commands took it. Before,
+  most types refused such a file as not JSON until its placeholders are filled,
+  and the others put the value into the text as it was. The `push…Config`
+  functions, `pushJourneys` and their `merge…` functions now have the rules that
+  `pushVariablesConfig` has (below), and the file that breaks one is an error of
+  its own, for which nothing is sent. The message names the file, never a name or
+  a value:
+  - a value without quotes has to be one JSON value and stand where a value
+    stands: a text needs its quotes (`"a text"`), and a value such as
+    `1, "other": 2`, which added a member, is refused;
+  - a member name cannot hold a placeholder, in quotes or not (an escaped `\${`,
+    as a pull writes it, is not one);
+  - once filled, no object of a file may write a member name twice, also when no
+    placeholder wrote it (a parser kept the last one without a word).
+  - **A placeholder can make an id, in every type**, in quotes or without
+    (`"_id": "provisioner.openicf/${NAME}"`), as the commands took it. Before,
+    agents, AI agents, software publishers, CIMD profiles, trusted JWT issuers,
+    authorization policies, connector definitions, IGA workflows, internal roles,
+    locales, organization privileges, remote proxies, circles of trust, scripts,
+    secret mappings, service objects and telemetry refused it. The filled id is
+    checked by the rule that checks an id that is written out: one that is not
+    one name of a request path (or what its type asks for), or that holds `${`
+    once filled, fails its file and nothing is written for it, and of two files
+    that fill to one id the first is written and the later one fails. A name that
+    has to match the folder of its file (a policy set, the `applicationName` of a
+    policy) is matched once filled. A push still reads its files by the names
+    that they have: a filled value names no file. A reference to a file is never
+    made by a placeholder. A pull writes the files that it wrote.
+  - These are the rules of the read of a file. The push of an IDM config entity
+    (access, audit, connector servers, email provider, endpoints, KBA, locales,
+    managed objects, organization privileges, password policy, schedules, terms
+    and conditions, UI) imports what it read, and that import fills once more, as
+    it did: a `${NAME}` that is left, written escaped in the file or held by a
+    value, is filled for a name that the state holds, in a value and also in the
+    name of a member ([the issue](https://github.com/rockcarver/frodo-lib/issues/1439)).
+  - **Managed objects in merge mode have a limit that predates this.** The push
+    reads the tenant's configuration with the values of the state put back as
+    placeholders, so a value such as `true`, `5` or a common word that the
+    configuration holds makes that read fail, whatever the files hold, and nothing
+    is written. A placeholder for a boolean or a number of a managed object can
+    meet this ([the issue](https://github.com/rockcarver/frodo-lib/issues/1440)).
+  - **What to change:** a value for a placeholder without quotes that is a text
+    needs its quotes (or put the placeholder inside quotes in the file), and a
+    member name that a file writes twice has to be written once.
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
@@ -2775,6 +2822,34 @@ releases missed):
     fail, no bound link is passed after it and no inner journey run later on the
     way is judged as without these rules, so that a journey that wires it to
     Success can rise to `journey.gate-outcome-reaches-success` (`critical`).
+
+- **A comparison with a security baseline lists `gone` instead of `resolved`,
+  and reopens a journey finding for a new way only.** This changes the security
+  scan (`frodo.security`, experimental) and
+  `frodo.security.baseline.compare`. What a caller of the library changes:
+  - the result of a comparison has no `resolved` list any more. It has `gone`,
+    the records that no finding is about, each with `gone.outcome`: `resolved`,
+    `withdrawn` (everything that the check read is as it was, so a newer
+    library or catalogue, or a changed policy, no longer reports it) or
+    `superseded` (another journey check reports the journey now);
+  - `SecurityComparisonStatus` has `withdrawn` and `superseded`, and
+    `summary` and `summary.byStatus` count them;
+  - a scan report has `gone` and `multipleWays`;
+  - `prune` (`pruneBaseline`) removes the resolved and the superseded records
+    and keeps the withdrawn ones.
+
+  What a user of a baseline sees: the records gain `ways` and `read`; a journey
+  whose record holds its ways is reopened by a new way to Success that no gate
+  stops, also inside an inner journey, and no longer by a rename of a step; a
+  higher risk reopens a finding of any check; an edit of a script, of a node or
+  of an inner journey that leaves the ways as they are keeps the acceptance and
+  is listed in `changed` until the finding is accepted again. The first run
+  writes `ways` and `read` as they are then, so what is open at that moment is
+  accepted with each record: `multipleWays` lists the acknowledged journey
+  findings that have more than one way, to read once. A record whose finding
+  was gone before that run is `resolved`. A caller that runs
+  `baseline.compare` itself, without the `subjects` of the run, gets no
+  comparison of ways and no verdict on a record that holds `read`.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
@@ -3171,12 +3246,9 @@ releases missed):
     nothing is sent for it (the command sent its files to that path).
   - A push refuses a file that holds no `id` of its own (the command wrote it to
     an exporter named `undefined`), an `id` that is not one name (the command sent
-    a slash or a question mark), and an `id` that a placeholder changed or wrote.
-    The id is the one that the file holds and never the name of the file, and the
-    later of two files of a category with one id fails.
-  - A push needs a file to be JSON as it is written: a placeholder outside a
-    text, such as `"port": ${PORT}`, is refused (the command filled the file first
-    and read it after).
+    a slash or a question mark). The id is the one that the file holds once its
+    placeholders are filled and never the name of the file, and the later of two
+    files of a category with one id fails.
   - A push refuses a file that holds a member named `__proto__` (the command sent
     the file without that member and said nothing).
   - A push refuses an exporter whose text names an ESV that the tenant does not
@@ -3235,9 +3307,7 @@ releases missed):
   - An entity id that holds `${`, a control character or a lone surrogate is not
     written: a pull leaves such a provider out with a `refused` finding and sends
     no request for it (the command wrote its file), and a push refuses a file
-    whose entity id is like that once it is filled. A file that is not JSON until
-    its placeholders are filled (a placeholder for a whole value, without quotes)
-    is refused too, as by the other file sets; the command filled and pushed it.
+    whose entity id is like that once it is filled.
   - A remote provider without metadata is refused; the command updated it with
     its configuration alone. A `metadata` that is not a text is refused.
   - Of two files of one realm with one entity id once it is filled (also one
@@ -3319,14 +3389,13 @@ releases missed):
     cannot be used is the error of its own outcome and counts as such a failure:
     the command wrote nothing for a realm that had such a file, the push still
     writes the objects of the steps before it.
-  - A push refuses a file whose name or `uuid` is not one name, or is written or
-    changed by a placeholder, a file that is not JSON until its placeholders are
-    filled, a set file that does not lie in the folder of its name, a policy that
-    does not lie in the folder of the set that its `applicationName` names (the
-    command took all of these), and the later of two files with one name or
-    `uuid`, also in another case (the command wrote the one that it read last).
-    An entry of `policy-sets` that is no folder is ignored (the command failed the
-    realm).
+  - A push refuses a file whose name or `uuid` is not one name once its
+    placeholders are filled, a set file that does not lie in the folder of its
+    name, a policy that does not lie in the folder of the set that its
+    `applicationName` names (the command took all of these), and the later of two
+    files with one name or `uuid`, also in another case (the command wrote the one
+    that it read last). An entry of `policy-sets` that is no folder is ignored
+    (the command failed the realm).
   - A push refuses an object whose text names an ESV that the tenant does not hold
     (`&{esv.<name>}` with no default), as every other push of a file set does,
     unless the state option that allows unresolved ESV placeholders is on.
@@ -3388,11 +3457,9 @@ releases missed):
     besides a published workflow is not read, kept or written again.
   - A push refuses a folder whose script reference names a file that is not there
     (the command sent the reference object to the tenant), a reference that a
-    placeholder makes, a JSON file that is not an object, a workflow file (and the
-    file of a step that refers to a script) that is not JSON until its
-    placeholders are filled, an id that is not one name or is written or changed by
-    a placeholder, and the later of two folders with one id, also in another case
-    (the command wrote both). A pull writes two workflows whose ids differ only in
+    placeholder makes, a JSON file that is not an object, an id that is not one
+    name once its placeholders are filled, and the later of two folders
+    with one id, also in another case (the command wrote both). A pull writes two workflows whose ids differ only in
     case, each into its folder, with no finding, and a push of that file set
     writes the first folder and refuses the second.
   - A push refuses a workflow whose text names an ESV that the tenant does not
@@ -3472,13 +3539,11 @@ releases missed):
     is not the name of a managed object type (it holds a `;`, for example).
   - A push takes the `_id` of a file, as the command did, and refuses one that is
     not one name that a request path can hold (a slash, `?`, `#`, `%`, a control
-    character, a blank at either end, a leading `;`), one that holds `${`, one
-    that a placeholder changes, a file without `_id`, and the later of two files of
+    character, a blank at either end, a leading `;`), one that holds `${` (both
+    once its placeholders are filled), a file without `_id`, and the later of two files of
     one folder with one `_id`. The command sent these to the request functions of
     the library, which refuse some of them; it wrote a file without `_id` under
-    the id `undefined`. A file that is not JSON until its placeholders are filled
-    (`"count": ${COUNT}`, without quotes) is refused (the command filled and sent
-    it).
+    the id `undefined`.
   - A push writes the types in ordinal order and the objects of a type in the order
     of their `_id` (the command wrote them in the order of the folders and files).
   - A push refuses an object that names an ESV that the tenant does not hold
@@ -3498,7 +3563,7 @@ releases missed):
     objects that it refers to stay).
 
 - New in 5.x: `frodo.app.pullApplicationsConfig` (the applications as a file
-  set, one folder for each application, Cloud and ForgeOps; the push follows).
+  set, one folder for each application, Cloud and ForgeOps).
   It carries the logic that the config-manager pull of applications of frodo-cli
   had, with the folder layout of that command,
   `realms/<realm>/applications/<name>/`, and, for what applications share,
@@ -3625,6 +3690,65 @@ releases missed):
     the entry of a version has to say `loaded` true. A `loadedVersion` of any
     other shape deletes nothing.
     `findSecretsConfigVersionsToPrune` lists what that would delete.
+  - A push with `prune` deletes versions of the secret that the filled `_id`
+    names, so where a placeholder makes the id, the environment decides whose
+    versions are pruned.
+
+- New in 5.x: `frodo.app.pushApplicationsConfig` (the push of the folders that
+  `pullApplicationsConfig` writes). It carries the logic that the
+  config-manager push of applications of frodo-cli had. It takes an optional
+  realm, an optional `select` (the `name` of one application, or the `id` of an
+  application of the tenant) and an optional order of the realms (`realm-name`,
+  or `folder-name`, the order of the command). What it does:
+  - Everything that one application needs is read and checked before anything
+    of it is written: its files, the shared scripts and circles of trust, and
+    the ESVs that its record and objects name. A file that cannot be used, a
+    placeholder without a value and an ESV that the tenant does not hold leave
+    the whole application as it was (the command could fail part way). The
+    text of a script is checked when the script is written.
+  - A file that names another object than its record (another client id, entity
+    id, connector or mapping) refuses the application. A provider that both ids
+    of the record name needs `saml/idp.json` only (the command asked for
+    `saml/sp.json` too).
+  - Of two folders whose records have one name the later one is refused.
+  - The secret of a client is taken from `userpassword` of its file and sent as
+    `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
+    an OAuth2 client; a file with two different secrets is refused. A client
+    attribute that the server refuses as invalid is left out and the client is
+    sent again, as `importOAuth2Client` does, but never without its secret.
+  - Only a text that is not empty counts as the secret of a client, in the
+    plain shape or the writable one. A client that needs a secret and has none
+    in its file refuses its application, and nothing is written for it (the
+    message says why and names the variable that a pull writes): the write
+    replaces the client, and the secret that the tenant holds may not survive
+    it. A public client needs none, and neither does a client that
+    authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
+    `self_signed_tls_client_auth` and signs and encrypts no token with its
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    is what the client is once its file is written: what the file states, else
+    what the agent group that the file names holds, else what the client of the
+    tenant inherits. A value that the client of the tenant has of its own is
+    not kept by a file that leaves it out. What cannot be told, also because a
+    group or a client cannot be read, counts as needing the secret, so a new
+    client of a tenant that states neither its type nor a method is refused.
+  - A mapping of the `sync` configuration is put into that configuration
+    without writing its other entries anew.
+  - Placeholders are filled as every push of a file set fills them: a value
+    that stands in a string of a file is the content of that string, and a
+    `${` that a pull escaped is text again.
+  - Each script, connector, mapping, provider and circle of trust is written by
+    the push of its type, with the checks of that push.
+
+- `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
+  write a client with it, no longer send a client again without its
+  `userpassword` when the server does not list it among the attributes that it
+  takes: the write fails and says so.
+
+- `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
+  `validateApplication`, `validateApplicationByName`, `validateApplications`
+  and the pull of the applications no longer send a request for the id of a
+  script that is not one name (it holds `/`, `..`, `${` or a control
+  character). It is reported as a reference that cannot be read.
 
 **Deprecation**:
 
