@@ -42,11 +42,12 @@ const PKG = '@rockcarver/frodo-lib';
  * It is a tripwire, not a limit of npm: growth of the package is a thing that a person sees and decides.
  * It was 30 MiB, set with the one ES module build
  * (decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md), and main passed it on
- * 2026-12-19 at 31,475,103 bytes. The published package grew from 27,804,565 bytes (5.0.0-70) to 31,158,370 bytes
- * (5.0.0-80), about 0.3 MB for each prerelease, and the source maps are about half of it. 32 MiB leaves room for six
- * or seven more prereleases at that rate. Every further raise is a decision for the maintainer.
+ * 2026-12-19 at 31,475,103 bytes. It was then 32 MiB, which the package passed on 2026-12-23 at 33,605,392 bytes, with
+ * the push of the applications, and the maintainer raised it to 36 MiB. The published package grew from 27,804,565 bytes
+ * (5.0.0-70) to 31,158,370 bytes (5.0.0-80), about 0.3 MB for each prerelease, and the source maps are about half of it:
+ * making them smaller is followed up in an issue. Every further raise is a decision for the maintainer.
  */
-const MAX_UNPACKED_BYTES = 32 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 36 * 1024 * 1024;
 
 /** The `exports` map the package must have (decisions/0020). */
 const EXPECTED_EXPORTS = {
