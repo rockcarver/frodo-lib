@@ -3715,15 +3715,22 @@ releases missed):
     `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
     an OAuth2 client; a file with two different secrets is refused. A client
     attribute that the server refuses as invalid is left out and the client is
-    sent again, as `importOAuth2Client` does.
-  - A confidential client whose file holds no `userpassword` refuses its
-    application, and nothing is written for it (the message names the file and
-    the variable that a pull writes there): the write replaces the client, and
-    the secret that the tenant holds may not survive it. A public client needs
-    none, and neither does a client whose file says that it authenticates
-    without a secret (`none`, `private_key_jwt`, `tls_client_auth` or
-    `self_signed_tls_client_auth`). The type of the client is the one of its
-    file, and when the file states none it is read from the tenant.
+    sent again, as `importOAuth2Client` does, but never without its secret.
+  - Only a text that is not empty counts as the secret of a client, in the
+    plain shape or the writable one. A client that needs a secret and has none
+    in its file refuses its application, and nothing is written for it (the
+    message says why and names the variable that a pull writes): the write
+    replaces the client, and the secret that the tenant holds may not survive
+    it. A public client needs none, and neither does a client that
+    authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
+    `self_signed_tls_client_auth` and signs and encrypts no token with its
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    is what the client is once its file is written: what the file states, else
+    what the agent group that the file names holds, else what the client of the
+    tenant inherits. A value that the client of the tenant has of its own is
+    not kept by a file that leaves it out. What cannot be told, also because a
+    group or a client cannot be read, counts as needing the secret, so a new
+    client of a tenant that states neither its type nor a method is refused.
   - A mapping of the `sync` configuration is put into that configuration
     without writing its other entries anew.
   - Placeholders are filled as every push of a file set fills them: a value
@@ -3731,6 +3738,11 @@ releases missed):
     `${` that a pull escaped is text again.
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
+
+- `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
+  write a client with it, no longer send a client again without its
+  `userpassword` when the server does not list it among the attributes that it
+  takes: the write fails and says so.
 
 - `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
   `validateApplication`, `validateApplicationByName`, `validateApplications`

@@ -147,11 +147,15 @@ const push = (
     ...options,
   });
 
+/** Whether a request writes: the list of the agent groups is read with a POST. */
+const isWrite = ({ method, path }: { method: string; path: string }) =>
+  method !== 'GET' && !path.includes('_action=nextdescendents');
+
 /** The requests that write, with the ids that a push makes for new applications replaced. */
 const writes = (tenant: RoutedTenant) =>
   tenant
     .requests()
-    .filter(({ method }) => method !== 'GET')
+    .filter(isWrite)
     .map(
       ({ method, path }) =>
         `${method} ${path.replace(/_application\/[0-9a-f-]{36}/, '_application/<new>')}`
@@ -159,7 +163,7 @@ const writes = (tenant: RoutedTenant) =>
 
 /** The requests that write, as they were sent. */
 const writeRequests = (tenant: RoutedTenant) =>
-  tenant.requests().filter(({ method }) => method !== 'GET');
+  tenant.requests().filter(isWrite);
 
 /** The bodies of the requests that write to a path that holds a text. */
 const bodies = (tenant: RoutedTenant, part: string): any[] =>
@@ -1031,187 +1035,303 @@ describe('what refuses an application, with no request at all', () => {
   });
 });
 
+const PORTAL_CLIENT = `${PORTAL}/oauth2-client.json`;
+const READ = CLIENT('alpha', 'zion-portal');
+const GROUPS = `POST ${ALPHA}/realm-config/agents/groups?_action=nextdescendents`;
+const NOT_THERE: Route = {
+  status: 404,
+  data: { code: 404, message: 'Not Found' },
+};
+const SERVER_ERROR: Route = {
+  status: 500,
+  data: { message: 'answered-500' },
+};
+
+/** A property as the writable shape of a tenant holds it: set on the object, or inherited. */
+const set = (value: unknown) => ({ inherited: false, value });
+const inherited = (value: unknown) => ({ inherited: true, value });
+
+/** A change of a client file. */
+type Change = (client: any) => void;
+
+/** The golden files with the client of the portal without its `userpassword`, then changed. */
+const portal = (...changes: Change[]) =>
+  changed(PORTAL_CLIENT, (client) => {
+    delete client.userpassword;
+    for (const change of changes) change(client);
+  });
+
+const type =
+  (clientType: unknown): Change =>
+  (client) => {
+    client.coreOAuth2ClientConfig.clientType = clientType;
+  };
+const noType: Change = (client) => {
+  delete client.coreOAuth2ClientConfig.clientType;
+};
+const method =
+  (name: unknown): Change =>
+  (client) => {
+    client.advancedOAuth2ClientConfig.tokenEndpointAuthMethod = name;
+  };
+const algorithm =
+  (property: string, value: unknown): Change =>
+  (client) => {
+    client.signEncOAuth2ClientConfig[property] = value;
+  };
+const inGroup: Change = (client) => {
+  client.coreOAuth2ClientConfig.agentgroup = 'zion-group';
+};
+
+/** The client of the portal as the tenant answers it. */
+const tenantClient = ({
+  clientType,
+  authentication,
+}: {
+  clientType?: unknown;
+  authentication?: unknown;
+} = {}): Route => ({
+  data: {
+    _id: 'zion-portal',
+    coreOAuth2ClientConfig: { clientType },
+    advancedOAuth2ClientConfig: { tokenEndpointAuthMethod: authentication },
+  },
+});
+
+/** The list of the agent groups of the tenant, with one group of OAuth2 clients, whose values are plain. */
+const groups = (
+  members: {
+    clientType?: string;
+    authentication?: string;
+    signing?: string;
+  },
+  { id = 'zion-group', of = 'OAuth2Client' } = {}
+): Route => ({
+  data: {
+    result: [
+      {
+        _id: id,
+        _type: { _id: of },
+        coreOAuth2ClientConfig: { clientType: members.clientType },
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: members.authentication,
+        },
+        signEncOAuth2ClientConfig: {
+          idTokenSignedResponseAlg: members.signing,
+        },
+      },
+    ],
+  },
+});
+
+/** Push the portal with the changed client to a tenant with the routes given. */
+async function pushPortal(
+  changes: Change[],
+  routes: Record<string, Route> = {}
+) {
+  const tenant = pushTenant(routes);
+  const outcomes = await push(tenant, portal(...changes), only('Zion Portal'));
+  return { tenant, outcomes };
+}
+
+/** The client that was sent holds no secret, in any place. */
+function expectPushedWithoutSecret({
+  tenant,
+  outcomes,
+}: {
+  tenant: RoutedTenant;
+  outcomes: PushOutcome[];
+}) {
+  expect(failed(outcomes)).toEqual([]);
+  const [body] = bodies(tenant, 'OAuth2Client');
+  expect(body).not.toHaveProperty('userpassword');
+  expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+}
+
+/** Refused with nothing written, for the reason given. */
+function expectRefused(
+  { tenant, outcomes }: { tenant: RoutedTenant; outcomes: PushOutcome[] },
+  reason: string
+) {
+  expect(failureOf(outcomes)).toContain(reason);
+  expect(failureOf(outcomes)).toContain(
+    `a pull writes "userpassword": "\${${VARIABLE}}" there`
+  );
+  expect(writes(tenant)).toEqual([]);
+}
+
+const CONFIDENTIAL = 'is of a confidential client and holds no userpassword';
+const NO_METHOD = 'how it authenticates cannot be told';
+const NO_TYPE = 'whether its client needs one cannot be told';
+
+/** Every shape in which a file can hold a member that is no secret. */
+const NO_SECRET: [string, unknown][] = [
+  ['an empty text', ''],
+  ['null', null],
+  ['an empty value of the writable shape', { inherited: false, value: '' }],
+  ['a value without inherited that is empty', { value: '' }],
+  ['a value that is null', { value: null }],
+  ['an empty object', {}],
+  ['an empty list', []],
+  ['a list of a text', ['secret']],
+  ['a number', 0],
+  ['false', false],
+  ['a value that is a number', { inherited: false, value: 7 }],
+];
+
 describe('a confidential client whose file holds no secret', () => {
-  const READ = CLIENT('alpha', 'zion-portal');
-  const FILE = `${PORTAL}/oauth2-client.json`;
+  it.each(['client_secret_basic', 'client_secret_post', 'client_secret_jwt'])(
+    'is refused without a request when the file says %s',
+    async (name) => {
+      const pushed = await pushPortal([method(name)]);
 
-  /** The golden files with the client of the portal without its `userpassword`, then changed. */
-  const portal = (change: (client: any) => void = () => undefined) =>
-    changed(FILE, (client) => {
-      delete client.userpassword;
-      change(client);
-    });
-  const type =
-    (clientType: unknown) =>
-    (client: any): void => {
-      client.coreOAuth2ClientConfig.clientType = clientType;
-    };
-  const method =
-    (name: string) =>
-    (client: any): void => {
-      client.advancedOAuth2ClientConfig.tokenEndpointAuthMethod = name;
-    };
-
-  it.each<[string, (client: any) => void]>([
-    ['says that the client is confidential', () => undefined],
-    ['says it in another case', type('CONFIDENTIAL')],
-    [
-      'says it in the writable shape',
-      type({ inherited: false, value: 'Confidential' }),
-    ],
-    [
-      'holds an empty userpassword',
-      (client) => void (client.userpassword = ''),
-    ],
-    [
-      'holds a userpassword that is null',
-      (client) => void (client.userpassword = null),
-    ],
-    [
-      'holds an empty one where a client keeps it',
-      (client) => void (client.coreOAuth2ClientConfig.userpassword = ''),
-    ],
-    ['says client_secret_basic', method('client_secret_basic')],
-    ['says client_secret_post', method('client_secret_post')],
-    ['says client_secret_jwt', method('client_secret_jwt')],
-  ])(
-    'is refused when the file %s, and nothing is written for the application',
-    async (_words, change) => {
-      const tenant = pushTenant();
-
-      const outcomes = await push(tenant, portal(change), only('Zion Portal'));
-
-      expect(failureOf(outcomes)).toContain(
-        `The file ${FILE} is of a confidential client and holds no userpassword`
+      expectRefused(pushed, CONFIDENTIAL);
+      expect(failureOf(pushed.outcomes)).toContain(
+        `The file ${PORTAL_CLIENT} is of a confidential client`
       );
-      expect(failureOf(outcomes)).toContain(
-        `a pull writes "userpassword": "\${${VARIABLE}}" there`
-      );
-      expect(tenant.requests()).toEqual([]);
+      expect(pushed.tenant.requests()).toEqual([]);
     }
   );
 
-  it.each<[string, (client: any) => void]>([
-    ['a public client', type('Public')],
+  it.each(NO_SECRET)(
+    'takes %s for no secret, as userpassword and where a client keeps it',
+    async (_words, value) => {
+      for (const place of [
+        (client: any) => void (client.userpassword = value),
+        (client: any) =>
+          void (client.coreOAuth2ClientConfig.userpassword = value),
+      ]) {
+        expectRefused(
+          await pushPortal([method('client_secret_basic'), place]),
+          CONFIDENTIAL
+        );
+        expectPushedWithoutSecret(await pushPortal([type('Public'), place]));
+      }
+    }
+  );
+
+  it.each([
     [
-      'a public client with an empty userpassword',
-      (client) => {
-        type('Public')(client);
-        client.userpassword = '';
-      },
+      'as userpassword',
+      (client: any, value: unknown) => void (client.userpassword = value),
     ],
-    ['a client that says none', method('none')],
-    ['a client that says private_key_jwt', method('private_key_jwt')],
-    ['a client that says tls_client_auth', method('tls_client_auth')],
     [
-      'a client that says self_signed_tls_client_auth',
-      method('self_signed_tls_client_auth'),
+      'where a client keeps it',
+      (client: any, value: unknown) =>
+        void (client.coreOAuth2ClientConfig.userpassword = value),
     ],
   ])(
-    'pushes %s without a secret, and reads nothing of it',
-    async (_words, change) => {
-      const tenant = pushTenant();
-
-      const outcomes = await push(tenant, portal(change), only('Zion Portal'));
+    'sends a secret that the writable shape holds %s as its text',
+    async (_words, place) => {
+      const { tenant, outcomes } = await pushPortal([
+        (client) => place(client, set(`\${${VARIABLE}}`)),
+      ]);
 
       expect(failed(outcomes)).toEqual([]);
-      const [body] = bodies(tenant, 'OAuth2Client');
-      expect(body).not.toHaveProperty('userpassword');
-      expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+      expect(
+        bodies(tenant, 'OAuth2Client')[0].coreOAuth2ClientConfig.userpassword
+      ).toBe(SECRET);
       expect(tenant.seen()).not.toContain(READ);
     }
   );
 
-  it('is pushed when the file holds the secret where a client keeps it', async () => {
-    const tenant = pushTenant();
+  it('refuses two secrets that differ, whatever shape holds them', async () => {
+    const { tenant, outcomes } = await pushPortal([
+      (client) => {
+        client.userpassword = set('one');
+        client.coreOAuth2ClientConfig.userpassword = 'another';
+      },
+    ]);
 
-    const outcomes = await push(
-      tenant,
-      portal(
-        (client) =>
-          void (client.coreOAuth2ClientConfig.userpassword = `\${${VARIABLE}}`)
-      ),
-      only('Zion Portal')
-    );
-
-    expect(failed(outcomes)).toEqual([]);
-    expect(
-      bodies(tenant, 'OAuth2Client')[0].coreOAuth2ClientConfig.userpassword
-    ).toBe(SECRET);
+    expect(failureOf(outcomes)).toContain('holds two different secrets');
+    expect(tenant.requests()).toEqual([]);
   });
 
-  it('asks no tenant for the type of a client whose file holds its secret', async () => {
-    const tenant = pushTenant();
+  it.each<[string, Change[]]>([
+    ['a public client', [type('Public')]],
+    ['a client that says public in another case', [type('public')]],
+    [
+      'a public client of the writable shape',
+      [type({ inherited: false, value: 'Public' })],
+    ],
+    ['a client that says none', [method('none')]],
+    ['a client that says private_key_jwt', [method('private_key_jwt')]],
+    ['a client that says tls_client_auth', [method('tls_client_auth')]],
+    [
+      'a client that says self_signed_tls_client_auth',
+      [method('self_signed_tls_client_auth')],
+    ],
+  ])('is pushed without a request for %s', async (_words, changes) => {
+    const pushed = await pushPortal(changes);
 
-    const outcomes = await push(
-      tenant,
-      changed(
-        FILE,
-        (client) => void delete client.coreOAuth2ClientConfig.clientType
-      ),
-      only('Zion Portal')
-    );
-
-    expect(failed(outcomes)).toEqual([]);
-    expect(tenant.seen()).not.toContain(READ);
+    expectPushedWithoutSecret(pushed);
+    expect(pushed.tenant.seen()).not.toContain(READ);
+    expect(pushed.tenant.seen()).not.toContain(GROUPS);
   });
 
-  describe('and states no type', () => {
-    const untyped = () =>
-      portal((client) => void delete client.coreOAuth2ClientConfig.clientType);
-    const holds = (clientType: unknown): Route => ({
-      data: { _id: 'zion-portal', coreOAuth2ClientConfig: { clientType } },
-    });
+  it('takes a type that is not exactly public for one that needs a secret', async () => {
+    expectRefused(
+      await pushPortal([type('Confidential '), method('client_secret_basic')]),
+      CONFIDENTIAL
+    );
+  });
 
-    it.each<[string, Route]>([
-      ['as confidential', holds({ inherited: false, value: 'Confidential' })],
-      [
-        'as confidential by inheritance',
-        holds({ inherited: true, value: 'Confidential' }),
-      ],
-      ['as the plain value confidential', holds('Confidential')],
-    ])(
-      'is refused when the tenant holds it %s, and nothing is written',
-      async (_words, route) => {
-        const tenant = pushTenant({ [READ]: route });
+  describe('and whose file states no authentication method', () => {
+    it.each([
+      ['private_key_jwt', []],
+      ['tls_client_auth', []],
+      ['none', []],
+      ['private_key_jwt', [(client: any) => void (client.userpassword = '')]],
+    ] as [string, Change[]][])(
+      'is pushed when the tenant inherits %s for its client',
+      async (name, changes) => {
+        const pushed = await pushPortal(changes, {
+          [READ]: tenantClient({
+            clientType: set('Confidential'),
+            authentication: inherited(name),
+          }),
+        });
 
-        const outcomes = await push(tenant, untyped(), only('Zion Portal'));
-
-        expect(failureOf(outcomes)).toContain(
-          'is of a confidential client and holds no userpassword'
-        );
-        expect(tenant.seen()).toContain(READ);
-        expect(writes(tenant)).toEqual([]);
+        expectPushedWithoutSecret(pushed);
+        expect(pushed.tenant.seen()).toContain(READ);
       }
     );
 
-    it.each<[string, Route]>([
-      ['the tenant holds it as public', holds('Public')],
-      [
-        'the tenant does not have it',
-        { status: 404, data: { code: 404, message: 'Not Found' } },
-      ],
-      ['the tenant states no type either', holds(undefined)],
-    ])('is pushed when %s', async (_words, route) => {
-      const tenant = pushTenant({ [READ]: route });
-
-      const outcomes = await push(tenant, untyped(), only('Zion Portal'));
-
-      expect(failed(outcomes)).toEqual([]);
-      expect(tenant.seen()).toContain(READ);
-      expect(
-        bodies(tenant, 'OAuth2Client')[0].coreOAuth2ClientConfig
-      ).not.toHaveProperty('userpassword');
-    });
-
-    it('is refused when the type cannot be read, with an error that holds no request', async () => {
-      const tenant = pushTenant({
-        [READ]: { status: 500, data: { message: 'answered-500' } },
+    it('is refused when the tenant inherits a method that uses the secret', async () => {
+      const pushed = await pushPortal([], {
+        [READ]: tenantClient({
+          authentication: inherited('client_secret_basic'),
+        }),
       });
 
-      const outcomes = await push(tenant, untyped(), only('Zion Portal'));
+      expectRefused(pushed, CONFIDENTIAL);
+      expect(failureOf(pushed.outcomes)).not.toContain(NO_METHOD);
+    });
 
-      expect(failureOf(outcomes)).toContain('cannot be read');
+    it.each<[string, Route]>([
+      [
+        'the client has a method of its own, which a write without it does not keep',
+        tenantClient({ authentication: set('private_key_jwt') }),
+      ],
+      [
+        'the tenant answers a plain value',
+        tenantClient({ authentication: 'private_key_jwt' }),
+      ],
+      ['the tenant gives none', tenantClient()],
+      ['the tenant does not have the client', NOT_THERE],
+    ])('is refused, and says why, when %s', async (_words, route) => {
+      const pushed = await pushPortal([], { [READ]: route });
+
+      expectRefused(pushed, NO_METHOD);
+      expect(failureOf(pushed.outcomes)).toContain(CONFIDENTIAL.slice(0, 27));
+    });
+
+    it('is refused when the client cannot be read, with an error that holds no request', async () => {
+      const { tenant, outcomes } = await pushPortal([], {
+        [READ]: SERVER_ERROR,
+      });
+
+      expect(failureOf(outcomes)).toContain('cannot be read from the tenant');
       for (const shown of [
         reachableTextOf(outcomes),
         everythingOf(outcomes[0].error),
@@ -1221,6 +1341,262 @@ describe('a confidential client whose file holds no secret', () => {
       }
       expect(writes(tenant)).toEqual([]);
     });
+  });
+
+  describe('and whose file names an agent group', () => {
+    it('is pushed when the group authenticates without a secret, and asks for no client', async () => {
+      const pushed = await pushPortal([inGroup], {
+        [GROUPS]: groups({ authentication: 'private_key_jwt' }),
+        [READ]: tenantClient({
+          authentication: inherited('client_secret_basic'),
+        }),
+      });
+
+      expectPushedWithoutSecret(pushed);
+      expect(pushed.tenant.seen()).not.toContain(READ);
+      expect(
+        pushed.tenant.seen().filter((line) => line === GROUPS)
+      ).toHaveLength(1);
+    });
+
+    it('is refused when the group uses the secret, whatever the client of the tenant says now', async () => {
+      expectRefused(
+        await pushPortal([inGroup], {
+          [GROUPS]: groups({ authentication: 'client_secret_post' }),
+          [READ]: tenantClient({
+            authentication: inherited('private_key_jwt'),
+          }),
+        }),
+        CONFIDENTIAL
+      );
+    });
+
+    it('takes the type of the group when the file states none', async () => {
+      expectPushedWithoutSecret(
+        await pushPortal([inGroup, noType], {
+          [GROUPS]: groups({ clientType: 'Public' }),
+        })
+      );
+    });
+
+    it.each<[string, Route]>([
+      ['is not there', groups({}, { id: 'another-group' })],
+      ['is one of another type', groups({}, { of: 'J2EEAgent' })],
+      ['cannot be read', SERVER_ERROR],
+    ])('is refused when the group %s', async (_words, route) => {
+      const { tenant, outcomes } = await pushPortal([inGroup], {
+        [GROUPS]: route,
+      });
+
+      expect(failureOf(outcomes)).toContain('agent group');
+      expect(failureOf(outcomes)).toContain('cannot be read from the tenant');
+      expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
+      expect(writes(tenant)).toEqual([]);
+    });
+  });
+
+  describe('and whose file states no type', () => {
+    it.each<[string, Change[]]>([
+      ['no clientType', [noType]],
+      ['an empty clientType', [type('')]],
+      ['an inherited clientType', [type(inherited('Public'))]],
+    ])(
+      'asks the tenant for %s, and takes what it inherits',
+      async (_words, changes) => {
+        const holding = (value: string) => ({
+          [READ]: tenantClient({
+            clientType: inherited(value),
+            authentication: inherited('client_secret_basic'),
+          }),
+        });
+
+        const asPublic = await pushPortal(changes, holding('Public'));
+        expect(failed(asPublic.outcomes)).toEqual([]);
+        expect(asPublic.tenant.seen()).toContain(READ);
+
+        expectRefused(
+          await pushPortal(changes, holding('Confidential')),
+          CONFIDENTIAL
+        );
+      }
+    );
+
+    it.each<[string, Route]>([
+      [
+        'the client has a type of its own, which a write without it does not keep',
+        tenantClient({ clientType: set('Public') }),
+      ],
+      ['the tenant does not have the client', NOT_THERE],
+      ['the tenant gives no type', tenantClient()],
+      ['the tenant answers a text', { data: 'Public' }],
+      ['the tenant answers a list', { data: [] }],
+    ])('is refused, and says why, when %s', async (_words, route) => {
+      expectRefused(await pushPortal([noType], { [READ]: route }), NO_TYPE);
+    });
+
+    it('is pushed when its file says that it authenticates without a secret, whatever its type', async () => {
+      expectPushedWithoutSecret(
+        await pushPortal([noType, method('none')], { [READ]: NOT_THERE })
+      );
+    });
+  });
+
+  describe('and that authenticates with a key but uses its secret for a token', () => {
+    const KEY = method('private_key_jwt');
+
+    it.each([
+      ['idTokenSignedResponseAlg', 'HS256'],
+      ['userinfoSignedResponseAlg', 'HS384'],
+      ['tokenIntrospectionSignedResponseAlg', 'HS512'],
+      ['authorizationResponseSigningAlgorithm', 'HS256'],
+      ['requestParameterSignedAlg', 'HS256'],
+      ['userinfoEncryptedResponseAlg', 'dir'],
+      ['tokenIntrospectionEncryptedResponseAlg', 'A128KW'],
+      ['authorizationResponseEncryptionAlgorithm', 'A256KW'],
+      ['requestParameterEncryptedAlg', 'A192GCMKW'],
+    ])('is refused for %s %s', async (property, value) => {
+      const pushed = await pushPortal([KEY, algorithm(property, value)]);
+
+      expectRefused(pushed, `signs or encrypts with its secret (${property})`);
+      expect(pushed.tenant.requests()).toEqual([]);
+    });
+
+    it('is refused for an ID token that is encrypted with the secret', async () => {
+      expectRefused(
+        await pushPortal([
+          KEY,
+          algorithm('idTokenEncryptionAlgorithm', 'A256KW'),
+          algorithm('idTokenEncryptionEnabled', true),
+        ]),
+        'signs or encrypts with its secret (idTokenEncryptionAlgorithm)'
+      );
+    });
+
+    it('is refused for what its group signs with when the file states nothing', async () => {
+      expectRefused(
+        await pushPortal([inGroup, KEY], {
+          [GROUPS]: groups({ signing: 'HS256' }),
+        }),
+        'signs or encrypts with its secret (idTokenSignedResponseAlg)'
+      );
+    });
+
+    it('is refused for what the client of the tenant inherits, when it was asked', async () => {
+      expectRefused(
+        await pushPortal([], {
+          [READ]: {
+            data: {
+              advancedOAuth2ClientConfig: {
+                tokenEndpointAuthMethod: inherited('private_key_jwt'),
+              },
+              signEncOAuth2ClientConfig: {
+                idTokenSignedResponseAlg: inherited('HS256'),
+              },
+            },
+          },
+        }),
+        'signs or encrypts with its secret (idTokenSignedResponseAlg)'
+      );
+    });
+
+    it.each<[string, Change[]]>([
+      ['signs with RS256', [algorithm('idTokenSignedResponseAlg', 'RS256')]],
+      [
+        'names HS256 for the token endpoint only, which its method does not use',
+        [algorithm('tokenEndpointAuthSigningAlgorithm', 'HS256')],
+      ],
+      [
+        'encrypts with a public key',
+        [algorithm('userinfoEncryptedResponseAlg', 'RSA-OAEP-256')],
+      ],
+      [
+        'agrees on a key with a public key',
+        [algorithm('userinfoEncryptedResponseAlg', 'ECDH-ES+A128KW')],
+      ],
+      [
+        'does not encrypt its ID token',
+        [
+          algorithm('idTokenEncryptionAlgorithm', 'A256KW'),
+          algorithm('idTokenEncryptionEnabled', false),
+        ],
+      ],
+      [
+        'does not say that it encrypts its ID token',
+        [algorithm('idTokenEncryptionAlgorithm', 'A256KW')],
+      ],
+    ])('is pushed when it %s', async (_words, changes) => {
+      expectPushedWithoutSecret(await pushPortal([KEY, ...changes]));
+    });
+  });
+
+  it('asks no tenant for the type of a client whose file holds its secret', async () => {
+    const tenant = pushTenant();
+
+    const outcomes = await push(
+      tenant,
+      changed(
+        PORTAL_CLIENT,
+        (client) => void delete client.coreOAuth2ClientConfig.clientType
+      ),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    expect(tenant.seen()).not.toContain(READ);
+  });
+});
+
+describe('a client that the server takes without its secret', () => {
+  const PUT = `PUT ${ALPHA}/realm-config/agents/OAuth2Client/zion-portal`;
+  /** The server refuses the first write and names the attributes that it takes. */
+  const refusingOnce = (validAttributes: string[]): Route => {
+    let asked = 0;
+    return ({ body }) =>
+      asked++ === 0
+        ? {
+            status: 400,
+            data: {
+              code: 400,
+              message: 'Invalid attribute specified.',
+              detail: { validAttributes },
+            },
+          }
+        : { data: body as never };
+  };
+  const ATTRIBUTES = [
+    'clientName',
+    'clientType',
+    'redirectionUris',
+    'validateScopeScript',
+    'jwkSet',
+  ];
+
+  it('is not sent again without the secret, and the record is not written', async () => {
+    const tenant = pushTenant({
+      [PUT]: refusingOnce([...ATTRIBUTES, 'descriptions']),
+    });
+
+    const outcomes = await push(tenant, goldenFiles(), only('Zion Portal'));
+
+    expect(failureOf(outcomes)).toContain('not sent again without its secret');
+    expect(writes(tenant)).toEqual([`PUT ${ALPHA}/scripts/${SCRIPT_ID}`, PUT]);
+    expect(reachableTextOf(outcomes)).not.toContain(SECRET);
+  });
+
+  it('is sent again, with its secret, without another attribute that the server refuses', async () => {
+    const tenant = pushTenant({
+      [PUT]: refusingOnce([...ATTRIBUTES, 'userpassword']),
+    });
+
+    const outcomes = await push(tenant, goldenFiles(), only('Zion Portal'));
+
+    expect(failed(outcomes)).toEqual([]);
+    const sent = bodies(tenant, 'OAuth2Client/zion-portal');
+    expect(sent).toHaveLength(2);
+    expect(sent[1].coreOAuth2ClientConfig.userpassword).toBe(SECRET);
+    expect(sent[1].advancedOAuth2ClientConfig).not.toHaveProperty(
+      'descriptions'
+    );
   });
 });
 

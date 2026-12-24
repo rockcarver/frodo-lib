@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import { getAgentGroups } from '../api/AgentApi';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
 import { CircleOfTrustSkeleton } from '../api/CirclesOfTrustApi';
 import {
@@ -126,6 +127,7 @@ import {
   type RealmOrder,
 } from './internal/FileSetEngine';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
+import { itemsOfPage } from './internal/OperationNotAvailable';
 import { copyOfPlainData } from './internal/PlainData';
 import {
   checksumOf,
@@ -541,7 +543,7 @@ export type Application = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (a confidential client whose file holds no secret refuses the application, with nothing written for it, because the write replaces the client and the secret that the tenant holds may not survive it; a public client needs none, and neither does a client whose file says that it authenticates without one, with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth`; the type of the client is the one of its file, and when the file states none it is read from the tenant); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
+   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (only a text that is not empty is a secret. A client that needs one and has none in its file refuses the application, with nothing written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret. What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits, a value that the client of the tenant has of its own not being kept by a file that leaves it out. What cannot be told counts as needing the secret, and so does a group or a client that cannot be read; the message says why); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {ObjectSelector} select Optional. The one application to push, `{ name }`, or `{ id }` of an application of the tenant (the applications of the realm are listed, and the folder with its name is pushed). A folder that cannot be read is left alone when the selected application is in another one
@@ -4198,20 +4200,28 @@ export function applicationVariableName(
   return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
 }
 
-/**
- * A property of an OAuth2 client as a file or the tenant states it: the plain value, or the `value` of the writable shape.
- * @returns {string | undefined} the value, or undefined when it is not stated as a text that is not empty
- */
+/** A member of an OAuth2 client without the writable shape around it, and whether that shape says that it is inherited. */
+function unwrapped(member: unknown): { value: unknown; inherited: boolean } {
+  if (!isObject(member)) return { value: member, inherited: false };
+  return {
+    value: ownMemberOf(member, 'value'),
+    inherited: ownMemberOf(member, 'inherited') === true,
+  };
+}
+
+/** A property of an OAuth2 client, as a file, the tenant or an agent group holds it (see `unwrapped`). */
 function propertyOfClient(
   client: unknown,
-  group: string,
+  section: string,
   property: string
-): string | undefined {
-  const held = isObject(client) ? ownMemberOf(client, group) : undefined;
-  const stated = isObject(held) ? ownMemberOf(held, property) : undefined;
-  const value = isObject(stated) ? ownMemberOf(stated, 'value') : stated;
-  return typeof value === 'string' && value !== '' ? value : undefined;
+): { value: unknown; inherited: boolean } {
+  const held = isObject(client) ? ownMemberOf(client, section) : undefined;
+  return unwrapped(isObject(held) ? ownMemberOf(held, property) : undefined);
 }
+
+/** A value that is a text that is not empty, or nothing. */
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
 
 /** Whether a client type is the one of a confidential client, which has a secret. */
 const isConfidentialType = (type: string | undefined): boolean =>
@@ -4220,7 +4230,9 @@ const isConfidentialType = (type: string | undefined): boolean =>
 /** Whether an OAuth2 client is confidential, and so has a secret. */
 function isConfidentialClient(client: Record<string, unknown>): boolean {
   return isConfidentialType(
-    propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType')
+    textOf(
+      propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType').value
+    )
   );
 }
 
@@ -5593,7 +5605,8 @@ function collectTexts(value: unknown, texts: Set<string>): void {
 /**
  * The OAuth2 client that is sent for the client of a file: without what the platform sets, and with the secret of the file
  * (`userpassword`, where a pull writes it) in `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of an
- * OAuth2 client.
+ * OAuth2 client. Only a text that is not empty is a secret, in the plain shape or the writable one; anything else that the file
+ * holds in one of the two places is not sent.
  * @throws {FrodoError} if the file holds a secret in both places and they differ
  */
 function clientToSend(
@@ -5602,22 +5615,32 @@ function clientToSend(
 ): Record<string, unknown> {
   const data = { ...client };
   for (const member of CLIENT_MEMBERS_NOT_SENT) delete data[member];
-  const secret = ownMemberOf(data, 'userpassword');
+  const secret = textOf(unwrapped(ownMemberOf(data, 'userpassword')).value);
   delete data.userpassword;
-  if (!isHeld(secret)) return data;
   const core = ownMemberOf(data, 'coreOAuth2ClientConfig') ?? {};
   if (!isObject(core)) {
+    if (secret === undefined) return data;
     throw new FrodoError(
       `The file ${path} holds a coreOAuth2ClientConfig that is not an object.`
     );
   }
-  const other = ownMemberOf(core, 'userpassword');
-  if (isHeld(other) && other !== secret) {
+  const other = textOf(unwrapped(ownMemberOf(core, 'userpassword')).value);
+  if (secret !== undefined && other !== undefined && other !== secret) {
     throw new FrodoError(
       `The file ${path} holds two different secrets, userpassword and coreOAuth2ClientConfig.userpassword.`
     );
   }
-  data.coreOAuth2ClientConfig = { ...core, userpassword: secret };
+  const sent: Record<string, unknown> = { ...core };
+  delete sent.userpassword;
+  if (secret !== undefined || other !== undefined) {
+    sent.userpassword = secret ?? other;
+  }
+  if (
+    Object.keys(sent).length > 0 ||
+    Object.hasOwn(data, 'coreOAuth2ClientConfig')
+  ) {
+    data.coreOAuth2ClientConfig = sent;
+  }
   return data;
 }
 
@@ -5630,9 +5653,187 @@ const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Refuse a confidential client that is to be written without its secret: the write replaces the client, and the secret that
- * the tenant holds for it may not survive that. A public client needs none, and neither does one whose file says that it
- * authenticates without a secret. The type of the client is the one of its file, and of the tenant when the file states none.
+ * The members of `signEncOAuth2ClientConfig` that name a signature of a token or a request object: with `HS256` and its like
+ * the key is the secret. `tokenEndpointAuthSigningAlgorithm` is not one of them: it says how a client authenticates, which the
+ * method decides.
+ */
+const SIGNING_ALGORITHMS = [
+  'idTokenSignedResponseAlg',
+  'userinfoSignedResponseAlg',
+  'tokenIntrospectionSignedResponseAlg',
+  'authorizationResponseSigningAlgorithm',
+  'requestParameterSignedAlg',
+] as const;
+
+/** The members of `signEncOAuth2ClientConfig` that name how the key of an encryption is agreed. */
+const ENCRYPTION_ALGORITHMS = [
+  'idTokenEncryptionAlgorithm',
+  'userinfoEncryptedResponseAlg',
+  'tokenIntrospectionEncryptedResponseAlg',
+  'authorizationResponseEncryptionAlgorithm',
+  'requestParameterEncryptedAlg',
+] as const;
+
+/** An encryption whose key is the secret of the client, directly or to wrap the key that is used. */
+const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/;
+
+/**
+ * What a property of a client holds once its file is written; `askTenant` false takes the client of the tenant only when it
+ * has been read already, for a property whose default needs no secret.
+ */
+type PropertiesAfterWrite = (
+  section: string,
+  property: string,
+  askTenant?: boolean
+) => Promise<unknown>;
+
+/**
+ * The client of the tenant, or undefined when the tenant does not have it.
+ * @throws {FrodoError} if it cannot be read, without the request that failed
+ */
+async function readClientOfTenant({
+  clientId,
+  path,
+  realm,
+  state,
+}: {
+  clientId: string;
+  path: string;
+  realm: string;
+  state: State;
+}): Promise<unknown> {
+  try {
+    return await inRealm({
+      realm,
+      state,
+      work: () => readOAuth2Client({ clientId, state }),
+    });
+  } catch (error) {
+    if (isNotFoundError(error)) return undefined;
+    throw new FrodoError(
+      `The client of the file ${path}, which holds no userpassword, cannot be read from the tenant: nothing was written for the application.`,
+      withoutRequest(error)
+    );
+  }
+}
+
+/**
+ * The agent group of OAuth2 clients that a client file names, as the tenant holds it.
+ * @throws {FrodoError} if the groups cannot be read or the realm has no such group, without the request that failed
+ */
+async function readGroupOfClient({
+  groupId,
+  path,
+  realm,
+  state,
+}: {
+  groupId: string;
+  path: string;
+  realm: string;
+  state: State;
+}): Promise<unknown> {
+  try {
+    const page = await inRealm({
+      realm,
+      state,
+      work: () => getAgentGroups({ state }),
+    });
+    const group = itemsOfPage<unknown>(page, 'agent groups').find(
+      (entry) =>
+        textMemberOf(entry, '_id') === groupId &&
+        textMemberOf(
+          isObject(entry) ? ownMemberOf(entry, '_type') : undefined,
+          '_id'
+        ) === 'OAuth2Client'
+    );
+    if (group === undefined) {
+      throw new FrodoError(
+        'The realm has no agent group of OAuth2 clients with this id.'
+      );
+    }
+    return group;
+  } catch (error) {
+    throw new FrodoError(
+      `The agent group that the file ${path} names cannot be read from the tenant, and the file holds no userpassword: nothing was written for the application.`,
+      withoutRequest(error)
+    );
+  }
+}
+
+/**
+ * What the properties of a client hold once its file is written: what the file states, else what the agent group that the file
+ * names holds, else what the client of the tenant inherits. A value that the client of the tenant has of its own is not taken:
+ * the write replaces the client, and a file that leaves the property out does not keep it. The group and the client are each
+ * read once, and only when a property needs it.
+ * @returns {PropertiesAfterWrite} the reader of one property
+ */
+function propertiesAfterWrite({
+  client,
+  path,
+  clientId,
+  realm,
+  state,
+}: {
+  client: Record<string, unknown>;
+  path: string;
+  clientId: string;
+  realm: string;
+  state: State;
+}): PropertiesAfterWrite {
+  const groupId = textOf(
+    propertyOfClient(client, 'coreOAuth2ClientConfig', 'agentgroup').value
+  );
+  let group: Promise<unknown> | undefined;
+  let held: Promise<unknown> | undefined;
+  return async (section, property, askTenant = true) => {
+    const stated = propertyOfClient(client, section, property);
+    const { value } = stated;
+    if (!stated.inherited && value !== undefined && value !== null) {
+      if (value !== '') return value;
+    }
+    if (groupId !== undefined) {
+      group ??= readGroupOfClient({ groupId, path, realm, state });
+      return propertyOfClient(await group, section, property).value;
+    }
+    if (held === undefined && !askTenant) return undefined;
+    held ??= readClientOfTenant({ clientId, path, realm, state });
+    const answered = propertyOfClient(await held, section, property);
+    return answered.inherited ? answered.value : undefined;
+  };
+}
+
+/**
+ * The member that makes a client use its secret for a token, whatever it authenticates with: a signature with `HS256` and its
+ * like, or an encryption whose key is the secret.
+ * @returns {Promise<string | undefined>} the member, or undefined when there is none
+ */
+async function secretUseForTokens(
+  property: PropertiesAfterWrite
+): Promise<string | undefined> {
+  const held = (member: string) =>
+    property('signEncOAuth2ClientConfig', member, false);
+  for (const member of SIGNING_ALGORITHMS) {
+    if (/^HS\d/.test(textOf(await held(member)) ?? '')) return member;
+  }
+  for (const member of ENCRYPTION_ALGORITHMS) {
+    if (!SECRET_KEY_ENCRYPTION.test(textOf(await held(member)) ?? '')) continue;
+    // an ID token is encrypted only where the client says so
+    if (
+      member === 'idTokenEncryptionAlgorithm' &&
+      (await held('idTokenEncryptionEnabled')) !== true
+    ) {
+      continue;
+    }
+    return member;
+  }
+  return undefined;
+}
+
+/**
+ * Refuse a client that needs its secret and is to be written without one: the write replaces the client, and the secret that
+ * the tenant holds for it may not survive that. A public client needs none, and neither does one that authenticates without a
+ * secret and signs and encrypts without it. What the client will be once its file is written decides (see
+ * `propertiesAfterWrite`); what cannot be told counts as needing the secret.
  * @param {object} options the options
  * @param {Record<string, unknown>} options.client the client that would be sent
  * @param {string} options.path the path of its file
@@ -5640,7 +5841,7 @@ const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
  * @param {string} options.variable the variable that a pull writes for the secret of the client
  * @param {string} options.realm the realm of the application
  * @param {State} options.state the state
- * @throws {FrodoError} if the client is confidential and there is no secret for it, or its type cannot be read
+ * @throws {FrodoError} if the client needs a secret and there is none for it, or what decides that cannot be read
  */
 async function assertClientHasItsSecret({
   client,
@@ -5658,35 +5859,33 @@ async function assertClientHasItsSecret({
   state: State;
 }): Promise<void> {
   const core = ownMemberOf(client, 'coreOAuth2ClientConfig');
-  if (isObject(core) && isHeld(ownMemberOf(core, 'userpassword'))) return;
-  const method = propertyOfClient(
+  if (isObject(core) && textOf(ownMemberOf(core, 'userpassword'))) return;
+  const property = propertiesAfterWrite({
     client,
-    'advancedOAuth2ClientConfig',
-    'tokenEndpointAuthMethod'
+    path,
+    clientId,
+    realm,
+    state,
+  });
+  const type = textOf(await property('coreOAuth2ClientConfig', 'clientType'));
+  // only a client that is public for certain is let through for its type
+  if (type?.toLowerCase() === 'public') return;
+  const method = textOf(
+    await property('advancedOAuth2ClientConfig', 'tokenEndpointAuthMethod')
   );
-  if (AUTHENTICATION_WITHOUT_SECRET.has(method)) return;
-  let type = propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType');
+  const withoutSecret = AUTHENTICATION_WITHOUT_SECRET.has(method);
+  const use = withoutSecret ? await secretUseForTokens(property) : undefined;
+  if (withoutSecret && use === undefined) return;
+  let why = `The file ${path} is of a confidential client and holds no userpassword`;
   if (type === undefined) {
-    try {
-      const held = await inRealm({
-        realm,
-        state,
-        work: () => readOAuth2Client({ clientId, state }),
-      });
-      type = propertyOfClient(held, 'coreOAuth2ClientConfig', 'clientType');
-    } catch (error) {
-      // a client that the tenant does not have states nothing
-      if (!isNotFoundError(error)) {
-        throw new FrodoError(
-          `The type of the client of the file ${path}, which holds no userpassword, cannot be read: nothing was written for the application.`,
-          withoutRequest(error)
-        );
-      }
-    }
+    why = `The file ${path} holds no userpassword, and whether its client needs one cannot be told: it states no clientType, and neither an agent group that it names nor the client of the tenant gives one`;
+  } else if (use !== undefined) {
+    why += `, and the client signs or encrypts with its secret (${use})`;
+  } else if (method === undefined) {
+    why += `, and how it authenticates cannot be told: neither the file, an agent group that it names nor the client of the tenant gives a method, so the default of the platform, which uses the secret, applies`;
   }
-  if (!isConfidentialType(type)) return;
   throw new FrodoError(
-    `The file ${path} is of a confidential client and holds no userpassword, so the client would be written without its secret: a pull writes "userpassword": "\${${variable}}" there. Nothing was written for the application.`
+    `${why}, so the client would be written without its secret: a pull writes "userpassword": "\${${variable}}" there. Nothing was written for the application.`
   );
 }
 
