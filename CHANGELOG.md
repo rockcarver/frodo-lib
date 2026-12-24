@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-91] - 2026-12-24
+
+### Fixed
+- Resolved an issue in Identity Management config pushes where placeholders were filled multiple times. Placeholders are now filled once during file reading, ensuring consistent and correct data import (#1445).
+
+### Security
+- Enhanced file-set pulls to recognize additional member names as secrets, improving security by masking private key sets and other sensitive data. This update includes 22 new secret member names such as `proxyPassword`, `httpProxyPassword`, and `trustStorePassword` (#1448).
+
 ## [v5.0.0-90] - 2026-12-24
 
 ### Added
@@ -3473,6 +3481,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-91]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-90...v5.0.0-91
 [v5.0.0-90]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-89...v5.0.0-90
 [v5.0.0-89]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-88...v5.0.0-89
 [v5.0.0-88]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-87...v5.0.0-88
