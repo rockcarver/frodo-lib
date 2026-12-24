@@ -17,6 +17,7 @@ import { inspect } from 'util';
 import { afterAll, beforeAll, jest } from '@jest/globals';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { generateEnvApi, generateReleaseApi } from '../api/BaseApi';
+import { frodo } from '../lib/FrodoLib';
 import StateImpl, { State } from '../shared/State';
 import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
 import { createSecret, createVersionOfSecret } from './cloud/SecretsOps';
@@ -358,6 +359,170 @@ describe('the error of a request: what is said of the answer', () => {
       'userpassword',
       'status',
     ]);
+  });
+});
+
+const JWT = `eyJ0eXAiOiJKV1QifQ.${Buffer.from('{"sub":"sentinel-subject"}').toString('base64url')}.c2VudGluZWwtc2lnbmF0dXJl`;
+const KEY = 'c2VudGluZWxrZXltYXRlcmlhbHNlbnRpbmVsa2V5';
+const PEM = `-----BEGIN PRIVATE KEY-----\n${KEY}\n-----END PRIVATE KEY-----`;
+const LOGIN = Buffer.from(`id:${PLAIN}`).toString('base64');
+
+/** Sends a request and returns its error, with the curl output on or off; `printed` holds what was printed. */
+async function sent(
+  url: string,
+  body: unknown,
+  message: string,
+  baseUrl: string = BASE_URL
+): Promise<{ state: State; error: any; printed: string[] }> {
+  const state = newState();
+  const printed: string[] = [];
+  state.setCurlirize(true);
+  state.setCurlirizeHandler((line) => printed.push(line));
+  state.setPrintHandler((line) => printed.push(String(line)));
+  const request = generateReleaseApi({
+    baseUrl,
+    state,
+    requestOverride: {
+      adapter: (async (config: any) => {
+        throw new AxiosError('failed', 'ERR_BAD_REQUEST', config, undefined, {
+          status: 400,
+          statusText: 'sample status',
+          headers: new AxiosHeaders(),
+          config,
+          data: { message },
+        });
+      }) as any,
+    },
+  });
+  const error = await request.post(url, body).then(
+    () => undefined,
+    (caught) => caught
+  );
+  return { state, error, printed };
+}
+
+describe('the error of a request: values that are known by their shape, their URL or their encoding', () => {
+  test.each<[string, unknown, string, string]>([
+    ['a token, repeated whole', { note: JWT }, JWT, JWT],
+    [
+      'a token, of which only the signature is repeated',
+      { note: JWT },
+      JWT.split('.')[2],
+      JWT.split('.')[2],
+    ],
+    ['a private key, repeated without its lines', { material: PEM }, KEY, KEY],
+    [
+      'a Basic login, repeated without the word',
+      { line: `Basic ${LOGIN}` },
+      LOGIN,
+      LOGIN,
+    ],
+    [
+      'the password of a Basic login, repeated decoded',
+      { line: `Basic ${LOGIN}` },
+      PLAIN,
+      PLAIN,
+    ],
+    [
+      'the password of a URL in a member',
+      { endpoint: `ldap://admin:${PLAIN}@directory.example.test` },
+      PLAIN,
+      PLAIN,
+    ],
+  ])(
+    '1: %s: in neither the curl output nor the thrown message',
+    async (_name, body, repeated, value) => {
+      const { state, error, printed } = await sent(
+        '/a',
+        body,
+        `refused ${repeated} here`
+      );
+      const wrapped = new FrodoError('Error writing', error);
+
+      expect(wrapped.httpMessage).toBe('refused <redacted> here');
+      expect(
+        foundIn([saidBy(state, wrapped), ...printed].join('\n'), value)
+      ).toEqual([]);
+    }
+  );
+
+  test('2: a credential by its shape that only the answer holds', async () => {
+    const { error, printed } = await sent(
+      '/a',
+      { name: 'demo' },
+      `expired: ${JWT}`
+    );
+
+    expect(new FrodoError('Error writing', error).httpMessage).toBe(
+      'expired: <redacted>'
+    );
+    expect(foundIn(printed.join('\n'), JWT)).toEqual([]);
+  });
+
+  test('3: the URL of the request: its credentials are not in the combined message', async () => {
+    const { state, error, printed } = await sent(
+      `a?access_token=${ENCODED}&x=1`,
+      {},
+      `refused ${PLAIN} and ${ENCODED}`,
+      `http://user:${PLAIN}@request-values.example.test`
+    );
+    const wrapped = new FrodoError('Error writing', error);
+
+    expect(wrapped.getCombinedMessage()).toContain(
+      'a?access_token=<redacted>&x=1'
+    );
+    expect(wrapped.httpMessage).toBe('refused <redacted> and <redacted>');
+    expect(
+      foundIn([saidBy(state, wrapped), ...printed].join('\n'), PLAIN, ENCODED)
+    ).toEqual([]);
+  });
+
+  test('4: the password of the user of a URL that the answer repeats', async () => {
+    const { state, error, printed } = await sent(
+      `http://user:${PLAIN}@other.example.test/a`,
+      {},
+      `refused ${PLAIN}`
+    );
+    const wrapped = new FrodoError('Error writing', error);
+
+    expect(wrapped.httpMessage).toBe('refused <redacted>');
+    expect(
+      foundIn([saidBy(state, wrapped), ...printed].join('\n'), PLAIN)
+    ).toEqual([]);
+  });
+
+  // no part of 12 characters of these values stands in their encoded forms
+  test.each<[string, (value: string) => string]>([
+    ['percent encoded', (value) => encodeURIComponent(value)],
+    ['as a form writes it', (value) => value.replace(/ /g, '+')],
+  ])('5: a value that is repeated %s', async (_name, encoded) => {
+    const value = 'q r s t u v w x y z 0 1 2 3';
+    const { error, printed } = await sent(
+      '/a',
+      { password: value },
+      `refused enc=${encoded(value)}`
+    );
+
+    expect(new FrodoError('Error writing', error).httpMessage).toBe(
+      'refused enc=<redacted>'
+    );
+    expect(foundIn(printed.join('\n'), encoded(value))).toEqual([]);
+  });
+
+  test('6: the answer of a request error for a caller that writes it itself', async () => {
+    const { error } = await sent('/a', { password: PLAIN }, `refused ${PLAIN}`);
+    const quiet = await sent('/a', { name: 'demo' }, 'refused');
+
+    expect(frodo.utils.getPrintableResponseData(error)).toEqual({
+      message: 'refused <redacted>',
+    });
+    expect(error.response.data).toEqual({ message: `refused ${PLAIN}` });
+    expect(frodo.utils.getPrintableResponseData(quiet.error)).toBe(
+      quiet.error.response.data
+    );
+    expect(
+      frodo.utils.getPrintableResponseData(new Error('x'))
+    ).toBeUndefined();
   });
 });
 

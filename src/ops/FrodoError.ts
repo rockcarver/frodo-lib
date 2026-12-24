@@ -10,6 +10,7 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
+import { maskRequestUrl } from '../utils/RequestOutputUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -248,7 +249,7 @@ export class FrodoError extends Error {
               : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url
-              ? `\n${indent}  URL: ${(originalError as AxiosError).config.url}`
+              ? `\n${indent}  URL: ${maskRequestUrl(String((originalError as AxiosError).config.url)).url}`
               : '';
             combinedMessage += (originalError as AxiosError).response?.status
               ? `\n${indent}  Status: ${(originalError as AxiosError).response.status}`

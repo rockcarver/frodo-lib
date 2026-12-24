@@ -267,7 +267,7 @@ function maskText(text: string, walk: Walk, nesting: number): string {
       return JSON.stringify(written);
     }
   }
-  let written = redactByShape(text);
+  let written = redactByShape(text, (value) => walk.values.add(value));
   if (FORM.test(written)) {
     written = redactForm(written, (value) => record(walk, value))
       .data as string;
@@ -304,7 +304,9 @@ function readBody(data: unknown, walk: Walk): MaskedBody {
     if (walk.secretEndpoint && !FORM.test(data) && data !== '') {
       return done(hide(walk, data));
     }
-    const written = redactByShape(form.data as string);
+    const written = redactByShape(form.data as string, (value) =>
+      walk.values.add(value)
+    );
     if (written !== data) walk.found = true;
     return done(written);
   }
@@ -352,13 +354,15 @@ export function maskRequestBody(data: unknown, url: string = ''): MaskedBody {
 }
 
 /**
- * A URL as the curl command may write it, see {@link redactUrl} and {@link redactByShape}.
+ * A URL as it may be written, see {@link redactUrl} and {@link redactByShape}.
  * @param {string} url the URL
- * @returns {{ url: string, values: string[] }} the URL to write and the values that were replaced
+ * @returns {{ url: string, values: string[], named: boolean }} the URL to write, the values that were replaced, and
+ * whether one of them was replaced because of its name or its place
  */
 export function maskRequestUrl(url: string): {
   url: string;
   values: string[];
+  named: boolean;
 } {
   const values = new Set<string>();
   // the command writes a base URL and the URL as one text, so the user info may stand inside it
@@ -372,7 +376,9 @@ export function maskRequestUrl(url: string): {
   for (const part of [query, fragment.join('#')]) {
     redactForm(part, (value) => collect(value, values));
   }
-  return { url: redactByShape(redactUrl(url)), values: [...values] };
+  const named = values.size > 0;
+  const written = redactByShape(redactUrl(url), (value) => values.add(value));
+  return { url: written, values: [...values], named };
 }
 
 /**
@@ -435,7 +441,7 @@ export function requestSecrets(
   const values = new Set([...address.values, ...body.values]);
   headerCredentials(config.headers, headerNames, values);
   return {
-    secretBearing: body.named || address.values.length > 0,
+    secretBearing: body.named || address.named,
     values: [...values],
   };
 }
@@ -495,16 +501,18 @@ export function scrubSecrets(text: string, values: readonly string[]): string {
     found = true;
   };
   const forms = [...formsOf(values)];
+  // the shorter values by their length: the text is read once for each length, not once for each value
+  const short = new Map<number, Set<string>>();
   for (const form of forms.filter((item) => item.length <= PART_LENGTH)) {
-    for (
-      let at = text.indexOf(form);
-      at !== -1;
-      at = text.indexOf(form, at + 1)
-    ) {
+    short.set(form.length, (short.get(form.length) ?? new Set()).add(form));
+  }
+  for (const [length, known] of short) {
+    for (let at = 0; at + length <= text.length; at++) {
+      if (!known.has(text.slice(at, at + length))) continue;
       const alone =
         !/[A-Za-z0-9]/.test(text[at - 1] ?? '') &&
-        !/[A-Za-z0-9]/.test(text[at + form.length] ?? '');
-      if (alone || form.length >= WHOLE_LENGTH) mark(at, form.length);
+        !/[A-Za-z0-9]/.test(text[at + length] ?? '');
+      if (alone || length >= WHOLE_LENGTH) mark(at, length);
     }
   }
   // the longer values are found by their parts: the shorter side is indexed and the longer one is read
@@ -586,8 +594,9 @@ function scrubDeep(value: unknown, values: readonly string[]): unknown {
 /**
  * The body of the answer to a failed request as a message of the library may say
  * it: every value of the request that the server repeats in it is replaced, in
- * any of the ways {@link scrubSecrets} knows it, and, for a request that holds a
- * credential, a sensitive member of a JSON text in it. Nothing else changes.
+ * any of the ways {@link scrubSecrets} knows it, what is a credential by its
+ * shape, and, for a request that holds a credential, a sensitive member of a
+ * JSON text in it. Nothing else changes.
  * @param {unknown} error the error of the request
  * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
  * @returns {unknown} the body, the same value when nothing in it is replaced
@@ -607,7 +616,7 @@ export function answerWithoutRequestValues(
       if (typeof leaf === 'number') {
         return numbers.has(String(leaf)) ? REDACTED : leaf;
       }
-      const written = scrubSecrets(leaf, request.values);
+      const written = redactByShape(scrubSecrets(leaf, request.values));
       return request.secretBearing && holdsSecretMember(written)
         ? redactCredentials(written)
         : written;
@@ -630,7 +639,7 @@ function redactHeaderUrls(name: string, value: string): string {
   }
   if (name === 'refresh') {
     return value.replace(
-      /(url\s*=\s*)(.*)$/i,
+      /(url\s*=\s*)([\s\S]*)$/i,
       (_match, prefix: string, url: string) => `${prefix}${redactUrl(url)}`
     );
   }

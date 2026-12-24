@@ -897,9 +897,13 @@ function decodesAsJson(text: string): boolean {
  * as maximal runs of token characters and looks at each run once, so that a run
  * of `eyJ` or of dots costs no more than any other text.
  * @param {string} text the text
+ * @param {(value: string) => void} onSecret told every token that is replaced
  * @returns {string} the text with the tokens replaced
  */
-function redactJsonWebTokens(text: string): string {
+function redactJsonWebTokens(
+  text: string,
+  onSecret?: (value: string) => void
+): string {
   return text.replace(TOKEN_RUN, (run) => {
     if (run.length < 12 || !run.includes('eyJ')) return run;
     const parts = run.split('.');
@@ -918,7 +922,14 @@ function redactJsonWebTokens(text: string): string {
       ) {
         // a third part follows, empty or not, as in `header.payload.` of an unsecured token
         written.push(`${part.slice(0, at)}${REDACTED}`);
-        index += index + 2 < parts.length ? 3 : 2;
+        const length = index + 2 < parts.length ? 3 : 2;
+        onSecret?.(
+          parts
+            .slice(index, index + length)
+            .join('.')
+            .slice(at)
+        );
+        index += length;
         changed = true;
       } else {
         written.push(part);
@@ -929,13 +940,57 @@ function redactJsonWebTokens(text: string): string {
   });
 }
 
+/** The begin line and the end line of a PEM private key. */
+const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]{0,32}PRIVATE KEY-----/g;
+const PRIVATE_KEY_END = /-----END [A-Z ]{0,32}PRIVATE KEY-----/g;
+
 /**
- * A PEM private key with its content: the begin line is followed by the key, after
- * line breaks (also written as `\n`) and the headers of an encrypted key. A text
- * that only names the begin line (a script that takes it off) is none.
+ * One thing that may stand between the begin line and the key: blanks, a line
+ * break written as `\n`, or a header of an encrypted key with its value. They are
+ * read one after the other and none is read again, so that no text takes more
+ * than its length.
  */
-const PRIVATE_KEY_WITH_CONTENT =
-  /-----BEGIN [A-Z ]{0,32}PRIVATE KEY-----(?=(?:\s|\\[rn]|(?:Proc-Type|DEK-Info):[A-Za-z0-9 ,-]{0,128})*[A-Za-z0-9+/]{16})[\s\S]*?(?:-----END [A-Z ]{0,32}PRIVATE KEY-----|$)/g;
+const BEFORE_THE_KEY =
+  /\s+|\\[rn]|(?:Proc-Type|DEK-Info):[ \t]*[A-Za-z0-9,-]*/y;
+
+/** The start of the key itself. */
+const KEY_CONTENT = /[A-Za-z0-9+/]{16}/y;
+
+/**
+ * Replaces the PEM private keys of a text: from a begin line that the key follows
+ * to the end line, or to the end of the text when there is none. A text that only
+ * names the begin line (a script that takes it off) holds none.
+ * @param {string} text the text
+ * @param {(value: string) => void} onSecret told the content of every key that is replaced
+ * @returns {string} the text with the keys replaced
+ */
+function redactPrivateKeys(
+  text: string,
+  onSecret: (value: string) => void
+): string {
+  let written = '';
+  let kept = 0;
+  PRIVATE_KEY_BEGIN.lastIndex = 0;
+  for (
+    let begin = PRIVATE_KEY_BEGIN.exec(text);
+    begin;
+    begin = PRIVATE_KEY_BEGIN.exec(text)
+  ) {
+    let at = PRIVATE_KEY_BEGIN.lastIndex;
+    BEFORE_THE_KEY.lastIndex = at;
+    while (BEFORE_THE_KEY.test(text)) at = BEFORE_THE_KEY.lastIndex;
+    KEY_CONTENT.lastIndex = at;
+    if (!KEY_CONTENT.test(text)) continue;
+    PRIVATE_KEY_END.lastIndex = at;
+    const end = PRIVATE_KEY_END.exec(text);
+    const stop = end ? PRIVATE_KEY_END.lastIndex : text.length;
+    onSecret(text.slice(at, end ? end.index : stop).trim());
+    written += text.slice(kept, begin.index) + REDACTED;
+    kept = stop;
+    PRIVATE_KEY_BEGIN.lastIndex = stop;
+  }
+  return written + text.slice(kept);
+}
 
 /** The password of the user info of a URL, wherever the URL stands in a text. */
 const URL_PASSWORD =
@@ -950,16 +1005,30 @@ const PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
  * the password of a URL. A text that holds none of these is returned as it is,
  * which {@link redactCredentials}, that also reads names, does not promise.
  * @param {string} text the text
+ * @param {(value: string) => void} onSecret told every value that is replaced
  * @returns {string} the text with these values replaced
  */
-export function redactByShape(text: string): string {
+export function redactByShape(
+  text: string,
+  onSecret: (value: string) => void = () => {}
+): string {
   return redactJsonWebTokens(
-    text
-      .replace(PRIVATE_KEY_WITH_CONTENT, REDACTED)
-      .replace(BASIC_VALUE, replaceBasicValue)
-      .replace(URL_PASSWORD, (match, start: string, password: string) =>
-        PLACEHOLDER.test(password) ? match : `${start}${REDACTED}@`
-      )
+    redactPrivateKeys(text, onSecret)
+      .replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
+        const written = replaceBasicValue(match, scheme, encoded);
+        if (written !== match) {
+          const login = Buffer.from(encoded, 'base64').toString('utf8');
+          onSecret(encoded);
+          onSecret(login.slice(login.indexOf(':') + 1));
+        }
+        return written;
+      })
+      .replace(URL_PASSWORD, (match, start: string, password: string) => {
+        if (PLACEHOLDER.test(password)) return match;
+        onSecret(password);
+        return `${start}${REDACTED}@`;
+      }),
+    onSecret
   );
 }
 

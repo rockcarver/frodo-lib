@@ -4473,6 +4473,12 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
+  'utils.getPrintableResponseData': {
+    // Takes the error object of a failed request, which a caller of an MCP
+    // tool never holds: a tool is answered with the text of an error.
+    excluded: true,
+  },
+
   'utils.getHelpMetadata': {
     // Dumps frodo-lib's entire generated Help.ts JSDoc catalog. That same
     // data already flows into every tool's own MCP parameter schema via
