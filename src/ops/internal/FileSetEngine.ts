@@ -1280,23 +1280,31 @@ export function isSelected(
 /**
  * What a type says about the selection of its objects where the default of the engine does not serve. By default a name is the
  * member `name` of an object, and a push checks the id of a file before it matches its object. A type with these rules has one
- * list for the tenant and no realm; its push matches the object that a file holds, with its placeholders filled, before anything
- * else of it is checked, so that the file of another object is not used at all, whatever is wrong with it.
+ * list for the tenant, or one list in every realm; its push matches the object that a file holds, with its placeholders filled,
+ * before anything else of it is checked, so that the file of another object is not used at all, whatever is wrong with it.
  * @property {string} noun what one object of the type is called in a message (`endpoint`)
  * @property {(object: Record<string, unknown>) => unknown} nameOf what a selection by name or by prefix matches. It reads the
  *   members that the object holds itself only
+ * @property {string} idProperty Optional. The member of an object that a pull matches a selection by id with, for a type whose
+ *   objects are known by another member than `_id` (a mapping is known by its `name`). Default: `_id`
  * @property {boolean} leavesOutScalars Optional. For a type with a list of objects: a file whose JSON is a number, a text, a
  *   boolean or `null` is left out like the file of another object. Default: it is a file that cannot be used
- * @property {boolean} leavesUnreadable Optional. For a type with a folder for each object: a folder whose JSON cannot be read
- *   as an object is left alone (`skipped`) when the selected object was found in another folder. Default: it fails
- * @property {boolean} refusesEveryDuplicate Optional. For a type with a folder for each object: every selected folder that holds
- *   an id that another selected folder holds fails. Default: the later one fails
+ * @property {boolean} leavesUnreadable Optional. A file, or a folder, that cannot be read as an object is left alone
+ *   (`skipped`) by a push when the selected object was found in another one. For a type with a list of objects it also means
+ *   that a file that cannot be filled is not matched as it is written, and that a JSON that is not an object (a list, a number,
+ *   `null`) is a file that cannot be read and not the file of another object. Default: it fails
+ * @property {boolean} leavesMissing Optional. For a type with a folder for each object whose folders must hold their JSON: a
+ *   push with a selection leaves a folder without it alone (`skipped`). Default: it fails
+ * @property {boolean} refusesEveryDuplicate Optional. Every selected file, or folder, that holds an id that another selected one
+ *   holds fails. Default: the later one fails
  */
 export type SelectionRules = {
   noun: string;
   nameOf: (object: Record<string, unknown>) => unknown;
+  idProperty?: string;
   leavesOutScalars?: boolean;
   leavesUnreadable?: boolean;
+  leavesMissing?: boolean;
   refusesEveryDuplicate?: boolean;
 };
 
@@ -1346,17 +1354,18 @@ export function nameAfterPrefix(
  * @param {ObjectSelector} selector the selection
  * @param {unknown} entry one entry of the answer
  * @param {SelectionRules} rules Optional. The rules of the type, which say what the name of an object is
- * @returns {boolean} true if the entry is an object whose own `_id` or name the selection names: one that only `Object.prototype` holds is none
+ * @returns {boolean} true if the entry is an object whose own id (`_id` unless the rules name another member) or name the selection names: one that only `Object.prototype` holds is none
  */
 export function isSelectedEntry(
   selector: ObjectSelector,
   entry: unknown,
   rules?: SelectionRules
 ): boolean {
+  const idProperty = (rules && ownMemberOf(rules, 'idProperty')) ?? '_id';
   return (
     isJsonObject(entry) &&
     isSelected(selector, {
-      id: ownMemberOf(entry, '_id'),
+      id: ownMemberOf(entry, idProperty as string),
       name: selectionNameOf(entry, rules),
     })
   );
@@ -1432,14 +1441,16 @@ function notFoundFinding(
  * @param {ObjectSelector} selector the selection
  * @param {string} realmFolder the folder of the realm
  * @param {unknown[]} entries what the tenant answered for the realm, one entry for each object (see {@link isSelectedEntry})
+ * @param {SelectionRules} rules Optional. The rules of the type, which say what the name of an object is
  * @returns {PullFinding | undefined} the finding, or undefined when an entry is selected or the selection is by prefix
  */
 export function notFoundInRealm(
   selector: ObjectSelector,
   realmFolder: string,
-  entries: unknown[]
+  entries: unknown[],
+  rules?: SelectionRules
 ): PullFinding | undefined {
-  return entries.some((entry) => isSelectedEntry(selector, entry))
+  return entries.some((entry) => isSelectedEntry(selector, entry, rules))
     ? undefined
     : notFoundFinding(selector, realmFolder);
 }
@@ -1523,9 +1534,10 @@ export function skippedOf(read: SelectionRead): string | undefined {
 
 /**
  * Say what a push of a type with one list for the tenant makes of what it read for a selection. A file that cannot be used stays
- * a failure, unless the rules of the type leave a folder whose JSON cannot be read (`unreadable`) alone when a selected object
- * was found elsewhere. When nothing holds the object that an id or a name selects, there is one outcome more that says so, also
- * when other files failed, as the caller cannot tell it from their outcomes.
+ * a failure, unless the rules of the type leave a file or a folder that cannot be read (`unreadable`) alone when a selected
+ * object was found elsewhere; the reason it is left with says whether a selected object can be used at all. When nothing holds
+ * the object that an id or a name selects, there is one outcome more that says so, also when other files failed, as the caller
+ * cannot tell it from their outcomes.
  * @param {R[]} reads the reads, one for each file or folder that has an outcome
  * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
  * @param {SelectionRules} rules the rules of the type
@@ -1546,13 +1558,20 @@ export function settleListSelection<
   const leaves = found && ownMemberOf(rules, 'leavesUnreadable') === true;
   const wanted = (ownSelectorMember(selector, 'id') ??
     ownSelectorMember(selector, 'name')) as string | undefined;
+  // a selected object that failed is found too, but nothing of it is written: the reason has to say which of the two it is
+  const usable = reads.some(
+    (read) => ownMemberOf(read, 'object') !== undefined
+  );
+  const selected = usable
+    ? `the ${rules.noun} that was selected is in another ${holder}`
+    : `the ${holder} of the ${rules.noun} that was selected cannot be used either`;
   return {
     reads: leaves
       ? reads.map((read) =>
           ownMemberOf(read, 'unreadable') === true
             ? {
                 ...read,
-                skipped: `the ${holder} cannot be used, and the ${rules.noun} that was selected is in another ${holder}, so this one is left alone`,
+                skipped: `the ${holder} cannot be used, and ${selected}, so this one is left alone`,
               }
             : read
         )
@@ -1696,7 +1715,8 @@ function dataToCheckForEsvs(
  * @property {Record<string, unknown>} object the object with its placeholders filled; not there when the file cannot be used
  * @property {Error} error why the file cannot be used; never holds the id that the file holds, which can be the value of a placeholder
  * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the file holds an object that the selection names and failed after that (its text could not be read, or its id is the id of an earlier selected file), so that the error is about the selected object. Never set otherwise
- * @property {string} skipped Optional. Only for a read of a realm that was given a selection: why a file that could not be used is left alone, because the object that was selected was found in another file of the realm; the push gives the outcome `skipped` and not its error. Never set otherwise
+ * @property {string} skipped Optional. Only for a read that was given a selection: why a file that could not be used is left alone, because the object that was selected was found in another file (of the realm, for a type by realm); the push gives the outcome `skipped` and not its error. Never set otherwise
+ * @property {boolean} unreadable Optional. Only for a read that was given a selection, of a type whose rules leave such a file alone (`leavesUnreadable`): true when the file could not be read as an object. Never set otherwise
  */
 export type ListRead = {
   id: string;
@@ -1705,6 +1725,7 @@ export type ListRead = {
   error?: Error;
   selected?: boolean;
   skipped?: string;
+  unreadable?: boolean;
 };
 
 /**
@@ -2068,7 +2089,10 @@ export function splitList(
       }
     }
     // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
-    if (select !== undefined && !keptSelectedIds.has(entry.id)) return [];
+    const left = select !== undefined && !keptSelectedIds.has(entry.id);
+    // a step after the overrides can give names that depend on the objects before (the references of the secrets), so it is run
+    // for every object, and the file of a selected one is the file that the split of the whole list makes
+    if (left && afterOverrides === undefined) return [];
     const { file, notices } = fileAndNoticesOfObject({
       path,
       id: entry.id,
@@ -2078,6 +2102,7 @@ export function splitList(
       keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
       keepModifiedProperties,
     });
+    if (left) return [];
     for (const message of notices) {
       others.push({ kind: 'notice', id: entry.id, message });
     }
@@ -2273,7 +2298,7 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects: for each object that was read, `readTexts` of the type reads the files that its JSON refers to and puts their text into the object. When it throws, the file that holds the object is a file that cannot be used, and its error is kept as a copy without the request that failed. Default: none
- * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. Every file is read, its placeholders are filled and its id is checked as they are for the whole folder, and then its object is matched: a file whose object the selection does not name has no result, is not looked at for a duplicate id, and its texts are not read. The error of a file that fails after its object was matched has `selected` set, as it is about the selected object. Default: none, and every file has its result
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. Every file is read, its placeholders are filled and its id is checked as they are for the whole folder, and then its object is matched: a file whose object the selection does not name has no result, is not looked at for a duplicate id, and its texts are not read. The error of a file that fails after its object was matched has `selected` set, as it is about the selected object. With rules of selection (see {@link SelectionRules}), a file that could not be read as an object has `unreadable` set when the type leaves such a file alone, and every selected file that holds an id that another selected file holds fails when the type says so. Default: none, and every file has its result
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
@@ -2291,6 +2316,15 @@ export async function mergeList(
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
   const rules = selectionRulesOf(options);
+  // both are rules of a push with a selection: a push without one reads and refuses as it does
+  const selecting =
+    select !== undefined && rules !== undefined ? rules : undefined;
+  const leavesUnreadable =
+    selecting !== undefined &&
+    ownMemberOf(selecting, 'leavesUnreadable') === true;
+  const refusesEveryDuplicate =
+    selecting !== undefined &&
+    ownMemberOf(selecting, 'refusesEveryDuplicate') === true;
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -2302,7 +2336,7 @@ export async function mergeList(
       withoutRequest(error)
     );
   }
-  const listed = (entries ?? [])
+  let listed = (entries ?? [])
     .filter(
       (entry) =>
         !entry.isDirectory &&
@@ -2312,15 +2346,26 @@ export async function mergeList(
     )
     .map((entry) => ({ name: entry.name, path: `${folder}/${entry.name}` }))
     .sort((a, b) => compareOrdinal(a.path, b.path));
+  // a reader that lists one name twice (no folder of a disk does) would give a file that is its own duplicate
+  if (refusesEveryDuplicate) {
+    listed = listed.filter(
+      ({ path }, place) => place === 0 || listed[place - 1].path !== path
+    );
+  }
   const otherSpellings = anyCaseJsonEnding
     ? otherSpellingsOf(listed.map(({ name }) => name))
     : new Map<string, string[]>();
   const reads: ListRead[] = [];
   // the id of each object that was read, and the file it was read from
   const holders = new Map<string, string>();
+  // the paths of the files that hold each selected id, for a type that refuses every one of two
+  const held = new Map<string, string[]>();
   for (const { name, path } of listed) {
     // whether the object of the file is one that the selection names; set only when a selection was given
     let isMine = false;
+    // whether the reader was asked for the file and gave something for it, and whether that was read as a JSON object
+    let asked = false;
+    let isObject = false;
     try {
       // a name that is not one name of a file would lead the reader out of the folder (`../x.json`) or into another one
       // (`a/b.json`): it is a file that cannot be used, and the reader is never asked for it
@@ -2332,8 +2377,10 @@ export async function mergeList(
         );
       }
       // a reader that cannot read this file is one failed object, as a file that cannot be used: the others are read
+      asked = true;
       const content = await readFileSetContent(reader, path);
       if (content === undefined) {
+        asked = false;
         throw new FrodoError(`The file ${path} does not exist.`);
       }
       const text = textOfContent(content, path);
@@ -2346,8 +2393,9 @@ export async function mergeList(
           fillValuesOf?.({ text, state })
         );
       } catch (error) {
+        // a type that leaves a file that cannot be read alone does not match it by what it holds as it is written
         const written =
-          select !== undefined && rules !== undefined
+          select !== undefined && rules !== undefined && !leavesUnreadable
             ? valueAsWritten(text)
             : undefined;
         if (written !== undefined) {
@@ -2356,10 +2404,22 @@ export async function mergeList(
         }
         throw error;
       }
+      isObject = isJsonObject(parsed);
       // a type with rules of selection matches the object of a file before anything of it is checked
       if (select !== undefined && rules !== undefined) {
-        if (isAnotherObject(parsed, select, rules)) continue;
-        isMine = isJsonObject(parsed);
+        if (
+          (isObject || !leavesUnreadable) &&
+          isAnotherObject(parsed, select, rules)
+        ) {
+          continue;
+        }
+        isMine = isObject;
+        const heldId = isMine
+          ? ownMemberOf(parsed as object, '_id')
+          : undefined;
+        if (refusesEveryDuplicate && typeof heldId === 'string') {
+          held.set(heldId, [...(held.get(heldId) ?? []), path]);
+        }
       }
       const object = objectOfListFile(parsed, path, idPrefix);
       const id = object._id as string;
@@ -2390,10 +2450,38 @@ export async function mergeList(
         path,
         error: error instanceof Error ? error : new Error(String(error)),
         ...(isMine ? { selected: true } : {}),
+        ...(leavesUnreadable && asked && !isObject ? { unreadable: true } : {}),
       });
     }
   }
+  refuseEveryDuplicate(reads, held);
   return reads;
+}
+
+/**
+ * Fail every file that holds an id that another selected file holds, so that neither of two files is written for one object. A
+ * file that is the only one of its id is left as it is.
+ * @param {ListRead[]} reads the results of the files; those of an id that is held twice are replaced in place
+ * @param {Map<string, string[]>} held the paths of the files that hold each selected id, for a type that refuses every one of two
+ */
+function refuseEveryDuplicate(
+  reads: ListRead[],
+  held: Map<string, string[]>
+): void {
+  for (const paths of held.values()) {
+    if (paths.length < 2) continue;
+    for (const path of paths) {
+      const others = paths.filter((other) => other !== path);
+      reads[reads.findIndex((read) => read.path === path)] = {
+        id: path,
+        path,
+        error: new FrodoError(
+          `The file ${path} holds the same _id as the file${others.length > 1 ? 's' : ''} ${others.join(', ')}.`
+        ),
+        selected: true,
+      };
+    }
+  }
 }
 
 /**
@@ -2465,27 +2553,57 @@ export async function mergeAndWriteList<R>(
     ));
   }
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
-  const outcomes = await runPerObject({
-    objects: reads,
-    work: async ({ object }) => {
-      if (object.error) throw object.error;
-      try {
-        await assertEsvPlaceholdersInDataBeforeWrite({
-          data: dataToCheckForEsvs(
-            object.object as Record<string, unknown>,
-            companions
-          ),
-          fromFiles: true,
-          state,
-        });
-      } catch (error) {
-        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
-        throw withoutRequest(error);
-      }
-      return write(object.object as Record<string, unknown>, object.id);
-    },
-  });
+  const outcomes = withLeftAlone(
+    reads,
+    await runPerObject({
+      objects: readsToUse(reads),
+      work: async ({ object }) => {
+        if (object.error) throw object.error;
+        try {
+          await assertEsvPlaceholdersInDataBeforeWrite({
+            data: dataToCheckForEsvs(
+              object.object as Record<string, unknown>,
+              companions
+            ),
+            fromFiles: true,
+            state,
+          });
+        } catch (error) {
+          // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+          throw withoutRequest(error);
+        }
+        return write(object.object as Record<string, unknown>, object.id);
+      },
+    })
+  );
   return missing === undefined ? outcomes : [...outcomes, missing];
+}
+
+/**
+ * The reads that a push does something for: all but those that are left alone (`skipped`).
+ * @param {T[]} reads the reads
+ * @returns {T[]} those that are not left alone, in the same order
+ */
+export function readsToUse<T extends { skipped?: string }>(reads: T[]): T[] {
+  return reads.filter((read) => skippedOf(read) === undefined);
+}
+
+/**
+ * The outcomes of a push, with one for each read that is left alone in its place among the others: it has `skipped` with why,
+ * and no error.
+ * @param {T[]} reads the reads, in the order of the outcomes
+ * @param {PushOutcome[]} outcomes the outcomes of the reads that {@link readsToUse} gave, in its order
+ * @returns {PushOutcome[]} one outcome for each read
+ */
+export function withLeftAlone<T extends { id: string; skipped?: string }>(
+  reads: T[],
+  outcomes: PushOutcome[]
+): PushOutcome[] {
+  let place = 0;
+  return reads.map((read) => {
+    const skipped = skippedOf(read);
+    return skipped === undefined ? outcomes[place++] : { id: read.id, skipped };
+  });
 }
 
 /**
@@ -2792,12 +2910,15 @@ export function splitRealmList(options: {
       firstOfFolder.set(key, realmFolder);
     }
     const { lists } = read as Extract<RealmRead, { lists: RealmObjects[] }>;
+    let rules: SelectionRules | undefined;
     for (const list of lists) {
       for (const failed of failuresOf(list)) {
         findings.push(failureFinding(failed, realmFolder));
       }
+      const spec = specOf({ realmFolder, group: list.group });
+      rules = selectionRulesOf(spec);
       const result = splitList({
-        ...specOf({ realmFolder, group: list.group }),
+        ...spec,
         objects: list.objects,
         keepRev,
         keepModifiedProperties,
@@ -2829,7 +2950,8 @@ export function splitRealmList(options: {
       const missing = notFoundInRealm(
         select,
         realmFolder,
-        lists.flatMap((list) => list.objects)
+        lists.flatMap((list) => list.objects),
+        rules
       );
       if (missing) findings.push(missing);
     }

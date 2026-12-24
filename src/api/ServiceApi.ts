@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getConfigPath, getRealmPathGlobal } from '../utils/ForgeRockUtils';
-import { assertPlainId } from '../utils/RequestPathUtils';
+import { assertPlainId, isFilledText } from '../utils/RequestPathUtils';
 import { AmConfigEntityInterface, PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -273,19 +273,33 @@ export async function deleteService({
 }
 
 /**
+ * Refuse the type or the id of a next descendent that a delete is about to put into the path of a request, when it is not a
+ * text, is empty or is blank: the path would end at the collection and not at one object.
+ * @param {unknown} value the type or the id, as it was listed or given
+ * @param {string} what what the value is, in the words of the message: a fixed text, never the value
+ * @throws {Error} if the value is such a value; nothing is requested then
+ */
+function assertNamedDescendent(value: unknown, what: string): void {
+  if (!isFilledText(value)) {
+    throw new Error(`The ${what} is not a text, is empty or is blank.`);
+  }
+}
+
+/**
  * Delete service next descendent
  *
  * The service type and the instance id are two segments of the request path and are encoded, so that an id with `#`,
  * `?`, `/` or `%` names the object it says and no other. An id that is `.` or `..` cannot be encoded to anything that
  * names an object (the path would be resolved to its parent or to the collection): the request path guard of the
- * library refuses the request and sends nothing.
+ * library refuses the request and sends nothing. A type or an id that is not a text, is empty or is blank would end the path at
+ * the collection, too: it is refused here and nothing is sent.
  * @param {string} serviceId service id
  * @param {string} serviceType service type
  * @param {string} serviceNextDescendentId service instance id
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<ServiceNextDescendent>} a promise resolving to a service next descendent
  * @throws {FrodoError} if the service type or the instance id is `.` or `..` (the request is not sent)
- * @throws {Error} if the service id is not a plain id (one name that holds no `;`; `federation/<name>` is the one id that holds a slash): nothing is requested then
+ * @throws {Error} if the service id is not a plain id (one name that holds no `;`; `federation/<name>` is the one id that holds a slash), or the service type or the instance id is not a text, is empty or is blank: nothing is requested then
  */
 export async function deleteServiceNextDescendent({
   serviceId,
@@ -301,6 +315,8 @@ export async function deleteServiceNextDescendent({
   state: State;
 }): Promise<ServiceNextDescendent> {
   assertPlainServiceId(serviceId);
+  assertNamedDescendent(serviceType, 'type of the next descendent');
+  assertNamedDescendent(serviceNextDescendentId, 'id of the next descendent');
   const urlString = util.format(
     serviceURLNextDescendentTemplate,
     state.getHost(),
