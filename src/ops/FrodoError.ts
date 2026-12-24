@@ -131,11 +131,17 @@ export const FRODO_ERROR_CODES = [
    */
   'CONNECTOR_SERVER_CONFIG_CHANGED',
   /**
-   * The configuration of the connector servers was written by a delete of a connector server, and reading it again
-   * failed or did not show what was written. The message says whether it was written back as it was before, and what may
-   * differ now.
+   * The configuration of the connector servers did not read back as a delete of a connector server wrote it, and it was
+   * written back as it was before: nothing is deleted.
    */
-  'CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN',
+  'CONNECTOR_SERVER_CONFIG_RESTORED',
+  /**
+   * The configuration of the connector servers was written by a delete of a connector server, and what it holds now is
+   * not known to be either what was written or what was there before: it could not be read again, or it did not read
+   * back as written and could not be written back. The connector server may be deleted and other members may differ. The
+   * message says what may differ.
+   */
+  'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

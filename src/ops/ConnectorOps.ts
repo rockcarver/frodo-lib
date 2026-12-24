@@ -254,7 +254,7 @@ export type Connector = {
    * @param {string} serverName the exact name of the connector server
    * @param {ConnectorServerDeleteOptions} options Optional. `removeFromClusters`: the server clusters whose list loses the name (every cluster that lists it when left out, none for an empty list). `seenClusters`: every server cluster that listed the name when the caller looked; when other clusters list it by now, nothing is written (not compared when left out)
    * @returns {Promise<ConnectorServerDeletion>} a promise that resolves to the server clusters whose list lost the name (`removedFrom`) and those that list no connector server any more because of it (`emptied`)
-   * @throws {FrodoError} With the code `CONNECTOR_SERVER_NOT_FOUND` if no connector server has the name, `CONNECTOR_SERVER_CONFIG_CHANGED` if the server clusters that list it are not the ones in `seenClusters` (nothing is written for both), and `CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN` if the configuration was written and does not read back as it was sent, or cannot be read. Without a code if the name or the options are not usable (nothing is requested) or a request fails.
+   * @throws {FrodoError} With the code `CONNECTOR_SERVER_NOT_FOUND` if no connector server has the name, `CONNECTOR_SERVER_CONFIG_CHANGED` if the server clusters that list it are not the ones in `seenClusters` (nothing is written for both), `CONNECTOR_SERVER_CONFIG_RESTORED` if the configuration did not read back as it was sent and was written back as it was before (nothing is deleted), and `CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN` if it was written and cannot be read again, or could not be written back (the connector server may be deleted). Without a code if the name or the options are not usable (nothing is requested) or a request fails.
    */
   deleteConnectorServer(
     serverName: string,
@@ -1882,7 +1882,7 @@ export async function deleteConnectorServer({
     throw new FrodoError(
       `The configuration '${entityId}' was written, but it could not be read again to check it. Connector server '${serverName}' is probably deleted and the server clusters may be changed: check them.`,
       error,
-      'CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN'
+      'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN'
     );
   }
   const wrong = differingFields(expected, after);
@@ -1920,13 +1920,17 @@ export async function deleteConnectorServer({
     problem = 'the write failed';
     cause = error;
   }
-  const message = problem
-    ? `${changed} It could NOT be written back as it was before: ${problem}; it differs from the original in ${describeFields(remaining)}. Check the connector servers and the server clusters: connector server '${serverName}' may be gone, and the server clusters may differ.`
-    : `${changed} It was written back as it was before, and connector server '${serverName}' is not deleted.`;
+  if (problem) {
+    throw new FrodoError(
+      `${changed} It could NOT be written back as it was before: ${problem}; it differs from the original in ${describeFields(remaining)}. Check the connector servers and the server clusters: connector server '${serverName}' may be gone, and the server clusters may differ.`,
+      cause,
+      'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN'
+    );
+  }
   throw new FrodoError(
-    message,
-    cause,
-    'CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN'
+    `${changed} It was written back as it was before, and connector server '${serverName}' is not deleted.`,
+    null,
+    'CONNECTOR_SERVER_CONFIG_RESTORED'
   );
 }
 

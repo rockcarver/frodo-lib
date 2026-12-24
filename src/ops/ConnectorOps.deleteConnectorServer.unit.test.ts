@@ -199,6 +199,32 @@ describe('deleteConnectorServer', () => {
     expect(writes()).toHaveLength(1);
   });
 
+  describe('the name is matched exactly, case included', () => {
+    test('another case of a name is not the connector server', async () => {
+      held.remoteConnectorClients = [{ name: 'Zion' }];
+
+      const error = await failureOf(remove('zion'));
+
+      expect(error.code).toBe('CONNECTOR_SERVER_NOT_FOUND');
+      expect(methods()).toEqual(['GET']);
+    });
+
+    test('of two names that differ in case only the one that is named goes, from the list and from the clusters', async () => {
+      held.remoteConnectorClients = [{ name: 'zion' }, { name: 'Zion' }];
+      held.remoteConnectorClientsGroups = [
+        { name: 'cluster', serversList: [{ name: 'zion' }, { name: 'Zion' }] },
+        { name: 'other', serversList: [{ name: 'ZION' }] },
+      ];
+
+      const result = await remove('zion', { seenClusters: ['cluster'] });
+
+      expect(result).toEqual({ removedFrom: ['cluster'], emptied: [] });
+      const written = writes()[0].body as Entity;
+      expect(names(written)).toEqual(['Zion']);
+      expect(listed(written)).toEqual([['Zion'], ['ZION']]);
+    });
+  });
+
   describe('the configuration is not as the caller saw it: nothing is written', () => {
     test('the connector server is not there', async () => {
       const error = await failureOf(remove('gone'));
@@ -294,7 +320,7 @@ describe('deleteConnectorServer', () => {
 
       const error = await failureOf(remove('rcs'));
 
-      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN');
+      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_RESTORED');
       expect(error.message).toContain('connectorsLocation');
       expect(error.message).toContain('written back as it was before');
       expect(error.message).toContain("'rcs' is not deleted");
@@ -324,7 +350,7 @@ describe('deleteConnectorServer', () => {
 
       const error = await failureOf(remove('rcs'));
 
-      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN');
+      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN');
       expect(error.message).toContain('could NOT be written back');
       expect(error.message).toContain(problem);
       expect(error.originalErrors).toHaveLength(1);
@@ -338,6 +364,7 @@ describe('deleteConnectorServer', () => {
 
       const error = await failureOf(remove('rcs'));
 
+      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN');
       expect(error.message).toContain('could NOT be written back');
       expect(error.message).toContain('still differs from the original');
     });
@@ -347,7 +374,7 @@ describe('deleteConnectorServer', () => {
 
       const error = await failureOf(remove('rcs'));
 
-      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_NOT_AS_WRITTEN');
+      expect(error.code).toBe('CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN');
       expect(error.message).toContain('could not be read again');
       expect(methods()).toEqual(['GET', 'PUT', 'GET']);
     });
