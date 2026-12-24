@@ -18,9 +18,14 @@
  *   {@link PART_LENGTH} characters.
  * - In the answer to any other request only what is a credential in itself is
  *   replaced, and the credentials that the request was sent with.
+ * - In every answer the values at members that hold a secret are replaced, by
+ *   the names and the rules of a request body and by the names that the pulls
+ *   take for secrets ({@link SECRET_MEMBER_NAMES}): an answer can hold what the
+ *   tenant stores. `error.response.data` stays as the server sent it.
  */
 import axios from 'axios';
 import {
+  answerBodyOf,
   describeError,
   describeErrorText,
   describeResponseHeaders,
@@ -40,6 +45,7 @@ import {
   redactForm,
   redactHeaderValue,
   redactUrl,
+  SECRET_MEMBER_NAMES,
   SENSITIVE_HEADER_NAMES,
 } from './SensitiveDataUtils';
 
@@ -104,6 +110,8 @@ type Walk = {
   secretEndpoint: boolean;
   /** every text is read for the names of credentials too: the request holds one */
   thorough: boolean;
+  /** the body is an answer: the names that the pulls take for secrets are sensitive too */
+  answer?: boolean;
 };
 
 /** A request body as it may be written. */
@@ -249,6 +257,8 @@ function rulesOf(walk: Walk, nesting: number): StructureRules {
       HEADER_NAMES.has(normalizeName(previous)) &&
       !/^[A-Za-z-]*$/.test(String(list[1])),
     alsoNamed: (value) => walk.secretEndpoint || isPatchOfSecret(value),
+    alsoSensitive: (name) =>
+      !!walk.answer && SECRET_MEMBER_NAMES.has(normalizeName(name)),
     text: (value) => maskText(value, walk, nesting),
     // of a set that is an object, what is public is no value of the request: an answer that
     // names the algorithm or the type of the key stays readable
@@ -614,11 +624,40 @@ function scrubDeep(value: unknown, values: readonly string[]): unknown {
 }
 
 /**
+ * The body of an answer with the values at members that hold a secret replaced,
+ * by the walk that masks a request body, at any depth and in a JSON text inside
+ * a string; the body itself when there is no such value.
+ */
+function answerWithoutSecretMembers(body: unknown, url: string): unknown {
+  const walk: Walk = {
+    found: false,
+    named: false,
+    values: new Set(),
+    secretEndpoint: isSecretEndpoint(url),
+    thorough: false,
+    answer: true,
+  };
+  let written = body;
+  if (typeof body === 'string') {
+    written = maskText(body, walk, 0);
+  } else if (
+    isObject(body) &&
+    !ArrayBuffer.isView(body) &&
+    !(body instanceof ArrayBuffer) &&
+    typeof body.pipe !== 'function'
+  ) {
+    written = redactStructure(body, rulesOf(walk, 0));
+  }
+  return walk.found ? written : body;
+}
+
+/**
  * The body of the answer to a failed request as a message of the library may say
  * it: every value of the request that the server repeats in it is replaced, in
  * any of the ways {@link scrubberOf} knows it, what is a credential by its
- * shape, and, for a request that holds a credential, a sensitive member of a
- * JSON text in it. Nothing else changes.
+ * shape, for a request that holds a credential a sensitive member of a JSON text
+ * in it, and in every answer the values at members that hold a secret (see
+ * {@link SECRET_MEMBER_NAMES}). Nothing else changes.
  * @param {unknown} error the error of the request
  * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
  * @returns {unknown} the body, the same value when nothing in it is replaced
@@ -635,7 +674,7 @@ export function answerWithoutRequestValues(
     const request = requestSecrets(config, headerNames);
     const numbers = new Set(request.secretBearing ? request.values : []);
     const scrub = scrubberOf(request.values);
-    return mapLeaves(response?.data, (leaf) => {
+    const unrepeated = mapLeaves(response?.data, (leaf) => {
       if (typeof leaf === 'number') {
         return numbers.has(String(leaf)) ? REDACTED : leaf;
       }
@@ -644,9 +683,38 @@ export function answerWithoutRequestValues(
         ? redactCredentials(written)
         : written;
     });
+    return answerWithoutSecretMembers(
+      unrepeated,
+      String((config as { url?: unknown } | undefined)?.url ?? '')
+    );
   } catch {
     return { message: NOT_PRINTED };
   }
+}
+
+/**
+ * What was made of the answer of an error that the request layer did not make,
+ * with the body it was made from: an error is asked several times for its text,
+ * and an answer can be long.
+ */
+const madeOfAnswers = new WeakMap<object, { data: unknown; body: unknown }>();
+
+/**
+ * The body of the answer to a failed request as any output of the library may
+ * say it, whether the request layer made the error or not.
+ * @param {unknown} error the error of a request
+ * @returns {unknown} the body, the same value when nothing in it is replaced
+ */
+export function printableAnswerOf(error: unknown): unknown {
+  // asked only for an error that has an answer, so `error` is an object
+  return answerBodyOf(error, (data) => {
+    let made = madeOfAnswers.get(error as object);
+    if (!made || made.data !== data) {
+      made = { data, body: answerWithoutRequestValues(error) };
+      madeOfAnswers.set(error as object, made);
+    }
+    return made.body;
+  });
 }
 
 /** A header that holds URLs with the sensitive values of the URLs replaced, any other as it is. */

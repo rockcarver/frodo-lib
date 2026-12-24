@@ -1,7 +1,6 @@
 import { inspect, type InspectOptions } from 'util';
 import { AxiosError, type AxiosResponse } from 'axios';
 import {
-  answerBodyOf,
   chargeCombinedMessageBudget,
   combinedMessageBudgetSpent,
   describeDetailOfCombinedMessage,
@@ -10,7 +9,7 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
-import { maskRequestUrl } from '../utils/RequestOutputUtils';
+import { maskRequestUrl, printableAnswerOf } from '../utils/RequestOutputUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -218,9 +217,9 @@ export class FrodoError extends Error {
       this.httpStatus = originalError['response']
         ? originalError['response'].status
         : null;
-      // the answer as a message may say it, without the values of the request that it repeats
+      // the answer as a message may say it: without the values of the request that it repeats and without secrets
       const answer = originalError['response']
-        ? (answerBodyOf(originalError) as Record<string, any>)
+        ? (printableAnswerOf(originalError) as Record<string, any>)
         : undefined;
       this.httpMessage = answer ? answer.message : null;
       this.httpDetail = answer ? answer.detail : null;
@@ -267,7 +266,7 @@ export class FrodoError extends Error {
         case 'AxiosError':
           {
             const answer = (originalError as AxiosError).response
-              ? (answerBodyOf(originalError) as Record<string, any>)
+              ? (printableAnswerOf(originalError) as Record<string, any>)
               : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url

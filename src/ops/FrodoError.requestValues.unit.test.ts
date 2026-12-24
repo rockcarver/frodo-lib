@@ -5,8 +5,9 @@
  *
  * What the errors of the library say of the answer to a request that failed, with the curl output off: the combined
  * message, the fields that copy the answer, the view that `JSON.stringify` and `util.inspect` write, the copy without
- * the request, and the default error handler. A value of the request that the server repeats is in none of them. An
- * answer that repeats none is said byte for byte, and `error.response.data`, which code decides on, is never changed.
+ * the request, and the default error handler. A value of the request that the server repeats is in none of them, and
+ * neither is a value of the answer at a member that holds a secret. An answer with neither is said byte for byte, and
+ * `error.response.data`, which code decides on, is never changed.
  *
  * No network beyond the loopback and no recordings: a local server for the ESV writes, a stub adapter for the rest.
  * All values are made-up sentinels.
@@ -594,9 +595,32 @@ describe('the error of a request: an answer that repeats no value is said byte f
     expect(error.httpDetail).toBe(data.detail);
   });
 
-  test('2: a sensitive member in the answer to a request without a credential stays', async () => {
+  test('2: names that only look like the name of a secret, and members that hold nothing, are said', async () => {
     const state = newState();
-    const data = { message: 'stored {"password":"of-somebody-else"}' };
+    const data = {
+      code: 403,
+      reason: 'Forbidden',
+      message: 'Policy validation failed: the password is too short',
+      detail: {
+        result: false,
+        failedPolicyRequirements: [
+          {
+            property: 'password',
+            policyRequirements: [
+              { policyRequirement: 'MIN_LENGTH', params: { minLength: 8 } },
+            ],
+          },
+        ],
+        validAttributes: ['userPassword', 'authorization', 'status'],
+        keyName: 'sample-key-name',
+        privateKeyId: 'sample-key-id',
+        tokenEndpoint: 'https://as.example.test/token',
+        password: null,
+        secret: '',
+        apiKey: false,
+        jwkSet: { keys: [{ kty: 'RSA', n: 'c2FtcGxl', e: 'AQAB' }] },
+      },
+    };
 
     const error = new FrodoError(
       'Error writing',
@@ -604,6 +628,10 @@ describe('the error of a request: an answer that repeats no value is said byte f
     );
 
     expect(error.httpMessage).toBe(data.message);
+    expect(error.httpDetail).toBe(data.detail);
+    expect(error.getCombinedMessage()).toContain(
+      `Detail: ${JSON.stringify(data.detail)}`
+    );
   });
 
   test('3: an error that the request layer did not make is said as it is', () => {
@@ -615,5 +643,184 @@ describe('the error of a request: an answer that repeats no value is said byte f
     expect(new FrodoError('Error reading', error).httpMessage).toBe(
       'sample failure'
     );
+  });
+});
+
+/** Made-up values that a tenant holds and a request does not. */
+const STORED = {
+  password: 'stored-password-41d7a',
+  clientSecret: 'stored-clientsecret-92be0',
+  jwtPem: 'stored-jwtpem-5c3f8',
+  key: 'stored-key-0aa17e',
+  token: 'stored-token-77c01b',
+  bearer: 'stored-bearer-3e9f42',
+  inText: 'stored-intext-d4b605',
+  inMessage: 'stored-inmessage-18ac3',
+  inForm: 'stored-inform-6f2d91',
+  serverKey: 'stored-serverkey-b80c4',
+  paired: 'stored-paired-e5a973',
+  nested: 'stored-nested-2cb04f',
+  d: 'stored-privatepart-9d1e6',
+};
+
+/** An answer that holds each of them at a member whose name says that it is a secret. */
+const holding = () => ({
+  code: 400,
+  reason: 'Bad Request',
+  message: `refused: {"password":"${STORED.inMessage}"}`,
+  detail: {
+    password: STORED.password,
+    client_secret: STORED.clientSecret,
+    jwtPem: STORED.jwtPem,
+    Key: STORED.key,
+    token: [STORED.token],
+    authorization: `Bearer ${STORED.bearer}`,
+    note: `password=${STORED.inForm}`,
+    remoteConnectorServers: [{ name: 'sample-rcs', key: STORED.serverKey }],
+    attributes: [{ name: 'password', value: STORED.paired }],
+    configurationProperties: { proxy: { proxy_password: STORED.nested } },
+    jwkSet: JSON.stringify({
+      keys: [{ kty: 'RSA', n: 'c2FtcGxl', e: 'AQAB', d: STORED.d }],
+    }),
+  },
+  error_description: `{"clientSecret":"${STORED.inText}","id":"sample"}`,
+});
+
+describe('the error of a request: values at members that hold a secret', () => {
+  test.each<[string, unknown, 'get' | 'post']>([
+    ['a request with a password', { password: PLAIN }, 'post'],
+    ['a request without a credential', { name: 'demo' }, 'post'],
+    ['a read', undefined, 'get'],
+  ])('1: %s: in no view of the error', async (_name, body, method) => {
+    const state = newState();
+    const data = holding();
+
+    const caught = await failed(state, body, () => data, method);
+    const error = new FrodoError(
+      'Error importing',
+      new FrodoError('Error writing', caught)
+    );
+    const views = [
+      saidBy(state, error),
+      saidBy(state, caught),
+      saidBy(state, withoutRequest(error)),
+      JSON.stringify(frodo.utils.getPrintableResponseData(caught)),
+    ].join('\n');
+
+    expect(foundIn(views, ...Object.values(STORED))).toEqual([]);
+    // the answer itself is what the server sent
+    expect(caught.response.data).toBe(data);
+    expect(data).toEqual(holding());
+  });
+
+  test('2: what stands beside them is said', async () => {
+    const state = newState();
+
+    const error = new FrodoError(
+      'Error writing',
+      await failed(state, undefined, holding, 'get')
+    );
+
+    expect(error.getCombinedMessage()).toContain('Reason: Bad Request');
+    expect(error.getCombinedMessage()).toContain(
+      'Message: refused: {"password":"<redacted>"}'
+    );
+    expect(error.getCombinedMessage()).toContain(
+      'Description: {"clientSecret":"<redacted>","id":"sample"}'
+    );
+    expect(error.httpDetail).toMatchObject({
+      password: '<redacted>',
+      Key: '<redacted>',
+      remoteConnectorServers: [{ name: 'sample-rcs', key: '<redacted>' }],
+      attributes: [{ name: 'password', value: '<redacted>' }],
+    });
+  });
+
+  test('3: a reference at a member that only the pulls take for a secret is said', async () => {
+    const state = newState();
+    const data = { detail: { key: '&{esv.sample.key}' } };
+
+    const error = new FrodoError(
+      'Error reading',
+      await failed(state, undefined, () => data, 'get')
+    );
+
+    expect(error.httpDetail).toBe(data.detail);
+  });
+
+  test('4: a body that is a text of JSON', () => {
+    const data = JSON.stringify({ detail: { password: STORED.password } });
+    const error = new AxiosError('failed', 'ERR_BAD_REQUEST', undefined, {}, {
+      status: 400,
+      data,
+    } as any);
+
+    expect(frodo.utils.getPrintableResponseData(error)).toBe(
+      '{"detail":{"password":"<redacted>"}}'
+    );
+    expect(error.response.data).toBe(data);
+  });
+
+  test('5: an error that the request layer did not make, with and without its request', () => {
+    const state = newState();
+    const answering = (config: any) =>
+      new AxiosError('failed', 'ERR_BAD_REQUEST', config, undefined, {
+        status: 400,
+        statusText: 'sample status',
+        headers: {},
+        config,
+        data: { detail: { password: STORED.password, id: 'sample' } },
+      });
+
+    for (const config of [
+      undefined,
+      { url: '/a', headers: new AxiosHeaders() },
+    ]) {
+      const foreign = answering(config);
+      const error = new FrodoError('Error reading', foreign);
+
+      expect(
+        foundIn(
+          [
+            error.getCombinedMessage(),
+            JSON.stringify(error.httpDetail),
+            handled(state, foreign),
+            JSON.stringify(frodo.utils.getPrintableResponseData(foreign)),
+          ].join('\n'),
+          STORED.password
+        )
+      ).toEqual([]);
+      expect(error.httpDetail).toEqual({
+        password: '<redacted>',
+        id: 'sample',
+      });
+      expect((foreign.response.data as any).detail.password).toBe(
+        STORED.password
+      );
+    }
+  });
+
+  test('6: the status line of the curl output, and the switch that shows secrets', async () => {
+    const line = async (showSecrets: boolean) => {
+      const state = newState();
+      const printed: string[] = [];
+      state.setCurlirize(true);
+      state.setCurlirizeSecrets(showSecrets);
+      state.setCurlirizeHandler(() => undefined);
+      state.setPrintHandler((message) => printed.push(String(message)));
+      await failed(
+        state,
+        undefined,
+        () => ({
+          message: 'refused',
+          error_description: `{"key":"${STORED.key}"}`,
+        }),
+        'get'
+      );
+      return printed.join('\n');
+    };
+
+    expect(await line(false)).toContain('refused - {"key":"<redacted>"}');
+    expect(await line(true)).toContain(`refused - {"key":"${STORED.key}"}`);
   });
 });

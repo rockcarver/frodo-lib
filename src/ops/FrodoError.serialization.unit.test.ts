@@ -262,10 +262,11 @@ describe('a FrodoError that wraps the error of a failed request', () => {
         },
       })
     );
-    // the text of the error is what it was, byte for byte: it says the detail as it is
+    // the text of the error leaves out the value at the secret member and the answer to the password callback
     const text = error.getCombinedMessage();
-    expect(text).toContain(`"password":"${MARKER_C}"`);
-    expect(text).toContain(MARKER_D);
+    expect(text).toContain('Detail: {"password":"<redacted>"');
+    expect(text).not.toContain(MARKER_C);
+    expect(text).not.toContain(MARKER_D);
     const view = JSON.parse(JSON.stringify(error));
     expect(view.combinedMessage).toContain('Detail: {"password":"<redacted>"');
     expect(view.combinedMessage).toContain('"value":"<redacted>"');
@@ -852,12 +853,12 @@ describe('a FrodoError that wraps the error of a failed request', () => {
       }
     });
 
-    test('13j: the text of the error is what it was, the view is the detail written without the value', () => {
+    test('13j: the text of the error and the view are the detail written without the value', () => {
       const error = detail({
         echoed: JSON.stringify({ password: V }),
         note: 'kept',
       });
-      expect(error.getCombinedMessage()).toContain(V);
+      expect(error.getCombinedMessage()).not.toContain(V);
       const view = JSON.parse(JSON.stringify(error));
       expect(view.combinedMessage).toContain('kept');
       expect(view.combinedMessage).toContain('<redacted>');

@@ -322,25 +322,24 @@ const answerReaders = new WeakMap<object, () => unknown>();
 
 /**
  * The body of the answer to a failed request as a message of the library may say
- * it: for an error of the request layer, without the values of the request that
- * the server repeats in it; otherwise the body as it is. Whatever writes the
- * answer reads it here; code that decides on the answer reads
- * `error.response.data`, which stays as the server sent it.
+ * it: for an error of the request layer, or with `otherwise`, without the values
+ * of the request that the server repeats in it and without the values at members
+ * that hold a secret; otherwise the body as it is. Whatever writes the answer
+ * reads it here; code that decides on the answer reads `error.response.data`,
+ * which stays as the server sent it.
  * @param {unknown} error the error of a request
- * @param {() => unknown} otherwise reads the answer of an error that the request
- * layer did not make and that holds the request it answers
+ * @param {(body: unknown) => unknown} otherwise reads the answer, whose body it
+ * is given, of an error that the request layer did not make
  * @returns {unknown} the body, the same value when nothing is left out of it
  */
 export function answerBodyOf(
   error: unknown,
-  otherwise?: () => unknown
+  otherwise?: (body: unknown) => unknown
 ): unknown {
   const reader = isObject(error) ? answerReaders.get(error) : undefined;
   if (reader) return reader();
   const body = read(read(error, 'response'), 'data');
-  return body !== undefined && otherwise && isObject(read(error, 'config'))
-    ? otherwise()
-    : body;
+  return body !== undefined && otherwise ? otherwise(body) : body;
 }
 
 type Context = {
@@ -790,6 +789,8 @@ export type StructureRules = {
   prepare: (value: unknown) => unknown;
   /** what stands for the value of the sensitive name `name`, or (no name) for a value that a name beside it says is a secret */
   replace: (value: unknown, name?: string) => unknown;
+  /** whether a name is a sensitive one besides the names of fields and headers */
+  alsoSensitive?: (name: string) => boolean;
   /** whether the member of a list after `previous` is its value */
   namesNext: (previous: unknown, list: unknown[]) => boolean;
   /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
@@ -857,7 +858,10 @@ export function redactStructure(
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
-    if (isSomething(item) && isSensitiveKey(key)) {
+    if (
+      isSomething(item) &&
+      (isSensitiveKey(key) || rules.alsoSensitive?.(key))
+    ) {
       setOwn(result, key, rules.replace(item, key));
     } else if (holdsSecretKeySet(key, item)) {
       // a key set is replaced whole: no name of a member says which of it is secret
