@@ -10,6 +10,12 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-92] - 2026-12-24
+
+### Added
+- Introduced `frodo.config.getSupportedConfigTypes()` to list configuration types that can be pulled to or pushed from a file set. This includes details like `key`, `scope`, `isStatic`, `deployments`, `exportOrder`, `importOrder`, and `needsInput`, allowing frodo-cli to derive the list and order for operations like `config pull all` and `push all-static` directly from the library (#1451, commit bf51a2614).
+- Enhanced file-set operations by allowing selection by name for six additional types: custom nodes, endpoints, schedules, locales, internal roles, and email templates. This feature uses an optional `select` (`ObjectSelector`: `{ id }`, `{ name }`, or `{ prefixes }`), enabling frodo-cli to specify an object without manually narrowing file sets (#1450, commit 8f119966d).
+
 ## [v5.0.0-91] - 2026-12-24
 
 ### Fixed
@@ -3481,6 +3487,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-92]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-91...v5.0.0-92
 [v5.0.0-91]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-90...v5.0.0-91
 [v5.0.0-90]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-89...v5.0.0-90
 [v5.0.0-89]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-88...v5.0.0-89
