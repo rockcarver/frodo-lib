@@ -109,7 +109,7 @@ export type Telemetry = {
   ): Promise<LogExporterSkeleton>;
   /**
    * Delete telemetry exporters
-   * @param {string} exporterId optional exporter id; if provided, only deletes the specified exporter
+   * @param {string} exporterId optional exporter id; if provided, only deletes the specified exporter. An empty one, or one that is not a text, is refused before any request: only leaving it out (or `null`) deletes every exporter
    * @param {TelemetryExporterCategory} category optional exporter category; if provided, only deletes exporters in the specified category
    * @returns {Promise<LogExporterSkeleton[]>}
    * @throws {FrodoError} An exporter that the tenant lists with an id that leaves the route of the request is not deleted and ends the call, as a delete that fails does: the request for it is refused.
@@ -385,7 +385,7 @@ export async function updateTelemetry({
 }
 /**
  * Delete telemetry exporters
- * @param {string} exporterId optional exporter id
+ * @param {string} exporterId optional exporter id; an id that is given and is empty, or is not a text, is refused (only leaving it out, or `null`, deletes every exporter)
  * @param {TelemetryExporterCategory} category optional exporter category
  * @returns {Promise<LogExporterSkeleton[]>}
  */
@@ -400,6 +400,17 @@ export async function deleteTelemetry({
 }): Promise<LogExporterSkeleton[]> {
   try {
     debugMessage({ message: `TelemetryOps.deleteTelemetry: start`, state });
+
+    // only an id that is left out means every exporter: an empty one would delete them all, so it is refused before any request
+    if (
+      exporterId !== undefined &&
+      exporterId !== null &&
+      (typeof exporterId !== 'string' || exporterId === '')
+    ) {
+      throw new Error(
+        'The exporter id is empty or is not a text: give the id of an exporter, or leave it out to delete every exporter.'
+      );
+    }
 
     const telemetry = await readTelemetry({ state });
 

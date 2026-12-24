@@ -47,7 +47,7 @@ then `scripts/postbuild-dist.cjs` finishes `dist/`:
 | Output                        | Role                                                                                                                                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `dist/index.mjs`              | the one JavaScript build (~7.5 MB): the target of `main` and of the `"import"` and `"require"` conditions. Its `createRequire(import.meta.url)` line is hardened by the post-build step         |
-| `dist/index.mjs.map`          | source map                                                                                                                                                                                       |
+| `dist/index.mjs.map`          | source map: line and column mapping, no source text (`sourcemapExcludeSources`); `npm run test:packed` fails on a map that embeds it                                                              |
 | `dist/index.d.mts`            | type surface (tsdown, oxc resolver). Since #687 (4.12.0), re-exports all 120 data-model type names from the root entry — this is the supported consumer type surface                             |
 | `dist/index.d.cts`            | a byte copy of `index.d.mts`, written by the post-build step; the `"require"` condition names it so that TypeScript under `node16` and `nodenext` accepts a `require`                            |
 | `dist/index.d.mts.map`        | declaration map                                                                                                                                                                                  |
@@ -252,24 +252,26 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
 - Keep-alive and a proxy for an HTTP target (2026-11, #985): outbound
   connections are kept alive (`FRODO_NO_KEEPALIVE=1` turns that off), with one
   exception. A request for an `http:` target that goes through a proxy opens
-  its own connection to the proxy. `http-proxy-agent` (under `proxy-agent`)
+  its own connection to the proxy. `http-proxy-agent`
   puts the absolute URL into the request line and the credentials into
   `Proxy-Authorization` when it opens a connection and not when a request
   reuses one, so the second request on a kept-alive connection reached the
   proxy as `GET /path` without credentials and was answered with 400 or 407
   (still so in `http-proxy-agent` 9). `getHttpAgent()` in `src/api/BaseApi.ts`
-  therefore turns keep-alive off for the agents `proxy-agent` makes for
+  therefore turns keep-alive off for the agents that are made for
   proxies and keeps it for the agent that serves requests which go straight to
   their target (no proxy variable, or a host in `NO_PROXY`). An `https:` target
   is not affected: the proxy only carries the bytes of a CONNECT tunnel, and the
   tunnel is reused as a whole. `src/api/BaseApi.proxy.test.ts` pins both.
-- Proxy support (2026-11, #982): every request goes through `proxy-agent`
-  (`getHttpAgent()` / `getHttpsAgent()` in `src/api/BaseApi.ts`), which reads
-  `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (lower case first)
-  when the request is sent. Recorded tests replay from disk and never open a
-  socket, so running the suite through a proxy tested almost nothing. It is
-  guarded instead by `npm run test:proxy`: the files named in that script,
-  among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
+- Proxy support (2026-11, #982): every request goes through the `ProxyAgent`
+  of `src/utils/ProxyAgentUtils.ts` (`getHttpAgent()` / `getHttpsAgent()` in
+  `src/api/BaseApi.ts`), which reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
+  and `NO_PROXY` (lower case first, with `proxy-from-env`) when the request is
+  sent and hands the connection to `http-proxy-agent`, `https-proxy-agent` or
+  `socks-proxy-agent`. A PAC setting (`pac+...`) is refused. Recorded tests
+  replay from disk and never open a socket, so running the suite through a
+  proxy tested almost nothing. It is guarded instead by `npm run test:proxy`:
+  the files named in that script, among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
   forward proxy and loopback targets: CONNECT, `NO_PROXY`, proxy credentials,
   an unreachable proxy, an HTTP target, tunnel reuse, variables read at request
   time), `src/api/BaseApi.proxyFailure.test.ts` (a proxy that refuses the
@@ -308,12 +310,8 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
   auth cassette, 28 directives); migration DEFERRED — revisit when Node 28
   or a real breakage forces it.
 - Dev-tree security pins (2026-10, #679): `qs` bumped to ^6.16.0 (direct
-  devDep) and a root-level npm `overrides` holds `basic-ftp` at ^6.2.6 (every
-  published `get-uri` of the `proxy-agent` 6 line asks for `basic-ftp` 5.x, which
-  is older and has advisories, so the override cannot simply be removed).
-  `basic-ftp` ships in `dist/` although it is a development dependency, so keep
-  the override a range that new fixes fit into. Keep overrides root-level —
-  nested scoped overrides produce locks that `npm ci` on npm 10 rejects.
+  devDep). Keep npm `overrides` root-level — nested scoped overrides produce
+  locks that `npm ci` on npm 10 rejects.
 
 ---
 
@@ -506,4 +504,5 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 | 2026-12-18 | The classifier counts more files as non-code: `.claude/rules/`, the pull request templates (`.github/PULL_REQUEST_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`) and the Record Keeper's pin and kit (`.github/record-keeper.yml`, `.github/record-keeper/`); `.claude/rules/` and `.github/record-keeper/` also start the `Validate guidance` job (`src/claudeRules.test.ts` and `src/decisionRecords.test.ts` read them), and the `push` trigger ignores them. `.gitattributes` stays code (`src/test/golden/** -text`), and so does `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule links to exists). `PIPELINE.md` names the four required checks of the ruleset (`Cross-Platform gate` and `Records integrity` were missing or stale). Required checks unchanged | this PR |
 | 2026-12-22 | The cross-platform tests run as three jobs instead of one matrix: Linux and Windows stay a matrix, and macOS is two jobs of its own, an arm64 job (`macos-latest`) and an Intel job (`macos-15-intel`), with the same steps. `Cross-Platform gate` passes when Linux, Windows and at least one macOS job passed and the other macOS job passed or got no runner (cancelled or abandoned); a macOS job that fails its tests keeps the gate red, and nothing has `continue-on-error`. Reason: a shortage of macOS arm64 runners at GitHub cancelled seven of nine macOS jobs on 2026-12-22 after 15 minutes in the queue, and that turned the gate red and blocked the release. `npm-release`, `release` and `doc` decide by the results of the jobs they need instead of the implicit `success()`, because GitHub skips a job whose chain of `needs` holds a failed job. Required checks unchanged | this PR |
 | 2026-12-24 | Override `basic-ftp` 6.2.1 →^6.2.6 (GHSA-5pm8-86m8-9m6r, GHSA-r4jh-29pc-gfqr; the package is bundled into `dist/`, and the exact pin kept Dependabot from fixing it) | this PR |
+| 2026-12-24 | PAC proxy scripts dropped: `proxy-agent` is replaced by the library's own `ProxyAgent` over `http-proxy-agent`, `https-proxy-agent`, `socks-proxy-agent` and `proxy-from-env`, so the PAC packages (`basic-ftp` among them) leave the dependency tree and `dist/`, and the `basic-ftp` override goes with them | this PR |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |

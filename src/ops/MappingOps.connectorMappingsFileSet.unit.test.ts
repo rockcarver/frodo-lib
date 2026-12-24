@@ -694,8 +694,9 @@ describe('mergeConnectorMappingsConfig', () => {
       [`${FOLDER}/a/a.json`]: jsonText(
         mapping('a', {
           result: { type: 'text/javascript', file: 'script/matrix.js' },
-          other: { type: 'text/javascript', file: '../x.js' },
           third: { type: 'text/javascript', file: 'sub\\x.js' },
+          // a reference that is not a script is not looked at, wherever it points
+          note: { type: 'text/plain', file: '../x.js' },
           // a script that holds its source is not a reference, whatever else it holds
           both: { type: 'text/javascript', source: 'x', file: 'x.js' },
         })
@@ -710,7 +711,8 @@ describe('mergeConnectorMappingsConfig', () => {
     expect(read.error).toBeUndefined();
     expect(read.object).toMatchObject({
       result: { type: 'text/javascript', file: 'script/matrix.js' },
-      other: { file: '../x.js' },
+      third: { type: 'text/javascript', file: 'sub\\x.js' },
+      note: { file: '../x.js' },
       both: { type: 'text/javascript', source: 'x', file: 'x.js' },
     });
     expect(asked.read).toEqual([`${FOLDER}/a/a.json`]);
@@ -1501,22 +1503,22 @@ describe('the methods of the facade', () => {
     expect(tenant.seen().slice(1)).toEqual([SYNC, PUT_SYNC, SYNC, PUT_SYNC]);
   });
 
-  it('takes the reader and the option and nothing else, in the code and in the generated help', () => {
+  it('takes the reader, the option and a selection and nothing else, in the code and in the generated help', () => {
     const { library } = instance();
 
-    expect(library.idm.mapping.pushConnectorMappingsConfig.length).toBe(2);
-    expect(library.idm.mapping.pullConnectorMappingsConfig.length).toBe(1);
+    expect(library.idm.mapping.pushConnectorMappingsConfig.length).toBe(3);
+    expect(library.idm.mapping.pullConnectorMappingsConfig.length).toBe(2);
     expect(
       helpOf('pushConnectorMappingsConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader', 'replaceAll']);
+    ).toEqual(['reader', 'replaceAll', 'select']);
     expect(
       helpOf('pullConnectorMappingsConfig')?.params.map((p) => p.name)
-    ).toEqual(['legacyOnly']);
+    ).toEqual(['legacyOnly', 'select']);
     expect(helpOf('pushConnectorMappingsConfig')?.signature).toBe(
-      'pushConnectorMappingsConfig( reader: FileSetReader, replaceAll?: boolean ): Promise<PushOutcome[]>'
+      'pushConnectorMappingsConfig( reader: FileSetReader, replaceAll?: boolean, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
     expect(helpOf('pullConnectorMappingsConfig')?.signature).toBe(
-      'pullConnectorMappingsConfig(legacyOnly?: boolean): Promise<PullResult>'
+      'pullConnectorMappingsConfig( legacyOnly?: boolean, select?: ObjectSelector ): Promise<PullResult>'
     );
   });
 

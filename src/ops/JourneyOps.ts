@@ -97,6 +97,10 @@ import {
 } from '../utils/JourneyValidationUtils';
 import { findInArray } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import {
+  assertAddressableListedId,
+  listedIdOf,
+} from '../utils/RequestPathUtils';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -521,7 +525,7 @@ export type Journey = {
    * Delete all journeys
    * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
    * @param {ResultCallback} resultCallback Optional callback to process individual results
-   * @throws {FrodoError} A journey that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused. It is reported in the status of that journey.
+   * @throws {FrodoError} A journey that the tenant lists with an id that is not a text, is empty or blank, holds a `?` or a `;`, or leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it. It is reported in the status of that journey (the status of a journey whose id is not a text is listed under `(not text, entry <position in the list>)`).
    */
   deleteJourneys(
     options: {
@@ -5183,6 +5187,37 @@ export type DeleteJourneysStatus = {
 };
 
 /**
+ * The status of a journey that the tenant lists with an id that a request cannot address (`a?b` addresses `a`, see
+ * `assertAddressableListedId`): a failed journey, for which no request is sent.
+ * @param {string} journeyId the id as the tenant listed it
+ * @param {string} name what the journey is called in the message
+ * @param {State} state the state
+ * @returns {DeleteJourneyStatus | undefined} the status, or undefined for an id that can be addressed
+ */
+function refusedJourneyStatus({
+  journeyId,
+  name,
+  state,
+}: {
+  journeyId: string;
+  name: string;
+  state: State;
+}): DeleteJourneyStatus | undefined {
+  try {
+    assertAddressableListedId(journeyId, 'journey id');
+    return undefined;
+  } catch (error) {
+    const status: DeleteJourneyStatus = { status: 'error', nodes: {} };
+    // as `deleteJourney` reports a delete that failed
+    status['error'] = new FrodoError(
+      `Error deleting ${getCurrentRealmName(state) + ' realm'} journey ${name}`,
+      error
+    );
+    return status;
+  }
+}
+
+/**
  * Delete all journeys
  * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
  * @param {ResultCallback} resultCallback Optional callback to process individual results
@@ -5207,18 +5242,28 @@ export async function deleteJourneys({
     message: `Deleting ${getCurrentRealmName(state) + ' realm'} journeys...`,
     state,
   });
-  for (const tree of trees) {
+  for (const [index, tree] of trees.entries()) {
+    const journeyId = listedIdOf(tree) as string;
+    const name =
+      typeof journeyId === 'string'
+        ? journeyId
+        : `(not text, entry ${index + 1})`;
     try {
       if (verbose) printMessage({ message: '', state });
       options['progress'] = false;
-      status[tree._id] = await deleteJourney({
-        journeyId: tree._id,
-        options,
-        state,
+      const outcome =
+        refusedJourneyStatus({ journeyId, name, state }) ??
+        (await deleteJourney({ journeyId, options, state }));
+      // a journey can be called `__proto__`: an assignment would replace the prototype of the statuses, and it would not be listed
+      Object.defineProperty(status, name, {
+        value: outcome,
+        enumerable: true,
+        writable: true,
+        configurable: true,
       });
       updateProgressIndicator({
         id: indicatorId,
-        message: `${tree._id}`,
+        message: name,
         state,
       });
       // introduce a 100ms wait to allow the progress bar to update before the next verbose message prints from the async function
@@ -5228,7 +5273,7 @@ export async function deleteJourneys({
         resultCallback(e, undefined);
       } else {
         throw new FrodoError(
-          `Error deleting the ${getCurrentRealmName(state) + ' realm'} journey ${tree._id}`,
+          `Error deleting the ${getCurrentRealmName(state) + ' realm'} journey ${name}`,
           e
         );
       }

@@ -10,7 +10,7 @@
  * Why this exists: Node.js 22.24, 24.24 and 26.15 fail a request with
  * `socket hang up` (and reset the socket) when bytes of the peer are waiting on
  * the socket the request is given (https://github.com/nodejs/node/issues/68144).
- * A socket that proxy-agent makes for a CONNECT tunnel is connected already, so
+ * A socket that https-proxy-agent makes for a CONNECT tunnel is connected already, so
  * the TLS handshake starts on it before the request has it, and the answer of
  * the target is waiting when the process is slow (a busy machine, a test
  * runner). A test that runs the proxy and the target in the process of the
@@ -223,7 +223,7 @@ async function waitUntilCounted(
 
 /**
  * Holds this thread where the answer of the target can be waiting: after
- * proxy-agent has called `tls.connect` over the socket of the tunnel, which
+ * the agent for the proxy has called `tls.connect` over the socket of the tunnel, which
  * has sent the ClientHello, and before the request is given the socket.
  * Returns how many times it held.
  */
