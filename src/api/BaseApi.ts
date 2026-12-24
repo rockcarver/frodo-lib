@@ -8,7 +8,6 @@ import axios, {
   InternalAxiosRequestConfig,
 } from 'axios';
 import axiosRetry from 'axios-retry';
-import { ProxyAgentOptions } from 'proxy-agent';
 import {
   curlirizeRequests as _curlirizeRequests,
   curlirizeResponses as _curlirizeResponses,
@@ -29,7 +28,7 @@ import { sleep } from '../utils/FrodoUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
-import { ProxyAgent } from '../utils/ProxyAgentUtils';
+import { ProxyAgent, ProxyAgentOptions } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
 import {
   answerWithoutRequestValues,
@@ -106,7 +105,7 @@ let httpAgent, httpsAgent, httpsInsecureAgent;
  *
  * A request that goes through a forward proxy must carry the whole URL in its
  * request line and the proxy credentials in `Proxy-Authorization`.
- * http-proxy-agent (under proxy-agent) rewrites both when it opens a connection
+ * http-proxy-agent (which ProxyAgent uses) rewrites both when it opens a connection
  * to the proxy, and not when a request reuses a kept-alive one: the second and
  * every later request on a connection goes out with a path only and without
  * credentials, and the proxy answers 400 or 407 (lib#985). So a request for an

@@ -488,4 +488,39 @@ describe('the exit code of scripts/pack-smoke.mjs', () => {
     },
     WHOLE_RUN_TIMEOUT_MS
   );
+
+  test(
+    'fails T9 for a bundle that holds a package that runs PAC scripts',
+    () => {
+      const withSources = (sources: string[]) =>
+        runOn(
+          fakeTarball(
+            folder,
+            FAKE_BUNDLE(HARDENED_LINE),
+            {},
+            {
+              'index.mjs.map': JSON.stringify({ version: 3, sources }),
+            }
+          ),
+          'T9-static'
+        );
+      const bundled = withSources([
+        '../src/index.ts',
+        '../node_modules/basic-ftp/dist/Client.js',
+        '../node_modules/http-proxy-agent/node_modules/get-uri/dist/index.js',
+      ]);
+      expect(bundled.status).toBe(1);
+      expect(String(bundled.report.results[0].detail)).toContain(
+        'dist/index.mjs bundles basic-ftp, get-uri'
+      );
+      fs.rmSync(path.join(folder, 'package'), { recursive: true, force: true });
+      // a package whose name only starts the same is not one of them
+      const others = withSources([
+        '../node_modules/http-proxy-agent/dist/index.js',
+        '../node_modules/basic-ftp-like/index.js',
+      ]);
+      expect(others.status).toBe(0);
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
 });

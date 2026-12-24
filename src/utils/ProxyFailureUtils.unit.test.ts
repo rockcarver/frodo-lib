@@ -79,7 +79,7 @@ describe('noteProxyDecision', () => {
 
   test.each([
     'socks5://proxy.example:1080',
-    'pac+http://proxy.example/proxy.pac',
+    'socks4://proxy.example:1080',
     'not a url',
   ])('3: %s is not named: only an HTTP or HTTPS proxy is', (proxy) => {
     const request = fakeRequest();
@@ -245,20 +245,14 @@ describe('the ProxyAgent records its decision for each request', () => {
     ).toBeUndefined();
   });
 
-  test.each([
-    ['socks5://proxy.example:1080'],
-    ['pac+http://proxy.example/proxy.pac'],
-  ])(
-    '12: %s is decided by the agent as before and is not named',
-    async (proxy) => {
-      process.env.HTTPS_PROXY = proxy;
+  test('12: a SOCKS proxy is decided by the agent as before and is not named', async () => {
+    process.env.HTTPS_PROXY = 'socks5://proxy.example:1080';
 
-      const { answer, failure } = await decide(HTTPS_URL);
+    const { answer, failure } = await decide(HTTPS_URL);
 
-      expect(answer).toBe(proxy);
-      expect(failure).toBeUndefined();
-    }
-  );
+    expect(answer).toBe('socks5://proxy.example:1080');
+    expect(failure).toBeUndefined();
+  });
 
   test('13: an HTTPS proxy and the target of an HTTP request are recorded as they are', async () => {
     process.env.HTTP_PROXY = 'https://proxy.example';

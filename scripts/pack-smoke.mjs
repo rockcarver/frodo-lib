@@ -67,6 +67,22 @@ const EXPECTED_DIST = [
   'index.mjs.map',
 ];
 
+/**
+ * Packages that only run proxy auto-config (PAC) scripts. The library runs none
+ * (decisions/0037-a-proxy-setting-names-a-proxy-server-and-no-proxy-auto-config-script-is-run.md),
+ * so the bundle holds none of them.
+ */
+const PAC_PACKAGES = [
+  '@tootallnate/quickjs-emscripten',
+  'basic-ftp',
+  'degenerator',
+  'get-uri',
+  'netmask',
+  'pac-proxy-agent',
+  'pac-resolver',
+  'proxy-agent',
+];
+
 /** TypeScript consumers: [id, module, moduleResolution, probe files]. */
 const COMMON = [
   'a-named',
@@ -416,6 +432,17 @@ function checkStatic(ctx) {
     throw new Error(
       `dist/index.mjs must end with its //# sourceMappingURL=index.mjs.map comment as the last line, with the slot before it (last line: ${lines[lines.length - 1].slice(0, 60)})`
     );
+  }
+  // the source map names every module of the bundle (T1 fails when there is no map)
+  const map = path.join(ctx.pkgDir, 'dist', 'index.mjs.map');
+  const sources = fs.existsSync(map)
+    ? (JSON.parse(fs.readFileSync(map, 'utf8')).sources ?? [])
+    : [];
+  const pac = PAC_PACKAGES.filter((name) =>
+    sources.some((source) => source.includes(`node_modules/${name}/`))
+  );
+  if (pac.length > 0) {
+    throw new Error(`dist/index.mjs bundles ${pac.join(', ')}`);
   }
   return { plain, hardened, slot: slots[0][1] };
 }

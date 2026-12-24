@@ -30,6 +30,17 @@ releases missed):
 
 **Behavior changes**:
 
+- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+  proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
+  form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
+  `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
+  choose the proxy. A request that such a value applies to is now refused before
+  anything is sent, with a message that says so; it is not sent without a proxy
+  instead. A form without `//`, such as `pac+data:...`, never ran a script (it
+  failed as an invalid proxy URL) and now gets the same message. To migrate, set
+  the variable to the proxy server that the script names (`http://`, `https://`
+  or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
+  other proxy setting behaves as before.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
