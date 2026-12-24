@@ -2776,6 +2776,34 @@ releases missed):
     way is judged as without these rules, so that a journey that wires it to
     Success can rise to `journey.gate-outcome-reaches-success` (`critical`).
 
+- **A comparison with a security baseline lists `gone` instead of `resolved`,
+  and reopens a journey finding for a new way only.** This changes the security
+  scan (`frodo.security`, experimental) and
+  `frodo.security.baseline.compare`. What a caller of the library changes:
+  - the result of a comparison has no `resolved` list any more. It has `gone`,
+    the records that no finding is about, each with `gone.outcome`: `resolved`,
+    `withdrawn` (everything that the check read is as it was, so a newer
+    library or catalogue, or a changed policy, no longer reports it) or
+    `superseded` (another journey check reports the journey now);
+  - `SecurityComparisonStatus` has `withdrawn` and `superseded`, and
+    `summary` and `summary.byStatus` count them;
+  - a scan report has `gone` and `multipleWays`;
+  - `prune` (`pruneBaseline`) removes the resolved and the superseded records
+    and keeps the withdrawn ones.
+
+  What a user of a baseline sees: the records gain `ways` and `read`; a journey
+  whose record holds its ways is reopened by a new way to Success that no gate
+  stops, also inside an inner journey, and no longer by a rename of a step; a
+  higher risk reopens a finding of any check; an edit of a script, of a node or
+  of an inner journey that leaves the ways as they are keeps the acceptance and
+  is listed in `changed` until the finding is accepted again. The first run
+  writes `ways` and `read` as they are then, so what is open at that moment is
+  accepted with each record: `multipleWays` lists the acknowledged journey
+  findings that have more than one way, to read once. A record whose finding
+  was gone before that run is `resolved`. A caller that runs
+  `baseline.compare` itself, without the `subjects` of the run, gets no
+  comparison of ways and no verdict on a record that holds `read`.
+
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
   catalog, and it is now called a capability in every tool name, argument,

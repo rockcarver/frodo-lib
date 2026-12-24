@@ -6,7 +6,7 @@ import {
   redactUrl,
 } from '../../utils/SensitiveDataUtils';
 import { isSecretMemberName } from '../internal/SecretReferences';
-import { securityOwnMember } from './Safety';
+import { boundedSecurityText, securityOwnMember } from './Safety';
 
 /*
  * The digests that say what a check read, so that a later scan can tell whether
@@ -149,7 +149,8 @@ export function securityReadHash(
 }
 
 /**
- * A map of digests, in the order of its keys; what has no digest is left out. A
+ * A map of digests, in the order of its keys, each key masked as a report
+ * masks a name; what has no digest is left out. A
  * map of more than {@link SECURITY_READ_MAX_KEYS} keys is one digest of all of
  * it, under {@link SECURITY_READ_COMBINED_KEY}.
  *
@@ -163,11 +164,28 @@ export function securityReadMap(
   const held = new Map<string, string>();
   for (const [key, digest] of entries)
     if (digest !== undefined) held.set(key, digest);
+  // a key can hold a name that a person typed: it is written as every such name is, masked
+  const shown = new Map<string, string[]>();
+  for (const [key, digest] of held) {
+    const name = boundedSecurityText(key);
+    const digests = shown.get(name);
+    if (digests) digests.push(digest);
+    else shown.set(name, [digest]);
+  }
   // `fromEntries` defines members, so that no key is taken for the prototype
   const read = Object.fromEntries(
-    [...held.keys()].sort().map((key) => [key, held.get(key)])
+    [...shown.keys()].sort().map((name) => {
+      const digests = shown.get(name);
+      // names that are written alike are one entry, which changes when one of them does
+      return [
+        name,
+        digests.length === 1
+          ? digests[0]
+          : securityReadHash(digests, { unordered: true }),
+      ];
+    })
   );
-  return held.size > SECURITY_READ_MAX_KEYS
+  return shown.size > SECURITY_READ_MAX_KEYS
     ? { [SECURITY_READ_COMBINED_KEY]: securityReadHash(read) }
     : read;
 }

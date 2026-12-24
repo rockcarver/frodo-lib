@@ -38,6 +38,7 @@ import type {
   SecuritySourceFailure,
   SecuritySourceName,
   SecuritySourceReader,
+  SecuritySubjectData,
   SecurityVersions,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
@@ -382,6 +383,8 @@ export async function findSecurityFinding(
     const everyCheck = new Set<string>();
     const everySource = new Set<SecuritySourceName>();
     const selected: SecurityFinding[] = [];
+    // what was read about the subject of each finding that was evaluated, for the comparison with the baseline
+    const subjects: SecuritySubjectData[] = [];
 
     for (const run of runs) {
       const pairs = [...matching, ...partners].filter(
@@ -460,7 +463,9 @@ export async function findSecurityFinding(
         realm: run,
         readSource: reader,
         onFinding: (capture) => captures.push(capture),
+        subjects: true,
       });
+      subjects.push(...evaluated.subjects);
       const asked = new Set(
         matching
           .filter((pair) => runOf(pair) === run)
@@ -491,6 +496,7 @@ export async function findSecurityFinding(
       now,
       failOn,
       evaluatedChecks: [],
+      subjects,
     });
     return done(
       compared.findings.length ? 'found' : 'not-found',

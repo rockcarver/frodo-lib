@@ -206,14 +206,20 @@ export interface SessionGateRecord {
    * The wires that lie on a way from the entry to Success that no gate stops,
    * whatever the rating of the way, each as a digest, in order: a node, one of
    * its outcomes and the node that the outcome leads to (the choices of a
-   * Choice Collector are not told apart), and the way in to the first node.
-   * They are a set, so that they are the same whichever way the search found
-   * first. Absent when there is no such way, and when the search could not
-   * follow every way or the journey has more of them than it says.
+   * Choice Collector are not told apart), and the way in to the first node. A
+   * way through an inner journey whose Success leads on to Success holds the
+   * wires of the ways of that journey too, and of those that it evaluates, so
+   * that a way added inside one of them is a way added here. They are a set, so
+   * that they are the same whichever way the search found first. Absent when
+   * there is no such way, when the search could not follow every way of one of
+   * these journeys, when they are nested deeper than the analysis follows, and
+   * when there are more of them than a record says.
    */
   wires?: string[];
-  /** What each of the wires is called, as a step of the path is, by its digest. */
+  /** What each of the wires is called, as a step of the path is, by its digest; a wire of an inner journey starts with its name. */
   labels?: Record<string, string>;
+  /** True when a node on one of these ways leads to more than one node: there is more than one way. */
+  multipleWays?: boolean;
   /** A digest of each thing that was read of this journey and of those that it evaluates; the journeys source adds it. */
   read?: Record<string, string>;
 }
@@ -384,6 +390,8 @@ interface Step {
   /** The outcome that led here from the parent, and how many outcomes that is from the entry. */
   outcome: string;
   steps: number;
+  /** The inner journey whose Success this step follows. */
+  inner?: Inner;
 }
 
 interface Member {
@@ -424,8 +432,28 @@ interface Analysis {
   way?: string[];
   /** What the search was answered for each inner journey, so that a path can be walked again as it was searched. */
   children?: ReadonlyMap<string, Analysis>;
-  /** The wires of the ways, and what each is called; only a search with the link rules of all paths says them. */
-  wires?: ReadonlyMap<string, string>;
+  /** The ways of the journey alone, and the inner journeys that they take; only a search of all paths says them, and not one that was cut short. */
+  ways?: Ways;
+}
+
+/** A wire of a way: the node that it leaves (empty for the way in) and what it is called. */
+interface Wire {
+  from: string;
+  label: string;
+}
+
+/** What one search found of the ways of a journey. */
+interface Ways {
+  /** The wires of the journey itself, by their digests. */
+  wires: ReadonlyMap<string, Wire>;
+  /** The inner journeys whose Success leads on to Success on one of these ways, as they were judged there. */
+  inners: ReadonlyMap<string, Inner>;
+}
+
+/** An inner journey that a way takes: its name, and whether it was judged with the link rules. */
+interface Inner {
+  name: string;
+  rules: boolean;
 }
 
 /** A path to walk again, and what its inner journeys were answered when they were searched. */
@@ -1308,6 +1336,7 @@ export function analyzeSessionGates(
         let nextOd = od;
         let nextDoubt = doubt;
         let link = lower(outcome) === 'true' ? onSuccess : onFailure;
+        let taken: Inner | undefined;
         if (lookups.length) {
           const looked = inPage || lower(outcome) !== 'false';
           // an account that is found after a bound link by another value than the one the link proved is one that the
@@ -1365,6 +1394,8 @@ export function analyzeSessionGates(
               state.od ||
               state.doubt);
           const judged = uncovered ? analyze(tree, stack, false) : child;
+          if (inner !== undefined && lower(outcome) === 'true')
+            taken = { name: inner, rules: rules && !uncovered };
           // an inner journey that is judged without the link rules claims no wrong wire of an attempt before it
           if (uncovered) link = { ...link, failed: false };
           if (lower(outcome) === 'true') {
@@ -1438,6 +1469,7 @@ export function analyzeSessionGates(
           label: stepLabel(reference, outcome),
           outcome,
           steps: state.steps + 1,
+          ...(taken ? { inner: taken } : {}),
         });
       }
       if (truncated) break;
@@ -1466,12 +1498,15 @@ export function analyzeSessionGates(
     };
 
     /**
-     * The wires that lie on a way to an arrival that counts: the edges of the
-     * search walked back from those arrivals, so that every way counts and not
-     * only the one that was found first.
+     * The wires that lie on a way to an arrival that counts, and the inner
+     * journeys that those ways take: the edges of the search walked back from
+     * those arrivals, so that every way counts and not only the one that was
+     * found first.
      */
-    const wiresOfWays = (): Map<string, string> | undefined => {
-      if (!open.length) return undefined;
+    const waysFound = (): Ways => {
+      const wires = new Map<string, Wire>();
+      const inners = new Map<string, Inner>();
+      if (!open.length) return { wires, inners };
       // the states that lead to each state, and those that lead to an arrival
       const before: number[][] = [];
       for (let index = 1; index < trail.length; index++) {
@@ -1487,16 +1522,17 @@ export function analyzeSessionGates(
         for (const from of before[state] ?? []) leading.add(from);
 
       const arrivals = new Set(open);
-      const wires = new Map<
+      const found = new Map<
         string,
         { from: string; outcome: string | null; to: string; label: string }
       >();
       for (let index = 0; index < trail.length; index++) {
         if (!arrivals.has(index) && !leading.has(stateOf[index])) continue;
-        const { id: to, parent, outcome, label } = trail[index];
+        const { id: to, parent, outcome, label, inner } = trail[index];
+        if (inner) inners.set(JSON.stringify([inner.name, inner.rules]), inner);
         if (parent < 0) {
           const first = references.get(to);
-          wires.set('', {
+          found.set('', {
             from: '',
             outcome: null,
             to,
@@ -1510,20 +1546,14 @@ export function analyzeSessionGates(
         );
         const told = choice ? null : outcome;
         const key = JSON.stringify([from, told, to]);
-        const held = wires.get(key);
+        const held = found.get(key);
         // of the choices that lead to one node, the label of the first by name
         if (!held || label < held.label)
-          wires.set(key, { from, outcome: told, to, label });
+          found.set(key, { from, outcome: told, to, label });
       }
-      if (wires.size > limits.maxWires) return undefined;
-      return new Map(
-        [...wires.values()]
-          .map(({ from, outcome, to, label }): [string, string] => [
-            securityWireHash(from, outcome, to),
-            label,
-          ])
-          .sort(([left], [right]) => (left < right ? -1 : 1))
-      );
+      for (const { from, outcome, to, label } of found.values())
+        wires.set(securityWireHash(from, outcome, to), { from, label });
+      return { wires, inners };
     };
 
     const chosen =
@@ -1586,11 +1616,8 @@ export function analyzeSessionGates(
       unproven,
       way,
       children,
-      // never of a search that was cut short, or of one path, or without the link rules: none of them holds every way
-      wires:
-        options.ways && rules && !held && !truncated
-          ? wiresOfWays()
-          : undefined,
+      // never of a search that was cut short, or of one path: neither holds every way
+      ways: options.ways && !held && !truncated ? waysFound() : undefined,
     };
   }
 
@@ -1624,6 +1651,74 @@ export function analyzeSessionGates(
     return stands ? plain : judged;
   };
 
+  /** What the name of an inner journey puts before the label of each of its wires. */
+  const prefixes = new Map<string, string>();
+  const prefixOf = (name: string): string => {
+    let prefix = prefixes.get(name);
+    if (prefix === undefined) prefixes.set(name, (prefix = `${text(name)}: `));
+    return prefix;
+  };
+
+  /**
+   * The wires of the ways of a journey: its own, and those of every inner
+   * journey that one of its ways takes, as it was judged there. Nothing when
+   * one of them cannot be told whole, when they are nested deeper than the
+   * analysis follows, or when there are more than a record says.
+   */
+  const waysOf = (name: string): Map<string, Wire> | undefined => {
+    const wires = new Map<string, Wire>();
+    const queue: (Inner & { depth: number })[] = [
+      { name, rules: true, depth: 1 },
+    ];
+    const queued = new Set([JSON.stringify([name, true])]);
+    // by name, so that journeys that evaluate each other hold each other's ways whichever of them was analysed first
+    for (const { name: one, rules, depth } of queue) {
+      if (!journeys.has(one)) continue;
+      const { ways } = analyze(one, [], rules);
+      if (!ways) return undefined;
+      for (const [hash, wire] of ways.wires)
+        if (!wires.has(hash))
+          wires.set(
+            hash,
+            one === name
+              ? wire
+              : { from: wire.from, label: `${prefixOf(one)}${wire.label}` }
+          );
+      if (wires.size > limits.maxWires) return undefined;
+      for (const [key, inner] of ways.inners)
+        if (!queued.has(key)) {
+          if (depth >= limits.maxNesting) return undefined;
+          queued.add(key);
+          queue.push({ ...inner, depth: depth + 1 });
+        }
+    }
+    return wires.size ? wires : undefined;
+  };
+
+  /** The members of a record that say its ways. */
+  const saidOfWays = (
+    wires: Map<string, Wire>
+  ): Pick<SessionGateRecord, 'wires' | 'labels' | 'multipleWays'> => {
+    const sorted = [...wires].sort(([left], [right]) =>
+      left < right ? -1 : 1
+    );
+    // the nodes that a wire leaves: one that two leave is a choice between ways
+    const left = new Set<string>();
+    let multipleWays = false;
+    for (const [, { from }] of sorted)
+      if (from !== '') {
+        multipleWays ||= left.has(from);
+        left.add(from);
+      }
+    return {
+      wires: sorted.map(([hash]) => hash),
+      labels: Object.fromEntries(
+        sorted.map(([hash, { label }]) => [hash, label])
+      ),
+      ...(multipleWays ? { multipleWays } : {}),
+    };
+  };
+
   const names = [...journeys.keys()].sort();
   // the answers without the link rules come first, for every journey and in one order, so that they are exactly the
   // answers that there were before the rules; then every answer with them, before a path is walked again
@@ -1635,7 +1730,7 @@ export function analyzeSessionGates(
       ? standing(journey, analyze(name, [], false), analyze(name, []))
       : analyze(name, []);
     // the ways are those of the rules, also where the record keeps the path that there was before them
-    const { wires } = analyze(name, []);
+    const wires = options.ways ? waysOf(name) : undefined;
     return {
       _id: name,
       enabled: journey.enabled !== false,
@@ -1651,9 +1746,7 @@ export function analyzeSessionGates(
       callers: callers.get(name)?.size ?? 0,
       path: result.path,
       opaqueNodes: result.opaqueNodes,
-      ...(wires
-        ? { wires: [...wires.keys()], labels: Object.fromEntries(wires) }
-        : {}),
+      ...(wires ? saidOfWays(wires) : {}),
     };
   });
 }
