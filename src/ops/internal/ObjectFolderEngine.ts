@@ -425,7 +425,7 @@ function filesOfObject({
  * @property {Record<string, unknown>} object the object with its placeholders filled and the text of its companion files put in; not there when the folder cannot be used
  * @property {Error} error why the folder cannot be used; never holds the id that the JSON holds, which can be the value of a placeholder, and never a reference
  * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the folder holds an object that the selection names and failed after that (a file that it refers to could not be read, or its id is the id of an earlier selected folder), so that the error is about the selected object. Never set otherwise
- * @property {string} skipped Optional. Only for a read that was given a selection: why a folder that could not be used is left alone, because the object that was selected was found in another folder (of the realm, for a type by realm). Never set otherwise
+ * @property {string} skipped Optional. Only for a read that was given a selection: why a folder is left alone, because it could not be used and the object that was selected was found in another folder (of the realm, for a type by realm), or because it holds no JSON and the type says that such a folder is left alone (`leavesMissing`). Never set otherwise
  * @property {boolean} unreadable Optional. Only for a read that was given a selection, of a type with rules of selection: true when the JSON of the folder could not be read as an object. Never set otherwise
  */
 export type ObjectFolderRead = {
@@ -561,6 +561,42 @@ function shownIdOf(
   const text = written[idProperty];
   if (text === id) return undefined;
   return typeof text === 'string' ? text : path;
+}
+
+/**
+ * Whether a script of an object refers to a file that is not inside the folder of the object: a `text/javascript` that has a
+ * `file`, at any depth below the object, whose `file` is not a path below the folder (it goes up and out of it, is absolute,
+ * starts with a drive letter, or is no text). A `file` with a path that stays inside the folder names a file of the server or of
+ * the folder and is kept; one that leaves it names no file of either, and a server would take it for a file of its own. The
+ * walk keeps its own list of what is left to see, so that no depth can overflow it.
+ * @param {Record<string, unknown>} object the object, as its file holds it
+ * @param {string} folder the folder of the object in the file set, which the references are relative to
+ * @returns {boolean} true if there is one
+ */
+export function holdsScriptOutsideFolder(
+  object: Record<string, unknown>,
+  folder: string
+): boolean {
+  const left: unknown[] = Object.values(object);
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value !== 'object' || value === null) continue;
+    const node = value as Record<string, unknown>;
+    const file =
+      ownMemberOf(node, 'type') === 'text/javascript'
+        ? ownMemberOf(node, 'file')
+        : undefined;
+    if (!file) {
+      for (const member of Object.values(node)) left.push(member);
+      continue;
+    }
+    try {
+      referencedFilePath(folder, file as string);
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -797,7 +833,7 @@ export async function mergeObjectFolders(options: {
       withoutRequest(error)
     );
   }
-  const names = (entries ?? [])
+  let names = (entries ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => entry.name)
     .sort(compareOrdinal);
@@ -806,6 +842,12 @@ export async function mergeObjectFolders(options: {
   const holders = new Map<string, string>();
   const rules = selectionRulesOf(spec);
   const hasRules = select !== undefined && rules !== undefined;
+  // a reader that lists one name twice (no folder of a disk does) would give a folder that is its own duplicate
+  if (hasRules && ownMemberOf(rules, 'refusesEveryDuplicate') === true) {
+    names = names.filter(
+      (name, place) => place === 0 || names[place - 1] !== name
+    );
+  }
   // the paths of the folders that hold each selected id, for a type that refuses every one of two
   const held = new Map<string, string[]>();
   for (const name of names) {
@@ -832,6 +874,15 @@ export async function mergeObjectFolders(options: {
         },
       });
       if (read === undefined) {
+        if (hasRules && ownMemberOf(rules, 'leavesMissing') === true) {
+          reads.push({
+            id: asShown(path),
+            path,
+            skipped:
+              'the folder holds no JSON of its name, so it is left alone',
+          });
+          continue;
+        }
         if (spec.missingFileFails) {
           throw new FrodoError(`The file ${path} does not exist.`);
         }
