@@ -105,6 +105,7 @@ import {
 import { exportSecrets, importSecrets } from './cloud/SecretsOps';
 import { exportTelemetry, importTelemetry } from './cloud/TelemetryOps';
 import { exportVariables, importVariables } from './cloud/VariablesOps';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import {
   EmailTemplateSkeleton,
   exportEmailTemplates,
@@ -162,7 +163,43 @@ import {
 import { exportServices, importServices } from './ServiceOps';
 import { exportThemes, importThemes, ThemeSkeleton } from './ThemeOps';
 
+/**
+ * What the library says about one configuration type that it can pull to a file set and push from one. The answer of
+ * `getSupportedConfigTypes` holds one for every such type.
+ */
+export type ConfigTypeInfo = {
+  /** The key of the type, for example `access-config`. */
+  key: string;
+  /** Whether the type lives once for the tenant (`global`) or once for every realm (`realm`). */
+  scope: 'global' | 'realm';
+  /** Whether the type is static configuration (what a promotion carries) or dynamic. */
+  isStatic: boolean;
+  /** The deployment types that offer the type, as `state.getDeploymentType()` names them. */
+  deployments: ('cloud' | 'forgeops' | 'classic')[];
+  /** The place of the type in a pull of many types: they are pulled in ascending order. No two types share a number. */
+  exportOrder: number;
+  /**
+   * The place of the type in a push of many types: they are pushed in ascending order, which need not be the order of a
+   * pull. The static types come first, and a run over the static types only, a pull as much as a push, takes them in this
+   * order. No two types share a number.
+   */
+  importOrder: number;
+  /**
+   * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull of
+   * many types has nothing to pull for it without one. A push needs none.
+   */
+  needsInput: boolean;
+};
+
 export type Config = {
+  /**
+   * The configuration types that the library can pull to a file set and push from one, in ascending order of
+   * `exportOrder`. Every type is listed, whatever deployment is connected: `deployments` says which deployment types offer
+   * it. The list is part of the library, so nothing is read from the tenant and no connection is needed. Every call gives
+   * new objects, so that a change to them changes nothing in the library.
+   * @returns {ConfigTypeInfo[]} one entry for each configuration type
+   */
+  getSupportedConfigTypes(): ConfigTypeInfo[];
   /**
    * Export full configuration
    * @param {FullExportOptions} options export options
@@ -189,6 +226,9 @@ export type Config = {
 
 export default (state: State): Config => {
   return {
+    getSupportedConfigTypes(): ConfigTypeInfo[] {
+      return getSupportedConfigTypes();
+    },
     async exportFullConfiguration(
       options: FullExportOptions = {
         useStringArrays: true,
@@ -491,6 +531,23 @@ async function exportRealmAIAgents({
     state,
   });
   return { aiAgent };
+}
+
+/**
+ * The configuration types of the registry, as copies, in the order of the registry, which is ascending export order. The
+ * functions of a descriptor are not part of the answer.
+ * @returns {ConfigTypeInfo[]} one entry for each configuration type
+ */
+export function getSupportedConfigTypes(): ConfigTypeInfo[] {
+  return ConfigTypeRegistry.map((type) => ({
+    key: type.key,
+    scope: type.scope,
+    isStatic: type.isStatic,
+    deployments: [...type.deployments],
+    exportOrder: type.exportOrder,
+    importOrder: type.importOrder,
+    needsInput: type.needsInput === true,
+  }));
 }
 
 /**

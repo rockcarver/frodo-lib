@@ -3961,6 +3961,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
+  // The list of the types that have a file set, built into the library, for a caller that pulls and pushes them. The MCP
+  // server offers no pull and no push (they are excluded), so there is nothing that an agent could do with the keys,
+  // which are not the object types of its capabilities.
+  'config.getSupportedConfigTypes': { excluded: true },
   'config.exportFullConfiguration': {
     mutating: false,
     riskClass: 'critical',
