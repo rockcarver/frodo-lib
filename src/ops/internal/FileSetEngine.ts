@@ -1,5 +1,6 @@
 import Constants from '../../shared/Constants';
 import { type State } from '../../shared/State';
+import { answerBodyOf } from '../../utils/ErrorSerializationUtils';
 import {
   asJsonStringContent,
   escapePlaceholders,
@@ -3011,7 +3012,8 @@ function copyOfOne(error: Error, depth: number, copies: ErrorCopies): Error {
     response: request.response && {
       status: request.response.status,
       statusText: request.response.statusText,
-      data: request.response.data,
+      // the copy has no request any more, so its answer is the one that a message may say
+      data: answerBodyOf(error),
       headers: request.response.headers,
       config,
     },

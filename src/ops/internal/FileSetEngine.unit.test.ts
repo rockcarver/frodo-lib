@@ -2430,10 +2430,12 @@ describe('the module stays pure', () => {
     // `ExportImportUtils` holds the filling of placeholders and `getErrorCallback`; it is the one module of the list that
     // reaches the file system, for the functions that the engine does not call. `EsvPlaceholderPrecondition` is the one that
     // reaches the tenant (the lists of the ESVs), for the check before a write, and it reaches it only for an object that
-    // names an ESV; it imports no module of the file system
+    // names an ESV; it imports no module of the file system. `ErrorSerializationUtils` gives the copy of an error without its
+    // request the answer as a message may say it
     expect([...imports].sort()).toEqual([
       '../../shared/Constants',
       '../../shared/State',
+      '../../utils/ErrorSerializationUtils',
       '../../utils/ExportFileFormatUtils',
       '../../utils/ExportImportUtils',
       '../../utils/FileSetPathUtils',

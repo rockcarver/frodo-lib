@@ -19,6 +19,7 @@ import {
   ProgressIndicatorType,
 } from '../utils/Console';
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
+import { answerBodyOf } from '../utils/ErrorSerializationUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
 import { getPackageVersion } from './Version';
 
@@ -389,8 +390,9 @@ export type State = {
    * By default the command shows the name of every header that carries a
    * credential and replaces its value with a placeholder
    * (`-H "Authorization:Bearer <redacted>"`, `-H "Cookie:iPlanetDirectoryPro=<redacted>"`),
-   * and does the same for the password, token and secret fields of a request
-   * body. The header overrides (`setAuthenticationHeaderOverrides`,
+   * and does the same for the password, token and secret values of a request
+   * body and of its URL. The answer of a failed request is printed with the
+   * same masking. The header overrides (`setAuthenticationHeaderOverrides`,
    * `setConfigurationHeaderOverrides`) are all masked. To see the real values,
    * call `setCurlirizeSecrets(true)`.
    * @param {boolean} curlirize true to print the curl commands
@@ -1301,16 +1303,12 @@ const globalState: StateInterface = {
       case 'AxiosError': {
         const code = error['code'];
         const status = error['response'] ? error['response'].status : null;
-        const message = error['response']
-          ? error['response'].data
-            ? error['response'].data.message
-            : null
+        // without the values of the request that the answer repeats
+        const answer = error['response']
+          ? (answerBodyOf(error) as Record<string, any>)
           : null;
-        const detail = error['response']
-          ? error['response'].data
-            ? error['response'].data.detail
-            : null
-          : null;
+        const message = answer ? answer.message : null;
+        const detail = answer ? answer.detail : null;
         let errorMessage = 'Network error';
         errorMessage += code ? `\n  Code: ${code}` : '';
         errorMessage += status ? `\n  Status: ${status}` : '';
