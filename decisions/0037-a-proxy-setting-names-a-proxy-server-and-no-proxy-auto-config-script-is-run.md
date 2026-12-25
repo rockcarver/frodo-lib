@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-24
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ applies-to:
   - package.json
 issues:
   - rockcarver/frodo-lib#982
+seal: sha256-g1:24b3b0823c5376d10a7fa6dae9d7da4345d03d0b74f4794618f7b4c9569b3e29
 ---
 
 # A proxy setting names a proxy server, and no proxy auto-config script is run

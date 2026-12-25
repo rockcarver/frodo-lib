@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-23
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -14,6 +14,7 @@ issues:
   - rockcarver/frodo-cli#1365
   - rockcarver/frodo-lib#1439
   - rockcarver/frodo-lib#1440
+seal: sha256-g1:a7cb80081198164b0fe3fa944539b45f4a15fc374929a0fd2c4082779423e2d1
 ---
 
 # A push of a file set takes a placeholder for any value and never for the name of a member

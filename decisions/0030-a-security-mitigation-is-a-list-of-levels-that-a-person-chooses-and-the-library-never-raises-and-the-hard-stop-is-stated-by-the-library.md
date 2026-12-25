@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-18
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1327
+seal: sha256-g1:2d40e50426a8d990ed67108dd8b92a4b0a455b6a23fa114b4cb55e5733e71cf7
 ---
 
 # A security mitigation is a list of levels that a person chooses and the library never raises, and the hard stop is stated by the library

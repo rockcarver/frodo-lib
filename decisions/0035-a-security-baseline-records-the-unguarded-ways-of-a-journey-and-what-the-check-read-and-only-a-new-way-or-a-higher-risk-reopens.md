@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-23
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1428
+seal: sha256-g1:5d2fd99bb2f7fb31c284d27c2b04e79f7a03c883292f02524c3a071c08a5454f
 ---
 
 # A security baseline records the unguarded ways of a journey and what the check read, and only a new way or a higher risk reopens

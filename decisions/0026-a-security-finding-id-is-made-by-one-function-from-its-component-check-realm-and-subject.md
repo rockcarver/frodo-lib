@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-16
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1327
+seal: sha256-g1:966b570ee7a0719cab242a6073bb473a4002101693b6a9413175fee981c278de
 ---
 
 # A security finding id is made by one function from its component, check, realm and subject

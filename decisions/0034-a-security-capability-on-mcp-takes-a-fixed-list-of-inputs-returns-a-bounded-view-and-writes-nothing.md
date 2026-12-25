@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-22
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -8,6 +8,7 @@ applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1402
+seal: sha256-g1:e80a8893b4bd009f739a3e667937927d47560a2d665b4d4676e72eda526c613a
 ---
 
 # A security capability on MCP takes a fixed list of inputs, returns a bounded view, and writes nothing
