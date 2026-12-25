@@ -30,6 +30,17 @@ releases missed):
 
 **Behavior changes**:
 
+- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+  proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
+  form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
+  `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
+  choose the proxy. A request that such a value applies to is now refused before
+  anything is sent, with a message that says so; it is not sent without a proxy
+  instead. A form without `//`, such as `pac+data:...`, never ran a script (it
+  failed as an invalid proxy URL) and now gets the same message. To migrate, set
+  the variable to the proxy server that the script names (`http://`, `https://`
+  or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
+  other proxy setting behaves as before.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -1550,9 +1561,8 @@ releases missed):
   - The narrowing by name that the commands had (`-n`: one secret mapping on a
     pull and on a push, one entity on a pull of the organization privileges, the
     one file of a push of the organization privileges, each with an error for a
-    name that matches nothing) is not in these functions, which take a realm and
-    no name. It stays with the command line: it can choose among the files of the
-    file set that a pull gave, or give a push a reader that holds only the file.
+    name that matches nothing) is `select` of these functions (see the entry on
+    the selection of one object).
   - A push that has nothing to push gives no outcome and says nothing: a file set
     without the folder `org-privileges`, a named realm of the secret mappings
     without its folder, and the named root realm of a Cloud deployment (the
@@ -1813,6 +1823,44 @@ releases missed):
   - The filter for the names of the script files stays with the caller: it can give
     the push a reader that lists only the folders that it keeps.
 
+- A pull and a push of the organization privileges, the secret mappings, the
+  remote proxies, the connector definitions, the connector mappings and the
+  managed objects take `select` too (the `ObjectSelector` of the entry above),
+  after the other arguments: `pullSecretMappingsConfig(realm?, select?)`,
+  `pushConnectorMappingsConfig(reader, replaceAll?, select?)` and so on. `{ id }`
+  and `{ name }` match the `_id` of an organization privileges entity and of a
+  secret mapping, and the `name` of a mapping and of a managed object type; the
+  name of a remote proxy and of a connector definition is the part of its `_id`
+  after `external.idm/` or `provisioner.openicf/`. Without it nothing changes. A
+  pull sends the requests of the pull of every object, keeps the files of the
+  selected ones, byte for byte, and owns no folder; a push uses the files of the
+  selected objects only. A command line that narrowed by itself changes with it in
+  these ways:
+  - The findings of a pull about a selected object have its `name`. A selected
+    object that the tenant does not have is one `unreadable` finding (`the list
+    holds no ...`). The secret mappings are pulled by realm: each realm that was
+    read and has no such mapping has one (`the realm has no object with this id`,
+    or `... with this name ...`), also when another realm gives its file.
+  - A push leaves a file or a folder that cannot be read as an object alone
+    (`skipped`) when the selected object was found in another one, and fails it
+    when none was. It refuses every selected file or folder that holds an id (a
+    name, for mappings and managed objects) that another selected one holds. When
+    nothing holds the selected object there is one outcome more with an error; for
+    the secret mappings that is one outcome for each realm that has none, so the
+    object was found when any realm has its outcome.
+  - `select` cannot be combined with `replaceAll` (mappings and managed objects):
+    the call is rejected with nothing listed or read, because the replacement
+    would delete everything that the selection does not name.
+  - A push of managed objects with `select` leaves a folder that holds no JSON of
+    its name alone (`skipped`); without `select` it stays a failure.
+- A push of the connector mappings, of the managed objects and of the
+  applications refuses a mapping or a type with a script (`text/javascript` with a
+  `file`) whose `file` leaves its folder: it goes up out of the folder, is
+  absolute, starts with a drive letter, or is a value other than a text, such as a
+  number or a list. Such a reference was sent to the tenant as it was, where the
+  commands refused it. A reference that stays in the folder (`script/x.js`) is
+  sent as before, and so is a `file` that is empty, `null`, `false` or `0`.
+
 - New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
   `pushConnectorDefinitionsConfig` (the connector definitions),
   `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
@@ -1871,9 +1919,9 @@ releases missed):
     bad. A push of connector definitions does the same. A failed write keeps its
     error without the request, so that the bearer token and the body, which holds
     the secrets, are not in it.
-  - A pull cannot be narrowed to one object, and a push has no name to select one:
-    the caller narrows the file set that a pull gives, and a push pushes every
-    folder that the file set holds. A pull of one connector or one remote proxy by
+  - A pull and a push can be narrowed with `select` (see the entry on the
+    selection of one object), which reads as a pull of every object does. A pull of
+    one connector or one remote proxy by
     its name was a read of that object (`GET config/provisioner.openicf/<name>` or
     `GET config/external.idm/<name>`); it is now the one list request, and the
     recordings of a command line that pulls one object by its name have to be
@@ -1934,8 +1982,9 @@ releases missed):
   - A script of a mapping is read back only when it is a reference to a file of
     the folder at the top level of the mapping (`{ "type": "text/javascript",
     "file": "<name>.<member>.js" }`); a reference to a file of the server passes
-    as it is, and a reference to a file of the folder below the top level is
-    refused, where the commands read a reference at any depth.
+    as it is, one that leaves the folder of the mapping refuses the mapping, and a
+    reference to a file of the folder below the top level is refused, where the
+    commands read a reference at any depth.
   - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
     reads it as text, as for the types above.
   - The three types are in the registry (`connector-definitions` 350 for a pull
@@ -2261,6 +2310,7 @@ releases missed):
     request), where the commands left the reference as it was. A reference to a file of
     the server (`{ "type": "text/javascript", "file": "roles/onDelete-roles.js" }`)
     passes untouched, in a pull and in a push, and is never looked for in the folder.
+    A push refuses a type whose reference leaves its folder.
   - Each type is its own outcome, in the order of the names of the folders: a failure
     of one type is its error and the others are written. The id of the outcome of a
     schema file is `<type>/schema/<file name>`.
@@ -3071,6 +3121,49 @@ releases missed):
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
+- **A connection profile keeps only what was found out about Identity
+  Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
+  for a PingOne Advanced Identity Cloud environment whose status was not known
+  (saved without a login, or by the save that a login makes before it finds the
+  status out), and `loadConnectionProfileByHost` used to set `false` for a
+  profile without a deployment type. In both cases the environment was taken to
+  have no Identity Governance from then on, because a login only asks when the
+  status is not known. An unknown status is now neither saved nor loaded as
+  `false`: a later login asks for the scopes of service accounts to find it
+  out, and a save that does not know it keeps what the profile holds. A stored
+  `false` is not used any more, see the next item.
+
+- **Only a stored `true` says from a connection profile whether an environment
+  has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
+  stored `false`, which a profile can hold without anybody having found it out:
+  the login determines the status from the scopes of service accounts. A read
+  that fails, or answers no scope, leaves the status unknown. It used to take the environment to have no Identity Governance, so
+  that a delete of all endpoints, schedules, email templates or configuration
+  deleted what Identity Governance provides. Such a delete now leaves them, and
+  nothing is saved. A browser or device login does not read the scopes: there the
+  status stays unknown unless the profile holds `true`. Where a profile held
+  `false` for an environment with Identity Governance, a full export and the
+  application functions now include the parts of Identity Governance. The
+  environment variable `FRODO_IGA` still decides where it is set: set it to
+  `false` to keep those parts out.
+
+- **The Identity Governance status belongs to the host that it was determined
+  for.** A state that moved to another host, by `setHost` or by
+  `loadConnectionProfileByHost` on an instance that had logged in, kept the
+  status of the first host, so that a delete of all on an environment with
+  Identity Governance could delete what that provides. On another host the status
+  is now unknown until a login, or a profile that holds `true`, determines it.
+
+- **A detected deployment type belongs to its host too.** A type that a login
+  detected, or that a connection profile gave, stayed when the state moved to
+  another host. After a ForgeOps or classic host, a Cloud environment was then
+  taken for one of those: the service account was not used, it had no Identity
+  Governance, and a delete of all could delete what that provides. Such a type is
+  now not given on another host, where the profile or the login determines it. A
+  type that the caller sets, with `setDeploymentType(type)` or when the instance
+  is made, still holds on every host; `setDeploymentType(type, true)` marks a
+  type that was found for the host that the state has.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
@@ -3844,6 +3937,123 @@ releases missed):
   and the pull of the applications no longer send a request for the id of a
   script that is not one name (it holds `/`, `..`, `${` or a control
   character). It is reported as a reference that cannot be read.
+
+- **A delete of a whole type, or of all configuration, leaves the built-in
+  entities of IDM.** `frodo.idm.config.deleteConfigEntities`,
+  `frodo.idm.config.deleteConfigEntitiesByType` and
+  `frodo.email.template.deleteEmailTemplates` (and the MCP capabilities of
+  those names) used to delete every entity that the tenant listed. They now
+  leave the built-in ones: they are not deleted, not returned and not passed to
+  a result callback. To delete them too, pass `includeBuiltIns`, which is the
+  new last argument (only the value `true` counts):
+  `deleteConfigEntities(resultCallback, true)`,
+  `deleteConfigEntitiesByType(type, resultCallback, true)`,
+  `deleteEmailTemplates(true)`, or `includeBuiltIns: true` in the named
+  arguments of the capability. A delete of one entity by its name
+  (`deleteConfigEntity`, `deleteEmailTemplate`) is not changed. The one rule of
+  what is built in is the new function
+  `frodo.idm.config.isBuiltInConfigEntity(entity)`:
+  - an endpoint whose script is a file on the server (it holds a `file`), an
+    endpoint whose `context` starts with `util`, and `endpoint/linkedView`;
+  - and in an environment with Identity Governance, which the login finds
+    out (no request is sent for it): the endpoints `iga-api`, `igaapi` and
+    `igaScheduleHandler`; the schedules `CheckCampaignCreateJob`,
+    `CheckDecisionExpirationDates`, `CheckDecisionRemediationDates`,
+    `CheckEscalationNotificationDates`, `CheckExpirationNotificationDates`,
+    `CheckReminderNotificationDates`, `CheckRequestEscalation`,
+    `CheckRequestExpiration`, `CheckRequestReminder` and `RefreshAllItems`; and
+    the email templates `certificationAssigned`, `certificationEscalated`,
+    `certificationExpired`, `certificationReassigned`, `certificationReminder`,
+    `delegationAssigned`, `delegationRemoved`, `requestAssigned`,
+    `requestEscalated`, `requestExpired`, `requestReassigned`,
+    `requestReminder`, `violationAssigned`, `violationEscalated`,
+    `violationExpired`, `violationReassigned` and `violationReminder`.
+
+  Where it is not known whether there is Identity Governance, these are left as
+  well: on a PingOne Advanced Identity Cloud environment without a login that
+  found it out, and where the deployment type is not known. A ForgeOps or
+  classic deployment has none, so entities with these names are deleted there
+  like any other. `isBuiltInConfigEntity` answers the same way.
+
+  The list of all configuration does not hold the `file` or the `context` of an
+  endpoint, so `deleteConfigEntities` reads the endpoints, one request more,
+  when the list holds one and `includeBuiltIns` is not `true`. If they cannot be
+  read, nothing is deleted and the call fails; a listed endpoint that is not
+  among them counts as one that failed, and without a result callback every
+  other entity is still deleted before the call fails and names it.
+
+- **The pull of the custom endpoints skips the endpoints of Identity
+  Governance.** In an environment that is known to have Identity Governance,
+  `frodo.idm.config.pullEndpointsConfig` reports `endpoint/iga-api`,
+  `endpoint/igaapi` and `endpoint/igaScheduleHandler` as `not-of-type` findings
+  and writes no files for them, as it already did for the other built-in
+  endpoints. It still owns the folder `endpoints`, so a caller that cleans owned
+  folders removes the files that an earlier pull wrote for these three. The
+  pulls of the schedules and of the email templates still write the built-in
+  ones, and no push is changed.
+
+- **A bulk delete refuses a listed id that holds a `?` or a `;`.**
+  `frodo.idm.config.deleteConfigEntities`, `deleteConfigEntitiesByType`,
+  `frodo.email.template.deleteEmailTemplates`,
+  `frodo.authn.journey.deleteJourneys` and
+  `frodo.authn.node.removeOrphanedNodes` sent such an id as it was listed, and
+  `a?b` addresses `a`. An id (for a node also its node type) that holds a `?` or
+  a `;`, is not a text, or is empty or blank is now one failed item, and no
+  request is sent for it. It is reported as a failed delete of that function is:
+  for `deleteJourneys` in the status of that journey (under
+  `(not text, entry <position in the list>)` for an id that is not a text), for
+  the others through the result callback or the error. A delete of one object by
+  an id that the caller gives is not changed. A hole in the list that is given
+  to `removeOrphanedNodes` is skipped, and another entry that is not a node is a
+  failed node (the call used to end with a `TypeError`).
+
+- **A delete by id addresses the object with that id, or sends nothing.** The
+  delete functions put the id into the path of the request as it was, so a server
+  read `a%41` as `aA`, `a/b` as a path below `a`, and `a?b` or `a;b` as `a`. A
+  `%` is now sent as `%25`, and a `/` as `%2F`, which the request path guard
+  refuses on the routes that take no slash inside a name. An id that holds a `?`
+  or a `;`, or is not well formed text, is refused by a delete by id, and by the
+  activation of a certificate, which a forced delete makes: the call fails, or
+  the item of a bulk delete fails, with no request. The reads by id that a delete
+  makes, for example of a journey, a node or a certificate, send `%` and `/` the
+  same way, also when a caller makes them, and send a `?` and a `;` as before.
+  The id of an IDM configuration entity keeps its slashes. Every other id is sent
+  as before. Pass an id as it is, not encoded.
+
+- **A next descendent of a service with an empty or blank id or type is not
+  sent.** `frodo.service.deleteServiceNextDescendent`,
+  `deleteServiceNextDescendents`, `deleteFullService` and `deleteFullServices`
+  sent such a delete to the path of the collection. It is now refused, as is an
+  id or a type that is not a text, with no request: it is one descendent that
+  could not be deleted, and its service is not deleted.
+
+- **`frodo.cloud.telemetry.deleteTelemetry` refuses an empty exporter id.**
+  `deleteTelemetry('')` deleted every exporter. An exporter id that is given and
+  is empty, or is not a text, is now an error and no request is made; leave the
+  id out (or pass `null`) to delete every exporter.
+
+- **What the library says of the answer to a failed request shows `<redacted>`
+  at members that hold a secret.** This covers the `Detail:` and the other lines
+  of `FrodoError.getCombinedMessage`, the fields `httpMessage`, `httpDetail`,
+  `httpErrorText`, `httpErrorReason` and `httpDescription`, `toJSON` and
+  `util.inspect` of an error, the default error handler, the debug and progress
+  messages that quote an answer, the lines of `curlirize` and
+  `frodo.utils.getPrintableResponseData`. The names are those that the curl
+  output hides in a request and those that the pulls take for secrets, `key`
+  included, in members, in a JSON text inside a string and where a message quotes
+  such a member as JSON writes it. A member that holds nothing is shown as it is,
+  and so are names that are not among these, such as `keyName`, `tokenEndpoint`
+  and `privateKeyId`. As in the pulls, a member called `key` is taken for a
+  secret wherever it stands, also where it names something, such as the `key` of
+  a name and value pair. What is nested deeper than 64 levels is written
+  as `[Truncated]`. An answer that holds itself, or more than a million objects,
+  lists and empty places of lists, is written as `<not printed>`: the answers of
+  a server are not like that, only an error that code built. Code that reads one
+  of these fields finds these texts in the
+  place of the values. A `FrodoError` that wraps a request error that the library
+  did not make also leaves out the values of its request that the answer repeats.
+  `error.response.data` and the requests are not changed, and with
+  `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 
 **Deprecation**:
 

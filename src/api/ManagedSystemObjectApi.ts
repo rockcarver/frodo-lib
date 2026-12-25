@@ -3,6 +3,7 @@ import { FrodoError } from '../ops/FrodoError';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   PagedResult,
@@ -458,7 +459,7 @@ export async function deleteManagedSystemObject({
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
     type,
-    id
+    encodeTargetName(id)
   );
   const { data } = await generateIdmSystemApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],

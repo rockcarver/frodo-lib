@@ -1,11 +1,13 @@
 import type { State } from '../../../shared/State';
 import { debugMessage } from '../../../utils/Console';
-import { FrodoError } from '../../FrodoError';
+import { FrodoError, isNotFoundError } from '../../FrodoError';
 import { readJourneys as readTrees } from '../../JourneyOps';
 import {
   readNodes as readAllNodes,
   readCustomNodes as readNodeTypes,
   readNode as readOneNode,
+  readNodeUnversioned as readOneUnversioned,
+  readNodesByTypeUnversioned as readTypeUnversioned,
 } from '../../NodeOps';
 import { readScripts as readAllScripts } from '../../ScriptOps';
 import {
@@ -42,6 +44,8 @@ import { securityNotApplicable } from './NotApplicable';
 export const MAX_SECURITY_NODE_READS = 2000;
 /** How many nodes are read at the same time. */
 const NODE_READ_CONCURRENCY = 8;
+/** The version that a node has when nothing names one. A read without the bulk read takes the bulk read to hold a node that is named at it, when it does not ask about that node. */
+const FIRST_NODE_VERSION = '1.0';
 /** The most journeys that the digests of one record cover: a record of a journey that evaluates more of them has none. */
 const MAX_SECURITY_READ_JOURNEYS = 1_000;
 /** What a node names when it runs no script. */
@@ -71,9 +75,22 @@ export interface SecurityJourneyReaders {
   readNode: typeof readOneNode;
   readScripts: typeof readAllScripts;
   readCustomNodes: typeof readNodeTypes;
+  /**
+   * Read one node the way the bulk read reads. With this and `readNodesByTypeUnversioned`, a read for the subjects of a scope
+   * makes no bulk read: it reads the nodes that it needs one by one, or in lists by type.
+   */
+  readNodeUnversioned?: typeof readOneUnversioned;
+  /** Read the nodes of one type the way the bulk read reads. */
+  readNodesByTypeUnversioned?: typeof readTypeUnversioned;
 }
 
-type NodeToRead = { id: string; nodeType: string; version: string };
+/** A node to read at `version`; `named` is the version that the journey or the page names, and none when they name none. */
+type NodeToRead = {
+  id: string;
+  nodeType: string;
+  version: string;
+  named?: string;
+};
 const NONE: ReadonlySet<string> = new Set();
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -215,12 +232,15 @@ function lackingNodes(
       !planned.has(id) &&
       !lacking.has(id) &&
       needs(nodeType)
-    )
+    ) {
+      const named = version || versions.get(id);
       lacking.set(id, {
         id,
         nodeType,
-        version: version || versions.get(id) || '1.0',
+        version: named || FIRST_NODE_VERSION,
+        named,
       });
+    }
   };
   for (const journey of journeys)
     for (const [id, reference] of Object.entries(journey.nodes ?? {})) {
@@ -229,6 +249,125 @@ function lackingNodes(
         want(child._id, child.nodeType, child.version);
     }
   return [...lacking.values()];
+}
+
+/** A read that takes the nodes one by one cannot be sure to answer as one that makes the bulk read: it is made again with it. */
+class BulkReadNeeded extends Error {}
+
+/**
+ * Whether a read that takes the nodes one by one can answer as one that makes
+ * the bulk read: the journeys, and the pages of them that were read, name no
+ * more nodes than the limit of reads, so that the limit cuts nothing whatever
+ * the bulk read holds, and no node under two types, so that the bulk read cannot
+ * hold a node under another type than the one that it is asked for by.
+ */
+function canReadOneByOne(
+  journeys: SessionGateJourney[],
+  known: Map<string, SessionGateNode>,
+  maxNodeReads: number
+): boolean {
+  const types = new Map<string, string>();
+  const named = (id: string, nodeType: string): boolean => {
+    const before = types.get(id);
+    if (before === undefined) types.set(id, nodeType);
+    return before === undefined || before === nodeType;
+  };
+  for (const journey of journeys)
+    for (const [id, reference] of Object.entries(journey.nodes ?? {})) {
+      if (!named(id, reference.nodeType)) return false;
+      for (const child of known.get(id)?.nodes ?? [])
+        if (!named(child._id, child.nodeType)) return false;
+    }
+  return types.size <= maxNodeReads;
+}
+
+/**
+ * Whether a read without the bulk read asks for a node by its id: one that is
+ * named at the first version and is no page and no inner evaluator. Every other
+ * node is looked up in the list of the nodes of its type, one request for all of
+ * a type: the pages and the inner evaluators, so that the requests made before
+ * the read knows whether it needs the bulk read do not grow with their number,
+ * and a node of a later version or of none, which a read by its id might answer
+ * though the bulk read lacks it.
+ */
+const isReadById = ({ nodeType, named }: NodeToRead): boolean =>
+  named === FIRST_NODE_VERSION && !SESSION_GATE_READ_TYPES.includes(nodeType);
+
+/**
+ * Stand in for the bulk read of the nodes, for the nodes that are asked for:
+ * what it would hold of them is put into `known` and `answered`, and what it
+ * would lack stays out. Each is read the way the bulk read reads, by its id or
+ * in the list of its type (see `isReadById`); a read by id that answers 404 and
+ * a list that does not hold the node say that the bulk read lacks it. Any other
+ * failure, and an answer that is not the node, leave unknown what the bulk read
+ * holds. A node that is read by its id is taken to list no nodes, as only a page
+ * does: the nodes that it listed would not be planned as with the bulk read.
+ *
+ * @returns A function that asks for every node that `lacking` names, until it
+ * names none that was not asked for (a page names more); it throws
+ * `BulkReadNeeded`.
+ */
+function heldNodesReader({
+  state,
+  readers,
+  known,
+  answered,
+}: {
+  state: State;
+  readers: SecurityJourneyReaders;
+  known: Map<string, SessionGateNode>;
+  answered: Map<string, unknown>;
+}): (lacking: () => NodeToRead[]) => Promise<void> {
+  const asked = new Set<string>();
+  const lists = new Map<string, Promise<Map<unknown, unknown>>>();
+  const answerOf = async (node: NodeToRead): Promise<unknown> => {
+    const { id, nodeType } = node;
+    if (isReadById(node))
+      try {
+        return await readers.readNodeUnversioned({
+          nodeId: id,
+          nodeType,
+          state,
+        });
+      } catch (error) {
+        if (isNotFoundError(error)) return undefined;
+        throw error;
+      }
+    let list = lists.get(nodeType);
+    if (!list)
+      lists.set(
+        nodeType,
+        (list = readers
+          .readNodesByTypeUnversioned({ nodeType, state })
+          .then(
+            (nodes) =>
+              new Map(nodes.map((node) => [securityOwnText(node, '_id'), node]))
+          ))
+      );
+    return (await list).get(id);
+  };
+  return async (lacking) => {
+    for (;;) {
+      const nodes = lacking().filter(({ id }) => !asked.has(id));
+      if (!nodes.length) return;
+      for (let at = 0; at < nodes.length; at += NODE_READ_CONCURRENCY) {
+        const batch = nodes.slice(at, at + NODE_READ_CONCURRENCY);
+        const settled = await Promise.allSettled(batch.map(answerOf));
+        settled.forEach((result, index) => {
+          const { id } = batch[index];
+          asked.add(id);
+          if (result.status === 'rejected')
+            throw new BulkReadNeeded('a read of a node failed');
+          if (result.value === undefined) return;
+          const kept = toNode(result.value);
+          if (kept?._id !== id)
+            throw new BulkReadNeeded('a read of a node answered another one');
+          known.set(id, kept);
+          answered.set(id, result.value);
+        });
+      }
+    }
+  };
 }
 
 /**
@@ -306,9 +445,9 @@ export interface JourneysReadCoverage {
    * only.
    */
   widened: boolean;
-  /** The nodes that were read one by one. */
+  /** The nodes that the bulk read lacks and that were read one by one. A read that makes no bulk read counts the same, and not the reads that stand in for it. */
   nodeReads: number;
-  /** The reads that a full read of the realm makes and this one did not: the gates of journeys outside the closure, and the other nodes of those journeys that are read for their digests. */
+  /** The reads that a full read of the realm makes and this one did not: the gates of journeys outside the closure, and the other nodes of those journeys that are read for their digests. A read that makes no bulk read takes it to hold every node of the first version that it does not ask about, so that the number differs only when a journey outside the closure names such a node that the bulk read lacks. */
   nodeReadsSkipped: number;
   /**
    * Whether the plan of the reads went beyond `maxNodeReads` (2,000 unless it is
@@ -626,6 +765,18 @@ async function addReadDigests(
  * reads, and so the nodes beyond the limit, are those of the full read. A
  * subject that the realm does not list gives no record and no further read.
  *
+ * Readers that have `readNodeUnversioned` and `readNodesByTypeUnversioned` make a read for some
+ * subjects without the bulk read of the nodes, which is the costly request of a
+ * realm: what the bulk read would hold of the nodes that the read needs is read
+ * one by one or in lists by type (see `heldNodesReader`), and the records, the
+ * reads of the nodes that it would lack and the limit of those are the ones of
+ * the read with it. The read is made with the bulk read after all when that
+ * cannot be said: the journeys name more nodes than the limit, or one node under
+ * two types, the closure of the subjects widens the read to every gate, a read
+ * fails, or a node is found neither as the bulk read reads nor at its version.
+ * The list of the journeys and the nodes that were read at their version are not
+ * read again then.
+ *
  * @param options - The state, the most nodes to read one by one, and the scope.
  * @param readers - The readers; the library's own when left out.
  * @returns The records, and what the read did.
@@ -646,12 +797,66 @@ export async function readJourneysSecuritySourceWithCoverage(
 ): Promise<{ records: SessionGateRecord[]; coverage: JourneysReadCoverage }> {
   // a scope that cannot be read is refused before the first request
   const subjects = subjectsOfScope(scope);
+  const options = { state, maxNodeReads, subjects };
+  if (
+    !subjects ||
+    !readers.readNodeUnversioned ||
+    !readers.readNodesByTypeUnversioned
+  )
+    return readRecords(options, readers, false);
+  // the list of the journeys, and each node at its version, are read once, also when the bulk read is made after all
+  let list: ReturnType<SecurityJourneyReaders['readJourneys']> | undefined;
+  const atVersion = new Map<
+    string,
+    ReturnType<SecurityJourneyReaders['readNode']>
+  >();
+  const once: SecurityJourneyReaders = {
+    ...readers,
+    readJourneys: (request) => (list ??= readers.readJourneys(request)),
+    readNode: (request) => {
+      const { nodeId, nodeType, nodeTypeVersion } = request;
+      const key = JSON.stringify([nodeId, nodeType, nodeTypeVersion]);
+      let answer = atVersion.get(key);
+      if (!answer) atVersion.set(key, (answer = readers.readNode(request)));
+      return answer;
+    },
+  };
+  try {
+    return await readRecords(options, once, true);
+  } catch (error) {
+    if (!(error instanceof BulkReadNeeded)) throw error;
+    try {
+      debugMessage({
+        message: `readJourneysSecuritySource: ${error.message}, so the nodes are read at once`,
+        state,
+      });
+    } catch {
+      // a debug line never fails a read
+    }
+    return readRecords(options, once, false);
+  }
+}
+
+/** The read of {@link readJourneysSecuritySourceWithCoverage}, with the bulk read of the nodes or `oneByOne`; the latter throws `BulkReadNeeded` when it needs the former. */
+async function readRecords(
+  {
+    state,
+    maxNodeReads,
+    subjects,
+  }: {
+    state: State;
+    maxNodeReads: number;
+    subjects: Set<string> | undefined;
+  },
+  readers: SecurityJourneyReaders,
+  oneByOne: boolean
+): Promise<{ records: SessionGateRecord[]; coverage: JourneysReadCoverage }> {
   let trees: unknown;
   let bulk: unknown;
   try {
     [trees, bulk] = await Promise.all([
       readers.readJourneys({ state }),
-      readers.readNodes({ state }),
+      oneByOne ? [] : readers.readNodes({ state }),
     ]);
   } catch (error) {
     throw (
@@ -696,13 +901,34 @@ export async function readJourneysSecuritySourceWithCoverage(
     }
   }
 
+  // without the bulk read: what it would hold is read as the plan asks for it
+  const readHeld = oneByOne
+    ? heldNodesReader({ state, readers, known, answered })
+    : undefined;
+  /** Make the bulk read after all when what is known says that the read cannot be sure to answer as with it. */
+  const stayOneByOne = (): void => {
+    if (readHeld && !canReadOneByOne(journeys, known, maxNodeReads))
+      throw new BulkReadNeeded(
+        'the journeys name more nodes than the limit of reads, or one node under two types'
+      );
+  };
+  stayOneByOne();
+
   const unreadable = new Set<string>();
+  /** How many nodes were read at their version: those that the bulk read does not hold. */
+  let readsAtVersion = 0;
+  /** How many of the nodes that are not read the full read reads: without the bulk read, a node that is named at the first version and was not asked about is taken to be one that it holds. */
+  const skipped = (nodes: NodeToRead[]): number =>
+    readHeld
+      ? nodes.filter(({ named }) => named !== FIRST_NODE_VERSION).length
+      : nodes.length;
   /** Read nodes one by one, a few at a time; a node that cannot be read is noted in `failed`, which makes it opaque when it is `unreadable`, and one that is read is for the analysis unless it is read for its digest only. */
   const readAll = async (
     nodes: NodeToRead[],
     failed: Set<string> = unreadable,
     forAnalysis: boolean = true
   ): Promise<void> => {
+    readsAtVersion += nodes.length;
     for (let at = 0; at < nodes.length; at += NODE_READ_CONCURRENCY) {
       const batch = nodes.slice(at, at + NODE_READ_CONCURRENCY);
       const settled = await Promise.allSettled(
@@ -723,7 +949,12 @@ export async function readJourneysSecuritySourceWithCoverage(
         if ((forAnalysis ? kept?._id : securityOwnText(answer, '_id')) === id) {
           if (kept) known.set(id, kept);
           answered.set(id, answer);
-        } else failed.add(id);
+        } else if (readHeld)
+          // it was found neither way: the bulk read says whether the realm holds it under another type
+          throw new BulkReadNeeded(
+            'a node that was not found the way of the bulk read cannot be read at its version'
+          );
+        else failed.add(id);
       });
     }
   };
@@ -733,6 +964,14 @@ export async function readJourneysSecuritySourceWithCoverage(
   const planned = new Set<string>();
   // a page that had to be read names more nodes to read: two rounds
   for (let round = 0; round < 2; round++) {
+    // what the bulk read holds comes before the plan of what it lacks: of every node that a list of its type answers
+    await readHeld?.(() =>
+      lackingNodes(journeys, known, versions, planned, () => true).filter(
+        (node) => !unreadable.has(node.id) && !isReadById(node)
+      )
+    );
+    // the pages that the lists hold name nodes
+    stayOneByOne();
     const wanted = lackingNodes(journeys, known, versions, planned).filter(
       ({ id }) => !unreadable.has(id)
     );
@@ -748,18 +987,27 @@ export async function readJourneysSecuritySourceWithCoverage(
       } else now.push(node);
     await readAll(now);
   }
+  // the pages that were read at their version name nodes too
+  stayOneByOne();
   // the nodes whose configuration a scoped read needs: those of the journeys that the subjects evaluate, or all of them
   let inside: Set<string> | undefined;
   if (subjects) {
     const { closure, widened } = scopeOfJourneys(journeys, known, subjects);
+    // a widened read takes the gates of every journey one by one: the bulk read costs less than that
+    if (widened && readHeld)
+      throw new BulkReadNeeded('the read is widened to every journey');
     inside = widened ? undefined : nodesOfClosure(journeys, known, closure);
     const wanted = later.filter(({ id }) => !inside || inside.has(id));
     const wantedIds = new Set(wanted.map(({ id }) => id));
     for (const { id } of later) if (!wantedIds.has(id)) unreadable.add(id);
     coverage.closure = closure.size;
     coverage.widened = widened;
-    coverage.nodeReadsSkipped = later.length - wanted.length;
-    await readAll(wanted);
+    coverage.nodeReadsSkipped = skipped(
+      later.filter(({ id }) => !wantedIds.has(id))
+    );
+    await readHeld?.(() => wanted);
+    // without the bulk read the plan has every gate, also those that it holds
+    await readAll(wanted.filter(({ id }) => !known.has(id)));
   }
   // a pass only in a realm that sends an email link: the lookups and the collectors decide whether a link is bound to
   // the account. It comes after every other read that a verdict depends on, so that it never takes one from the gates, and a
@@ -767,36 +1015,41 @@ export async function readJourneysSecuritySourceWithCoverage(
   // it would have
   const asked = new Set<string>();
   if (journeys.some(hasEmailLink)) {
-    const wanted = lackingNodes(
-      journeys,
-      known,
-      versions,
-      NONE,
-      saysWhoIsAsked
-    ).filter(({ id }) => !unreadable.has(id));
+    const lacking = (): NodeToRead[] =>
+      lackingNodes(journeys, known, versions, NONE, saysWhoIsAsked).filter(
+        ({ id }) => !unreadable.has(id)
+      );
+    await readHeld?.(() =>
+      lacking().filter(({ id }) => !inside || inside.has(id))
+    );
+    const wanted = lacking();
     const allowed = wanted.slice(0, Math.max(0, maxNodeReads - reads));
     if (allowed.length < wanted.length) coverage.capReached = true;
     reads += allowed.length;
     for (const { id } of allowed) asked.add(id);
     const now = allowed.filter(({ id }) => !inside || inside.has(id));
-    coverage.nodeReadsSkipped += allowed.length - now.length;
+    coverage.nodeReadsSkipped += skipped(
+      allowed.filter((node) => !now.includes(node))
+    );
     await readAll(now, new Set());
   }
   // every other node that a journey names is read for its digest only: last, so that it takes no read from a verdict, and
   // never for the analysis, so that no verdict depends on it
-  const rest = lackingNodes(
-    journeys,
-    known,
-    versions,
-    asked,
-    () => true
-  ).filter(({ id }) => !unreadable.has(id));
+  const unasked = (): NodeToRead[] =>
+    lackingNodes(journeys, known, versions, asked, () => true).filter(
+      ({ id }) => !unreadable.has(id)
+    );
+  await readHeld?.(() =>
+    unasked().filter(({ id }) => !inside || inside.has(id))
+  );
+  const rest = unasked();
   const others = rest.slice(0, Math.max(0, maxNodeReads - reads));
-  reads += others.length;
   const wantedNow = others.filter(({ id }) => !inside || inside.has(id));
-  coverage.nodeReadsSkipped += others.length - wantedNow.length;
+  coverage.nodeReadsSkipped += skipped(
+    others.filter(({ id }) => inside && !inside.has(id))
+  );
   await readAll(wantedNow, new Set(), false);
-  coverage.nodeReads = reads - coverage.nodeReadsSkipped;
+  coverage.nodeReads = readsAtVersion;
   const all = analyzeSessionGates(
     {
       journeys,

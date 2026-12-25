@@ -110,11 +110,14 @@ describe('a value at the cut of a text is replaced as a whole, or not shown', ()
   );
 
   test('4: a value in a Detail line of the combined message, at every offset', () => {
+    // in a sentence, where the text of the error says it: at a member called `password` it says `<redacted>`
     const detail = (pad: number) =>
       new FrodoError(
         'x',
         failure({
-          responseData: { detail: { pad: 'x'.repeat(pad), password: SECRET } },
+          responseData: {
+            detail: { pad: 'x'.repeat(pad), note: `with password=${SECRET}` },
+          },
         })
       );
     // where the value stands in the combined message when there is no padding

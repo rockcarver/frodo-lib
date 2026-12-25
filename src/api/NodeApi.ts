@@ -4,6 +4,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { encodePathName, encodeTargetName } from '../utils/RequestPathUtils';
 import { eq, gt } from '../utils/SemverUtils';
 import {
   AmConfigEntityInterface,
@@ -310,12 +311,79 @@ export async function getNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
+    encodePathName(nodeType),
     getNodeVersionPathSegment({ nodeTypeVersion, state }),
-    nodeId
+    encodePathName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
+ * Get a node the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node type version
+ * in the path, also with AM 8.1.0 or later. {@link getNode} reads one version of the node type and can answer a node
+ * differently from the read of all nodes, or a node that the read of all nodes does not list. See also
+ * {@link getNodesByTypeUnversioned}.
+ * @param {string} nodeId node uuid
+ * @param {string} nodeType node type
+ * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
+ */
+export async function getNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  const urlString = util.format(
+    nodeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    '',
+    encodePathName(nodeId)
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
+ * Get the nodes of one type the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node
+ * type version in the path, also with AM 8.1.0 or later, so that the list holds what the read of all nodes holds of the
+ * type.
+ * @param {string} nodeType node type
+ * @returns {Promise<PagedResult<NodeSkeleton>>} a promise that resolves to an object containing an array of node objects
+ */
+export async function getNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<PagedResult<NodeSkeleton>> {
+  const urlString = util.format(
+    queryAllNodesByTypeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    ''
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
   }).get(urlString, {
@@ -478,9 +546,9 @@ export async function deleteNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
+    encodeTargetName(nodeType),
     getNodeVersionPathSegment({ nodeTypeVersion, state }),
-    nodeId
+    encodeTargetName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),
