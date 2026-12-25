@@ -36,7 +36,7 @@ import {
 } from '../../utils/ExportImportUtils';
 import { shownInMessage } from '../../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
-import { printableHost } from '../../utils/SensitiveDataUtils';
+import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
@@ -727,7 +727,7 @@ async function decryptExternalValue({
     return decryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to source encryption environment ${printableHost(external.state.getHost())}`,
+      `Error connecting to source encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }
@@ -792,7 +792,7 @@ async function encryptExternalValue({
     return encryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to target encryption environment ${printableHost(external.state.getHost())}`,
+      `Error connecting to target encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }

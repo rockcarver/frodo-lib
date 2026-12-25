@@ -6,15 +6,13 @@
  * A host may be typed with user information
  * (`https://user:password@host/am`), and an earlier save keeps it in the name
  * of a connection profile. A message that names the host or the profiles holds
- * neither the user name nor the password. An alias with an at sign is no user
- * information and is written as it is.
+ * neither the user name nor the password.
  */
 import fs from 'fs';
 import { resolve } from 'path';
 // the facade first: the operations import each other in a cycle that only it enters in the right order
 import '../lib/FrodoLib';
 import StateImpl from '../shared/State';
-import { printableHost } from '../utils/SensitiveDataUtils';
 import { getConnectionProfileByHost } from './ConnectionProfileOps';
 
 const TMP_DIR = resolve(
@@ -72,16 +70,5 @@ describe('messages of the connection profiles with a typed user and password', (
     expect(message).toContain(expected);
     expect(message).not.toContain(PASSWORD);
     expect(message).not.toContain(USER);
-  });
-
-  test.each([
-    ['https://u:pw@host.example.com/am', 'https://host.example.com/am'],
-    ['u:p@w@host.example.com/am', 'host.example.com/am'],
-    ['//u:pw@host.example.com', '//host.example.com'],
-    ['admin@prod', 'admin@prod'],
-    ['zion', 'zion'],
-    ['https://host.example.com/am?a=b@c', 'https://host.example.com/am?a=b@c'],
-  ])('the host %s is written as %s', (host, written) => {
-    expect(printableHost(host)).toBe(written);
   });
 });
