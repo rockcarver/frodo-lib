@@ -30,6 +30,28 @@ releases missed):
 
 **Behavior changes**:
 
+- **The environment is never read for Frodo's own credential variables.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
+  `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
+  `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
+  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
+  `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
+  holds for the variable that the value of a secret is looked up in on import.
+  To migrate, hand the value over under another variable name, or put it into
+  the state yourself (`setEnv`), which is used as before.
+- **A redirect to another server takes no credential along.** When a tenant
+  API answers with a redirect to another host or port (from `https` to `http`
+  too), a read is followed with no header that says who is asking, and a
+  request that writes or signs in is refused instead of followed. A redirect
+  within the same server, and one from `http` to `https` on the default ports,
+  behaves as before.
+- **A file with a secret in it is readable by its owner only.** `saveToFile`,
+  `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
+  on a file whose text holds private key material, an encrypted value or the
+  value of a secret, also on a file that was there before. A job that reads
+  such a file as another user has to change the mode itself.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,

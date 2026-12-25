@@ -29,6 +29,7 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../../utils/Console';
+import { readProcessEnvironment } from '../../utils/CredentialVariables';
 import {
   getMetadata,
   getResult,
@@ -936,8 +937,9 @@ async function resolveSecretValue({
   try {
     if (includeActiveValues) {
       const secretEnvName = '' + secretData._id.replaceAll('-', '_');
-      if (process.env[secretEnvName]) {
-        secretValue = process.env[secretEnvName];
+      const fromEnvironment = readProcessEnvironment(secretEnvName);
+      if (fromEnvironment) {
+        secretValue = fromEnvironment;
       } else if (isEncrypted(secretData.activeValue)) {
         if (source) {
           secretValue = await decryptExternalValue({
@@ -985,8 +987,9 @@ async function resolveSecretValues({
       for (const secret of secrets) {
         let secretValue = 'placeholder secret value';
         const secretEnvName = '' + secret._id.replaceAll('-', '_');
-        if (process.env[secretEnvName]) {
-          secretValue = process.env[secretEnvName];
+        const fromEnvironment = readProcessEnvironment(secretEnvName);
+        if (fromEnvironment) {
+          secretValue = fromEnvironment;
         } else if (secret.activeValue) {
           secretValue = secret.activeValue;
         }

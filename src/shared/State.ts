@@ -179,7 +179,10 @@ export type State = {
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
    * variable of that name in the environment of the process. A name that has no value in either still fails with the
-   * error that names the placeholder. An empty value counts as a value.
+   * error that names the placeholder. An empty value counts as a value. One of Frodo's own credential variables (the
+   * service account key, the passwords, the master key, the log API key and secret and the like, see the migration
+   * guide) is never read from the environment, whatever the switch says; a value that the state holds under such a name
+   * is used like any other.
    *
    * Off by default and not persisted: the state does not read the switch from the environment, a connection profile or a
    * file, so the caller decides every time. It is off because a file that names `${SOME_VARIABLE}` would otherwise copy a
