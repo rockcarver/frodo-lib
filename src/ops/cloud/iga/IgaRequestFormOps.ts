@@ -28,6 +28,7 @@ import {
   transformScriptStringsToArrays,
 } from '../../../utils/ExportImportUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
+import { assertAddressableTarget } from '../../../utils/RequestPathUtils';
 import { queryApplications } from '../../ApplicationOps';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
@@ -673,6 +674,7 @@ export async function deleteRequestForm({
   try {
     // the assignments are removed before the request that deletes the form, which is the first one that carries its id in a
     // path: ask the guard about that path now, so that an id that it refuses removes no assignment
+    assertAddressableTarget(formId);
     assertPathBeforeWrites(getRequestFormUrl({ formId, state }));
     // Must delete request form assignments first before you can delete the request form
     const assignments = await getRequestFormAssignments({ formId, state });
@@ -799,6 +801,8 @@ export async function deleteOrphanedRequestFormAssignments({
   resultCallback?: ResultCallback<RequestFormAssignment>;
   state: State;
 }): Promise<RequestFormAssignment[]> {
+  // the workflow is read by its id, and what is read says which assignments are removed
+  assertAddressableTarget(workflowId);
   const answered = await getRequestFormAssignments({
     formId,
     workflowId,
