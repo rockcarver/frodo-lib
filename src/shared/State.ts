@@ -122,7 +122,12 @@ export type State = {
     useRealmPrefixOnManagedObjects: boolean
   ): void;
   getUseRealmPrefixOnManagedObjects(): boolean;
-  setDeploymentType(type: string): void;
+  /**
+   * @param {string} type the deployment type
+   * @param {boolean} found Optional. true for a type that was detected or taken from a connection profile: it is the type of the
+   * host that the state has, and another host does not have it. A type that a caller sets holds on every host. Default: false
+   */
+  setDeploymentType(type: string, found?: boolean): void;
   getDeploymentType(): string;
   setIsIGA(isIGA: boolean): void;
   getIsIGA(): boolean | undefined;
@@ -531,6 +536,10 @@ export default (initialState: StateInterface): State => {
     },
 
     setHost(host: string) {
+      // a status of Identity Governance that no host is noted for belongs to the host that the state had, or to this first one
+      if (state.isIGA !== undefined && state.isIGAHost === undefined) {
+        state.isIGAHost = this.getHost() ?? host;
+      }
       state.host = host;
     },
     getHost() {
@@ -578,24 +587,31 @@ export default (initialState: StateInterface): State => {
       return state.useRealmPrefixOnManagedObjects || false;
     },
 
-    setDeploymentType(type: string) {
+    setDeploymentType(type: string, found = false) {
       state.deploymentType = type;
+      state.deploymentTypeHost = found ? this.getHost() : undefined;
     },
     getDeploymentType() {
-      return state.deploymentType;
+      // what was found for one host is not the type of another one
+      return state.deploymentTypeHost === undefined ||
+        state.deploymentTypeHost === this.getHost()
+        ? state.deploymentType
+        : undefined;
     },
 
     setIsIGA(isIGA: boolean) {
       state.isIGA = isIGA;
+      state.isIGAHost = this.getHost();
     },
     getIsIGA(): boolean | undefined {
       if (this.getDeploymentType() !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
         return false;
-      return process.env.FRODO_IGA === 'true'
-        ? true
-        : process.env.FRODO_IGA === 'false'
-          ? false
-          : state.isIGA;
+      if (process.env.FRODO_IGA === 'true') return true;
+      if (process.env.FRODO_IGA === 'false') return false;
+      // what was found out for one host says nothing about another one
+      return state.isIGAHost === undefined || state.isIGAHost === this.getHost()
+        ? state.isIGA
+        : undefined;
     },
 
     setIsPingFed(isPingFed: boolean) {
@@ -1170,7 +1186,11 @@ export interface StateInterface {
   realm?: string;
   useRealmPrefixOnManagedObjects?: boolean;
   deploymentType?: string;
+  /** the host that a detected or saved `deploymentType` belongs to; none for one that a caller set */
+  deploymentTypeHost?: string;
   isIGA?: boolean;
+  /** the host that `isIGA` belongs to; a state that moved to another host does not know its status */
+  isIGAHost?: string;
   isPingFed?: boolean;
   adminClientId?: string;
   adminClientRedirectUri?: string;

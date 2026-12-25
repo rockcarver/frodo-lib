@@ -1,6 +1,6 @@
 /**
- * Unit tests for what a connection profile keeps about Identity Governance: only what was found out. A status that is not known
- * is neither saved as `false` nor loaded as `false`, so that the next login still finds it out.
+ * Unit tests for what a connection profile keeps about Identity Governance: only what was found out is saved, and only a stored
+ * `true` is loaded. A `false` that a profile holds is not used, so that the login determines the status itself.
  *
  * Run with:
  *
@@ -79,13 +79,16 @@ describe('saving a connection profile', () => {
     await expect(loaded()).resolves.toBeUndefined();
   });
 
-  test.each([true, false])(
-    'a status that is known is saved: %p',
-    async (isIGA) => {
+  test.each([
+    [true, true],
+    [false, undefined],
+  ])(
+    'a status that is known is saved: %p, and a later process takes it as %p',
+    async (isIGA, taken) => {
       await save('cloud', isIGA);
 
       expect(saved().isIGA).toBe(isIGA);
-      await expect(loaded()).resolves.toBe(isIGA);
+      await expect(loaded()).resolves.toBe(taken);
     }
   );
 
@@ -143,12 +146,18 @@ describe('loading a connection profile', () => {
     await expect(loaded()).resolves.toBeUndefined();
   });
 
-  test.each([true, false])(
-    'a Cloud profile that holds a status gives it: %p',
+  test('a Cloud profile that holds `true` gives it', async () => {
+    write({ deploymentType: 'cloud', isIGA: true });
+
+    await expect(loaded()).resolves.toBe(true);
+  });
+
+  test.each([false, 'true', 'false', null, 0, 1])(
+    'a Cloud profile that holds %p leaves the status unknown, for the login to determine',
     async (isIGA) => {
       write({ deploymentType: 'cloud', isIGA });
 
-      await expect(loaded()).resolves.toBe(isIGA);
+      await expect(loaded()).resolves.toBeUndefined();
     }
   );
 
@@ -156,6 +165,22 @@ describe('loading a connection profile', () => {
     write({ deploymentType: 'cloud', isIGA: false });
 
     await expect(loaded(newState(undefined, true))).resolves.toBe(true);
+  });
+
+  test('a stored `true` does not replace a status that the state knows', async () => {
+    write({ deploymentType: 'cloud', isIGA: true });
+
+    await expect(loaded(newState(undefined, false))).resolves.toBe(false);
+  });
+
+  test('the deployment type that the caller set wins over the one of the profile, and holds on every host', async () => {
+    write({ deploymentType: 'cloud' });
+    const state = newState('forgeops');
+
+    await loadConnectionProfileByHost({ host: HOST, state });
+    state.setHost('https://openam-zion.example.com/am');
+
+    expect(state.getDeploymentType()).toBe('forgeops');
   });
 
   test.each(['forgeops', 'classic'])(

@@ -39,6 +39,8 @@ export type StartOptions = {
   sessionLifetimeMs?: number;
   /** The list that `GET /environment/scopes/service-accounts` answers; without it the path answers 404. */
   serviceAccountScopes?: { scope: string; childScopes?: unknown[] }[];
+  /** The number of reads of that list, the first ones, that answer 500 instead. */
+  failedServiceAccountScopeReads?: number;
   /** Makes the authorization endpoint redirect to the redirect uri with this code; without it the path answers 404. */
   authorizationCode?: string;
   /**
@@ -56,6 +58,7 @@ export type StartOptions = {
 export async function startFakeAm({
   sessionLifetimeMs = 30 * 60 * 1000,
   serviceAccountScopes,
+  failedServiceAccountScopeReads = 0,
   authorizationCode,
   managedSchemas,
   nodeSchemas,
@@ -64,6 +67,7 @@ export async function startFakeAm({
   const received: { path: string; body: string }[] = [];
   let logins = 0;
   let accessTokens = 0;
+  let scopeReadsToFail = failedServiceAccountScopeReads;
   const loggedOut: string[] = [];
   let rejectEverything = false;
   let schemas = managedSchemas ? { ...managedSchemas } : undefined;
@@ -95,6 +99,10 @@ export async function startFakeAm({
         serviceAccountScopes &&
         path.endsWith('/environment/scopes/service-accounts')
       ) {
+        if (scopeReadsToFail > 0) {
+          scopeReadsToFail--;
+          return send(500, { code: 500, reason: 'Internal Server Error' });
+        }
         return send(200, serviceAccountScopes);
       }
       if (authorizationCode && path.endsWith('/authorize')) {
