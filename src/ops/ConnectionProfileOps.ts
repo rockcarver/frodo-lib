@@ -15,6 +15,7 @@ import {
 import { withFileLockSync } from '../utils/FileLockUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
 import { mergeDeep, stringify } from '../utils/JsonUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { readServiceAccountScopes } from './cloud/EnvServiceAccountScopesOps';
 import {
   createServiceAccount,
@@ -555,7 +556,7 @@ export function findConnectionProfiles({
     const profile = connectionProfiles[tenant];
     if (profile.alias === host) {
       debugMessage({
-        message: `ConnectionProfileOps.findConnectionProfiles: '${host}' matched alias for '${tenant}', including in result set`,
+        message: `ConnectionProfileOps.findConnectionProfiles: '${removeUserInfo(host)}' matched alias for '${removeUserInfo(tenant)}', including in result set`,
         state,
       });
       const foundProfile = { ...profile, tenant };
@@ -566,7 +567,7 @@ export function findConnectionProfiles({
   for (const tenant in connectionProfiles) {
     if (tenant.includes(host)) {
       debugMessage({
-        message: `ConnectionProfileOps.findConnectionProfiles: '${host}' matched as substring in '${tenant}', including in result set`,
+        message: `ConnectionProfileOps.findConnectionProfiles: '${removeUserInfo(host)}' matched as substring in '${removeUserInfo(tenant)}', including in result set`,
         state,
       });
       const foundProfile = { ...connectionProfiles[tenant] };
@@ -805,12 +806,14 @@ export async function getConnectionProfileByHost({
     state,
   });
   if (profiles.length == 0) {
-    throw new FrodoError(`No connection profile found matching '${host}'`);
+    throw new FrodoError(
+      `No connection profile found matching '${removeUserInfo(host)}'`
+    );
   }
   if (profiles.length > 1) {
     throw new FrodoError(
-      `Multiple matching connection profiles found matching '${host}':\n  - ${profiles
-        .map((profile) => profile.tenant)
+      `Multiple matching connection profiles found matching '${removeUserInfo(host)}':\n  - ${profiles
+        .map((profile) => removeUserInfo(profile.tenant))
         .join(
           '\n  - '
         )}\nSpecify a sub-string uniquely identifying a single connection profile host URL.`
@@ -876,12 +879,16 @@ export async function getConnectionProfileByHost({
         .map((key) => key.charAt(7).toLowerCase() + key.slice(8))
     );
     debugMessage({
-      message: `ConnectionProfileOps.getConnectionProfileByHost: retrieved connection profile for host '${host}': ${JSON.stringify(
+      message: `ConnectionProfileOps.getConnectionProfileByHost: retrieved connection profile for host '${removeUserInfo(host)}': ${JSON.stringify(
         {
           ...Object.fromEntries(
             Object.entries(connectionProfile).map(([key, value]) => [
               key,
-              secretKeys.has(key) && value ? '<present>' : value,
+              secretKeys.has(key) && value
+                ? '<present>'
+                : key === 'tenant' || key === 'idmHost'
+                  ? removeUserInfo(value as string)
+                  : value,
             ])
           ),
           authenticationHeaderOverrides: Object.fromEntries(
@@ -1058,7 +1065,7 @@ export async function saveConnectionProfile({
         profile = found[0];
         state.setHost(profile.tenant);
         debugMessage({
-          message: `Existing profile: ${profile.tenant}`,
+          message: `Existing profile: ${removeUserInfo(profile.tenant)}`,
           state,
         });
       }
@@ -1067,16 +1074,19 @@ export async function saveConnectionProfile({
       if (found.length === 0) {
         if (isValidUrl(host)) {
           state.setHost(host);
-          debugMessage({ message: `New profile: ${host}`, state });
+          debugMessage({
+            message: `New profile: ${removeUserInfo(host)}`,
+            state,
+          });
         } else {
           throw new FrodoError(
-            `No existing profile found matching '${host}'. Provide a valid URL as the host argument to create a new profile.`
+            `No existing profile found matching '${removeUserInfo(host)}'. Provide a valid URL as the host argument to create a new profile.`
           );
         }
       }
     } else {
       debugMessage({
-        message: `New profiles file ${filename} with new profile ${host}`,
+        message: `New profiles file ${filename} with new profile ${removeUserInfo(host)}`,
         state,
       });
     }
@@ -1309,7 +1319,7 @@ export async function saveConnectionProfile({
       return false;
     }
     debugMessage({
-      message: `Saved connection profile ${state.getHost()} in ${filename}`,
+      message: `Saved connection profile ${removeUserInfo(state.getHost())} in ${filename}`,
       state,
     });
     debugMessage({
@@ -1351,12 +1361,14 @@ export function setConnectionProfileAlias({
         state,
       });
       if (profiles.length === 0) {
-        throw new FrodoError(`No connection profile found matching '${host}'`);
+        throw new FrodoError(
+          `No connection profile found matching '${removeUserInfo(host)}'`
+        );
       }
       if (profiles.length > 1) {
         throw new FrodoError(
-          `Multiple matching connection profiles found matching '${host}':\n  - ${profiles
-            .map((profile) => profile.tenant)
+          `Multiple matching connection profiles found matching '${removeUserInfo(host)}':\n  - ${profiles
+            .map((profile) => removeUserInfo(profile.tenant))
             .join(
               '\n  - '
             )}\nSpecify a sub-string uniquely identifying a single connection profile host URL.`
@@ -1377,7 +1389,7 @@ export function setConnectionProfileAlias({
     },
   });
   debugMessage({
-    message: `Alias '${alias}' has been set for connection profile '${tenant}'`,
+    message: `Alias '${alias}' has been set for connection profile '${removeUserInfo(tenant)}'`,
     state,
   });
 }
@@ -1409,19 +1421,21 @@ export function deleteConnectionProfileAlias({
         state,
       });
       if (profiles.length === 0) {
-        throw new FrodoError(`No connection profile found matching '${host}'`);
+        throw new FrodoError(
+          `No connection profile found matching '${removeUserInfo(host)}'`
+        );
       }
       if (profiles.length > 1) {
         throw new FrodoError(
-          `Multiple matching connection profiles found matching '${host}':\n - ${profiles
-            .map((profile) => profile.tenant)
+          `Multiple matching connection profiles found matching '${removeUserInfo(host)}':\n - ${profiles
+            .map((profile) => removeUserInfo(profile.tenant))
             .join('\n - ')}\nUse a more specific identifier or alias.`
         );
       }
       tenant = profiles[0].tenant;
       if (!connectionsData[tenant].alias) {
         throw new FrodoError(
-          `No alias is set for connection profile '${tenant}'`
+          `No alias is set for connection profile '${removeUserInfo(tenant)}'`
         );
       }
       alias = connectionsData[tenant].alias;
@@ -1429,7 +1443,7 @@ export function deleteConnectionProfileAlias({
     },
   });
   debugMessage({
-    message: `Alias '${alias}' has been deleted for connection profile '${tenant}'.`,
+    message: `Alias '${alias}' has been deleted for connection profile '${removeUserInfo(tenant)}'.`,
     state,
   });
 }
@@ -1458,12 +1472,14 @@ export function deleteConnectionProfile({
         state,
       });
       if (profiles.length == 0) {
-        throw new FrodoError(`No connection profile found matching '${host}'`);
+        throw new FrodoError(
+          `No connection profile found matching '${removeUserInfo(host)}'`
+        );
       }
       if (profiles.length > 1) {
         throw new FrodoError(
-          `Multiple matching connection profiles found matching '${host}':\n  - ${profiles
-            .map((profile) => profile.tenant)
+          `Multiple matching connection profiles found matching '${removeUserInfo(host)}':\n  - ${profiles
+            .map((profile) => removeUserInfo(profile.tenant))
             .join(
               '\n  - '
             )}\nSpecify a sub-string uniquely identifying a single connection profile host URL.`
@@ -1551,12 +1567,14 @@ function resolveSingleTenant({
     state,
   });
   if (profiles.length === 0) {
-    throw new FrodoError(`No connection profile found matching '${host}'`);
+    throw new FrodoError(
+      `No connection profile found matching '${removeUserInfo(host)}'`
+    );
   }
   if (profiles.length > 1) {
     throw new FrodoError(
-      `Multiple matching connection profiles found matching '${host}':\n  - ${profiles
-        .map((profile) => profile.tenant)
+      `Multiple matching connection profiles found matching '${removeUserInfo(host)}':\n  - ${profiles
+        .map((profile) => removeUserInfo(profile.tenant))
         .join(
           '\n  - '
         )}\nSpecify a sub-string uniquely identifying a single connection profile host URL.`
@@ -1630,7 +1648,7 @@ export async function addAdditionalServiceAccount({
       const existing = connectionsData[tenant].additionalServiceAccounts ?? [];
       if (existing.some((sa) => sa.name === name)) {
         throw new FrodoError(
-          `An additional service account named '${name}' already exists on connection profile '${tenant}'. Remove it first, or choose a different name.`
+          `An additional service account named '${name}' already exists on connection profile '${removeUserInfo(tenant)}'. Remove it first, or choose a different name.`
         );
       }
       existing.push({
@@ -1643,7 +1661,7 @@ export async function addAdditionalServiceAccount({
     },
   });
   debugMessage({
-    message: `ConnectionProfileOps.addAdditionalServiceAccount: added '${name}' to connection profile '${tenant}'`,
+    message: `ConnectionProfileOps.addAdditionalServiceAccount: added '${name}' to connection profile '${removeUserInfo(tenant)}'`,
     state,
   });
 }
@@ -1674,7 +1692,7 @@ export function removeAdditionalServiceAccount({
       const index = existing.findIndex((sa) => sa.name === name);
       if (index === -1) {
         throw new FrodoError(
-          `No additional service account named '${name}' found on connection profile '${tenant}'.`
+          `No additional service account named '${name}' found on connection profile '${removeUserInfo(tenant)}'.`
         );
       }
       existing.splice(index, 1);
@@ -1682,7 +1700,7 @@ export function removeAdditionalServiceAccount({
     },
   });
   debugMessage({
-    message: `ConnectionProfileOps.removeAdditionalServiceAccount: removed '${name}' from connection profile '${tenant}'`,
+    message: `ConnectionProfileOps.removeAdditionalServiceAccount: removed '${name}' from connection profile '${removeUserInfo(tenant)}'`,
     state,
   });
 }
@@ -1741,7 +1759,7 @@ export async function getAdditionalServiceAccount({
   );
   if (!found) {
     throw new FrodoError(
-      `No additional service account named '${name}' found on connection profile '${tenant}'.`
+      `No additional service account named '${name}' found on connection profile '${removeUserInfo(tenant)}'.`
     );
   }
   const dataProtection = new DataProtection({
