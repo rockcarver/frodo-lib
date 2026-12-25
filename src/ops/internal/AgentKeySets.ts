@@ -18,6 +18,7 @@
  * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
  */
 import { type State } from '../../shared/State';
+import { readProcessEnvironment } from '../../utils/CredentialVariables';
 import { type AfterOverrides, type FillValuesOf } from './FileSetEngine';
 
 /** The members of a JWK (RFC 7517 and 7518) that only a private or a symmetric key has. */
@@ -351,7 +352,7 @@ function isJsonObject(value: string): boolean {
 
 /**
  * The value of a placeholder as a fill takes it: the value that the state holds and, only when the state's switch is on, the
- * variable of the process of that name (an own variable, never one that every object has).
+ * variable of the process of that name (`readProcessEnvironment`: an own variable, and never a credential variable of Frodo).
  * @param {string} name the name of the placeholder
  * @param {State} state the state
  * @returns {string | undefined} the value, if there is one
@@ -360,9 +361,7 @@ function valueOfName(name: string, state: State): string | undefined {
   const fromState = state.getEnv(name);
   if (fromState !== undefined) return fromState;
   if (!state.getUseProcessEnvironmentForPlaceholders?.()) return undefined;
-  return Object.prototype.hasOwnProperty.call(process.env, name)
-    ? process.env[name]
-    : undefined;
+  return readProcessEnvironment(name);
 }
 
 /**
