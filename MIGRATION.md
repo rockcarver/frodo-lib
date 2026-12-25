@@ -3999,12 +3999,18 @@ releases missed):
   messages that quote an answer, the lines of `curlirize` and
   `frodo.utils.getPrintableResponseData`. The names are those that the curl
   output hides in a request and those that the pulls take for secrets, `key`
-  included, at any depth and in a JSON text inside a string, also where a message
-  quotes such a member as JSON. A member that holds nothing is shown as it is,
+  included, in members, in a JSON text inside a string and where a message quotes
+  such a member as JSON writes it. A member that holds nothing is shown as it is,
   and so are names that are not among these, such as `keyName`, `tokenEndpoint`
-  and `privateKeyId`. Code that reads one of these fields finds `<redacted>` at
-  such a member. A `FrodoError` that wraps a request error that the library did not
-  make also leaves out the values of its request that the answer repeats.
+  and `privateKeyId`. As elsewhere in the library, a member called `key` is taken
+  for a secret wherever it stands, also where it names something, such as the
+  `key` of a name and value pair. What is nested deeper than 64 levels is written
+  as `[Truncated]`. An answer that holds itself, or more than a million objects,
+  lists and empty places of lists, is written as `<not printed>`: the answers of
+  a server are not like that, only an error that code built. Code that reads one
+  of these fields finds these texts in the
+  place of the values. A `FrodoError` that wraps a request error that the library
+  did not make also leaves out the values of its request that the answer repeats.
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 

@@ -9,7 +9,11 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
-import { maskRequestUrl, printableAnswerOf } from '../utils/RequestOutputUtils';
+import {
+  maskRequestUrl,
+  printableAnswerOf,
+  readAnswerPrintably,
+} from '../utils/RequestOutputUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -208,6 +212,8 @@ export class FrodoError extends Error {
 
     // determine if http error and set http error fields
     if (originalErrors) {
+      // every view of this error says an answer the same way, also one of an error the request layer did not make
+      this.originalErrors.forEach(readAnswerPrintably);
       const originalError = this.originalErrors[0];
       this.isHttpError = originalError.name === 'AxiosError';
       // the code of a FrodoError names a condition of the library, not a

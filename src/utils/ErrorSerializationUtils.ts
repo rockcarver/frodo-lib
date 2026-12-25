@@ -321,6 +321,20 @@ const MAX_KNOWN_HEADER_NAMES = 256;
 const answerReaders = new WeakMap<object, () => unknown>();
 
 /**
+ * Gives an error that the request layer did not make what reads its answer for a
+ * message, so that {@link answerBodyOf} and with it every view of the error say
+ * the answer the same way. An error of the request layer keeps its own reader,
+ * and the error itself is not changed.
+ * @param {unknown} error the error of a request
+ * @param {() => unknown} reader reads the answer for a message
+ */
+export function readAnswerWith(error: unknown, reader: () => unknown): void {
+  if (isObject(error) && !answerReaders.has(error)) {
+    answerReaders.set(error, reader);
+  }
+}
+
+/**
  * The body of the answer to a failed request as a message of the library may say
  * it: for an error of the request layer, or with `otherwise`, without the values
  * of the request that the server repeats in it and without the values at members
@@ -795,6 +809,8 @@ export type StructureRules = {
   namesNext: (previous: unknown, list: unknown[]) => boolean;
   /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
   alsoNamed: (value: Record<string, unknown>) => boolean;
+  /** told when an object is deeper than is walked, so that it is not written */
+  truncated?: () => void;
   /** what stands for a key set that holds private or secret key material; without it, what `replace` says */
   replaceKeySet?: (value: unknown) => unknown;
   /** what stands for a string that no name says is a secret */
@@ -831,7 +847,10 @@ export function redactStructure(
   if (!isObject(redacted)) {
     return typeof redacted === 'string' ? rules.text(redacted) : redacted;
   }
-  if (depth > 64) return TRUNCATED;
+  if (depth > 64) {
+    rules.truncated?.();
+    return TRUNCATED;
+  }
   if (Array.isArray(redacted)) {
     // a name of a sensitive field in a list is followed by its value: `["Cookie", "sid=..."]`, also
     // in a longer list (`["Cookie", "sid=...", "Path=/"]`, the flat `rawHeaders` of a request)
