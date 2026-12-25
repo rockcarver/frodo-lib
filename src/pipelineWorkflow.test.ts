@@ -1412,9 +1412,14 @@ describe('the "Proxy Tests" step of the "test" job', () => {
     expect(job('test')).toContain('- 3128:3128');
   });
 
-  test('switches the live probe on and names the tenant it asks', () => {
+  test('switches the live probe on, except for a pull request from a fork, and names the tenant it asks', () => {
     const step = stepBlock('test', 'Proxy Tests');
-    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe("'1'");
+    // a run of a fork gets no repository variable, so it has no tenant; every
+    // other run of the workflow, a push or a pull request of this repository,
+    // probes and fails when the variable is missing
+    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe(
+      "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}"
+    );
     expect(envOf(step, 'FRODO_HOST')).toBe('${{ vars.FIDC_TENANT_URL }}');
   });
 
