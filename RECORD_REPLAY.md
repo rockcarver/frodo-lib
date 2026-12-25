@@ -239,7 +239,11 @@ The three types get separate cassettes because their login flows differ: forgeop
 
 - request/response headers: username/password headers, `Authorization`, `Cookie`/`Set-Cookie`, API key and secret headers, user agent, transaction id, date, etag, `alt-svc`, `via`
 - response cookies
-- bodies: `access_token`, `id_token`, `tokenId`, `accessKey`, the JWT `assertion` in form posts, X.509 certificates in XML, and secret-looking variables in script bodies
+- bodies: `access_token`, `id_token`, `tokenId`, `authId`, `accessKey`, the JWT `assertion` in form posts, X.509 certificates in XML, and secret-looking variables in script bodies
+- request bodies also: what the curl lines of the library hide (`redactBody()` in `SensitiveDataUtils.ts`): passwords, the answer to a password callback of a journey, secrets and tokens, by the shared list of names, in JSON and in form posts, among them the session value in `csrf`
+- everywhere in an entry, the last step (`redactRecordedSecrets()` in `src/utils/RecordingSecrets.ts`): tokens (bearer, access, id, refresh and the like, also as a JSON web token that expires), AM session values and passwords, in headers, cookies, URLs, queries, redirect URLs, request and response bodies, compressed ones included
+
+**A committed recording holds none of these.** `src/recordingSecrets.test.ts` runs the same definition over every recording and fails when one holds such a value. The entries that were recorded before record mode hid them are listed in `src/test/recording-secrets-known.json`, by file, entry and kind, never by value. Do not add to that list: record again.
 
 This is a **denylist**. It does not know about secrets in fields it has not been taught, so **review a recording's diff before committing it**, and never record against an environment holding data you cannot publish.
 
