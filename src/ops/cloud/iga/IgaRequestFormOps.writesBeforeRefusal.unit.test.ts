@@ -78,6 +78,8 @@ describe('deleteRequestForm removes no assignment for a form id that the guard r
     '%2e%2e',
     '..;zz-form',
     'zz-form%2fx',
+    // the delete writes the slash as `%2F`, and the guard is asked about that path
+    'zz-form/x',
     'zz-form\\x',
     'zz-form%00',
     'zz-form#f',
@@ -110,8 +112,9 @@ describe('deleteRequestForm removes no assignment for a form id that the guard r
     );
   });
 
-  test('an id with a slash is not a path guard question: it is requested, as every id of a route without a row (the gap of the record)', async () => {
-    await frodo.cloud.iga.requestForm.deleteRequestForm('zz-form/x');
+  test('an id with a `%` is removed and deleted as the id that it is', async () => {
+    await frodo.cloud.iga.requestForm.deleteRequestForm('zz%41');
     expect(writes().map((call) => call.method)).toEqual(['POST', 'DELETE']);
+    expect(writes()[1].url).toMatch(/\/requestForms\/zz%2541$/);
   });
 });

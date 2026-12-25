@@ -9,6 +9,7 @@ import {
 } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import {
   deleteAIAgent,
   findAIAgentById,
@@ -407,7 +408,7 @@ export async function deleteAgentByTypeAndId({
     getCurrentRealmPath(state),
     getConfigPath(false),
     agentType,
-    agentId
+    encodeTargetName(agentId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(false),

@@ -4,6 +4,10 @@ import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
+import {
+  assertAddressableTarget,
+  encodePathName,
+} from '../../../utils/RequestPathUtils';
 import { Metadata } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -33,7 +37,7 @@ export function getRequestFormUrl({
   return util.format(
     requestFormURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    formId
+    encodePathName(formId)
   );
 }
 
@@ -404,6 +408,7 @@ export async function deleteRequestForm({
   formId: string;
   state: State;
 }): Promise<RequestFormSkeleton> {
+  assertAddressableTarget(formId);
   const urlString = getRequestFormUrl({ formId, state });
   const { data } = await generateGovernanceApi({
     resource: {},
