@@ -1,4 +1,7 @@
-import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
+import {
+  cpuMilliseconds,
+  leastCpuMilliseconds,
+} from '../../test/utils/CpuTime';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import {
   compileSecurityRegex,
@@ -734,22 +737,60 @@ describe('security evidence values', () => {
     ).toBe('x'.repeat(SECURITY_VALUE_MAX_LENGTH));
   });
 
-  it('masks in linear time, also in the largest texts and lists', () => {
-    const texts = [
-      `//${'a'.repeat(SECURITY_VALUE_MAX_LENGTH)}`,
-      '//a'.repeat(1400),
-      '/'.repeat(SECURITY_VALUE_MAX_LENGTH),
-      '//?'.repeat(1400),
-      '// '.repeat(1400),
-      `${'a:'.repeat(2000)}//`,
-    ];
-    // the least of up to five runs: one run that a busy machine made slow does not fail the test
-    const milliseconds = leastCpuMilliseconds(() => {
-      for (const text of texts) safeSecurityEvidenceValue(text);
-      safeSecurityEvidenceValue(new Array(1000).fill(texts[0]));
-      safeSecurityPlanValue({ list: new Array(1000).fill(texts[1]) });
-    }, CPU_BUDGET_MS);
-    expect(milliseconds).toBeLessThan(CPU_BUDGET_MS);
+  // No time limit: what a runner needs for this work differs several times (the least of five was over 200 ms on a
+  // loaded runner, for about 50 ms on a laptop). The same number of characters is masked in texts of the largest size and
+  // in texts of an eighth of it, eight times as many: a linear mask takes about as long for both, one whose work grows
+  // with the square of the length takes eight times as long for the large ones.
+  const SHAPES: [string, (size: number) => string][] = [
+    ['one address with a long host', (size) => `//${'a'.repeat(size)}`],
+    ['many short addresses', (size) => '//a'.repeat(size / 3)],
+    ['slashes', (size) => '/'.repeat(size)],
+    ['addresses that end in a query', (size) => '//?'.repeat(size / 3)],
+    ['addresses that end in a blank', (size) => '// '.repeat(size / 3)],
+    [
+      'a long text in front of an address',
+      (size) => `${'a:'.repeat(size / 2)}//`,
+    ],
+  ];
+  const SMALL = SECURITY_VALUE_MAX_LENGTH / 8;
+
+  /** The least CPU time of five runs, after one that is not timed. A run that does not return is interrupted. */
+  const leastOfFive = (run: () => void) => {
+    run();
+    return Math.min(
+      ...Array.from({ length: 5 }, () => cpuMilliseconds(run, 30_000))
+    );
+  };
+
+  /** How many times as long the large run takes as the small one, which masks the same number of characters. */
+  const growth = (mask: (size: number, times: number) => void) =>
+    leastOfFive(() => mask(SECURITY_VALUE_MAX_LENGTH, 1)) /
+    Math.max(
+      leastOfFive(() => mask(SMALL, 8)),
+      1
+    );
+
+  it.each(SHAPES)('masks %s in linear time', (_name, shape) => {
+    const ratio = growth((size, times) => {
+      const text = shape(size);
+      for (let call = 0; call < 400 * times; call++) {
+        safeSecurityEvidenceValue(text);
+      }
+    });
+    // linear is about 1, the square 8
+    expect(ratio).toBeLessThan(3);
+  });
+
+  it('masks in linear time also in the largest lists', () => {
+    const ratio = growth((size, times) => {
+      const evidence = new Array(1000).fill(SHAPES[0][1](size));
+      const plan = { list: new Array(1000).fill(SHAPES[1][1](size)) };
+      for (let call = 0; call < times; call++) {
+        safeSecurityEvidenceValue(evidence);
+        safeSecurityPlanValue(plan);
+      }
+    });
+    expect(ratio).toBeLessThan(3);
   });
 });
 
