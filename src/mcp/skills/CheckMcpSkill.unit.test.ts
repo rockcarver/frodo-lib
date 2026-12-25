@@ -2547,21 +2547,19 @@ describe('hostile input', () => {
     return text;
   };
 
-  // The child times a scan in the CPU time of its thread (`process.threadCpuUsage`, the measure of `CpuTime.ts`, which a plain
-  // module of ECMAScript cannot import): a pause of the machine does not count, nor do the threads of the garbage collector,
-  // and the ratio of the two lengths compares work with work.
+  // The child times a scan in CPU time (`process.cpuUsage`, the measure of `CpuTime.ts`, which a plain module of ECMAScript
+  // cannot import): a pause of the machine does not count, and the ratio of the two lengths compares work with work. The CPU
+  // time of a process also counts the threads of the garbage collector, so the child collects on the thread of the scan
+  // (`--single-threaded-gc`), and collects what earlier scans left before it times the next one (`--expose-gc`).
   const CHILD = `
     import fs from 'node:fs';
     const { url, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
     const { checkSkillFolder } = await import(url);
-    const usage = (previous) =>
-      process.threadCpuUsage ? process.threadCpuUsage(previous) : process.cpuUsage(previous);
     const time = (files) => {
-      // what earlier scans left is collected first, so that this one does not pay for it
-      globalThis.gc?.();
-      const before = usage();
+      globalThis.gc();
+      const before = process.cpuUsage();
       const { problems } = checkSkillFolder(files, {});
-      const used = usage(before);
+      const used = process.cpuUsage(before);
       return { ms: (used.user + used.system) / 1000, rules: [...new Set(problems.map((p) => p.rule))] };
     };
     for (const { label, place, big, small } of cases) {
@@ -2588,7 +2586,13 @@ describe('hostile input', () => {
       );
       const result = spawnSync(
         process.execPath,
-        ['--expose-gc', '--input-type=module', '-e', CHILD],
+        [
+          '--expose-gc',
+          '--single-threaded-gc',
+          '--input-type=module',
+          '-e',
+          CHILD,
+        ],
         {
           input: JSON.stringify({
             url: pathToFileURL(SCRIPT).href,

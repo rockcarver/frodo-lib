@@ -762,12 +762,15 @@ describe('security evidence values', () => {
     );
   };
 
-  /** How many times as long the large run takes as the small one, which masks the same number of characters. */
+  /**
+   * How many times as long the large run takes as the small one, which masks the same number of characters. A small run
+   * counts as 5 ms at least: under that, what else the process does (the threads of its collector) decides the ratio.
+   */
   const growth = (mask: (size: number, times: number) => void) =>
     leastOfFive(() => mask(SECURITY_VALUE_MAX_LENGTH, 1)) /
     Math.max(
       leastOfFive(() => mask(SMALL, 8)),
-      1
+      5
     );
 
   it.each(SHAPES)('masks %s in linear time', (_name, shape) => {
