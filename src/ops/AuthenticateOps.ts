@@ -2509,6 +2509,10 @@ async function authenticateUser(
   }
 }
 
+/** What the error of a call says when a chosen sign-in left another credential that is held unused. */
+const WITHHELD =
+  'The sign-in was chosen, so no other credential was used in its place.';
+
 /**
  * Builds the closure installed via `state.setPrivilegeEscalationHandler()`
  * at the end of a successful `getTokens()` call — see item 1+21's
@@ -2518,6 +2522,10 @@ async function authenticateUser(
  * tracked via `tried` below — escalating "to" a fresh interactive login
  * would mean popping a browser mid-command, exactly what an automation
  * tool must never do).
+ *
+ * A sign-in that the caller or the connection profile chose (`chosen`) is the
+ * only one: the handler takes no other credential, so the call fails with its
+ * own error, which also says that a credential that is held was not used.
  *
  * @remarks
  * Lazy in a second, more important sense than just "no classification
@@ -2536,16 +2544,18 @@ async function authenticateUser(
  * regression, not just a missed optimization.
  */
 function buildPrivilegeEscalationHandler({
+  chosen,
   usingConnectionProfile,
   types,
   callbackHandler,
   state,
 }: {
+  chosen: boolean;
   usingConnectionProfile: boolean;
   types: string[];
   callbackHandler: CallbackHandler;
   state: State;
-}): () => Promise<boolean> {
+}): (error?: Error) => Promise<boolean> {
   const tried = new Set<CredentialSource>();
   const initial = state.getActiveCredentialSource();
   // Amster (classic-only) is never a candidate on this cloud-only ladder —
@@ -2555,7 +2565,7 @@ function buildPrivilegeEscalationHandler({
   if (initial && initial !== 'amster') {
     tried.add(initial);
   }
-  return async function escalatePrivilege(): Promise<boolean> {
+  return async function escalatePrivilege(error?: Error): Promise<boolean> {
     const untriedSources: CredentialSource[] = [];
     if (
       !tried.has('svcacct') &&
@@ -2566,6 +2576,12 @@ function buildPrivilegeEscalationHandler({
     }
     if (!tried.has('user') && state.getUsername() && state.getPassword()) {
       untriedSources.push('user');
+    }
+    if (chosen) {
+      if (error && untriedSources.length && !error.message.includes(WITHHELD)) {
+        error.message = `${error.message} ${WITHHELD}`;
+      }
+      return false;
     }
     let next: EscalationCandidate | undefined;
     if (untriedSources.length === 1) {
@@ -2759,6 +2775,14 @@ export async function getTokens({
     };
   }
   let usingConnectionProfile: boolean = false;
+  // A sign-in that the caller or the connection profile said (a forced user
+  // login, an override, a preference, the browser) is the only one: see
+  // `buildPrivilegeEscalationHandler()`. Read after a profile is loaded.
+  const signInWasChosen = () =>
+    forceLoginAsUser ||
+    !!credentialOverride ||
+    !!state.getPreferredCredential() ||
+    state.getAuthMode() === 'interactive';
   // Browser login — either explicitly requested by the caller (`state`
   // already carries `authMode: 'interactive'` before `getTokens()` was even
   // called, e.g. a CLI's `--browser`/`--device` flag) or discovered from a
@@ -2778,6 +2802,7 @@ export async function getTokens({
     function withEscalation(tokens: Tokens): Tokens {
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -3223,8 +3248,10 @@ export async function getTokens({
       state.setTokenRefreshHandler(
         autoRefresh
           ? async () => {
+              // a refresh logs in with what the login was asked for
               await getTokens({
                 forceLoginAsUser,
+                credentialOverride,
                 autoRefresh,
                 types,
                 callbackHandler,
@@ -3251,6 +3278,7 @@ export async function getTokens({
       // usingConnectionProfile from this exact call's own closure.
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -4352,6 +4380,8 @@ export async function getTokensInteractive({
     // still surfaces correctly in that case.
     state.setPrivilegeEscalationHandler(
       buildPrivilegeEscalationHandler({
+        // this entry point is the browser login that the caller asked for
+        chosen: true,
         usingConnectionProfile: false,
         types: Constants.DEPLOYMENT_TYPES,
         callbackHandler: () => {

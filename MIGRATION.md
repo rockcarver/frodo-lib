@@ -92,6 +92,13 @@ releases missed):
   value is written as `<redacted>`; the names and values that only name another
   value (`&{esv.name}`) stay. What is sent does not change, and
   `setCurlirizeSecrets(true)` shows the curl output unmasked.
+- **A chosen sign-in is not exchanged for another credential.** After a forced
+  user login, a `credentialOverride`, the browser or a preference of the
+  connection profile, a call that needs more rights fails; it does not go on to
+  the service account of the environment or to another credential, and a token
+  refresh logs in with the chosen credential again. The error of the call says
+  that a held credential was not used. What to change: choose a credential that
+  has the rights, or choose none.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
