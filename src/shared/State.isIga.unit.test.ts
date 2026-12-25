@@ -13,14 +13,22 @@ import StateImpl, { type StateInterface } from './State';
 
 const A = 'https://openam-matrix.example.com/am';
 const B = 'https://openam-zion.example.com/am';
-const savedIgaOverride = process.env.FRODO_IGA;
+// a state takes its host from FRODO_HOST when it has none of its own, and FRODO_IGA wins over what it holds
+const savedEnv = {
+  FRODO_HOST: process.env.FRODO_HOST,
+  FRODO_IGA: process.env.FRODO_IGA,
+};
 
 beforeEach(() => {
+  delete process.env.FRODO_HOST;
   delete process.env.FRODO_IGA;
 });
 
 afterAll(() => {
-  if (savedIgaOverride !== undefined) process.env.FRODO_IGA = savedIgaOverride;
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 });
 
 function cloud(initial: Partial<StateInterface> = { host: A }) {
@@ -65,6 +73,25 @@ describe.each([true, false])('the status %p', (isIGA) => {
     state.setHost(A);
     expect(state.getIsIGA()).toBe(isIGA);
     state.setHost(B);
+    expect(state.getIsIGA()).toBeUndefined();
+  });
+
+  test('set while the host is the one of FRODO_HOST belongs to that host', () => {
+    process.env.FRODO_HOST = A;
+    const state = cloud({});
+    state.setIsIGA(isIGA);
+
+    state.setHost(B);
+
+    expect(state.getIsIGA()).toBeUndefined();
+  });
+
+  test('that a state was made with belongs to the host of FRODO_HOST when it was made without one', () => {
+    process.env.FRODO_HOST = A;
+    const state = cloud({ isIGA });
+
+    state.setHost(B);
+
     expect(state.getIsIGA()).toBeUndefined();
   });
 

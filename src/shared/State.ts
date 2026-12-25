@@ -533,7 +533,7 @@ export default (initialState: StateInterface): State => {
     setHost(host: string) {
       // a status of Identity Governance that no host is noted for belongs to the host that the state had, or to this first one
       if (state.isIGA !== undefined && state.isIGAHost === undefined) {
-        state.isIGAHost = state.host ?? host;
+        state.isIGAHost = this.getHost() ?? host;
       }
       state.host = host;
     },
