@@ -194,7 +194,7 @@ describe('filterRecording() session values', () => {
       headers: [{ name: '1234567890abcde', value: SESSION }],
     });
     filterRecording(recording);
-    expect(recording.request.headers[0].value).toBe('<token id>');
+    expect(recording.request.headers[0].value).toBe('<redacted>');
   });
 
   test('4: Hides a session value in the URL and the query, also percent-encoded', () => {

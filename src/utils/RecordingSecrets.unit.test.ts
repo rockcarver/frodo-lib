@@ -3,9 +3,9 @@
  *
  *        npm run test:only RecordingSecrets
  *
- * A recording never holds a token, a session value or a password: every kind in
- * every place of an entry, through the filter that record mode runs
- * (`filterRecording`). All values here are made up.
+ * A recording never holds a secret: every kind in every place of an entry,
+ * through the filter that record mode runs (`filterRecording`). All values here
+ * are made up.
  */
 import {
   brotliCompressSync,
@@ -22,11 +22,25 @@ const part = (value: object) =>
 const JWT = `${part({ alg: 'HS256' })}.${part({ sub: 'x', exp: 1 })}.c2VjcmV0`;
 const JWE = `${part({ alg: 'dir', enc: 'A256GCM' })}.a2V5.aXY.dGV4dA.dGFn`;
 const SESSION = 'secret-first.*AAJTSQsecretSecondPart..*';
+// put together here, so that no source holds the shape of a key
+const KEY_LINE = (which: 'BEGIN' | 'END') =>
+  ['-----', which, ' PRIVATE KEY-----'].join('');
+const MATERIAL = 'secretKeyMaterial'.repeat(4);
+const PEM = `${KEY_LINE('BEGIN')}\n${MATERIAL}\n${KEY_LINE('END')}`;
+const base64 = (text: string) => Buffer.from(text).toString('base64');
 const json = 'application/json';
 const form = 'application/x-www-form-urlencoded';
 
-// every value that must not survive holds this word or is one of these three
-const SECRETS = ['secret-', JWT, JWE, 'AAJTSQ'];
+// every value that must not survive holds one of these words or is one of these
+const SECRETS = [
+  'secret-',
+  JWT,
+  JWE,
+  'AAJTSQ',
+  MATERIAL,
+  base64('secret-'),
+  base64(PEM),
+];
 
 const header = (name: string, value: string) => ({ name, value });
 
@@ -214,14 +228,91 @@ describe('what a recording never holds', () => {
     expect(asText(recorded)).toContain('"access_token":"<redacted>"');
   });
 
-  test('7: keeps what is no token, session value or password', () => {
+  test.each([
+    { clientSecret: 'secret-c', client_secret: 'secret-c' },
+    {
+      apiKey: 'secret-k',
+      api_key_secret: 'secret-k',
+      'api-secret': 'secret-k',
+    },
+    {
+      secret: 'secret-s',
+      sharedSecret: 'secret-s',
+      secretAccessKey: 'secret-s',
+    },
+    { privateKey: PEM, note: `the key is\n${PEM}`, packed: base64(PEM) },
+    { jwk: { kty: 'RSA', n: 'public', d: 'secret-d', p: 'secret-p' } },
+    { jwkSet: JSON.stringify({ keys: [{ kty: 'oct', k: 'secret-k' }] }) },
+    { script: `var key = {"kty":"EC","d":"${'secret'.repeat(8)}"};` },
+    { valueBase64: base64('secret-esv-value') },
+    { result: [{ userPassword: ['secret-p'], password1: 'secret-p' }] },
+    { remoteConnectorServers: [{ name: 'rcs', key: 'secret-k' }] },
+    { headers: { 'x-api-key': 'secret-k', 'x-team-token': 'secret-t' } },
+    {
+      endpoint: 'https://otel.example.com',
+      headers: { 'x-vendor': 'secret-v' },
+    },
+    { extensions: [{ name: 'x-api-key', value: 'secret-k' }] },
+    { connectionString: 'secret-c', amsterPrivateKey: 'secret-a' },
+  ])('7: every other kind of secret in a body: %j', (body) => {
+    const data = () => ({ mimeType: json, text: JSON.stringify(body) });
+    expectNothingLeft(entry({ postData: data() }, { content: data() }));
+  });
+
+  test('8: the value of every request header that the library does not set', () => {
+    const recorded = entry({
+      headers: [
+        header('x-team-token', 'secret-t'),
+        header('x-made-up-gateway', 'secret-g'),
+        header('accept-api-version', 'resource=1.0'),
+        header('if-match', '*'),
+      ],
+    });
+    expectNothingLeft(recorded);
+    expect(recorded.request.headers.map((h: any) => h.value)).toEqual([
+      '<redacted>',
+      '<redacted>',
+      'resource=1.0',
+      '*',
+    ]);
+  });
+
+  test('9: keeps the shape that code reads', () => {
+    const recorded = entry(
+      {},
+      {
+        content: {
+          mimeType: json,
+          text: JSON.stringify({
+            valueBase64: base64('secret-esv-value'),
+            privateKey: PEM,
+            jwk: { kty: 'EC', crv: 'P-256', x: 'public', d: 'secret-d' },
+          }),
+        },
+      }
+    );
+    redactRecordedSecrets(recorded);
+    expect(JSON.parse(recorded.response.content.text)).toEqual({
+      valueBase64: base64('<redacted>'),
+      privateKey: `${KEY_LINE('BEGIN')}\n<redacted>\n${KEY_LINE('END')}`,
+      jwk: { kty: 'EC', crv: 'P-256', x: 'public', d: '<redacted>' },
+    });
+  });
+
+  test('10: keeps what is no secret', () => {
     const picture = `https://cdn.example.com/logo.png?token=${part({ alg: 'HS256' })}.${part({ sub: 'x', aud: 'y' })}.c2ln`;
     const body = JSON.stringify({
       favicon: picture,
-      resetPassword: 'ResetPassword',
+      treeMapping: { resetPassword: 'ResetPassword' },
       headerPassword: 'password',
-      Password: 'Mot de passe',
+      login: { overrides: { Password: 'Mot de passe' } },
       password: null,
+      key: 'attributeName',
+      secretId: 'am.services.oauth2.signing',
+      jwks: { keys: [{ kty: 'RSA', n: 'public', e: 'AQAB' }] },
+      headers: { accept: 'application/json' },
+      formKey: `${KEY_LINE('BEGIN')}\n...\n${KEY_LINE('END')}`,
+      publicKey: '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----',
       forgotPassword: 'true',
       clientSecretExpiry: 'never',
       userPassword: '&{esv.some.password}',
@@ -234,7 +325,7 @@ describe('what a recording never holds', () => {
     expect(recorded.response.content.text).toBe(body);
   });
 
-  test('8: says where and what kind, never a value', () => {
+  test('11: says where and what kind, never a value', () => {
     const recorded = entry(
       { headers: [header('Authorization', 'Bearer secret-value')] },
       { content: { mimeType: json, text: '{"refresh_token":"secret-value"}' } }
@@ -245,7 +336,7 @@ describe('what a recording never holds', () => {
     ]);
   });
 
-  test('9: a long run of characters is scanned once', () => {
+  test('12: a long run of characters is scanned once', () => {
     const run = 'eyJ'.repeat(40_000);
     const text = `${run} ${run}. ${run}.* ${'a.'.repeat(50_000)}`;
     const start = Date.now();
