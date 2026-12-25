@@ -217,6 +217,23 @@ describe('a push of each type', () => {
   );
 });
 
+describe('a realm written as a path on a Cloud deployment', () => {
+  it('is no sub-realm: its themes are written under its last name', async () => {
+    const tenant = themesTenant('cloud');
+
+    await updateThemes({
+      themeMap: { n1: theme('n1', 'New') as never },
+      realm: 'parent/alpha',
+      state: tenant.state,
+    });
+
+    expect(writes(tenant)[0].alpha.map(({ name }) => name)).toEqual([
+      'Alpha',
+      'New',
+    ]);
+  });
+});
+
 describe('a pull of every realm', () => {
   it('asks a sub-realm below its parent and writes it in the folder of its path', async () => {
     const tenant = tenantOf({
