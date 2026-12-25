@@ -4,6 +4,7 @@ frodo-lib can record the HTTP traffic it produces against a real environment and
 
 This guide is for **developers of tools that use frodo-lib** (CLIs, scripts, test suites, other applications). It explains how to record, how to replay, and how the recordings are organized. For how frodo-cli uses these mechanisms for its own tests, see [frodo-cli's e2e README](https://github.com/rockcarver/frodo-cli/blob/main/test/e2e/README.md). For frodo-lib's own unit tests, which use a separate in-process helper, see [In-process helper for Jest tests](#in-process-helper-for-jest-tests-frodo-libs-own-tests).
 
+- [Installing the packages](#installing-the-packages)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Environment variables](#environment-variables)
@@ -18,6 +19,18 @@ This guide is for **developers of tools that use frodo-lib** (CLIs, scripts, tes
 - [In-process helper for Jest tests](#in-process-helper-for-jest-tests-frodo-libs-own-tests)
 - [Extending the framework](#extending-the-framework)
 - [Where the code lives](#where-the-code-lives)
+
+## Installing the packages
+
+The published `@rockcarver/frodo-lib` does **not** contain record and replay: a program that records or replays installs three packages of Polly next to the library, usually as development dependencies:
+
+```console
+npm install --save-dev @pollyjs/core@6 @pollyjs/adapter-node-http@6 @pollyjs/persister-fs@6
+```
+
+Without them, a process that sets `FRODO_MOCK` is refused: every request fails with `FRODO_MOCK is set, but record and replay is not available ...`, and nothing is sent. A single-file build of a program, such as the native `frodo` binary of a release, cannot load packages that are installed beside it.
+
+In a clone of frodo-lib nothing is to be installed: `npm ci` brings the packages as development dependencies. The same is true of a clone of frodo-cli once frodo-cli has them as its own development dependencies, which it needs from the version of the library that leaves them out.
 
 ## Quick start
 
@@ -77,7 +90,7 @@ Things that must hold for this to work:
 
 ## How it works
 
-frodo-lib uses [Polly.js](https://netflix.github.io/pollyjs/) with its Node HTTP adapter and file-system persister. When `FRODO_MOCK` is set, `api/BaseApi.ts` imports `src/utils/SetupPollyForFrodoLib.ts` on demand as soon as the library is loaded and calls its `setupPollyForFrodoLib()`; every axios instance waits for that setup before it sends its first request, so no request goes out untouched. Without `FRODO_MOCK` the Polly packages are never evaluated: a process that does not record or replay does not pay for them. Every HTTP request frodo-lib makes through axios is then either
+frodo-lib uses [Polly.js](https://netflix.github.io/pollyjs/) with its Node HTTP adapter and file-system persister. When `FRODO_MOCK` is set, `api/BaseApi.ts` imports `src/utils/SetupPollyForFrodoLib.ts` on demand as soon as the library is loaded and calls its `setupPollyForFrodoLib()`, which loads the [installed packages](#installing-the-packages) with `import()`; every axios instance waits for that setup before it sends its first request, so no request goes out untouched. Without `FRODO_MOCK` the Polly packages are never loaded: a process that does not record or replay does not need them. Every HTTP request frodo-lib makes through axios is then either
 
 - **replayed** from a recording on disk (`FRODO_MOCK=1`), failing with `Recording for the following request is not found` if there is none; or
 - **passed to the real server and recorded** (`FRODO_MOCK=record`).
@@ -285,7 +298,7 @@ Every `.har` file that exists but never shows up in the log is a candidate. Befo
 - **One `FRODO_TEST_NAME` per invocation.** Reusing a name overwrites; there is no collision warning.
 - **HTTP keep-alive agents are disabled in record mode** so the recording adapter sees every request.
 - **The setup runs right after the importing code's synchronous run, not at the `require` or `import` itself.** The library takes a copy of `process.argv` when it is loaded and the recording names are made from that copy, so a program may change its command line after loading the library (a command line program does) without renaming its recordings. The `FRODO_MOCK*` and `FRODO_TEST_NAME` variables are different: they are read when the setup runs. Set them before the library is loaded, as above, and leave them alone afterwards.
-- **A failing setup rejects the first request.** A setup that throws rejects the first request of every axios instance with that error. It is never an unhandled rejection that ends the process, and no request goes out untouched.
+- **A failing setup rejects the first request.** A setup that throws, for one because the [packages](#installing-the-packages) are not installed, rejects the first request of every axios instance with that error. It is never an unhandled rejection that ends the process, and no request goes out untouched.
 - **Record and replay prints the `ExperimentalWarning: localStorage is not available` of Node.js 26.** It comes from a package that Polly uses, and only a process that sets `FRODO_MOCK` loads it. A program that records or replays and wants a quiet stderr starts Node.js with `--no-warnings`.
 - **Environment inherits into child processes.** If you spawn a tool from a test, it sees your `FRODO_MOCK*` variables. That is intended, but remember to clear or override them when a spawned process should hit the real network.
 
@@ -321,7 +334,8 @@ Exporting these as a public, programmatic API would be a natural next step if mo
 | File | What it holds |
 | --- | --- |
 | `src/api/BaseApi.ts` | Imports the setup on demand when `FRODO_MOCK` is set (with a copy of the command line of that moment), makes every axios instance wait for it; disables keep-alive agents in record mode. |
-| `src/utils/SetupPollyForFrodoLib.ts` | Modes, routing, recording names, hosts, shared login cassettes, replay-time rewrites, expiry, shutdown countdown. |
+| `src/utils/SetupPollyForFrodoLib.ts` | Loading of the packages (and the refusal without them), modes, routing, recording names, hosts, shared login cassettes, replay-time rewrites, expiry, shutdown countdown. |
+| `tsdown.config.mts` | Keeps the packages of record and replay out of the published bundle. |
 | `src/utils/PollyUtils.ts` | Matching rules (`defaultMatchRequestsBy`, `orderedMatchRequestsBy`) and secret masking (`filterRecording`). |
 | `src/utils/FrodoNodeHttpAdapter.ts` | Node HTTP adapter that strips proxy prefixes from URLs so proxied and direct runs record the same. |
 | `src/utils/AutoSetupPolly.ts` | The in-process Jest helper. |

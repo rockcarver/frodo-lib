@@ -87,7 +87,10 @@ const isManualName = (name: string) =>
     .split(/[/@-]+/)
     .some((word) => MANUAL_WORDS.includes(word));
 
-/** The packages that shipped code imports: every bare import of the files reachable from src/index.ts. */
+/**
+ * The packages that shipped code imports: every bare import of the files reachable from src/index.ts, `import()`
+ * included (the packages of record and replay are loaded that way and are not in the bundle, core record 0033).
+ */
 function bundledBySource(): Set<string> {
   const seen = new Set<string>();
   const bare = new Set<string>();
@@ -104,7 +107,7 @@ function bundledBySource(): Set<string> {
     seen.add(file);
     const code = fs.readFileSync(file, 'utf8');
     for (const m of code.matchAll(
-      /(?:from|import|require\()\s*['"]([^'"]+)['"]/g
+      /(?:from|import\(?|require\()\s*['"]([^'"]+)['"]/g
     )) {
       const spec = m[1];
       if (spec.startsWith('.')) {
@@ -162,6 +165,8 @@ describe('the Dependabot group `tooling`', () => {
   test('matches no package that shipped code imports', () => {
     const bundled = [...bundledBySource()];
     expect(bundled.length).toBeGreaterThan(10);
+    // reached through import() only
+    expect(bundled).toContain('@pollyjs/core');
     expect(bundled.filter(matchesTooling)).toEqual([]);
   });
   (fs.existsSync(SOURCEMAP) ? test : test.skip)(

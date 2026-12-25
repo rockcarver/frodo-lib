@@ -30,6 +30,21 @@ releases missed):
 
 **Behavior changes**:
 
+- **Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
+  published package.** Until now the package contained Polly, so a program that
+  set `FRODO_MOCK` recorded or replayed without anything more. Now it installs
+  the packages itself: `npm install --save-dev @pollyjs/core@6
+  @pollyjs/adapter-node-http@6 @pollyjs/persister-fs@6` (see
+  [Installing the packages](RECORD_REPLAY.md#installing-the-packages)). Without
+  them, a process that sets `FRODO_MOCK` is refused: every request fails with
+  `FRODO_MOCK is set, but record and replay is not available ...` and nothing is
+  sent. Unset `FRODO_MOCK` for a run that must reach a server. A single-file
+  build of a program cannot load packages that are installed beside it: it
+  records or replays only if it was built where they were installed. A clone of
+  this repository records and replays as before. A clone of frodo-cli does so
+  too once frodo-cli has the three packages as its own development
+  dependencies, which it needs from the version of the library that leaves them
+  out. Nothing changes for a program that does not set `FRODO_MOCK`.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,

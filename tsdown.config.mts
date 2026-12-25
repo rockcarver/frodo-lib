@@ -33,6 +33,15 @@ const devDeps = [
   'typescript',
 ];
 
+// Record and replay of HTTP traffic is not part of the published build: these are
+// loaded from node_modules, and only by a process that sets FRODO_MOCK (see
+// src/utils/SetupPollyForFrodoLib.ts).
+const recordReplayPackages = [
+  '@pollyjs/adapter-node-http',
+  '@pollyjs/core',
+  '@pollyjs/persister-fs',
+];
+
 const baseConfig = {
   entry: ['src/index.ts'],
   target: 'es2022',
@@ -44,7 +53,10 @@ const baseConfig = {
   define: {
     __LIB_BUILD_TIMESTAMP__: JSON.stringify(new Date().toISOString()),
   },
-  deps: { neverBundle: devDeps, onlyBundle: false },
+  deps: {
+    neverBundle: [...devDeps, ...recordReplayPackages],
+    onlyBundle: false,
+  },
   // One JavaScript file. A dynamic import() inside the library (record and replay
   // of HTTP traffic, see src/api/BaseApi.ts) would otherwise become a second file
   // of dist/, and https://github.com/rockcarver/frodo-lib/blob/main/decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md

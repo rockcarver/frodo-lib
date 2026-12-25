@@ -8,6 +8,7 @@ import {
   gzipSync,
   inflateSync,
 } from 'zlib';
+import NodeHttpAdapter from '@pollyjs/adapter-node-http';
 import { Polly } from '@pollyjs/core';
 import FSPersister from '@pollyjs/persister-fs';
 import { MODES } from '@pollyjs/utils';
@@ -16,12 +17,12 @@ import pollyJest from 'setup-polly-jest';
 import { FrodoError, state } from '../index';
 import { getTokens } from '../ops/AuthenticateOps';
 import Constants from '../shared/Constants';
-import { FrodoNodeHttpAdapter } from './FrodoNodeHttpAdapter';
+import { createFrodoNodeHttpAdapter } from './FrodoNodeHttpAdapter';
 import { defaultMatchRequestsBy, filterRecording } from './PollyUtils';
 
 const { setupPolly } = pollyJest;
 
-Polly.register(FrodoNodeHttpAdapter);
+Polly.register(createFrodoNodeHttpAdapter(NodeHttpAdapter));
 Polly.register(FSPersister);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

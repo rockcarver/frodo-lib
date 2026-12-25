@@ -60,9 +60,9 @@ delete process.env.FRODO_MOCK_DEPLOYMENT;
 const { setupPollyForFrodoLib } = await import('./SetupPollyForFrodoLib');
 
 /** The recording names of the routes that are made from the command line. */
-function recordingNames(argv?: string[]): string[] {
+async function recordingNames(argv?: string[]): Promise<string[]> {
   names.length = 0;
-  setupPollyForFrodoLib({ state: StateImpl({}), argv });
+  await setupPollyForFrodoLib({ state: StateImpl({}), argv });
   return names.filter((name) => name !== 'github' && name !== 'npmjs');
 }
 
@@ -74,9 +74,9 @@ describe('setupPollyForFrodoLib names its recordings after the command line it i
     }
   });
 
-  test('1: a script, and the live command line is not read', () => {
+  test('1: a script, and the live command line is not read', async () => {
     const live = path.parse(process.argv[1]).name.replace('-', '/');
-    const given = recordingNames([
+    const given = await recordingNames([
       'node',
       '/work/mytool-run.js',
       'one',
@@ -92,8 +92,8 @@ describe('setupPollyForFrodoLib names its recordings after the command line it i
 
   test.each(['frodo', 'frodo.exe', 'app.cjs'])(
     '2: the command of a CLI program started as %s',
-    (entry) => {
-      const given = recordingNames([
+    async (entry) => {
+      const given = await recordingNames([
         'node',
         `/work/${entry}`,
         'agent',
@@ -109,8 +109,8 @@ describe('setupPollyForFrodoLib names its recordings after the command line it i
     }
   );
 
-  test('3: a verb of a CLI program', () => {
-    const given = recordingNames([
+  test('3: a verb of a CLI program', async () => {
+    const given = await recordingNames([
       'node',
       '/work/app.cjs',
       'journey',
@@ -120,8 +120,8 @@ describe('setupPollyForFrodoLib names its recordings after the command line it i
     expect(given).toContain('journey/export/0_all/am');
   });
 
-  test('4: the value of --encoding names the recording of the environment routes', () => {
-    const given = recordingNames([
+  test('4: the value of --encoding names the recording of the environment routes', async () => {
+    const given = await recordingNames([
       'node',
       '/work/mytool.js',
       '--encoding',
@@ -130,10 +130,10 @@ describe('setupPollyForFrodoLib names its recordings after the command line it i
     expect(given).toContain('mytool/0_encoding_pem/environment');
   });
 
-  test('5: without a command line the live one is used, also after a call that was given one', () => {
-    recordingNames(['node', '/work/other.js']);
+  test('5: without a command line the live one is used, also after a call that was given one', async () => {
+    await recordingNames(['node', '/work/other.js']);
     const live = path.parse(process.argv[1]).name.replace('-', '/');
-    const given = recordingNames();
+    const given = await recordingNames();
     expect(given.length).toBeGreaterThan(0);
     expect(given.every((name) => name.startsWith(`${live}/`))).toBe(true);
   });

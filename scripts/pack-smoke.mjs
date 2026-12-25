@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
  * Packs the library as `npm pack` does, installs the tarball OFFLINE into a scratch consumer folder and runs what
- * consumers do with it: `require`, `import`, TypeScript under several module resolutions and an esbuild bundle. It also
- * checks that a program that does not set FRODO_MOCK never runs record and replay of HTTP traffic (T10) and that one
- * that does set it can record and replay (T11). No source map of the package embeds source text (T1), and a stack
- * trace read through the map of the bundle names the right line of the sources (T12, not with --tarball: it compares
- * with the sources of this repository).
+ * consumers do with it: `require`, `import`, TypeScript under several module resolutions and an esbuild bundle. The
+ * package holds no record and replay of HTTP traffic (T9): the checks put its packages into the consumer folder where
+ * a program that records or replays would install them, and then a program that does not set FRODO_MOCK never loads
+ * them (T10) and one that does set it can record and replay (T11). Without them, in a folder outside this repository,
+ * a program that sets FRODO_MOCK is refused before any request (T13). No source map of the package embeds source
+ * text (T1), and a stack trace read through the map of the bundle names the right line of the sources (T12, not with
+ * --tarball: it compares with the sources of this repository).
  * The packed package is what is tested, not `dist/`, so a wrong `exports` map, a missing file or a missing declaration
  * file shows up here. Decision record:
  * decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md
@@ -32,7 +34,8 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -82,6 +85,20 @@ const PAC_PACKAGES = [
   'pac-resolver',
   'proxy-agent',
 ];
+
+/**
+ * The packages of record and replay (FRODO_MOCK). The library loads them with import() in a process that sets
+ * FRODO_MOCK, and the package does not contain them (tsdown.config.mts, src/utils/SetupPollyForFrodoLib.ts).
+ */
+const RECORD_REPLAY_PACKAGES = [
+  '@pollyjs/adapter-node-http',
+  '@pollyjs/core',
+  '@pollyjs/persister-fs',
+];
+
+/** A static `import ... from`, `export ... from` or bare `import` statement at the start of a line. */
+const STATIC_IMPORT =
+  /^(?:(?:import|export)\s[^;'"]*?\bfrom\s*|import\s*)["']([^"']+)["']/gm;
 
 /** TypeScript consumers: [id, module, moduleResolution, probe files]. */
 const COMMON = [
@@ -444,7 +461,137 @@ function checkStatic(ctx) {
   if (pac.length > 0) {
     throw new Error(`dist/index.mjs bundles ${pac.join(', ')}`);
   }
+  // `dependencies` is empty, so every program that loads the bundle can resolve only what Node.js has itself. A
+  // package that the bundler leaves out has to be loaded by an import() that runs on demand: a static import of it,
+  // which the bundler hoists to the top of the file, would make every load of the package fail without it.
+  const outside = [
+    ...new Set([...text.matchAll(STATIC_IMPORT)].map((match) => match[1])),
+  ].filter((name) => !isBuiltin(name));
+  if (outside.length > 0) {
+    throw new Error(
+      `dist/index.mjs imports ${outside.join(', ')} statically: a program without them cannot load it`
+    );
+  }
+  const polly = sources.filter((source) =>
+    source.includes('node_modules/@pollyjs/')
+  );
+  if (polly.length > 0) {
+    throw new Error(
+      `dist/index.mjs bundles record and replay: ${polly.slice(0, 3).join(', ')}`
+    );
+  }
   return { plain, hardened, slot: slots[0][1] };
+}
+
+/** The folder of the package `name` as Node.js resolves it for a package in `from`, inside this repository. */
+function packageFolder(name, from) {
+  for (let dir = from; dir.startsWith(REPO); dir = path.dirname(dir)) {
+    const folder = path.join(dir, 'node_modules', name);
+    if (fs.existsSync(path.join(folder, 'package.json'))) return folder;
+  }
+  return undefined;
+}
+
+/**
+ * Puts the record and replay packages of this repository, with every package that they need, into the consumer
+ * folder, in the places where `npm ci` put them: what a program that records or replays installs, without the
+ * registry. Without this the consumer, which is inside this repository, would find them in its node_modules.
+ */
+function installRecordReplayPackages(ctx) {
+  if (ctx.recordReplayInstalled) return;
+  const done = new Set();
+  const add = (name, from, optional) => {
+    const folder = packageFolder(name, from);
+    if (!folder) {
+      if (optional) return;
+      throw new Error(`${name} is not installed: run npm ci`);
+    }
+    if (done.has(folder)) return;
+    done.add(folder);
+    fs.cpSync(folder, path.join(ctx.consumer, path.relative(REPO, folder)), {
+      recursive: true,
+      // the packages nested below it are copied when they are resolved themselves
+      filter: (file) =>
+        !path.relative(folder, file).split(path.sep).includes('node_modules'),
+    });
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(folder, 'package.json'), 'utf8')
+    );
+    for (const dependency of Object.keys(pkg.dependencies ?? {})) {
+      add(dependency, folder, false);
+    }
+    for (const dependency of Object.keys(pkg.optionalDependencies ?? {})) {
+      add(dependency, folder, true);
+    }
+  };
+  for (const name of RECORD_REPLAY_PACKAGES) add(name, REPO, false);
+  ctx.recordReplayInstalled = true;
+}
+
+/**
+ * Without the record and replay packages a program that sets FRODO_MOCK is refused before any request. The folder is
+ * outside this repository, so that nothing but the packed package can be found from it, and the probe runs there as
+ * a file and as the CommonJS bundle that esbuild makes of it (a bundler must not need the packages either).
+ */
+async function checkMockRefusal(ctx) {
+  const folder = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'pack-smoke-refusal-'))
+  );
+  try {
+    const installed = path.join('node_modules', ...PKG.split('/'));
+    for (const entry of [
+      installed,
+      'fakeAm.cjs',
+      path.join('cjs', 'h.js'),
+      path.join('cjs', 'p10-mock-refusal.js'),
+    ]) {
+      fs.cpSync(path.join(ctx.consumer, entry), path.join(folder, entry), {
+        recursive: true,
+      });
+    }
+    const from = createRequire(path.join(folder, 'x.js'));
+    for (const name of RECORD_REPLAY_PACKAGES) {
+      let found;
+      try {
+        found = from.resolve(name);
+      } catch {
+        continue;
+      }
+      throw new Error(
+        `${name} can be loaded from ${folder} (${found}): set TMPDIR to a folder with no node_modules above it`
+      );
+    }
+    const esbuild = createRequire(import.meta.url)('esbuild');
+    const bundle = path.join(folder, 'bundle', 'refusal.cjs');
+    await esbuild.build({
+      absWorkingDir: folder,
+      entryPoints: [path.join(folder, 'cjs', 'p10-mock-refusal.js')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      outfile: bundle,
+      logLevel: 'silent',
+    });
+    const results = {};
+    for (const [form, file] of [
+      ['package', path.join(folder, 'cjs', 'p10-mock-refusal.js')],
+      ['bundle', bundle],
+    ]) {
+      const r = run(ctx.node, [file], {
+        cwd: folder,
+        env: ctx.env,
+        timeout: 120_000,
+      });
+      const result = lastResult(r.stdout);
+      if (r.status !== 0 || !result || result.ok !== true) {
+        throw new Error(describeFailure(`the ${form} without Polly`, r));
+      }
+      results[form] = result.runs;
+    }
+    return results;
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function tsVersion(ctx) {
@@ -596,28 +743,38 @@ function checksFor(ctx, opts) {
     ]),
     ['T8-esbuild', 'bundle', () => checkEsbuild(ctx)],
     ['T9-static', 'static', () => checkStatic(ctx), false],
-    // T10: a process without FRODO_MOCK does not run Polly (record and replay of HTTP traffic), whichever way it loads
-    // the package. T11: with FRODO_MOCK, record and replay work through the packed package (a little over 15 seconds:
-    // Polly stops 15 seconds after its last request).
+    // T10: with the record and replay packages installed, a process without FRODO_MOCK does not load them, whichever
+    // way it loads the package. T11: with FRODO_MOCK, record and replay work through the packed package (a little over
+    // 15 seconds: Polly stops 15 seconds after its last request).
     [
       'T10-polly-lazy',
       'require',
-      () => probe(ctx, 'cjs/p07-polly-lazy.js', 'p07-polly-lazy'),
+      () => {
+        installRecordReplayPackages(ctx);
+        return probe(ctx, 'cjs/p07-polly-lazy.js', 'p07-polly-lazy');
+      },
     ],
     [
       'T10-polly-lazy-esm',
       'require',
-      () => probe(ctx, 'esm/m02-polly-lazy.mjs', 'm02-polly-lazy'),
+      () => {
+        installRecordReplayPackages(ctx);
+        return probe(ctx, 'esm/m02-polly-lazy.mjs', 'm02-polly-lazy');
+      },
     ],
     [
       'T11-mock-roundtrip',
       'mock',
-      () => probe(ctx, 'cjs/p08-mock-roundtrip.js', 'p08-mock-roundtrip'),
+      () => {
+        installRecordReplayPackages(ctx);
+        return probe(ctx, 'cjs/p08-mock-roundtrip.js', 'p08-mock-roundtrip');
+      },
     ],
     // a given tarball may be of other sources than these
     ...(opts.tarball
       ? []
       : [['T12-source-lines', 'static', () => checkSourceLines(ctx)]]),
+    ['T13-mock-refusal', 'mock', () => checkMockRefusal(ctx)],
   ];
 }
 

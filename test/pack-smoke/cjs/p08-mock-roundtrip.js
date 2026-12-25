@@ -1,6 +1,7 @@
 'use strict';
-// T11: record and replay (FRODO_MOCK) works through the packed package, against a fake classic AM on 127.0.0.1. No
-// tenant and nothing committed: Polly records into a folder this probe creates and removes.
+// T11: record and replay (FRODO_MOCK) works through the packed package, against a fake classic AM on 127.0.0.1, with
+// the packages of Polly installed in the consumer folder, where scripts/pack-smoke.mjs puts them (the package holds
+// none of them). No tenant and nothing committed: Polly records into a folder this probe creates and removes.
 //   1. replay on an empty folder: the login fails with Polly's "recording not found" and the fake AM sees nothing, so
 //      no request goes out before Polly is set up (the library sets it up after the load);
 //   2. record: the login reaches the fake AM and a recording is written;
@@ -12,20 +13,16 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { report, fail, PKG } = require('./h.js');
+const {
+  report,
+  fail,
+  messagesOf,
+  loadedPollyFiles,
+  PKG,
+} = require('./h.js');
 const { start } = require('../fakeAm.cjs');
 
 const NOT_FOUND = 'Recording for the following request is not found';
-
-/** The message of an error and of every error it wraps (a FrodoError lists them in originalErrors). */
-function messagesOf(error, depth = 0) {
-  if (!error || depth > 4) return [];
-  return [
-    String(error.message ?? error),
-    ...(error.originalErrors ?? []).flatMap((e) => messagesOf(e, depth + 1)),
-    ...messagesOf(error.cause, depth + 1),
-  ];
-}
 
 /** The child: one login against the fake AM named in P08_HOST; prints one `CHILD {json}` line. */
 async function login() {
@@ -47,6 +44,11 @@ async function login() {
       .split('\n')[0]
       .slice(0, 200);
   }
+  // Polly was loaded from the folder of this consumer and from nowhere else
+  const consumer = fs.realpathSync(path.join(__dirname, '..')) + path.sep;
+  const loaded = loadedPollyFiles();
+  out.pollyInstalled =
+    loaded.length > 0 && loaded.every((file) => file.startsWith(consumer));
   console.log('CHILD ' + JSON.stringify(out));
 }
 
@@ -137,6 +139,11 @@ async function judge() {
     if (!replay.login || replay.requests !== 0) {
       throw new Error(
         `replay must log in from the recording and send nothing, got ${JSON.stringify(replay)}`
+      );
+    }
+    if (!record.pollyInstalled || !replay.pollyInstalled) {
+      throw new Error(
+        `record and replay must use the packages installed in the consumer folder, got ${JSON.stringify({ record, replay })}`
       );
     }
     report('p08-mock-roundtrip', true, {

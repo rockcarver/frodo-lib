@@ -53,10 +53,12 @@ export type RetryStrategy =
   RetryNothingStrategy | RetryNetworkStrategy | RetryEverythingStrategy;
 
 // Record and replay of HTTP traffic (Polly) is loaded only by a process that sets
-// FRODO_MOCK: the packages it needs are a visible part of every load, and a process
-// without FRODO_MOCK never uses them. The setup module is imported on demand, so
-// it is evaluated only here, and every axios instance waits for it before its
-// first request (createAxiosInstance), so no request goes out untouched. The
+// FRODO_MOCK: no build of the library contains the packages it needs, a program
+// that records or replays installs them, and a process without FRODO_MOCK never
+// uses them. The setup module is imported on demand, so it is evaluated only
+// here, and every axios instance waits for it before its first request
+// (createAxiosInstance), so no request goes out untouched. A setup that fails,
+// for one because the packages are not installed, refuses every request. The
 // command line is copied now, because the setup reads it a moment later and the
 // program that loaded the library may have changed it in between (a recording is
 // named after it).
@@ -64,8 +66,8 @@ let mockReady: Promise<void> | undefined;
 if (process.env.FRODO_MOCK) {
   const argvAtLoad = [...process.argv];
   mockReady = import('../utils/SetupPollyForFrodoLib').then(
-    ({ setupPollyForFrodoLib }) => {
-      setupPollyForFrodoLib({ state: StateImpl({}), argv: argvAtLoad });
+    async ({ setupPollyForFrodoLib }) => {
+      await setupPollyForFrodoLib({ state: StateImpl({}), argv: argvAtLoad });
     }
   );
   // A setup that fails rejects the first request with its error. Without a
