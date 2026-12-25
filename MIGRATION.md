@@ -3130,18 +3130,20 @@ releases missed):
   have no Identity Governance from then on, because a login only asks when the
   status is not known. An unknown status is now neither saved nor loaded as
   `false`: a later login asks for the scopes of service accounts to find it
-  out, and a save that does not know it keeps what the profile holds. A profile
-  that holds `false` already is not changed, as nothing in it says whether that
-  was found out. If it is wrong, set the environment variable `FRODO_IGA` to
-  `true`, or remove `isIGA` from the profile so that the next login finds it
-  out.
+  out, and a save that does not know it keeps what the profile holds. A stored
+  `false` is not used any more, see the next item.
 
-- **A login that cannot read the scopes of service accounts leaves the Identity
-  Governance status unknown.** It used to take the environment to have no
-  Identity Governance, so that a delete of all endpoints, schedules, email
-  templates or configuration deleted what Identity Governance provides, and a
-  profile saved from that login held `isIGA: false`. Such a delete now leaves
-  them, nothing is saved, and a later login reads the scopes again.
+- **Only a stored `true` says from a connection profile whether an environment
+  has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
+  stored `false`, which a profile can hold without anybody having found it out:
+  the login determines the status from the scopes of service accounts, which it
+  reads anyway. A read that fails, or answers no scope, leaves the status
+  unknown. It used to take the environment to have no Identity Governance, so
+  that a delete of all endpoints, schedules, email templates or configuration
+  deleted what Identity Governance provides. Such a delete now leaves them, and
+  nothing is saved. A browser or device login does not read the scopes: there the
+  status stays unknown unless the profile holds `true`. The environment variable
+  `FRODO_IGA` still decides where it is set.
 
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and

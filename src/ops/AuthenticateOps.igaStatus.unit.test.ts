@@ -1,13 +1,14 @@
 /**
- * Unit tests for what a login knows about Identity Governance when the list of service account scopes, which tells it, cannot
- * be read: the status stays unknown. It is not taken for "no Identity Governance", so deletes leave what Identity Governance
- * provides, a connection profile does not keep it, and a later login reads again.
+ * Unit tests for what a login knows about Identity Governance. The list of service account scopes tells it. Where that list
+ * cannot be read, or is empty, the status stays unknown: it is not taken for "no Identity Governance", so deletes leave what
+ * Identity Governance provides, a connection profile does not keep it, and a later login reads again. A `false` that a
+ * connection profile holds is not used: the login determines the status.
  *
  * Run with:
  *
  *        npm run test:only AuthenticateOps.igaStatus
  *
- * The real login code against a fake AM in the test process whose first reads of the scopes answer 500.
+ * The real login code against a fake AM in the test process, whose first reads of the scopes can answer 500.
  */
 import fs from 'fs';
 import { tmpdir } from 'os';
@@ -16,6 +17,7 @@ import '../index';
 import { startFakeAm, type FakeAm } from '../../test/support/fakeAm';
 import FrodoLib from '../lib/FrodoLib';
 import Constants from '../shared/Constants';
+import { loadConnectionProfileByHost } from './ConnectionProfileOps';
 import { createJwkRsa } from './JoseOps';
 
 const IGA = { scope: Constants.AVAILABLE_SCOPES.IGAFullScope };
@@ -62,7 +64,16 @@ async function instanceFor(options: Parameters<typeof startFakeAm>[0]) {
     await frodo.conn.saveConnectionProfile(am.host);
     return JSON.parse(fs.readFileSync(profiles, 'utf8'))[am.host];
   };
-  return { am, frodo, savedProfile };
+  /** Loads a saved profile of the tenant that holds this status, as a login does before it logs in. */
+  const loadProfile = async (isIGA: unknown) => {
+    const tenant = { tenant: am.host, deploymentType: 'cloud', isIGA };
+    fs.writeFileSync(profiles, JSON.stringify({ [am.host]: tenant }));
+    const jwk = frodo.state.getServiceAccountJwk();
+    await loadConnectionProfileByHost({ host: am.host, state: frodo.state });
+    frodo.state.setServiceAccountId('sa-1');
+    frodo.state.setServiceAccountJwk(jwk);
+  };
+  return { am, frodo, savedProfile, loadProfile };
 }
 
 /** Makes the access token of an instance about to expire, so that its next getTokens() logs in again. */
@@ -121,4 +132,66 @@ describe('a login that cannot read the service account scopes', () => {
       expect((await savedProfile()).isIGA).toBe(isIGA);
     }
   );
+});
+
+describe('a login with a connection profile', () => {
+  test.each([
+    ['the IGA scope is offered', [IDM, IGA], true],
+    ['the IGA scope is not offered', [IDM], false],
+  ])(
+    'that holds `false` determines the status itself: %s',
+    async (_name, serviceAccountScopes, isIGA) => {
+      const { am, frodo, savedProfile, loadProfile } = await instanceFor({
+        serviceAccountScopes,
+      });
+      await loadProfile(false);
+      expect(frodo.state.getIsIGA()).toBeUndefined();
+
+      await frodo.login.getTokens();
+
+      expect(frodo.state.getIsIGA()).toBe(isIGA);
+      expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(isIGA);
+      // the list is read once: the determinations of one login share it
+      expect(am.count(SCOPES)).toBe(1);
+      expect((await savedProfile()).isIGA).toBe(isIGA);
+    }
+  );
+
+  test('that holds `false` leaves the status unknown when the scopes cannot be read, so that a delete keeps the items', async () => {
+    const { frodo, loadProfile } = await instanceFor({
+      serviceAccountScopes: [IDM, IGA],
+      failedServiceAccountScopeReads: 2,
+    });
+    await loadProfile(false);
+
+    await frodo.login.getTokens();
+
+    expect(frodo.state.getIsIGA()).toBeUndefined();
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+  });
+
+  test('that holds `true` gives it, whatever the list says', async () => {
+    const { frodo, loadProfile } = await instanceFor({
+      serviceAccountScopes: [IDM],
+    });
+    await loadProfile(true);
+
+    await frodo.login.getTokens();
+
+    expect(frodo.state.getIsIGA()).toBe(true);
+  });
+});
+
+describe('an empty list of scopes', () => {
+  test('says nothing about the tenant: the status stays unknown and is not saved', async () => {
+    const { frodo, savedProfile } = await instanceFor({
+      serviceAccountScopes: [],
+    });
+
+    await frodo.login.getTokens();
+
+    expect(frodo.state.getIsIGA()).toBeUndefined();
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+    expect(await savedProfile()).not.toHaveProperty('isIGA');
+  });
 });

@@ -1822,8 +1822,8 @@ export async function getPfSaBearerToken({
 
 /**
  * Helper function to determine whether the deployment is an iga cloud tenant or not, and set the state accordingly. A failed
- * read of the scopes says nothing about the tenant: the status stays unknown, so that deletes leave what Identity Governance
- * provides and a connection profile does not keep it, and a later login reads again.
+ * read of the scopes, or an empty list, says nothing about the tenant: the status stays unknown, so that deletes leave what
+ * Identity Governance provides and a connection profile does not keep it, and it is determined by a later login.
  * @param state library state
  */
 async function determineIsIGATenant(state: State): Promise<void> {
@@ -1838,6 +1838,7 @@ async function determineIsIGATenant(state: State): Promise<void> {
     });
     return;
   }
+  if (!scopes?.length) return;
   // Check if the IGA scope is part of the possible scopes since non IGA tenants do not have this scope as a possible scope
   state.setIsIGA(
     scopes.some((s) => s.scope === Constants.AVAILABLE_SCOPES.IGAFullScope)
