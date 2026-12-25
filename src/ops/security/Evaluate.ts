@@ -1021,6 +1021,37 @@ function securityDataRead(
   );
 }
 
+/**
+ * What a journey finding says of the other ways beside its `path`: members of
+ * the record that are added to its evidence after its fingerprint is made. So a
+ * finding keeps the fingerprint that it has, whatever other ways there are; a
+ * new way is told by the wires that a baseline holds. A check whose own evidence
+ * has a member of the name keeps it.
+ */
+function securityOtherPaths(
+  check: SecurityCheck,
+  record: unknown,
+  evidence: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    check.read !== 'journeys' ||
+    !securityHasOwn(evidence, 'path') ||
+    securityHasOwn(evidence, 'otherPaths')
+  )
+    return {};
+  const paths = securityOwnMember(record, 'otherPaths');
+  if (!Array.isArray(paths)) return {};
+  const counted = securityOwnMember(record, 'morePaths');
+  const more = typeof counted === 'number' ? counted : 0;
+  const minimum = securityOwnMember(record, 'morePathsIsMinimum') === true;
+  if (!paths.length && !more && !minimum) return {};
+  return {
+    otherPaths: safeSecurityEvidenceValue(paths),
+    morePaths: more,
+    ...(minimum ? { morePathsIsMinimum: true } : {}),
+  };
+}
+
 /** What a check read about a subject, without the members that name it. */
 type SecuritySubjectRead = Pick<
   SecuritySubjectData,
@@ -1315,7 +1346,7 @@ export async function runSecurityChecks({
       name: check.name,
       explanation: check.explanation,
       riskRationale: check.riskRationale,
-      evidence,
+      evidence: { ...evidence, ...securityOtherPaths(check, data, evidence) },
       fingerprint: sha(JSON.stringify(sortedForFingerprint(evidence))).slice(
         0,
         12
