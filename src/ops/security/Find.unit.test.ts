@@ -1708,7 +1708,7 @@ describe('the journeys of a realm', () => {
       (finding) => finding.subject.id === 'login'
     );
     expect(target).toBeDefined();
-    const counting = countingReaders(world());
+    const counting = countingReaders(world(), { oneByOne: true });
     const result = await findSecurityFinding(
       { id: target?.id as string, realm: 'alpha', versions, state },
       { readers: counting.readers }
@@ -1717,7 +1717,7 @@ describe('the journeys of a realm', () => {
       everything.findings.filter((finding) => finding.id === target?.id)
     );
     expect(counting.log.filter((line) => line === 'trees')).toHaveLength(1);
-    expect(counting.log.filter((line) => line === 'nodes')).toHaveLength(1);
+    expect(counting.log.filter((line) => line === 'nodes')).toHaveLength(0);
     // the scan read the gate of each of the three journeys, the search the gate of one
     expect(
       reference.log.filter((line) => line.startsWith('node:'))
@@ -1747,6 +1747,10 @@ describe('the journeys of a realm', () => {
         'other.i': ref(INNER, { true: SUCCESS, false: FAILURE }),
       }),
     ];
+    // the bulk read lacks them all, as it lacks nodes of a later version
+    for (const tree of trees)
+      for (const node of Object.values(tree.nodes))
+        Object.assign(node, { version: '2.0' });
     const singles = new Map<string, unknown>([
       ['login.g', config('login.g', OUTCOMES)],
       ['other.g', config('other.g', OUTCOMES)],
@@ -1759,7 +1763,10 @@ describe('the journeys of a realm', () => {
       (finding) => finding.subject.id === 'login'
     );
     expect(target).toBeDefined();
-    const counting = countingReaders({ trees, bulk: [], singles });
+    const counting = countingReaders(
+      { trees, bulk: [], singles },
+      { oneByOne: true }
+    );
     const result = await findSecurityFinding(
       { id: target?.id as string, realm: 'alpha', versions, state },
       { readers: counting.readers }
@@ -1808,7 +1815,7 @@ describe('the journeys of a realm', () => {
     const target = everything.findings.find(
       (finding) => finding.subject.id === 'login'
     );
-    const counting = countingReaders(scripted());
+    const counting = countingReaders(scripted(), { oneByOne: true });
     const result = await findSecurityFinding(
       { id: target?.id as string, realm: 'alpha', versions, state },
       { readers: counting.readers }
@@ -1821,7 +1828,7 @@ describe('the journeys of a realm', () => {
   });
 
   it('reads no node for an id that names no journey, and no source', async () => {
-    const counting = countingReaders(world());
+    const counting = countingReaders(world(), { oneByOne: true });
     const result = await findSecurityFinding(
       { id: 'SEC-JRN-00000000', realm: 'alpha', versions, state },
       { readers: counting.readers }
@@ -1845,7 +1852,7 @@ describe('the journeys of a realm', () => {
       (finding) => finding.subject.id === 'j00000'
     );
     expect(target).toBeDefined();
-    const lib = countingReaders(big);
+    const lib = countingReaders(big, { oneByOne: true });
     const result = await findSecurityFinding(
       { id: target?.id as string, realm: 'alpha', versions, state },
       { readers: lib.readers }
@@ -1858,5 +1865,8 @@ describe('the journeys of a realm', () => {
     expect(result.coverage.capReached).toBe(true);
     expect(result.coverage.complete).toBe(false);
     expect(result.coverage.journeys[0].capReached).toBe(true);
+    // the realm names more nodes than the limit, so the nodes are read at once, and no node is asked for before that
+    expect(lib.log.filter((line) => line === 'nodes')).toHaveLength(1);
+    expect(lib.log.filter((line) => line.startsWith('listed:'))).toEqual([]);
   }, 60_000);
 });
