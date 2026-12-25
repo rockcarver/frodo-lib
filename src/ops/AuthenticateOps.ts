@@ -1012,11 +1012,7 @@ async function getFreshUserSessionToken({
           Date.parse(maxSessionExpirationTime)
         );
         debugMessage({
-          message: `AuthenticateOps.getFreshUserSessionToken: end [tokenId=${response.tokenId}]`,
-          state,
-        });
-        debugMessage({
-          message: response,
+          message: `AuthenticateOps.getFreshUserSessionToken: end`,
           state,
         });
         return {

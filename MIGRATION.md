@@ -41,6 +41,11 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **Debug output holds no credential.** What the debug handler receives has the
+  values of sensitive names and what is a credential by its shape replaced by
+  `<redacted>`, in a text and in an object, and the login no longer writes the
+  session token or the answer of the authentication. There is no switch to show
+  them.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

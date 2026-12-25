@@ -914,6 +914,81 @@ export function redactStructure(
   return result;
 }
 
+/** A value that only says that something is there, or that it was replaced already: it holds nothing. */
+const MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
+
+/**
+ * How a debug message is read as structure: like the view of an error, but a
+ * marker that stands at a sensitive name stays, and every other string is read
+ * as a text for the names of credentials.
+ */
+const DEBUG_RULES: StructureRules = {
+  ...VIEW_RULES,
+  prepare: (value) => value,
+  replace: (value) =>
+    typeof value === 'string' && MARKER.test(value) ? value : REDACTED,
+  text: redactCredentials,
+};
+
+/** A value without its credentials, and whether it held none. */
+function redactDebugValue(plain: unknown): { value: unknown; same: boolean } {
+  const written = redactStructure(plain, DEBUG_RULES);
+  return {
+    value: written,
+    same: JSON.stringify(written) === JSON.stringify(plain),
+  };
+}
+
+/**
+ * A line that ends in a JSON object has that object read as structure, so that
+ * it stays JSON and keeps what holds nothing (`null`, a marker); any other line
+ * is read as a text.
+ */
+function redactDebugText(text: string): string {
+  const at = text.indexOf('{');
+  if (at !== -1) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.slice(at));
+    } catch {
+      return redactCredentials(text);
+    }
+    const written = redactDebugValue(parsed);
+    return (
+      redactCredentials(text.slice(0, at)) +
+      (written.same
+        ? text.slice(at)
+        : JSON.stringify(
+            written.value,
+            null,
+            text.includes('\n', at) ? 2 : undefined
+          ))
+    );
+  }
+  return redactCredentials(text);
+}
+
+/**
+ * A debug message as it may be written: the values of sensitive names and what
+ * is a credential by its shape are replaced, in a text as in an object, and an
+ * error is written as its view (see {@link describeError}). A message that
+ * holds no credential is handed on as it is, the same text or object.
+ * @param {string | object} message the message
+ * @returns {string | object} what may be written; {@link REDACTED} when it cannot be read
+ */
+export function redactDebugMessage(message: string | object): string | object {
+  try {
+    if (typeof message === 'string') return redactDebugText(message);
+    if (message === null || typeof message !== 'object') return message;
+    if (message instanceof Error) return describeError(message) as object;
+    const written = redactDebugValue(JSON.parse(JSON.stringify(message)));
+    return written.same ? message : (written.value as object);
+  } catch {
+    // what cannot be read, a text too large or an object that holds itself, is not written
+    return REDACTED;
+  }
+}
+
 /**
  * A request or response body as it may be written: the sensitive fields of a
  * JSON body and of a form are replaced, the strings in it are written as texts
