@@ -462,6 +462,28 @@ GitHub release assets currently include:
 Doc deployment runs after successful manual releases (and not in dry-run
 mode) and publishes the typedoc output to GitHub Pages.
 
+## Shipped dependencies (scheduled)
+
+`shipped-dependencies.yml` is not part of the pipeline: it runs every day and by
+hand, never for a pull request, a push or a release, and blocks none of them.
+It builds `main`, lists the third party packages whose code is in `dist/` (read
+from its source maps, so a `devDependency` that is bundled counts and tooling
+does not), and asks https://osv.dev about those versions. Only public package
+names and versions are sent there.
+
+- The list is attached to the run as `shipped-dependencies`: `shipped.cdx.json`
+  (CycloneDX 1.5) and `findings.json`.
+- Findings are kept in one issue labelled `no-auto-processing`, with a comment
+  when a finding is new, closed when nothing is left. A maintainer who closes it
+  keeps it closed until a finding appears that it does not list.
+- A red run means that the check could not be made (the install, the build, OSV
+  or a package of the build that is not in the lockfile). The issue then stays
+  as it is.
+- The job that installs and builds has read access only; the job that writes the
+  issue installs nothing and runs only on `main`.
+
+Code copied into `src/ext/` has no version to look up and is not covered.
+
 ## Operational Notes
 
 - Pipeline behavior in forks can differ because secrets and permissions differ from the main repository.
