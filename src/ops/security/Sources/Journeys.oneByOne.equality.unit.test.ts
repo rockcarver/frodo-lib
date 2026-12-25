@@ -136,6 +136,9 @@ async function compare(
     bulk.log.filter((line) => line === 'nodeTypes')
   );
   expect(single.most).toBeLessThanOrEqual(8);
+  expect(new Set(nodeReadsOf(single.log)).size).toBe(
+    nodeReadsOf(single.log).length
+  );
   const askedById = single.log.filter((line) => line.startsWith('listed:'));
   expect(new Set(askedById).size).toBe(askedById.length);
   const lists = single.log.filter((line) => line.startsWith('list:'));
@@ -201,6 +204,38 @@ function asOnATenant(world: JourneysWorld, seed: number): JourneysWorld {
     ),
   };
 }
+
+/** The world with no broken node: what the bulk read lacks of the nodes that a journey or a page names can be read at its version. */
+function withoutBrokenNodes(world: JourneysWorld): JourneysWorld {
+  const held = new Set(
+    (world.bulk as { _id: string }[]).map((node) => node._id)
+  );
+  const singles = new Map(world.singles);
+  const answer = (id: string, outcomes: object = {}) => {
+    if (!held.has(id) && !singles.has(id))
+      singles.set(id, config(id, Object.keys(outcomes)));
+  };
+  for (const tree of world.trees as Tree[])
+    for (const [id, reference] of Object.entries(tree.nodes ?? {}))
+      answer(id, (reference as { connections?: object }).connections);
+  for (const configuration of [...world.bulk, ...singles.values()])
+    for (const child of (configuration as { nodes?: { _id: string }[] })
+      .nodes ?? [])
+      answer(child._id);
+  return { ...world, singles, failing: undefined };
+}
+
+/** Every node reference of a world, at the version. */
+function atVersion(world: JourneysWorld, version: string): JourneysWorld {
+  for (const tree of world.trees as Tree[])
+    for (const reference of Object.values(tree.nodes ?? {}))
+      reference.version = version;
+  return world;
+}
+
+/** What a read the way of the bulk read answers for a node that the bulk read lacks. */
+const notFound = (): Error =>
+  Object.assign(new Error('Not Found'), { response: { status: 404 } });
 
 const DESIGNER = 'designer-abc';
 
@@ -360,6 +395,7 @@ describe('the read without the bulk read equals the read with it', () => {
         ['as recorded', recorded],
         ['with the missing node reads answered', synthesized],
         ['with a quarter of them failing', { ...synthesized, failing }],
+        ['with no broken node', withoutBrokenNodes(synthesized)],
       ];
     };
 
@@ -370,9 +406,14 @@ describe('the read without the bulk read equals the read with it', () => {
         for (const name of namesOf(world)) {
           await compare(world, [name], tally);
           await compare(tenant, [name], tally, { exact: true });
+          await compare(
+            atVersion(structuredClone(world), '1.0'),
+            [name],
+            tally
+          );
         }
       }
-      expect(tally.without).toBeGreaterThan(50);
+      expect(tally.without).toBeGreaterThan(30);
       expect(tally.listed).toBeGreaterThan(0);
       expect(tally.lists).toBeGreaterThan(0);
       expect(tally.digests).toBeGreaterThan(0);
@@ -383,9 +424,9 @@ describe('the read without the bulk read equals the read with it', () => {
     const tally = newTally();
     for (let seed = 1; seed <= 600; seed++) {
       const exact = seed % 3 !== 0;
-      const world = exact
-        ? asOnATenant(randomWorld(seed), seed)
-        : randomWorld(seed);
+      const made = seed % 4 === 0 ? randomWorld(seed) : undefined;
+      const whole = made ?? withoutBrokenNodes(randomWorld(seed));
+      const world = exact ? asOnATenant(whole, seed) : whole;
       for (const name of namesOf(world))
         await compare(world, [name], tally, { exact });
     }
@@ -400,7 +441,10 @@ describe('the read without the bulk read equals the read with it', () => {
   it('over 600 made-up realms of journeys that call each other, which mostly widen the read', async () => {
     const tally = newTally();
     for (let seed = 1; seed <= 600; seed++) {
-      const world = asOnATenant(randomCallWorld(seed), seed);
+      const world = asOnATenant(
+        withoutBrokenNodes(randomCallWorld(seed)),
+        seed
+      );
       for (const name of namesOf(world))
         await compare(world, [name], tally, { exact: true });
     }
@@ -414,9 +458,9 @@ describe('the read without the bulk read equals the read with it', () => {
     let custom = 0;
     for (let seed = 1; seed <= 1000; seed++) {
       const exact = seed % 4 !== 0;
-      const world = exact
-        ? asOnATenant(richWorld(seed), seed)
-        : richWorld(seed);
+      const whole =
+        seed % 5 === 0 ? richWorld(seed) : withoutBrokenNodes(richWorld(seed));
+      const world = exact ? asOnATenant(whole, seed) : whole;
       const names = namesOf(world);
       // one journey, and now and then several at once
       const subjects =
@@ -428,10 +472,11 @@ describe('the read without the bulk read equals the read with it', () => {
           if (key.startsWith('nodeType:')) custom++;
         }
     }
-    // nothing widens and no cause is met: every read is made without the bulk read
-    expect(tally.without).toBe(1000);
+    // nothing widens: the bulk read is made only for the realms that keep their broken nodes, and not for all of those
+    expect(tally.without).toBeGreaterThanOrEqual(800);
+    expect(tally.with).toBeGreaterThan(20);
     expect(tally.lacking).toBeGreaterThan(1000);
-    expect(tally.listed).toBeGreaterThan(3000);
+    expect(tally.listed).toBeGreaterThan(1000);
     expect(tally.digests).toBeGreaterThan(200);
     expect(scripts).toBeGreaterThan(100);
     expect(custom).toBeGreaterThan(100);
@@ -449,7 +494,11 @@ describe('the read without the bulk read equals the read with it', () => {
         if (random() < 0.5) bulk.push(node);
         else if (random() < 0.9) singles.set(node._id, node);
       const world = asOnATenant(
-        { trees: snapshot.journeys, bulk, singles },
+        withoutBrokenNodes({
+          trees: structuredClone(snapshot.journeys),
+          bulk,
+          singles,
+        }),
         seed
       );
       for (const name of namesOf(world))
@@ -478,11 +527,17 @@ describe('when the read without the bulk read makes it after all', () => {
   const GATE = 'IdentityStoreDecisionNode';
   const GATED = { TRUE: SUCCESS, FALSE: FAILURE, LOCKED: FAILURE };
   const gate = (id: string) => config(id, Object.keys(GATED));
-  const oneGate = (): JourneysWorld => ({
-    trees: [journey('login', 'g', { g: ref(GATE, GATED) })],
-    bulk: [gate('g')],
-    singles: new Map(),
-  });
+  const oneGate = (): JourneysWorld =>
+    atVersion(
+      {
+        trees: [journey('login', 'g', { g: ref(GATE, GATED) })],
+        bulk: [gate('g')],
+        singles: new Map(),
+      },
+      '1.0'
+    );
+  const INNER = 'InnerTreeEvaluatorNode';
+  const step = { true: SUCCESS, false: FAILURE };
 
   async function both(
     world: JourneysWorld,
@@ -506,14 +561,135 @@ describe('when the read without the bulk read makes it after all', () => {
     });
   });
 
-  it('reads a node that answers 404 as one that the bulk read lacks, and a node that nothing answers is opaque', async () => {
+  it('reads a node that answers 404 as one that the bulk read lacks, and makes the bulk read when nothing answers it', async () => {
     const lacked = { ...oneGate(), bulk: [], singles: new Map() };
     lacked.singles.set('g', gate('g'));
     const answered = await both(lacked, ['login']);
     expect(answered.single.log).toEqual(['trees', 'listed:g', 'node:g']);
     const none = await both({ ...oneGate(), bulk: [] }, ['login']);
-    expect(none.single.log).toEqual(['trees', 'listed:g', 'node:g']);
+    expect(none.single.log).toEqual(['trees', 'listed:g', 'node:g', 'nodes']);
     expect(none.single.records[0].opaqueNodes).toBe(1);
+  });
+
+  it.each([
+    ['by its id', '1.0'],
+    ['in the list of its type', '2.0'],
+  ])(
+    'makes it when a node that is not found %s cannot be read at its version either: the journey may name it under a type that it does not have',
+    async (_how, version) => {
+      const { single } = await both(atVersion(oneGate(), version), ['login'], {
+        readers: (given) => ({
+          ...given,
+          readNodeUnversioned: async () => {
+            throw notFound();
+          },
+          readNodesByTypeUnversioned: async () => [],
+        }),
+      });
+      expect(single.log).toEqual(['trees', 'node:g', 'nodes']);
+      expect(single.records[0].opaqueNodes).toBe(0);
+    }
+  );
+
+  it('reads by its id only a node that is named at the first version: one that names none is looked up in the list of its type', async () => {
+    const world = oneGate();
+    delete (world.trees as Tree[])[0].nodes.g.version;
+    const { single } = await both(world, ['login']);
+    expect(single.log).toEqual(['trees', `list:${GATE}`]);
+  });
+
+  it('gives the record of the full read when a reference without a version names a node that a read by id answers and the bulk read lacks', async () => {
+    const world = { ...oneGate(), bulk: [], singles: new Map() };
+    world.singles.set('g', gate('g'));
+    delete (world.trees as Tree[])[0].nodes.g.version;
+    const { single } = await both(world, ['login'], {
+      readers: (given) => ({
+        ...given,
+        readNodeUnversioned: async () => config('g', ['TRUE']) as never,
+      }),
+    });
+    expect(single.log).toEqual(['trees', `list:${GATE}`, 'node:g']);
+  });
+
+  it('asks for pages and inner evaluators in the list of their type only, so that the requests do not grow with their number', async () => {
+    const world = (count: number): JourneysWorld => {
+      const trees: unknown[] = [];
+      const bulk: unknown[] = [];
+      for (let index = 0; index < count; index++) {
+        const [page, custom, inner] = [`p${index}`, `c${index}`, `i${index}`];
+        trees.push(
+          journey(`j${index}`, page, {
+            [page]: ref('PageNode', { outcome: custom }),
+            [custom]: ref('CustomPageNode', { outcome: inner }),
+            [inner]: ref(INNER, step),
+          })
+        );
+        bulk.push(
+          config(page, ['outcome'], { nodes: [] }),
+          config(custom, ['outcome'], { nodes: [] }),
+          config(inner, ['true', 'false'], { tree: 'none' })
+        );
+      }
+      return atVersion({ trees, bulk, singles: new Map() }, '1.0');
+    };
+    for (const count of [1, 100]) {
+      const { single } = await both(world(count), ['j0']);
+      expect(single.log).toEqual([
+        'trees',
+        'list:PageNode',
+        'list:CustomPageNode',
+        `list:${INNER}`,
+      ]);
+    }
+  });
+
+  it('reads a node at its version once, also when the bulk read is made after all', async () => {
+    const world = {
+      trees: [journey('login', 'p', { p: ref('PageNode', {}) })],
+      bulk: [],
+      singles: new Map([
+        [
+          'p',
+          config('p', [], {
+            nodes: [
+              { _id: 'a', nodeType: 'MessageNode' },
+              { _id: 'b', nodeType: 'MessageNode' },
+            ],
+          }),
+        ],
+        ['a', config('a', [])],
+        ['b', config('b', [])],
+      ]),
+    };
+    const { single } = await both(world, ['login'], { maxNodeReads: 2 });
+    expect(single.log).toContain('nodes');
+    expect(single.log.filter((line) => line === 'node:p')).toHaveLength(1);
+  });
+
+  it('asks in the pass of the email links only for the lookups and collectors of the journeys that it evaluates', async () => {
+    const world = atVersion(
+      {
+        trees: [
+          journey('login', 'mail', {
+            mail: ref('EmailSuspendNode', { outcome: SUCCESS }),
+          }),
+          journey('other', 'who', {
+            who: ref('IdentifyExistingUserNode', step),
+          }),
+        ],
+        bulk: [
+          config('mail', ['outcome'], {
+            objectLookup: false,
+            emailAttribute: 'mail',
+          }),
+          config('who', ['true', 'false'], { identityAttribute: 'mail' }),
+        ],
+        singles: new Map(),
+      },
+      '1.0'
+    );
+    const { single } = await both(world, ['login']);
+    expect(single.log).toEqual(['trees', 'listed:mail']);
   });
 
   it('when a read of a node fails in another way', async () => {
@@ -573,18 +749,30 @@ describe('when the read without the bulk read makes it after all', () => {
     expect(single.log).toEqual(['trees', `list:${GATE}`, 'node:g']);
   });
 
-  it('when the journeys name more nodes than the limit, and before any node is asked for', async () => {
-    const world = {
-      trees: [
-        journey('login', 'a', { a: ref(GATE, GATED), b: ref(GATE, GATED) }),
-      ],
-      bulk: [gate('a'), gate('b')],
-      singles: new Map(),
-    };
-    const over = await both(world, ['login'], { maxNodeReads: 1 });
+  it('when the journeys name more nodes than the limit, and before any node or list is asked for', async () => {
+    const world = atVersion(
+      {
+        trees: [
+          journey('login', 'a', {
+            a: ref(GATE, GATED),
+            b: ref(GATE, GATED),
+            p: ref('PageNode', {}),
+          }),
+        ],
+        bulk: [gate('a'), gate('b'), config('p', [], { nodes: [] })],
+        singles: new Map(),
+      },
+      '1.0'
+    );
+    const over = await both(world, ['login'], { maxNodeReads: 2 });
     expect(over.single.log).toEqual(['trees', 'nodes']);
-    const at = await both(world, ['login'], { maxNodeReads: 2 });
-    expect(at.single.log).toEqual(['trees', 'listed:a', 'listed:b']);
+    const at = await both(world, ['login'], { maxNodeReads: 3 });
+    expect(at.single.log).toEqual([
+      'trees',
+      'list:PageNode',
+      'listed:a',
+      'listed:b',
+    ]);
   });
 
   it('when the nodes of the pages take the journeys over the limit', async () => {
@@ -593,24 +781,56 @@ describe('when the read without the bulk read makes it after all', () => {
       bulk: [
         config('p', [], {
           nodes: [
-            { _id: 'a', nodeType: 'MessageNode' },
-            { _id: 'b', nodeType: 'MessageNode' },
+            { _id: 'a', nodeType: 'MessageNode', version: '1.0' },
+            { _id: 'b', nodeType: 'MessageNode', version: '1.0' },
           ],
         }),
       ],
-      singles: new Map(),
+      singles: new Map([
+        ['a', config('a', [])],
+        ['b', config('b', [])],
+      ]),
     };
     const over = await both(world, ['login'], { maxNodeReads: 2 });
     // the two nodes of the page are lacked by the bulk read, and are read after it
     expect(over.single.log).toEqual([
       'trees',
-      'listed:p',
+      'list:PageNode',
       'nodes',
       'node:a',
       'node:b',
     ]);
     const at = await both(world, ['login'], { maxNodeReads: 3 });
     expect(at.single.log).not.toContain('nodes');
+  });
+
+  it('when a page that a list holds takes the journeys over the limit, before any node is read at its version', async () => {
+    const page = (children: string[]) =>
+      config('', [], {
+        nodes: children.map((_id) => ({
+          _id,
+          nodeType: 'MessageNode',
+          version: '1.0',
+        })),
+      });
+    const world = {
+      trees: [
+        journey('login', 'p', {
+          p: ref('PageNode', {}),
+          q: ref('PageNode', {}),
+        }),
+      ],
+      bulk: [{ ...page(['a', 'b']), _id: 'p' }],
+      singles: new Map([
+        ['q', { ...page([]), _id: 'q' }],
+        ['a', config('a', [])],
+        ['b', config('b', [])],
+      ]),
+    };
+    (world.trees as Tree[])[0].nodes.p.version = '1.0';
+    (world.trees as Tree[])[0].nodes.q.version = '2.0';
+    const { single } = await both(world, ['login'], { maxNodeReads: 3 });
+    expect(single.log.slice(0, 3)).toEqual(['trees', 'list:PageNode', 'nodes']);
   });
 
   it('when a node is named under two types', async () => {
@@ -627,8 +847,6 @@ describe('when the read without the bulk read makes it after all', () => {
   });
 
   it('when the closure of the subjects widens the read to every journey', async () => {
-    const INNER = 'InnerTreeEvaluatorNode';
-    const step = { true: SUCCESS, false: FAILURE };
     const world = {
       trees: [
         journey('a', 'a.i', { 'a.i': ref(INNER, step) }),
@@ -641,7 +859,7 @@ describe('when the read without the bulk read makes it after all', () => {
       singles: new Map(),
     };
     const { single } = await both(world, ['a']);
-    expect(single.log).toEqual(['trees', 'listed:a.i', 'listed:b.i', 'nodes']);
+    expect(single.log).toEqual(['trees', `list:${INNER}`, 'nodes']);
     expect(single.coverage.widened).toBe(true);
   });
 
