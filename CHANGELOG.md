@@ -10,6 +10,16 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-95] - 2026-12-25
+
+### Added
+- Published license notices for bundled code, including `THIRD-PARTY-NOTICES.txt` with details on third-party packages used in the distribution. This ensures compliance with licensing requirements (#1461).
+
+### Security
+- Enhanced security findings for journeys by listing up to four additional unguarded paths, providing a more comprehensive view of potential security issues (#1471).
+- Improved recording security by ensuring that tokens, session values, and passwords are not included in any recordings. This applies to headers, cookies, URLs, and request/response bodies, including compressed data (#1473).
+- Optimized the `frodo.security.find` function to avoid unnecessary requests for listing every journey node in a realm, significantly improving performance in large realms (#1472).
+
 ## [v5.0.0-94] - 2026-12-25
 
 ### Fixed
@@ -3511,6 +3521,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-95]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-94...v5.0.0-95
 [v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94
 [v5.0.0-93]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-92...v5.0.0-93
 [v5.0.0-92]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-91...v5.0.0-92

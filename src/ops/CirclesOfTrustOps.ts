@@ -23,10 +23,10 @@ import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { listedIdOf } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import {
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   ownMemberOf,
-  ownNameOf,
   readAndSplitRealmList,
   realmOrderOf,
   realmsOfTree,
@@ -1185,7 +1185,7 @@ export async function pullCirclesOfTrustConfig(options: {
     selectedRealms: ids === undefined ? undefined : [...ids.keys()],
     // the name that the realm holds itself: one without a name of its own is a finding, and no request is sent for it
     realmNames: async () =>
-      (await getRealms({ state })).map((r) => ownNameOf(r) as string),
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) =>
       readCirclesOfTrustOfRealm({
         ids: ids === undefined ? undefined : (ids.get(visit) ?? []),
@@ -1322,7 +1322,7 @@ export async function pushCirclesOfTrustConfig(options: {
   const realms =
     realm && realm !== Constants.DEFAULT_REALM_KEY
       ? [realm]
-      : await realmsOfTree(reader, order);
+      : await realmsOfTree(reader, order, state);
   const outcomes: PushOutcome[] = [];
   for (const visit of realms) {
     // the engine takes the key of the default realm for every realm: a folder of that name is no realm

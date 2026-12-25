@@ -38,6 +38,7 @@ import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   ownPlainMember,
@@ -1553,7 +1554,8 @@ export async function pullScriptsConfig(options: {
   const { realm, state } = options;
   return readAndSplitRealmList({
     realm,
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: () => readScriptsOfRealm({ state }),
     specOf: scriptsSpecOf,
     keepRev: false,
