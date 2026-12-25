@@ -539,7 +539,7 @@ function attachCredentialInterceptor(
           throw error;
         }
         const escalate = state.getPrivilegeEscalationHandler();
-        const escalated = escalate ? await escalate() : false;
+        const escalated = escalate ? await escalate(error) : false;
         if (!escalated) {
           throw error;
         }

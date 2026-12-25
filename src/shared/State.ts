@@ -311,12 +311,15 @@ export type State = {
    * credential activates; called by `attachCredentialInterceptor()` when a
    * pre-flight scope check fails. Resolves `true` if a higher-tier
    * credential was found and activated (the failed request should be
-   * retried), `false` if there is nothing left to escalate to.
+   * retried), `false` if there is nothing left to escalate to. It takes the
+   * error of the failed check, so that it can say why no other credential was
+   * used.
    */
   setPrivilegeEscalationHandler(
-    handler: (() => Promise<boolean>) | undefined
+    handler: ((error?: Error) => Promise<boolean>) | undefined
   ): void;
-  getPrivilegeEscalationHandler(): (() => Promise<boolean>) | undefined;
+  getPrivilegeEscalationHandler():
+    ((error?: Error) => Promise<boolean>) | undefined;
   setPfBearerTokenMeta(token: AccessTokenMetaType): void;
   getPfBearerToken(): string;
   getPfBearerTokenMeta(): AccessTokenMetaType;
@@ -886,7 +889,7 @@ export default (initialState: StateInterface): State => {
       return state.activeCredentialSource;
     },
     setPrivilegeEscalationHandler(
-      handler: (() => Promise<boolean>) | undefined
+      handler: ((error?: Error) => Promise<boolean>) | undefined
     ) {
       state.privilegeEscalationHandler = handler;
     },
@@ -1226,7 +1229,7 @@ export interface StateInterface {
   defaultCredential?: CredentialType;
   preferredDeviceFlow?: boolean;
   activeCredentialSource?: CredentialType;
-  privilegeEscalationHandler?: () => Promise<boolean>;
+  privilegeEscalationHandler?: (error?: Error) => Promise<boolean>;
   tokenRefreshHandler?: TokenRefreshHandler;
   rejectedCredentialHandler?: RejectedCredentialHandler;
   amCredentialProvider?: AmCredentialProvider;
