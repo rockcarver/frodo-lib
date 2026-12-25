@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
+import { encodePathName } from '../../utils/RequestPathUtils';
 import { IdObjectSkeletonInterface, PagedResult } from '../ApiTypes';
 import { generateEnvApi } from '../BaseApi';
 
@@ -193,7 +194,7 @@ export async function deleteVariable({
   const urlString = util.format(
     variableURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    variableId
+    encodePathName(variableId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),

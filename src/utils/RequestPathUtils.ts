@@ -65,6 +65,31 @@ export function isPlainId(value: unknown): value is string {
 }
 
 /**
+ * Write an id, or a path of names that is meant as one (`schedule/<name>`), into the path of a request so that every `%` in it is
+ * read as a character: a server would read `a%41` as `aA`, another object. Every other character stays as it is, so the request
+ * for an id without a `%` is the one that was always sent.
+ * @param {string} value the id; a value that is not text is returned as it is
+ * @returns {string} the id as the path of the request holds it
+ */
+export function encodePercent(value: string): string {
+  return typeof value === 'string' ? value.replace(/%/g, '%25') : value;
+}
+
+/**
+ * Write an id as the one name of the path of a request that it is: a `%` as `encodePercent` writes it, and a `/` as `%2F`, as
+ * `a/b` would be a path below the object `a`. The request path guard refuses a `%2F` on a route that does not take one, so
+ * nothing is sent for such an id there. Every other character stays as it is, so the request for an id without a `%` and a `/`
+ * is the one that was always sent.
+ * @param {string} value the id; a value that is not text is returned as it is
+ * @returns {string} the id as the path of the request holds it
+ */
+export function encodePathName(value: string): string {
+  return typeof value === 'string'
+    ? encodePercent(value).replace(/\//g, '%2F')
+    : value;
+}
+
+/**
  * Read one member of an object that a list of the tenant, or a caller, gave: the value of the own data property `key`, read once,
  * and `undefined` for everything else. The list is parsed JSON, so every entry has its members as own data properties; a member
  * that is inherited, a getter (it may answer another value the next time) or absent, a value that is not an object, and an object

@@ -4,6 +4,7 @@ import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
+import { encodePathName } from '../../../utils/RequestPathUtils';
 import { Metadata } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -33,7 +34,7 @@ export function getRequestFormUrl({
   return util.format(
     requestFormURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    formId
+    encodePathName(formId)
   );
 }
 

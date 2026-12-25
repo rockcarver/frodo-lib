@@ -4,6 +4,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { encodePathName } from '../utils/RequestPathUtils';
 import { eq, gt } from '../utils/SemverUtils';
 import {
   AmConfigEntityInterface,
@@ -310,9 +311,9 @@ export async function getNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
+    encodePathName(nodeType),
     getNodeVersionPathSegment({ nodeTypeVersion, state }),
-    nodeId
+    encodePathName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),
@@ -478,9 +479,9 @@ export async function deleteNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
+    encodePathName(nodeType),
     getNodeVersionPathSegment({ nodeTypeVersion, state }),
-    nodeId
+    encodePathName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),

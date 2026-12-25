@@ -3,6 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { encodePathName } from '../utils/RequestPathUtils';
 import {
   type AmConfigEntityInterface,
   type NoIdObjectSkeletonInterface,
@@ -187,7 +188,7 @@ export async function deleteOAuth2Client({
     oauth2ClientURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    id
+    encodePathName(id)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

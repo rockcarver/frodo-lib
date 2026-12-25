@@ -8,9 +8,10 @@
  * The guard reads the path of a request and refuses what leaves its route: a dot segment in any form, a backslash, an escaped
  * slash, a control character, a fragment, and on the routes that have a row in its table (`src/utils/RequestPathGuard.ts`) a
  * path that is deeper than the route is. It does not know which part of a path is the id of a function. So an id that holds a
- * slash, a query, a path parameter with no name, a blank at the end, or that is empty, reaches the route of the function that
- * is given it on a route that has no row: a sideways slash adds a segment (the sub-resource of the object, or another object of
- * the same tree), a `?` starts a query, an empty id is the collection. Before the guard, every one of these was refused by the
+ * query, a path parameter with no name, a blank at the end, or that is empty, reaches the route of the function that is given it
+ * on a route that has no row: a `?` starts a query, an empty id is the collection. A delete by id writes a slash in the id as
+ * `%2F` (`encodePathName`), which the guard refuses, so a slash is no gap there; the id of a config entity is a path of names,
+ * whose slashes stay as they are. Before the guard, every one of these was refused by the
  * `delete*` function itself, with a check of one name that the guard replaced. The gap is named in the record of the request path
  * guard (the decisions folder of the library), and each row of this file is the place to look when a route gets a row: a row that
  * refuses the value makes the case here fail, and the case is then moved to the table of refused values of the function.
@@ -83,6 +84,9 @@ beforeEach(() => {
   calls.length = 0;
 });
 
+/** The ids with a slash, which a delete by id writes as `%2F`, so that the guard refuses them. */
+const SLASHES = [`${MARK}/x`, `${MARK}//x`, `/${MARK}`, `${MARK}/`];
+
 /** What the guard does not catch in an id, each with what it makes of the path. */
 const GAPS: [string, string][] = [
   ['a slash inside, which adds a segment', `${MARK}/x`],
@@ -113,28 +117,31 @@ const CASES: Case[] = [
     name: 'oauth2oidc.client.deleteOAuth2Client',
     call: (f, id) => f.oauth2oidc.client.deleteOAuth2Client(id),
     requests: (id) => [`DELETE ${AM}/realm-config/agents/OAuth2Client/${id}`],
+    except: SLASHES,
   },
   {
     name: 'cloud.secret.deleteSecret',
     call: (f, id) => f.cloud.secret.deleteSecret(id),
     requests: (id) => [`DELETE ${ENV}/secrets/${id}`],
+    except: SLASHES,
   },
   {
     name: 'cloud.iga.event.deleteEvent',
     call: (f, id) => f.cloud.iga.event.deleteEvent(id),
     requests: (id) => [`DELETE ${IGA}/governance/event/${id}`],
+    except: SLASHES,
   },
   {
     name: 'idm.managed.deleteManagedObject',
     call: (f, id) => f.idm.managed.deleteManagedObject('alpha_user', id),
     requests: (id) => [`DELETE ${IDM}/managed/alpha_user/${id}`],
+    except: SLASHES,
   },
   {
-    // the route `system` has a row: at most three names, so a slash that makes a fourth is refused (see below)
     name: 'idm.system.deleteSystemObject',
     call: (f, id) => f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', id),
     requests: (id) => [`DELETE ${IDM}/system/OUD/__ACCOUNT__/${id}`],
-    except: [`${MARK}/x`, `${MARK}//x`, `/${MARK}`],
+    except: SLASHES,
   },
   {
     // the route `config` has a row: at most two names and no empty name, so only a query is a gap
@@ -162,6 +169,23 @@ describe.each(CASES)('$name', ({ call, requests, except = [] }) => {
   );
 });
 
+describe('a delete by id writes a slash as `%2F`, which the guard refuses', () => {
+  const written = CASES.filter(
+    ({ name }) => name !== 'idm.config.deleteConfigEntity'
+  );
+
+  test.each(written)('$name sends nothing', async ({ call }) => {
+    for (const id of SLASHES) {
+      const error = await call(frodo, id).then(
+        () => undefined,
+        (e: unknown) => e
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+    }
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('a service of a realm', () => {
   test('whose id is the id of a federation service of the global configuration is sent: `federation/<name>` is the one id of a service that may hold a slash, in a realm as well', async () => {
     await frodo.service.deleteFullService('federation/common');
@@ -176,7 +200,7 @@ describe('a service of a realm', () => {
 describe('where a row says how deep the route is, a slash that is one name too many is refused', () => {
   test.each([
     [
-      'a system object whose id adds a fourth name',
+      'a system object whose id holds a slash',
       (f: Frodo) =>
         f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', `${MARK}/x`),
     ],

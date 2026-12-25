@@ -3,6 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import { encodePathName } from '../utils/RequestPathUtils';
 import { type NoIdObjectSkeletonInterface } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -182,7 +183,7 @@ export async function deleteResourceType({
     resourceTypeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    resourceTypeUuid
+    encodePathName(resourceTypeUuid)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

@@ -46,6 +46,7 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import { encodePathName } from '../utils/RequestPathUtils';
 import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
@@ -2239,7 +2240,11 @@ export async function deleteApplicationOwnedObjectsById({
   resultCallback?: ResultCallback<ApplicationOwnedObjectResult>;
   state: State;
 }): Promise<ApplicationOwnedObjectResult[]> {
-  const applicationData = await readApplication({ applicationId, state });
+  // the id is written as one name, as the delete of the application writes it: the record that is read says what is deleted
+  const applicationData = await readApplication({
+    applicationId: encodePathName(applicationId),
+    state,
+  });
   return deleteApplicationOwnedObjects({
     applicationData,
     ownership,

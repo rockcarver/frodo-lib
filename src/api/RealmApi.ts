@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getHostOnlyUrl } from '../utils/ForgeRockUtils';
+import { encodePathName } from '../utils/RequestPathUtils';
 import { IdObjectSkeletonInterface, PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -137,7 +138,7 @@ export async function deleteRealm({
   const urlString = util.format(
     realmURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    realmId
+    encodePathName(realmId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

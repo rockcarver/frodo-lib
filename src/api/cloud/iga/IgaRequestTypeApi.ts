@@ -3,6 +3,7 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
+import { encodePathName } from '../../../utils/RequestPathUtils';
 import { Metadata, PatchOperationInterface } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -229,7 +230,7 @@ export async function deleteRequestType({
   const urlString = util.format(
     requestTypeURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    typeId
+    encodePathName(typeId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},
