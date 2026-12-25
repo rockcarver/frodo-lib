@@ -10,6 +10,13 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-94] - 2026-12-25
+
+### Fixed
+- Ensured the Identity Governance status remains unknown unless explicitly determined during a login, preventing incorrect status assumptions and related deletion issues (#1468).
+- Corrected delete-by-id operations to ensure the ID is accurately addressed in the request path, avoiding unintended interpretations of special characters like slashes or query markers (#1469).
+- Enhanced error handling by redacting sensitive information in error messages, ensuring that secret data is not exposed in logs or error outputs (#1466).
+
 ## [v5.0.0-93] - 2026-12-24
 
 ### Added
@@ -3504,6 +3511,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94
 [v5.0.0-93]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-92...v5.0.0-93
 [v5.0.0-92]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-91...v5.0.0-92
 [v5.0.0-91]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-90...v5.0.0-91
