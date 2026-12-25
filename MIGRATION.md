@@ -87,6 +87,11 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **`--curlirize` output and error views hide the headers of an exporter.** In a
+  body that has an `endpoint` beside its `headers` (a log exporter), every header
+  value is written as `<redacted>`; the names and values that only name another
+  value (`&{esv.name}`) stay. What is sent does not change, and
+  `setCurlirizeSecrets(true)` shows the curl output unmasked.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

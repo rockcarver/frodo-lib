@@ -826,6 +826,37 @@ const VIEW_RULES: StructureRules = {
   text: (value) => value,
 };
 
+/** A value that is only the name of a value that is filled in later, with or without the scheme of a header. */
+const HEADER_REFERENCE = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
+
+/** Whether a value is a map of header names to values. */
+function isHeaderMap(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && !Array.isArray(value);
+}
+
+/**
+ * The headers of an exporter as they may be written: every name stays, and every
+ * value is replaced but an empty one and the name of a value that is filled in later.
+ */
+function hideHeaderValues(
+  headers: Record<string, unknown>,
+  rules: StructureRules
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    setOwn(
+      result,
+      name,
+      isSomething(value) &&
+        value !== '' &&
+        !(typeof value === 'string' && HEADER_REFERENCE.test(value))
+        ? rules.replace(value)
+        : value
+    );
+  }
+  return result;
+}
+
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
@@ -833,7 +864,9 @@ const VIEW_RULES: StructureRules = {
  * key material (see `holdsSecretKeySet`), and the value that stands beside a name
  * that is a sensitive name (`{"name":"x-api-key","value":"..."}`, the member of a
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
- * name of the input of a callback that is a key included).
+ * name of the input of a callback that is a key included), and every header of an
+ * object that has an `endpoint` beside its `headers`, such as a log exporter: the
+ * receiver chooses the names of those headers, so no list knows them.
  * @param {unknown} value a value read from JSON
  * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
@@ -875,10 +908,13 @@ export function redactStructure(
         NAME_KEYS.has(normalizeName(key)) && isNameOfSecret(redacted[key])
     ) ||
       rules.alsoNamed(redacted));
+  const sendsTo = typeof redacted.endpoint === 'string';
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
-    if (
+    if (sendsTo && normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      setOwn(result, key, hideHeaderValues(item, rules));
+    } else if (
       isSomething(item) &&
       (isSensitiveKey(key) || rules.alsoSensitive?.(key))
     ) {
