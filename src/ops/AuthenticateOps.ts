@@ -724,6 +724,9 @@ async function determineDeploymentType(state: State): Promise<string> {
 
     // detect deployment type
     default: {
+      // an admin client that a host of another type gave this instance is not the one of this host
+      adminClientIds.delete(state);
+
       // if we are using a service account, we know it's cloud
       if (state.getUseBearerTokenForAmApis()) {
         debugMessage({
@@ -1116,6 +1119,31 @@ const availableServiceAccountScopesCache = new WeakMap<
 >();
 
 /**
+ * The service account scopes of the instance's tenant, read once for each
+ * instance and host. A read that fails throws and is not kept, so that the next
+ * call reads again.
+ * @param {State} state library state
+ * @returns {Promise<ServiceAccountScope[]>} the scopes
+ */
+async function readCachedServiceAccountScopes(
+  state: State
+): Promise<ServiceAccountScope[]> {
+  const host = state.getHost();
+  let cached = availableServiceAccountScopesCache.get(state);
+  if (!cached || cached.host !== host) {
+    cached = {
+      host,
+      scopes: (await readServiceAccountScopes({
+        flatten: false,
+        state,
+      })) as ServiceAccountScope[],
+    };
+    availableServiceAccountScopesCache.set(state, cached);
+  }
+  return cached.scopes;
+}
+
+/**
  * Get available service account scopes, optionally flattened, and cache the result to avoid multiple API calls
  * @param param0 Object containing flatten flag and state
  * @returns Promise resolving to an array of ServiceAccountScope objects or a flattened array of scope strings
@@ -1132,22 +1160,11 @@ async function getAvailableServiceAccountScopes({
     state,
   });
   try {
-    const host = state.getHost();
-    let cached = availableServiceAccountScopesCache.get(state);
-    if (!cached || cached.host !== host) {
-      cached = {
-        host,
-        scopes: (await readServiceAccountScopes({
-          flatten: false,
-          state,
-        })) as ServiceAccountScope[],
-      };
-      availableServiceAccountScopesCache.set(state, cached);
-    }
+    const scopes = await readCachedServiceAccountScopes(state);
     if (flatten) {
-      return flattenScopes(cached.scopes) as string[];
+      return flattenScopes(scopes) as string[];
     }
-    return cached.scopes;
+    return scopes;
   } catch (error) {
     debugMessage({
       message: `AuthenticateOps.getAvailableServiceAccountScopes: error reading service account scopes: ${error}`,
@@ -1807,19 +1824,27 @@ export async function getPfSaBearerToken({
 }
 
 /**
- * Helper function to determine whether the deployment is an iga cloud tenant or not, and set the state accordingly
+ * Helper function to determine whether the deployment is an iga cloud tenant or not, and set the state accordingly. A failed
+ * read of the scopes, or an empty list, says nothing about the tenant: the status stays unknown, so that deletes leave what
+ * Identity Governance provides and a connection profile does not keep it, and it is determined by a later login.
  * @param state library state
  */
 async function determineIsIGATenant(state: State): Promise<void> {
   if (state.getIsIGA() !== undefined) return;
+  let scopes: ServiceAccountScope[];
+  try {
+    scopes = await readCachedServiceAccountScopes(state);
+  } catch (error) {
+    debugMessage({
+      message: `AuthenticateOps.determineIsIGATenant: unknown, error reading service account scopes: ${error}`,
+      state,
+    });
+    return;
+  }
+  if (!scopes?.length) return;
   // Check if the IGA scope is part of the possible scopes since non IGA tenants do not have this scope as a possible scope
   state.setIsIGA(
-    (
-      (await getAvailableServiceAccountScopes({
-        flatten: false,
-        state,
-      })) as ServiceAccountScope[]
-    ).some((s) => s.scope === Constants.AVAILABLE_SCOPES.IGAFullScope)
+    scopes.some((s) => s.scope === Constants.AVAILABLE_SCOPES.IGAFullScope)
   );
 }
 
@@ -1851,7 +1876,10 @@ async function determineDeploymentTypeAndDefaultRealmAndVersion(
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: start`,
     state,
   });
-  state.setDeploymentType(await determineDeploymentType(state));
+  // a type that is known stays as it was set; one that is detected here is the type of this host
+  const known = state.getDeploymentType();
+  const deploymentType = await determineDeploymentType(state);
+  if (!known) state.setDeploymentType(deploymentType, true);
   determineDefaultRealm(state);
   debugMessage({
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: realm=${state.getRealm()}, type=${state.getDeploymentType()}`,
@@ -2957,7 +2985,9 @@ export async function getTokens({
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
       state.setAllowInsecureConnection(conn.allowInsecureConnection);
-      state.setDeploymentType(conn.deploymentType);
+      if (state.getDeploymentType() !== conn.deploymentType) {
+        state.setDeploymentType(conn.deploymentType, true);
+      }
 
       // fail fast if deployment type not applicable
       if (
@@ -3766,7 +3796,7 @@ async function adoptSavedBrowserLoginTarget({
     );
   }
   if (!state.getDeploymentType() && saved.deploymentType) {
-    state.setDeploymentType(saved.deploymentType);
+    state.setDeploymentType(saved.deploymentType, true);
   }
   return saved.deploymentType;
 }
@@ -3827,7 +3857,11 @@ async function resolveBrowserLoginTarget({
       'BROWSER_LOGIN_DEPLOYMENT_TYPE_UNKNOWN'
     );
   }
-  state.setDeploymentType(resolved);
+  if (deploymentType) {
+    state.setDeploymentType(deploymentType);
+  } else if (!state.getDeploymentType()) {
+    state.setDeploymentType(resolved, true);
+  }
   return resolved;
 }
 
@@ -3878,7 +3912,7 @@ async function tryReuseCachedBrowserSession({
     if (!deploymentType) {
       return undefined;
     }
-    state.setDeploymentType(deploymentType);
+    state.setDeploymentType(deploymentType, true);
   }
   let token: AccessTokenMetaType;
   try {

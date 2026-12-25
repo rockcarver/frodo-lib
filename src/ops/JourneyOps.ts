@@ -99,6 +99,7 @@ import { findInArray } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   assertAddressableListedId,
+  isAddressableTarget,
   listedIdOf,
 } from '../utils/RequestPathUtils';
 import { readAgentGroups, readAIAgents } from './AgentOps';
@@ -4935,8 +4936,12 @@ export async function deleteJourney({
       for (const [nodeId, nodeObject] of Object.entries(
         deleteTreeResponse.nodes
       )) {
-        // delete inner nodes (nodes inside container nodes)
-        if (JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType'])) {
+        // delete inner nodes (nodes inside container nodes). What a container holds says which nodes are deleted, so it is not
+        // read by an id that a delete refuses: it is deleted like any node, which fails for that id
+        if (
+          JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType']) &&
+          isAddressableTarget(nodeId)
+        ) {
           try {
             const containerNode = await readNode({
               nodeId,

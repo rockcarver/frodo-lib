@@ -41,7 +41,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
+      "summary": "Remove the implicit grant from the client's Grant Types. Applications that still use it must move to the authorization code grant with PKCE first.",
       "preconditions": [
         {
           "kind": "traffic",
@@ -50,7 +50,6 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Applications > <client> > Advanced > Grant types",
         "docs": [
           "am:oauth2-implicit-grant"
         ]

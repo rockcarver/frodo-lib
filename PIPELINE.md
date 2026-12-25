@@ -313,7 +313,9 @@ Build does the following:
 - Runs `npm run check` (ESLint 10 + Prettier, including import order) and a
   critical-level security audit (check only: it fails the build on a critical
   advisory and never rewrites the lockfile)
-- Builds library + docs and uploads `build.zip`
+- Builds library + docs and uploads `build.zip`. The release jobs publish and
+  commit what the zip holds, so its line names everything that `package.json`
+  publishes (`src/pipelineWorkflow.test.ts` compares the two)
 
 ### Test
 
@@ -467,6 +469,17 @@ again. A branch that cannot be read fails the step too. The step cannot cover a
 merge in the minutes between it and the push of the release commit, so do not
 merge into `main` while a release run is in progress.
 
+`npm-release` has no checkout: it publishes the content of `build.zip`. Before
+it publishes, **Refuse to publish a package without its documents and
+notices** lists what `npm pack` would put in the tarball and fails the run
+when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
+in it. Nothing is published then, and a fix of the zip line is followed by a new
+dispatch. `npm run build` writes the notices file
+(`scripts/third-party-notices.mjs`); when it cannot, the build passes with a
+warning and this check is what stops the release. The
+changelog in the package is the one of the commit the run was dispatched from:
+the entry of the version being published is written afterwards, by `Release`.
+
 ### Release
 
 Release job (needs build + npm-release):
@@ -489,6 +502,28 @@ GitHub release assets currently include:
 
 Doc deployment runs after successful manual releases (and not in dry-run
 mode) and publishes the typedoc output to GitHub Pages.
+
+## Shipped dependencies (scheduled)
+
+`shipped-dependencies.yml` is not part of the pipeline: it runs every day and by
+hand, never for a pull request, a push or a release, and blocks none of them.
+It builds `main`, lists the third party packages whose code is in `dist/` (read
+from its source maps, so a `devDependency` that is bundled counts and tooling
+does not), and asks https://osv.dev about those versions. Only public package
+names and versions are sent there.
+
+- The list is attached to the run as `shipped-dependencies`: `shipped.cdx.json`
+  (CycloneDX 1.5) and `findings.json`.
+- Findings are kept in one issue labelled `no-auto-processing`, with a comment
+  when a finding is new, closed when nothing is left. A maintainer who closes it
+  keeps it closed until a finding appears that it does not list.
+- A red run means that the check could not be made (the install, the build, OSV
+  or a package of the build that is not in the lockfile). The issue then stays
+  as it is.
+- The job that installs and builds has read access only; the job that writes the
+  issue installs nothing and runs only on `main`.
+
+Code copied into `src/ext/` has no version to look up and is not covered.
 
 ## Operational Notes
 

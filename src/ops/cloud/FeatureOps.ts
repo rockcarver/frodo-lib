@@ -6,6 +6,7 @@ import { IdmFeatureActionResult } from '../../api/cloud/IdmFeatureApi';
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { featureIdProblem } from '../../utils/FeatureIdUtils';
+import { printableAnswerOf } from '../../utils/RequestOutputUtils';
 import { FrodoError } from '../FrodoError';
 import { InsufficientScopeError } from '../RequiredScopesOps';
 import {
@@ -621,7 +622,7 @@ export async function hasFeature({
       debugMessage({
         message: `FeatureOps.hasFeature: could not read the feature list, assuming none: ${cause?.message ?? (error as Error).message}${
           cause?.response?.status ? ` (HTTP ${cause.response.status})` : ''
-        }${cause?.response?.data ? ` ${JSON.stringify(cause.response.data)}` : ''}`,
+        }${cause?.response?.data ? ` ${JSON.stringify(printableAnswerOf(cause))}` : ''}`,
         state,
       });
       unreadable.set(state, state.getHost());

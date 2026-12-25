@@ -8,9 +8,10 @@
  * The guard reads the path of a request and refuses what leaves its route: a dot segment in any form, a backslash, an escaped
  * slash, a control character, a fragment, and on the routes that have a row in its table (`src/utils/RequestPathGuard.ts`) a
  * path that is deeper than the route is. It does not know which part of a path is the id of a function. So an id that holds a
- * slash, a query, a path parameter with no name, a blank at the end, or that is empty, reaches the route of the function that
- * is given it on a route that has no row: a sideways slash adds a segment (the sub-resource of the object, or another object of
- * the same tree), a `?` starts a query, an empty id is the collection. Before the guard, every one of these was refused by the
+ * query, a path parameter with no name, a blank at the end, or that is empty, reaches the route of the function that is given it
+ * on a route that has no row: a `?` starts a query, an empty id is the collection. A delete by id writes a slash in the id as
+ * `%2F` (`encodePathName`), which the guard refuses, so a slash is no gap there; the id of a config entity is a path of names,
+ * whose slashes stay as they are. Before the guard, every one of these was refused by the
  * `delete*` function itself, with a check of one name that the guard replaced. The gap is named in the record of the request path
  * guard (the decisions folder of the library), and each row of this file is the place to look when a route gets a row: a row that
  * refuses the value makes the case here fail, and the case is then moved to the table of refused values of the function.
@@ -83,14 +84,19 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-/** What the guard does not catch in an id, each with what it makes of the path. */
+/** The ids with a slash, which a delete by id writes as `%2F`, so that the guard refuses them. */
+const SLASHES = [`${MARK}/x`, `${MARK}//x`, `/${MARK}`, `${MARK}/`];
+
+/** The ids that a delete by id does not send: the request would be for the object before the `?`, or before the `;`. */
+const UNADDRESSABLE = [
+  `${MARK}?_action=x`,
+  `${MARK}?b=c`,
+  `;${MARK}`,
+  `${MARK};x`,
+];
+
+/** What neither the guard nor a delete catches in an id, each with what it makes of the path. */
 const GAPS: [string, string][] = [
-  ['a slash inside, which adds a segment', `${MARK}/x`],
-  ['two slashes, which add an empty segment', `${MARK}//x`],
-  ['a slash at the start, which adds an empty segment', `/${MARK}`],
-  ['a slash at the end, which is a trailing slash', `${MARK}/`],
-  ['a query, which the path ends before', `${MARK}?_action=x`],
-  ['a path parameter and no name before it', `;${MARK}`],
   ['the empty text, which is the collection', ''],
 ];
 
@@ -130,36 +136,58 @@ const CASES: Case[] = [
     requests: (id) => [`DELETE ${IDM}/managed/alpha_user/${id}`],
   },
   {
-    // the route `system` has a row: at most three names, so a slash that makes a fourth is refused (see below)
     name: 'idm.system.deleteSystemObject',
     call: (f, id) => f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', id),
     requests: (id) => [`DELETE ${IDM}/system/OUD/__ACCOUNT__/${id}`],
-    except: [`${MARK}/x`, `${MARK}//x`, `/${MARK}`],
   },
   {
     // the route `config` has a row: at most two names and no empty name, so only a query is a gap
     name: 'idm.config.deleteConfigEntity',
     call: (f, id) => f.idm.config.deleteConfigEntity(id),
     requests: (id) => [`DELETE ${IDM}/config/${id}`],
-    except: [`${MARK}/x`, `${MARK}//x`, `/${MARK}`, `${MARK}/`, `;${MARK}`, ''],
+    except: [''],
   },
 ];
 
-describe.each(CASES)('$name', ({ call, requests, except = [] }) => {
-  const gaps = GAPS.filter(([, id]) => !except.includes(id));
+describe.each(CASES.filter(({ except = [] }) => !except.includes('')))(
+  '$name',
+  ({ call, requests }) => {
+    test.each(GAPS)(
+      'is given %s: one request goes out for it',
+      async (_why, id) => {
+        await call(frodo, id);
 
-  test.each(gaps)(
-    'is given %s: one request goes out for it',
-    async (_why, id) => {
-      await call(frodo, id);
+        expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual(
+          requests(id)
+        );
+        // the guard read each of these paths and let it through
+        for (const { url } of calls) expect(checkRequestPath(url)).toBeNull();
+      }
+    );
+  }
+);
 
-      expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual(
-        requests(id)
-      );
-      // the guard read each of these paths and let it through
-      for (const { url } of calls) expect(checkRequestPath(url)).toBeNull();
+describe('a delete by id sends nothing for an id that it cannot address', () => {
+  test.each(CASES)('$name: a `?` and a `;`', async ({ call }) => {
+    for (const id of UNADDRESSABLE) {
+      await expect(call(frodo, id)).rejects.toThrow();
     }
-  );
+    expect(calls).toEqual([]);
+  });
+
+  // the slash of a config entity is part of its path
+  test.each(
+    CASES.filter(({ name }) => name !== 'idm.config.deleteConfigEntity')
+  )('$name: a slash, written as `%2F`', async ({ call }) => {
+    for (const id of SLASHES) {
+      const error = await call(frodo, id).then(
+        () => undefined,
+        (e: unknown) => e
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+    }
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('a service of a realm', () => {
@@ -176,7 +204,7 @@ describe('a service of a realm', () => {
 describe('where a row says how deep the route is, a slash that is one name too many is refused', () => {
   test.each([
     [
-      'a system object whose id adds a fourth name',
+      'a system object whose id holds a slash',
       (f: Frodo) =>
         f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', `${MARK}/x`),
     ],
@@ -240,33 +268,5 @@ describe('an id that is not text is written into the path as text, and the reque
       expected
     );
     for (const { url } of calls) expect(checkRequestPath(url)).toBeNull();
-  });
-});
-
-describe('a `?` in an id addresses the object before it', () => {
-  // the first `?` starts the query, so `x?y` is the object `x`: the request that deletes `x?y` deletes `x`. The ids that the
-  // functions are given by a person or a tenant are checked by the caller that knows that they are ids, not by the guard
-  test.each([
-    [
-      'deleteConfigEntity',
-      (f: Frodo) => f.idm.config.deleteConfigEntity(`${MARK}?b=c`),
-      `DELETE ${IDM}/config/${MARK}?b=c`,
-      `${IDM}/config/${MARK}`,
-    ],
-    [
-      'deleteManagedObject',
-      (f: Frodo) =>
-        f.idm.managed.deleteManagedObject('alpha_user', `${MARK}?b=c`),
-      `DELETE ${IDM}/managed/alpha_user/${MARK}?b=c`,
-      `${IDM}/managed/alpha_user/${MARK}`,
-    ],
-  ])('%s', async (_name, run, sent, addressed) => {
-    await run(frodo);
-
-    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([sent]);
-    // the object that the request addresses is the one before the `?`: what the URL parser reads as the path
-    expect(new URL(calls[0].url).origin + new URL(calls[0].url).pathname).toBe(
-      addressed
-    );
   });
 });

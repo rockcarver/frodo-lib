@@ -3,6 +3,10 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { governanceApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
+import {
+  encodePathName,
+  encodeTargetName,
+} from '../../../utils/RequestPathUtils';
 import { generateGovernanceApi } from '../../BaseApi';
 import { StaticNodeRefSkeletonInterface } from '../../NodeApi';
 
@@ -202,7 +206,7 @@ export async function getDraftWorkflow({
   const urlString = util.format(
     draftWorkflowURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    workflowId
+    encodePathName(workflowId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},
@@ -229,7 +233,7 @@ export async function getPublishedWorkflow({
   const urlString = util.format(
     publishedWorkflowURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    workflowId
+    encodePathName(workflowId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},
@@ -316,7 +320,7 @@ export async function deleteDraftWorkflow({
       ? draftOrchestrationURLTemplate
       : draftWorkflowURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    workflowId
+    encodeTargetName(workflowId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},
@@ -353,7 +357,7 @@ export async function deletePublishedWorkflow({
       ? publishedOrchestrationURLTemplate
       : publishedWorkflowURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    workflowId
+    encodeTargetName(workflowId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},

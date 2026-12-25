@@ -16,7 +16,7 @@ import { inspect } from 'util';
 import { afterAll, beforeAll } from '@jest/globals';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { createVersionOfSecret } from '../ops/cloud/SecretsOps';
-import { FrodoError } from '../ops/FrodoError';
+import { FrodoError, getFailedResponse } from '../ops/FrodoError';
 import StateImpl, { State } from '../shared/State';
 import { redactBody } from '../utils/SensitiveDataUtils';
 import { generateEnvApi, generateReleaseApi } from './BaseApi';
@@ -608,9 +608,11 @@ describe('curl output: an error that is not the error of the request', () => {
 
     const thrown = await sendWithFailingRefresh(output, failure);
 
-    // the caller gets the error as it is; only what is printed is masked
+    // the caller gets the error as it is, and its answer as the server sent it; what the
+    // error says of the answer leaves out the values of the request
     expect(thrown).toBe(failure);
-    expect(failure.httpMessage).toContain(PLAIN);
+    expect(JSON.stringify(getFailedResponse(failure)?.data)).toContain(PLAIN);
+    expect(foundIn(failure.httpMessage, PLAIN, ENCODED)).toEqual([]);
     expect(errorMessages(output).length).toBeGreaterThan(0);
     expect(output.all()).toContain('Error logging in');
     expect(foundIn(output.all(), PLAIN, ENCODED)).toEqual([]);

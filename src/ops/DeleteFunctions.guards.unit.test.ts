@@ -16,6 +16,9 @@
  * Nothing here needs a tenant or a recording: the HTTP layer (`BaseApi`) is replaced by a fake that records every request and
  * refuses the path of a request as the instances of the library do, and the real api and ops layers run through the facade.
  */
+import fs from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { jest } from '@jest/globals';
 import { AxiosError } from 'axios';
 
@@ -691,6 +694,51 @@ describe('a delete of a type', () => {
       'emailTemplate/requestAssigned',
     ]);
   });
+});
+
+describe('a delete of a type after the state moved to another host', () => {
+  const OTHER = 'https://openam-zion.example.com/am';
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(join(tmpdir(), 'frodo-moved-host-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  /** An instance that loaded the profile of a host of one type, and after it the profile of a Cloud host. */
+  async function moved(deploymentType: string): Promise<Frodo> {
+    const profiles = join(directory, 'Connections.json');
+    fs.writeFileSync(
+      profiles,
+      JSON.stringify({
+        [OTHER]: { tenant: OTHER, deploymentType },
+        [HOST]: { tenant: HOST, deploymentType: 'cloud' },
+      })
+    );
+    const f = FrodoLib({ host: OTHER, realm: 'alpha' });
+    f.state.setConnectionProfilesPath(profiles);
+    f.state.setMasterKeyPath(join(directory, 'masterkey.key'));
+    await f.conn.loadConnectionProfileByHost(OTHER);
+    expect(f.state.getDeploymentType()).toBe(deploymentType);
+    await f.conn.loadConnectionProfileByHost(HOST);
+    return f;
+  }
+
+  test.each(['forgeops', 'classic'])(
+    'from a %s host keeps what Identity Governance provides',
+    async (deploymentType) => {
+      const f = await moved(deploymentType);
+      script = tenant(ALL);
+
+      await f.idm.config.deleteConfigEntitiesByType('schedule');
+
+      expect(deleted()).toEqual(['schedule/mine']);
+      expect(f.state.getDeploymentType()).toBe('cloud');
+    }
+  );
 });
 
 describe('the pulls', () => {

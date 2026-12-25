@@ -30,6 +30,17 @@ releases missed):
 
 **Behavior changes**:
 
+- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+  proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
+  form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
+  `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
+  choose the proxy. A request that such a value applies to is now refused before
+  anything is sent, with a message that says so; it is not sent without a proxy
+  instead. A form without `//`, such as `pac+data:...`, never ran a script (it
+  failed as an invalid proxy URL) and now gets the same message. To migrate, set
+  the variable to the proxy server that the script names (`http://`, `https://`
+  or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
+  other proxy setting behaves as before.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -3110,6 +3121,49 @@ releases missed):
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
+- **A connection profile keeps only what was found out about Identity
+  Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
+  for a PingOne Advanced Identity Cloud environment whose status was not known
+  (saved without a login, or by the save that a login makes before it finds the
+  status out), and `loadConnectionProfileByHost` used to set `false` for a
+  profile without a deployment type. In both cases the environment was taken to
+  have no Identity Governance from then on, because a login only asks when the
+  status is not known. An unknown status is now neither saved nor loaded as
+  `false`: a later login asks for the scopes of service accounts to find it
+  out, and a save that does not know it keeps what the profile holds. A stored
+  `false` is not used any more, see the next item.
+
+- **Only a stored `true` says from a connection profile whether an environment
+  has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
+  stored `false`, which a profile can hold without anybody having found it out:
+  the login determines the status from the scopes of service accounts. A read
+  that fails, or answers no scope, leaves the status unknown. It used to take the environment to have no Identity Governance, so
+  that a delete of all endpoints, schedules, email templates or configuration
+  deleted what Identity Governance provides. Such a delete now leaves them, and
+  nothing is saved. A browser or device login does not read the scopes: there the
+  status stays unknown unless the profile holds `true`. Where a profile held
+  `false` for an environment with Identity Governance, a full export and the
+  application functions now include the parts of Identity Governance. The
+  environment variable `FRODO_IGA` still decides where it is set: set it to
+  `false` to keep those parts out.
+
+- **The Identity Governance status belongs to the host that it was determined
+  for.** A state that moved to another host, by `setHost` or by
+  `loadConnectionProfileByHost` on an instance that had logged in, kept the
+  status of the first host, so that a delete of all on an environment with
+  Identity Governance could delete what that provides. On another host the status
+  is now unknown until a login, or a profile that holds `true`, determines it.
+
+- **A detected deployment type belongs to its host too.** A type that a login
+  detected, or that a connection profile gave, stayed when the state moved to
+  another host. After a ForgeOps or classic host, a Cloud environment was then
+  taken for one of those: the service account was not used, it had no Identity
+  Governance, and a delete of all could delete what that provides. Such a type is
+  now not given on another host, where the profile or the login determines it. A
+  type that the caller sets, with `setDeploymentType(type)` or when the instance
+  is made, still holds on every host; `setDeploymentType(type, true)` marks a
+  type that was found for the host that the state has.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
@@ -3953,6 +4007,19 @@ releases missed):
   to `removeOrphanedNodes` is skipped, and another entry that is not a node is a
   failed node (the call used to end with a `TypeError`).
 
+- **A delete by id addresses the object with that id, or sends nothing.** The
+  delete functions put the id into the path of the request as it was, so a server
+  read `a%41` as `aA`, `a/b` as a path below `a`, and `a?b` or `a;b` as `a`. A
+  `%` is now sent as `%25`, and a `/` as `%2F`, which the request path guard
+  refuses on the routes that take no slash inside a name. An id that holds a `?`
+  or a `;`, or is not well formed text, is refused by a delete by id, and by the
+  activation of a certificate, which a forced delete makes: the call fails, or
+  the item of a bulk delete fails, with no request. The reads by id that a delete
+  makes, for example of a journey, a node or a certificate, send `%` and `/` the
+  same way, also when a caller makes them, and send a `?` and a `;` as before.
+  The id of an IDM configuration entity keeps its slashes. Every other id is sent
+  as before. Pass an id as it is, not encoded.
+
 - **A next descendent of a service with an empty or blank id or type is not
   sent.** `frodo.service.deleteServiceNextDescendent`,
   `deleteServiceNextDescendents`, `deleteFullService` and `deleteFullServices`
@@ -3964,6 +4031,29 @@ releases missed):
   `deleteTelemetry('')` deleted every exporter. An exporter id that is given and
   is empty, or is not a text, is now an error and no request is made; leave the
   id out (or pass `null`) to delete every exporter.
+
+- **What the library says of the answer to a failed request shows `<redacted>`
+  at members that hold a secret.** This covers the `Detail:` and the other lines
+  of `FrodoError.getCombinedMessage`, the fields `httpMessage`, `httpDetail`,
+  `httpErrorText`, `httpErrorReason` and `httpDescription`, `toJSON` and
+  `util.inspect` of an error, the default error handler, the debug and progress
+  messages that quote an answer, the lines of `curlirize` and
+  `frodo.utils.getPrintableResponseData`. The names are those that the curl
+  output hides in a request and those that the pulls take for secrets, `key`
+  included, in members, in a JSON text inside a string and where a message quotes
+  such a member as JSON writes it. A member that holds nothing is shown as it is,
+  and so are names that are not among these, such as `keyName`, `tokenEndpoint`
+  and `privateKeyId`. As in the pulls, a member called `key` is taken for a
+  secret wherever it stands, also where it names something, such as the `key` of
+  a name and value pair. What is nested deeper than 64 levels is written
+  as `[Truncated]`. An answer that holds itself, or more than a million objects,
+  lists and empty places of lists, is written as `<not printed>`: the answers of
+  a server are not like that, only an error that code built. Code that reads one
+  of these fields finds these texts in the
+  place of the values. A `FrodoError` that wraps a request error that the library
+  did not make also leaves out the values of its request that the answer repeats.
+  `error.response.data` and the requests are not changed, and with
+  `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 
 **Deprecation**:
 

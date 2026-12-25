@@ -50,7 +50,9 @@ const baseConfig = {
   // of dist/, and https://github.com/rockcarver/frodo-lib/blob/main/decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md
   // (one ES module build) ships exactly one: the imported module stays in
   // dist/index.mjs, evaluated when the import() runs and not when the file loads.
-  outputOptions: { codeSplitting: false },
+  // The source map keeps the line and column mapping and embeds no source text: the text was about half of the
+  // published package, and a stack trace names the file, line and column without it.
+  outputOptions: { codeSplitting: false, sourcemapExcludeSources: true },
   // Silence the INEFFECTIVE_DYNAMIC_IMPORT warning: FrodoLib.ts is both
   // statically imported (index.ts, mcp/*) and dynamically imported
   // (SecretsOps.ts). That split is intentional (the lazy SecretsOps import

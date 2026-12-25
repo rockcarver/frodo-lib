@@ -1437,7 +1437,7 @@ describe('a list of ids that the tenant gave: a refused id is one failed item, a
 });
 
 describe('the values that the rule accepts are sent', () => {
-  test.each(REQUEST_SEGMENT_ACCEPTED)(
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => !id.includes(';')))(
     'deleteEmailTemplate(%j) sends one request for that template',
     async (id) => {
       await frodo.email.template.deleteEmailTemplate(id);
@@ -1445,6 +1445,18 @@ describe('the values that the rule accepts are sent', () => {
       expect(calls).toEqual([
         { method: 'DELETE', url: `${IDM}/config/emailTemplate/${id}` },
       ]);
+    }
+  );
+
+  // a server may cut the path parameters off at a `;`, and the delete would be of another template
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => id.includes(';')))(
+    'deleteEmailTemplate(%j) is refused, because a delete sends no `;`: nothing is requested',
+    async (id) => {
+      await expect(
+        frodo.email.template.deleteEmailTemplate(id)
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
     }
   );
 

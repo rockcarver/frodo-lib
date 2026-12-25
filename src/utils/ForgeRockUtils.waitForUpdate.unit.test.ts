@@ -58,6 +58,27 @@ describe('waitForUpdate()', () => {
     expect(isComplete).not.toHaveBeenCalled();
   });
 
+  test('2b: The message of a refused initiation leaves out what the answer holds in a secret member', async () => {
+    stopProgressIndicator.mockClear();
+    const failure = Object.assign(new Error('HTTP 400'), {
+      response: {
+        data: { code: 400, message: '{"password":"made-up-stored-value"}' },
+      },
+    });
+    await waitForUpdate({
+      ...base,
+      initiateUpdate: async () => {
+        throw failure;
+      },
+      isComplete: async () => ({ isComplete: true }),
+    });
+    expect(stopProgressIndicator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Error: 400 - {"password":"<redacted>"}',
+      })
+    );
+  });
+
   test('3: Checks right away by default, then once per poll interval', async () => {
     const checkedAt: number[] = [];
     const start = Date.now();

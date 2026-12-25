@@ -3,7 +3,9 @@
  * Packs the library as `npm pack` does, installs the tarball OFFLINE into a scratch consumer folder and runs what
  * consumers do with it: `require`, `import`, TypeScript under several module resolutions and an esbuild bundle. It also
  * checks that a program that does not set FRODO_MOCK never runs record and replay of HTTP traffic (T10) and that one
- * that does set it can record and replay (T11).
+ * that does set it can record and replay (T11). No source map of the package embeds source text (T1), and a stack
+ * trace read through the map of the bundle names the right line of the sources (T12, not with --tarball: it compares
+ * with the sources of this repository).
  * The packed package is what is tested, not `dist/`, so a wrong `exports` map, a missing file or a missing declaration
  * file shows up here. Decision record:
  * decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md
@@ -43,11 +45,11 @@ const PKG = '@rockcarver/frodo-lib';
  * It was 30 MiB, set with the one ES module build
  * (decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md), and main passed it on
  * 2026-12-19 at 31,475,103 bytes. It was then 32 MiB, which the package passed on 2026-12-23 at 33,605,392 bytes, with
- * the push of the applications, and the maintainer raised it to 36 MiB. The published package grew from 27,804,565 bytes
- * (5.0.0-70) to 31,158,370 bytes (5.0.0-80), about 0.3 MB for each prerelease, and the source maps are about half of it:
- * making them smaller is followed up in an issue. Every further raise is a decision for the maintainer.
+ * the push of the applications, and was raised to 36 MiB. About half of the package was the source text that the source
+ * map of the bundle embedded. Without that text the package was about 21 MB, and the limit is 24 MiB. It grows by about
+ * 0.3 MB with each prerelease. Every further raise is a decision for the maintainer.
  */
-const MAX_UNPACKED_BYTES = 36 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 24 * 1024 * 1024;
 
 /** The `exports` map the package must have (decisions/0020). */
 const EXPECTED_EXPORTS = {
@@ -63,6 +65,22 @@ const EXPECTED_DIST = [
   'index.d.mts.map',
   'index.mjs',
   'index.mjs.map',
+];
+
+/**
+ * Packages that only run proxy auto-config (PAC) scripts. The library runs none
+ * (decisions/0037-a-proxy-setting-names-a-proxy-server-and-no-proxy-auto-config-script-is-run.md),
+ * so the bundle holds none of them.
+ */
+const PAC_PACKAGES = [
+  '@tootallnate/quickjs-emscripten',
+  'basic-ftp',
+  'degenerator',
+  'get-uri',
+  'netmask',
+  'pac-proxy-agent',
+  'pac-resolver',
+  'proxy-agent',
 ];
 
 /** TypeScript consumers: [id, module, moduleResolution, probe files]. */
@@ -247,6 +265,33 @@ function walk(dir, base = dir) {
 
 const count = (text, needle) => text.split(needle).length - 1;
 
+/**
+ * What is wrong with the source maps of the package: a map that embeds source text, or a map of the bundle that maps
+ * nothing.
+ */
+function sourceMapProblems(pkgDir) {
+  const problems = [];
+  const embedding = [];
+  for (const [file] of walk(pkgDir).filter(([f]) => f.endsWith('.map'))) {
+    const map = JSON.parse(fs.readFileSync(path.join(pkgDir, file), 'utf8'));
+    if (map.sourcesContent?.some((text) => text !== null)) {
+      embedding.push(file);
+    }
+    if (
+      file === path.join('dist', 'index.mjs.map') &&
+      !(map.sources?.length > 0 && map.mappings?.length > 0)
+    ) {
+      problems.push('dist/index.mjs.map maps nothing');
+    }
+  }
+  if (embedding.length > 0) {
+    problems.push(
+      `${embedding.length} source map(s) embed source text: ${embedding.slice(0, 3).join(', ')}`
+    );
+  }
+  return problems;
+}
+
 function checkTarball(ctx) {
   const problems = [];
   const pkg = JSON.parse(
@@ -308,6 +353,7 @@ function checkTarball(ctx) {
       );
     }
   }
+  problems.push(...sourceMapProblems(ctx.pkgDir));
   const unpacked = walk(ctx.pkgDir).reduce((sum, [, size]) => sum + size, 0);
   if (unpacked > MAX_UNPACKED_BYTES) {
     problems.push(
@@ -319,8 +365,8 @@ function checkTarball(ctx) {
 }
 
 /** Run a probe in the consumer folder; it must exit 0 and report ok. */
-function probe(ctx, file, id) {
-  const r = run(ctx.node, [path.join(ctx.consumer, file)], {
+function probe(ctx, file, id, nodeArgs = []) {
+  const r = run(ctx.node, [...nodeArgs, path.join(ctx.consumer, file)], {
     cwd: ctx.consumer,
     env: ctx.env,
     timeout: 120_000,
@@ -330,6 +376,24 @@ function probe(ctx, file, id) {
     throw new Error(describeFailure(file, r));
   }
   return result;
+}
+
+/** The line and column that a stack trace of the packed build names are those of the statement that threw. */
+function checkSourceLines(ctx) {
+  const { file, line, column } = probe(
+    ctx,
+    'cjs/p09-source-lines.js',
+    'p09-source-lines',
+    ['--enable-source-maps']
+  );
+  const text =
+    fs.readFileSync(path.join(REPO, file), 'utf8').split('\n')[line - 1] ?? '';
+  if (!text.slice(column - 1).startsWith('new FrodoError(`Private key')) {
+    throw new Error(
+      `the stack trace names ${file}:${line}:${column}, which is not where the error is made: ${text.trim()}`
+    );
+  }
+  return { file, line, column };
 }
 
 function checkStatic(ctx) {
@@ -368,6 +432,17 @@ function checkStatic(ctx) {
     throw new Error(
       `dist/index.mjs must end with its //# sourceMappingURL=index.mjs.map comment as the last line, with the slot before it (last line: ${lines[lines.length - 1].slice(0, 60)})`
     );
+  }
+  // the source map names every module of the bundle (T1 fails when there is no map)
+  const map = path.join(ctx.pkgDir, 'dist', 'index.mjs.map');
+  const sources = fs.existsSync(map)
+    ? (JSON.parse(fs.readFileSync(map, 'utf8')).sources ?? [])
+    : [];
+  const pac = PAC_PACKAGES.filter((name) =>
+    sources.some((source) => source.includes(`node_modules/${name}/`))
+  );
+  if (pac.length > 0) {
+    throw new Error(`dist/index.mjs bundles ${pac.join(', ')}`);
   }
   return { plain, hardened, slot: slots[0][1] };
 }
@@ -539,6 +614,10 @@ function checksFor(ctx, opts) {
       'mock',
       () => probe(ctx, 'cjs/p08-mock-roundtrip.js', 'p08-mock-roundtrip'),
     ],
+    // a given tarball may be of other sources than these
+    ...(opts.tarball
+      ? []
+      : [['T12-source-lines', 'static', () => checkSourceLines(ctx)]]),
   ];
 }
 
