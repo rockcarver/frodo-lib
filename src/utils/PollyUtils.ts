@@ -1,17 +1,11 @@
 import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
+import { redactRecordedSecrets } from './RecordingSecrets';
 import {
   isSensitiveHeaderName,
   redactBody,
   REDACTED,
 } from './SensitiveDataUtils';
-
-// An AM session value, as it is or percent-encoded: a first part, then `.*`,
-// then a part that starts with `AAJTSQ`, up to the closing `*`. The lookbehind
-// lets a match start only at the start of a run of characters: without it every
-// position of a long run is tried again, which takes minutes on a large body.
-const SESSION_VALUE =
-  /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.(?:\*|%2A)AAJTSQ(?:[A-Za-z0-9+/=_.-]|%(?!2A)[0-9A-F]{2})*(?:\*|%2A)?/gi;
 
 export type Recording = {
   request: {
@@ -157,21 +151,9 @@ export function filterRecording(
     obfuscateData(recording.response.content);
   }
 
-  // a session value in any other place: a header that is named like the session
-  // cookie, the URL and its query, a member the rules above do not know
-  obfuscateSessionValues(recording);
-}
-
-function obfuscateSessionValues(node: unknown): void {
-  if (!node || typeof node !== 'object') return;
-  for (const [key, value] of Object.entries(node)) {
-    if (typeof value !== 'string') {
-      obfuscateSessionValues(value);
-      continue;
-    }
-    const cleaned = value.replace(SESSION_VALUE, '<token id>');
-    if (cleaned !== value) node[key] = cleaned;
-  }
+  // whatever token, session value or password the rules above left, wherever
+  // it stands: the same definition as the check of the committed recordings
+  redactRecordedSecrets(recording);
 }
 
 function obfuscateHeader(header: { name: string; value: string }): void {

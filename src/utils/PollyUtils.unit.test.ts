@@ -14,6 +14,7 @@ import http from 'http';
 import { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
+import { gzipSync } from 'zlib';
 import NodeHttpAdapter from '@pollyjs/adapter-node-http';
 import { Polly } from '@pollyjs/core';
 import FSPersister from '@pollyjs/persister-fs';
@@ -309,9 +310,17 @@ describe('filterRecording() session values', () => {
 
   // Polly finds a recording by an id it makes from the live request, before the
   // recording is filtered: what is hidden in the file plays no part in a replay.
-  test('10: Filtered recordings of a sign-in and an authorization request replay, also with the body matched', async () => {
+  test('10: Filtered recordings of a sign-in, an authorization and a compressed token answer replay, also with the body matched', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frodo-recorder-'));
     const server = http.createServer((request, response) => {
+      if (request.url?.endsWith('/access_token')) {
+        response.writeHead(200, {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+        });
+        response.end(gzipSync('{"refresh_token":"made-up-refresh","a":1}'));
+        return;
+      }
       if (request.url?.endsWith('/authenticate')) {
         response.writeHead(200, { 'content-type': 'text/plain' });
         response.end('signed in');
@@ -360,13 +369,18 @@ describe('filterRecording() session values', () => {
             headers: { 'Content-Type': FORM, '1234567890abcde': SESSION },
           }
         );
-        return [signIn.status, response.status];
+        const token = await axios.post(
+          `http://127.0.0.1:${port}/am/oauth2/access_token`,
+          'grant_type=refresh_token&refresh_token=made-up-refresh',
+          { ...options, headers: { 'Content-Type': FORM } }
+        );
+        return [signIn.status, response.status, token.data.a];
       } finally {
         await polly.stop();
       }
     };
     try {
-      expect(await authorize(MODES.RECORD)).toEqual([200, 302]);
+      expect(await authorize(MODES.RECORD)).toEqual([200, 302, 1]);
       await new Promise((done) => server.close(done));
       const [name] = fs.readdirSync(dir);
       const text = fs.readFileSync(
@@ -376,8 +390,9 @@ describe('filterRecording() session values', () => {
       expect(text).toContain('csrf=<redacted>&decision=allow');
       expect(text).not.toContain('AAJTSQ');
       expect(text).not.toContain('made-up-password');
+      expect(text).not.toContain('made-up-refresh');
       // nothing listens anymore: the answers can only come from the recording
-      expect(await authorize(MODES.REPLAY)).toEqual([200, 302]);
+      expect(await authorize(MODES.REPLAY)).toEqual([200, 302, 1]);
     } finally {
       server.close();
       fs.rmSync(dir, { recursive: true, force: true });
