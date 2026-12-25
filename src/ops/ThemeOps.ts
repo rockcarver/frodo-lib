@@ -331,14 +331,14 @@ function themeRealmKey(realm: string): string {
 }
 
 /**
- * Refuse to write or delete the themes of a sub-realm: the key of its themes would be its name, which another realm can have, so
- * the write or the delete could change the themes of that realm.
+ * Refuse to write or delete the themes of a sub-realm, or of any realm written as a path of more than one name: the key of its
+ * themes would be its last name, which another realm can have, so the write or the delete could change the themes of that realm.
+ * This holds on every deployment.
  * @param {string} realm the realm
- * @param {State} state the state
  * @throws {FrodoError} for a sub-realm
  */
-function refuseSubRealmThemes(realm: string, state: State): void {
-  const why = subRealmRefusal(realm, 'themes', state);
+function refuseSubRealmThemes(realm: string): void {
+  const why = subRealmRefusal(realm, 'themes');
   if (why !== undefined) throw new FrodoError(why);
 }
 
@@ -532,7 +532,7 @@ export async function createTheme({
   realm?: string;
   state: State;
 }): Promise<ThemeSkeleton> {
-  refuseSubRealmThemes(realm ? realm : state.getRealm(), state);
+  refuseSubRealmThemes(realm ? realm : state.getRealm());
   try {
     await readTheme({ themeId, realm, state });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -574,7 +574,7 @@ export async function updateTheme({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const data = themeData;
     data._id = themeId;
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
@@ -638,7 +638,7 @@ export async function updateThemeByName({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const data = themeData;
     data.name = themeName;
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
@@ -700,12 +700,12 @@ export async function updateThemes({
     realm = realm ? realm : state.getRealm();
     // no themes are nothing to write, so a sub-realm that has none is no failure
     if (
-      subRealmRefusal(realm, 'themes', state) !== undefined &&
+      subRealmRefusal(realm, 'themes') !== undefined &&
       Object.keys(themeMap).length === 0
     ) {
       return new Map() as unknown as Record<string, ThemeSkeleton>;
     }
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const allThemeIDs = Object.keys(themeMap);
     const existingThemeIDs = [];
@@ -819,7 +819,7 @@ export async function deleteTheme({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = getRealmThemes({ themes, realm });
     const deletedThemes: ThemeSkeleton[] = [];
@@ -874,7 +874,7 @@ export async function deleteThemeByName({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = getRealmThemes({ themes, realm });
     const deletedThemes: ThemeSkeleton[] = [];
@@ -926,7 +926,7 @@ export async function deleteThemes({
 }): Promise<ThemeSkeleton[]> {
   try {
     realm = realm ? realm : state.getRealm();
-    refuseSubRealmThemes(realm, state);
+    refuseSubRealmThemes(realm);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = themes.realm[themeRealmKey(realm)];
     if (!realmThemes || realmThemes.length == 0)
@@ -1299,7 +1299,7 @@ async function readThemeRealms({
       });
       continue;
     }
-    const why = subRealmRefusal(visit, 'themes', state);
+    const why = subRealmRefusal(visit, 'themes');
     if (why !== undefined) {
       const asked =
         realm !== undefined && realm !== Constants.DEFAULT_REALM_KEY;

@@ -217,23 +217,6 @@ describe('a push of each type', () => {
   );
 });
 
-describe('a realm written as a path on a Cloud deployment', () => {
-  it('is no sub-realm: its themes are written under its last name', async () => {
-    const tenant = themesTenant('cloud');
-
-    await updateThemes({
-      themeMap: { n1: theme('n1', 'New') as never },
-      realm: 'parent/alpha',
-      state: tenant.state,
-    });
-
-    expect(writes(tenant)[0].alpha.map(({ name }) => name)).toEqual([
-      'Alpha',
-      'New',
-    ]);
-  });
-});
-
 describe('a pull of every realm', () => {
   it('asks a sub-realm below its parent and writes it in the folder of its path', async () => {
     const tenant = tenantOf({
@@ -379,18 +362,27 @@ describe('the themes of a sub-realm', () => {
     expect(outcomes.filter((o) => o.error)).toEqual([]);
   });
 
-  it('are refused when the push is asked for the sub-realm, with no request', async () => {
-    const tenant = themesTenant();
+  // a Cloud deployment has no sub-realm, so a realm written as a path is none that it has: a write under its last name would
+  // change the themes of another realm
+  const DEPLOYMENTS = ['forgeops', 'cloud'];
 
-    const outcomes = await pushThemesConfig({
-      reader: tree(),
-      realm: '/alpha/x',
-      state: tenant.state,
-    });
+  it.each(DEPLOYMENTS)(
+    'are refused on %s when the push is asked for the sub-realm, with a folder of them or without, and with no request',
+    async (deployment) => {
+      for (const reader of [tree(), readerOf({})]) {
+        const tenant = themesTenant(deployment);
 
-    expect(outcomes.map((o) => o.error?.message)).toEqual([WHY]);
-    expect(tenant.seen()).toEqual([]);
-  });
+        const outcomes = await pushThemesConfig({
+          reader,
+          realm: '/alpha/x',
+          state: tenant.state,
+        });
+
+        expect(outcomes.map((o) => o.error?.message)).toEqual([WHY]);
+        expect(tenant.seen()).toEqual([]);
+      }
+    }
+  );
 
   const data = () => theme('n1', 'New') as never;
   it.each([
@@ -440,17 +432,21 @@ describe('the themes of a sub-realm', () => {
         deleteThemes({ realm, state }),
     ],
   ])(
-    'are refused by %s, for the realm that is given and for the realm of the state, with no request',
+    'are refused by %s on every deployment, for the realm that is given and for the realm of the state, with no request',
     async (_name, call) => {
-      const given = themesTenant();
-      given.state.setRealm('alpha');
-      expect(await words(call('alpha/x', given.state))).toContain(NO_THEMES);
-      expect(given.seen()).toEqual([]);
+      for (const deployment of DEPLOYMENTS) {
+        const given = themesTenant(deployment);
+        given.state.setRealm('alpha');
+        expect(await words(call('alpha/x', given.state))).toContain(NO_THEMES);
+        expect(given.seen()).toEqual([]);
 
-      const current = themesTenant();
-      current.state.setRealm('/alpha/x');
-      expect(await words(call(undefined, current.state))).toContain(NO_THEMES);
-      expect(current.seen()).toEqual([]);
+        const current = themesTenant(deployment);
+        current.state.setRealm('/alpha/x');
+        expect(await words(call(undefined, current.state))).toContain(
+          NO_THEMES
+        );
+        expect(current.seen()).toEqual([]);
+      }
     }
   );
 

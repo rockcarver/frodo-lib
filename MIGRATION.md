@@ -30,7 +30,7 @@ releases missed):
 
 **Behavior changes**:
 
-- **The themes of a sub-realm are not supported (ForgeOps and classic).** The
+- **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
   (`ui/themerealm`), and a sub-realm can have the name of another realm. So
   `createTheme`, `updateTheme`, `updateThemeByName`, `updateThemes`,
@@ -41,6 +41,10 @@ releases missed):
   set holds themes for. Before, these wrote and deleted under the name of the
   sub-realm, or under its whole path. The password policy and the organization
   privileges of a sub-realm are refused in the same way.
+  Identity Cloud has no sub-realms: there too the writes, the deletes and the
+  push of themes refuse a realm written as a path of more than one name
+  (`alpha/x`), which would be the key of the realm `x`. Slashes before and
+  after a name are no path: `/alpha` is `alpha`.
 - **The theme functions take the last name of a realm as its key.** A realm
   written `/alpha` or `alpha/` is the key `alpha`. Before, `readTheme`,
   `readThemeByName`, `updateTheme`, `updateThemeByName`, `deleteTheme`,

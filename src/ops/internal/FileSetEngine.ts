@@ -3532,16 +3532,17 @@ export function mayHaveSubRealms(state?: State): boolean {
 
 /**
  * Why a type that keeps one thing for each realm under the name of the realm does not handle a sub-realm: another realm can have
- * the same name. A Cloud deployment has no sub-realm.
+ * the same name. A Cloud deployment has no sub-realm, so a read there takes a realm written as a path as it is; a write leaves
+ * the state out, because what it writes under the name of such a path would reach another realm there too.
  * @param {string} realm the realm
  * @param {string} what the type, in the words of the sentence
- * @param {State} state the state, which knows the deployment type
+ * @param {State} state Optional. The state, which knows the deployment type; leave it out for a rule that holds on every deployment
  * @returns {string | undefined} the sentence, or undefined for a realm that is no sub-realm
  */
 export function subRealmRefusal(
   realm: string,
   what: string,
-  state: State
+  state?: State
 ): string | undefined {
   return mayHaveSubRealms(state) && namesOfRealm(realm).length > 1
     ? `${what} of a sub-realm are not supported, only those of the root realm and of the realms directly below it`
