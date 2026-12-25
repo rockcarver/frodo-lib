@@ -41,7 +41,7 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
-- **Debug output holds no credential.** What the debug handler receives has the
+- **Debug output masks credentials.** What the debug handler receives has the
   values of sensitive names and what is a credential by its shape replaced by
   `<redacted>`, in a text and in an object, and the login no longer writes the
   session token or the answer of the authentication. There is no switch to show
