@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
-import { encodePathName } from '../../utils/RequestPathUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import { generateEnvApi } from '../BaseApi';
 
 const telemetryURLTemplate = '%s/environment/telemetry';
@@ -142,7 +142,7 @@ export async function deleteTelemetryExporter({
     logExporterURLTemplate,
     getHostOnlyUrl(state.getHost()),
     category,
-    encodePathName(exporterId)
+    encodeTargetName(exporterId)
   );
 
   const { data } = await generateEnvApi({

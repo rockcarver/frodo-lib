@@ -3,7 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import { IdObjectSkeletonInterface, PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -161,7 +161,7 @@ export async function deleteProvider({
     state.getHost(),
     getCurrentRealmPath(state),
     location,
-    encodePathName(entityId64)
+    encodeTargetName(entityId64)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

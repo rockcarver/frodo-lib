@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
-import { encodePathName } from '../../utils/RequestPathUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import { NoIdObjectSkeletonInterface } from '../ApiTypes';
 import { generateEnvApi } from '../BaseApi';
 
@@ -193,7 +193,7 @@ export async function deleteCSR({
   const urlString = util.format(
     csrByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    encodePathName(csrId)
+    encodeTargetName(csrId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),

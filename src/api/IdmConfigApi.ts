@@ -4,7 +4,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { encodePercent } from '../utils/RequestPathUtils';
+import { encodeTargetPath } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   NoIdObjectSkeletonInterface,
@@ -222,7 +222,7 @@ export async function deleteConfigEntity({
 }): Promise<IdObjectSkeletonInterface> {
   // the slash of `<type>/<name>` is part of the path, so only a `%` is written as an escape
   const urlString = getConfigEntityUrl({
-    entityId: encodePercent(entityId),
+    entityId: encodeTargetPath(entityId),
     state,
   });
   const { data } = await generateIdmApi({

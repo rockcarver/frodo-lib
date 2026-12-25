@@ -5,7 +5,7 @@ import { debugMessage } from '../utils/Console';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import { type AmConfigEntityInterface, type PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -179,7 +179,7 @@ export async function deleteAIAgent({
     aiAgentURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    encodePathName(agentId)
+    encodeTargetName(agentId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

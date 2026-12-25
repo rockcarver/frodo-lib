@@ -1,8 +1,10 @@
 /**
  * Unit tests for how a delete writes an id into the path of its request: as the one name that it is (`encodePathName`). A `%` is
  * written as `%25`, so that `a%41` is not read as `aA`; a `/` is written as `%2F`, which the request path guard refuses on a
- * route that does not take it; and the request for any other id is the one that was always sent. The reads and writes by id that
- * a delete makes on its way are written the same way.
+ * route that does not take it; and the request for any other id is the one that was always sent. An id that holds a `?` (the
+ * query starts there), a `;` (a server may cut the path parameters off) or a lone surrogate (sent as another character) is not
+ * sent by a request that changes or deletes. The reads by id that a delete makes on its way write `%` and `/` the same way; where
+ * what they read says what is changed, the function refuses the id before it reads.
  *
  * Run with:
  *
@@ -19,6 +21,8 @@ type Call = { method: string; url: string };
 const calls: Call[] = [];
 /** the answer of the tree list, for the test of the delete of every journey */
 let listed: { _id: string }[] = [];
+/** the nodes that the delete of a journey answers with */
+let treeNodes: Record<string, { nodeType: string }> = {};
 
 function generate() {
   const record =
@@ -26,7 +30,11 @@ function generate() {
     async (url: string): Promise<{ data: unknown }> => {
       assertRequestPath(url);
       calls.push({ method, url });
-      if (url.includes('trees?_queryFilter')) {
+      // the lists of the journeys and of the connectors
+      if (
+        url.includes('trees?_queryFilter') ||
+        (url.includes('_queryFilter') && url.includes('provisioner.openicf'))
+      ) {
         return { data: { result: listed } };
       }
       // a journey that was deleted is not there any more
@@ -36,7 +44,7 @@ function generate() {
           response: { status: 404, data: {} },
         });
       }
-      return { data: { _id: 'x', nodes: {}, result: [] } };
+      return { data: { _id: 'x', nodes: treeNodes, result: [] } };
     };
   return {
     get: record('GET'),
@@ -113,6 +121,7 @@ const ORDINARY = "zz My Id_1.2:a@b+c,(d)'e&f=g$h!i*j~k";
 beforeEach(() => {
   calls.length = 0;
   listed = [];
+  treeNodes = {};
 });
 
 async function sent(run: () => Promise<unknown>): Promise<string[]> {
@@ -369,28 +378,221 @@ const ROWS: Row[] = [
   ],
 ];
 
+/** Ids that a request cannot address as they are: each is refused and nothing is sent. `#` is refused by the guard. */
+const UNADDRESSABLE: [string, string][] = [
+  ['an id with a `?`', 'zz?x'],
+  ['an id with a `;`', 'zz;x'],
+  ['an id with a `#`', 'zz#x'],
+  ['an id with a lone surrogate', 'zz\ud800'],
+];
+
+/** The other names that a changed route puts into its path: the type, the store, the system and the version. */
+const SLOTS: [string, (value: string) => Promise<unknown>][] = [
+  [
+    'the node type of deleteNode',
+    (value) =>
+      Node.deleteNode({
+        nodeId: 'a-node',
+        nodeType: value,
+        nodeTypeVersion: '1.0',
+        state,
+      }),
+  ],
+  [
+    'the node type of getNode',
+    (value) =>
+      Node.getNode({
+        nodeId: 'a-node',
+        nodeType: value,
+        nodeTypeVersion: '1.0',
+        state,
+      }),
+  ],
+  [
+    'the system name of deleteSystemObject',
+    (value) =>
+      IdmSystem.deleteSystemObject({
+        systemName: value,
+        systemObjectType: '__ACCOUNT__',
+        systemObjectId: 'an-id',
+        state,
+      }),
+  ],
+  [
+    'the object type of deleteSystemObject',
+    (value) =>
+      IdmSystem.deleteSystemObject({
+        systemName: 'OUD',
+        systemObjectType: value,
+        systemObjectId: 'an-id',
+        state,
+      }),
+  ],
+  [
+    'the provider type of a social identity provider',
+    (value) =>
+      SocialIdp.deleteProviderByTypeAndId({
+        type: value,
+        providerId: 'an-id',
+        state,
+      }),
+  ],
+  [
+    'the provider type of an admin federation provider',
+    (value) =>
+      AdminFederation.deleteProviderByTypeAndId({
+        providerType: value,
+        providerId: 'an-id',
+        state,
+      }),
+  ],
+  [
+    'the version of deleteVersionOfSecret',
+    (value) =>
+      Secrets.deleteVersionOfSecret({
+        secretId: 'an-id',
+        version: value,
+        state,
+      }),
+  ],
+  [
+    'the store type of deleteSecretStore',
+    (value) =>
+      SecretStore.deleteSecretStore({
+        secretStoreId: 'a-store',
+        secretStoreTypeId: value,
+        globalConfig: false,
+        state,
+      }),
+  ],
+  [
+    'the store id of deleteSecretStoreMapping',
+    (value) =>
+      SecretStore.deleteSecretStoreMapping({
+        secretStoreId: value,
+        secretStoreTypeId: 'FileSystemSecretStore',
+        secretId: 'an-id',
+        globalConfig: false,
+        state,
+      }),
+  ],
+  [
+    'the store type of deleteSecretStoreMapping',
+    (value) =>
+      SecretStore.deleteSecretStoreMapping({
+        secretStoreId: 'a-store',
+        secretStoreTypeId: value,
+        secretId: 'an-id',
+        globalConfig: false,
+        state,
+      }),
+  ],
+  [
+    'the store type of getSecretStoreMappings',
+    (value) =>
+      SecretStore.getSecretStoreMappings({
+        secretStoreId: 'a-store',
+        secretStoreTypeId: value,
+        globalConfig: false,
+        state,
+      }),
+  ],
+];
+
+describe.each(SLOTS)('%s', (name, call) => {
+  test('is written as one name too', async () => {
+    const [request] = await sent(() => call('zz%41'));
+    expect(request).toContain('zz%2541');
+
+    if (name.includes(' of get')) return;
+    calls.length = 0;
+    await expect(call('zz?x')).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('a read whose answer says what is changed is not made for an id with a `?` or a `;`', () => {
+  test.each([
+    [
+      'the workflow of the orphaned assignments',
+      (id: string) =>
+        frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments(
+          undefined,
+          id
+        ),
+    ],
+    [
+      'the request form that is deleted',
+      (id: string) => frodo.cloud.iga.requestForm.deleteRequestForm(id),
+    ],
+    [
+      'the certificate that a forced delete deactivates',
+      (id: string) => frodo.cloud.env.cert.deleteCertificate(id, true, 0, 1),
+    ],
+  ])('%s: nothing is sent', async (_name, run) => {
+    for (const id of ['zz?x', 'zz;x']) {
+      await expect(run(id)).rejects.toThrow();
+    }
+    // not even the read
+    expect(calls).toEqual([]);
+  });
+
+  test.each(['zz?x', 'zz;x'])(
+    'a container node of a journey that is called %p is not read, and is a failed node',
+    async (nodeId) => {
+      treeNodes = { [nodeId]: { nodeType: 'PageNode' } };
+
+      const result = await frodo.authn.journey.deleteJourney('Matrix', {
+        deep: true,
+        verbose: false,
+        progress: false,
+      });
+
+      expect(result.nodes[nodeId]).toMatchObject({ status: 'error' });
+      // the journey is deleted and looked for, and nothing else is sent
+      expect(calls.map(({ method }) => method)).toEqual(['DELETE', 'GET']);
+    }
+  );
+});
+
 describe.each(ROWS)('%s', (_name, call, takesSlash) => {
-  test('sends an ordinary id as it is, and a `%` as `%25`', async () => {
+  test('sends an ordinary id as it is, and every `%` as `%25`', async () => {
     const ordinary = await sent(() => call(ORDINARY));
     expect(ordinary).toHaveLength(1);
     expect(ordinary[0]).toContain(ORDINARY);
 
-    await expect(sent(() => call('zz%41'))).resolves.toEqual([
-      ordinary[0].replace(ORDINARY, 'zz%2541'),
+    await expect(sent(() => call('zz%41%42'))).resolves.toEqual([
+      ordinary[0].replace(ORDINARY, 'zz%2541%2542'),
     ]);
   });
 
-  if (takesSlash) {
-    test('sends a `/` as `%2F`, inside the one name', async () => {
+  if (_name.startsWith('get')) {
+    // a plain read is not a delete: it is sent as before, and only the guard refuses a `#`
+    test.each(['zz?x', 'zz;x'])('reads %p as before', async (id) => {
       const ordinary = await sent(() => call(ORDINARY));
 
-      await expect(sent(() => call('zz/x'))).resolves.toEqual([
-        ordinary[0].replace(ORDINARY, 'zz%2Fx'),
+      await expect(sent(() => call(id))).resolves.toEqual([
+        ordinary[0].replace(ORDINARY, id),
+      ]);
+    });
+  } else {
+    test.each(UNADDRESSABLE)('sends nothing for %s', async (_why, id) => {
+      await expect(call(id)).rejects.toThrow();
+      expect(calls).toEqual([]);
+    });
+  }
+
+  if (takesSlash) {
+    test('sends every `/` as `%2F`, inside the one name', async () => {
+      const ordinary = await sent(() => call(ORDINARY));
+
+      await expect(sent(() => call('zz/x/y'))).resolves.toEqual([
+        ordinary[0].replace(ORDINARY, 'zz%2Fx%2Fy'),
       ]);
     });
   } else {
     test('sends nothing for an id with a `/`', async () => {
-      await expect(call('zz/x')).rejects.toMatchObject({
+      await expect(call('zz/x/y')).rejects.toMatchObject({
         code: 'REQUEST_PATH_REFUSED',
       });
       expect(calls).toEqual([]);
@@ -399,6 +601,13 @@ describe.each(ROWS)('%s', (_name, call, takesSlash) => {
 });
 
 describe('the id of a config entity is a path of names', () => {
+  test.each(UNADDRESSABLE)('sends nothing for %s', async (_why, id) => {
+    await expect(
+      IdmConfig.deleteConfigEntity({ entityId: `schedule/${id}`, state })
+    ).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+
   test('keeps its slash, and a `%` in it is written as `%25`', async () => {
     const run = (entityId: string) =>
       sent(() => IdmConfig.deleteConfigEntity({ entityId, state }));
@@ -421,11 +630,34 @@ describe('a delete of the objects that an application owns', () => {
     expect(calls[0].url).toContain(`${application}zz%2541?`);
   });
 
-  test('reads and deletes nothing for an id with a `/`', async () => {
-    await expect(
-      frodo.app.deleteApplicationOwnedObjectsById('zz/x')
-    ).rejects.toThrow();
-    expect(calls).toEqual([]);
+  test.each(['zz/x', 'zz?x', 'zz;x'])(
+    'reads and deletes nothing for %p, and the error names the id as it was given',
+    async (id) => {
+      await expect(
+        frodo.app.deleteApplicationOwnedObjectsById(id)
+      ).rejects.toThrow(`application ${id}`);
+      expect(calls).toEqual([]);
+    }
+  );
+});
+
+describe('a deep delete of a connector', () => {
+  test.each(['zz?x', 'zz;x'])(
+    'deletes no mapping for a connector that is called %p: nothing is sent',
+    async (name) => {
+      await expect(
+        frodo.idm.connector.deleteConnector(name, true)
+      ).rejects.toThrow();
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('of every connector deletes no mapping of a listed one with a `?`', async () => {
+    listed = [{ _id: 'provisioner.openicf/zz?x' }];
+
+    await expect(frodo.idm.connector.deleteConnectors(true)).rejects.toThrow();
+    // the list of the connectors is read, and nothing after it
+    expect(calls.map(({ method }) => method)).toEqual(['GET']);
   });
 });
 
@@ -441,6 +673,19 @@ describe('a delete of a journey', () => {
     expect(result.status).toBe('success');
     expect(paths()).toEqual(['DELETE /Zion%2541', 'GET /Zion%2541']);
   });
+
+  test.each(['Login?x', 'Login;x', 'Login#x'])(
+    'of %p is reported as failed and sends nothing, so that no other journey is deleted',
+    async (journeyId) => {
+      const result = await frodo.authn.journey.deleteJourney(
+        journeyId,
+        options
+      );
+
+      expect(result.status).toBe('error');
+      expect(calls).toEqual([]);
+    }
+  );
 
   test('of every journey reports an id with a `/` as failed and deletes the others', async () => {
     listed = [{ _id: 'Zion%41' }, { _id: 'Zion/Login' }, { _id: 'Matrix' }];

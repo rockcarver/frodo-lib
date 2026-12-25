@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodePathName, encodeTargetName } from '../utils/RequestPathUtils';
 import type { IdObjectSkeletonInterface } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 import { type NodeRefSkeletonInterface } from './NodeApi';
@@ -161,7 +161,7 @@ export async function deleteTree({
     treeByIdURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    encodePathName(treeId)
+    encodeTargetName(treeId)
   );
   const { data } = await generateAmApi({
     resource: getTreeApiConfig(),

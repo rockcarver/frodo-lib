@@ -6,7 +6,7 @@ import {
   postApiSearchAll,
 } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
-import { encodePathName } from '../../../utils/RequestPathUtils';
+import { encodeTargetName } from '../../../utils/RequestPathUtils';
 import { Metadata, SearchTargetFilterOperation } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -351,7 +351,7 @@ export async function deleteCertificationTemplate({
   const urlString = util.format(
     certificationTemplateURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    encodePathName(templateId)
+    encodeTargetName(templateId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},

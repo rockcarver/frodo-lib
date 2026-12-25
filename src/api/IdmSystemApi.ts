@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import { IdObjectSkeletonInterface, PagedResult } from './ApiTypes';
 import { generateIdmApi } from './BaseApi';
 
@@ -426,9 +426,9 @@ export async function deleteSystemObject({
   const urlString = util.format(
     systemObjectUrlTemplate,
     getIdmBaseUrl(state),
-    encodePathName(systemName),
-    encodePathName(systemObjectType),
-    encodePathName(systemObjectId)
+    encodeTargetName(systemName),
+    encodeTargetName(systemObjectType),
+    encodeTargetName(systemObjectId)
   );
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],

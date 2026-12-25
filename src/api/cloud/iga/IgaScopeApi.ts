@@ -3,7 +3,7 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
-import { encodePathName } from '../../../utils/RequestPathUtils';
+import { encodeTargetName } from '../../../utils/RequestPathUtils';
 import { Condition, Metadata } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -175,7 +175,7 @@ export async function deleteScope({
   const urlString = util.format(
     scopeURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    encodePathName(id)
+    encodeTargetName(id)
   );
   const { data } = await generateGovernanceApi({
     resource: getApiConfig(),

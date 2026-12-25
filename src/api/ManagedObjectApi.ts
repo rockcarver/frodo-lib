@@ -2,7 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
-import { assertOneName, encodePathName } from '../utils/RequestPathUtils';
+import { assertOneName, encodeTargetName } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   PagedResult,
@@ -273,7 +273,7 @@ export async function deleteManagedObjectSchemaProperty({
       : managedObjectSchemaPropertyURLTemplate,
     getIdmBaseUrl(state),
     type,
-    encodePathName(propertyName)
+    encodeTargetName(propertyName)
   );
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
@@ -633,7 +633,7 @@ export async function deleteManagedObject({
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
     type,
-    encodePathName(id)
+    encodeTargetName(id)
   );
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],

@@ -33,7 +33,7 @@ import {
  * value such as `../svcacct/x` is refused before the request is sent, and the tables below show it for every function of both
  * modules and for the facade functions that reach them. What the guard does not read (a sideways slash, a query, a path
  * parameter inside the slot) is one request, and a table says so. A delete writes a slash in an id as `%2F`
- * (`encodePathName`), which the guard refuses, so a slash is refused there.
+ * (`encodePathName`), which the guard refuses, and sends nothing for a `?` or a `;`, so these are refused there.
  *
  * All 26 guards of the types (13, 10 and 3) are pinned here, so that a guard that is removed from a function, a function that
  * is added to a module without one, and a change of the list are each a failing test. Each table has a coverage check: it
@@ -1039,7 +1039,7 @@ const VALUE_REFUSED: [string, string][] = [
  * server reads from it (a sideways slash reaches a descendant of the object, not another collection). This is a gap that
  * the record of the platform-defined objects names, and not a rule: the table says that nothing refuses these, so that a
  * guard that is added later changes it on purpose. A value that is not text becomes the text that `util.format` makes of it.
- * The slash values are refused by a delete, which writes the slash as `%2F` (`refusedByDelete` says which they are).
+ * A delete refuses the values with a slash, a `?` or a `;` (`refusedByDelete` says which they are).
  */
 const VALUE_NOT_CAUGHT: [string, unknown, string][] = [
   ['a slash inside', 'a/b', 'a/b'],
@@ -1054,9 +1054,9 @@ const VALUE_NOT_CAUGHT: [string, unknown, string][] = [
   ['a number', 42, '42'],
 ];
 
-/** Whether a delete refuses a value of the table above: it writes the slash as `%2F`, which the guard refuses. */
+/** Whether a delete refuses a value of the tables: a slash (written as `%2F`), a `?` or a `;`. */
 const refusedByDelete = (method: string, value: unknown) =>
-  method === 'DELETE' && typeof value === 'string' && value.includes('/');
+  method === 'DELETE' && typeof value === 'string' && /[/?;]/.test(value);
 
 /** Values that are one name, and that no function refuses as an id, a property name or a relationship name. */
 const ONE_NAME_VALUES = [
@@ -1169,7 +1169,9 @@ function valueChecks(module: Record<string, unknown>, rows: Row[]) {
       `$name lets a ${parameter} that is one name through, with the method of the function: one request`,
       async (row) => {
         const call = row[key] as (value: unknown) => Promise<unknown>;
-        for (const value of ONE_NAME_VALUES) {
+        for (const value of ONE_NAME_VALUES.filter(
+          (value) => !refusedByDelete(row.method, value)
+        )) {
           calls.length = 0;
           await call(value);
           expect(calls).toHaveLength(1);
@@ -1204,15 +1206,14 @@ function valueChecks(module: Record<string, unknown>, rows: Row[]) {
       }
     );
 
-    const refusedSlashes = notCaught.filter(({ method, value }) =>
+    const refused = notCaught.filter(({ method, value }) =>
       refusedByDelete(method, value)
     );
-    if (refusedSlashes.length > 0) {
-      test.each(refusedSlashes)(
-        `$name ($method) refuses $why as the ${parameter}: a delete writes the slash as %2F, no request`,
+    if (refused.length > 0) {
+      test.each(refused)(
+        `$name ($method) refuses $why as the ${parameter}: a delete does not send it, no request`,
         async ({ call, value }) => {
-          const error = await rejection(() => call(value));
-          expect(error).toBeInstanceOf(RequestPathRefusedError);
+          await expect(call(value)).rejects.toThrow();
           expect(calls).toEqual([]);
         }
       );

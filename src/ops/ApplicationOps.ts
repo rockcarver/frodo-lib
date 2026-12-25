@@ -46,7 +46,7 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
@@ -2240,11 +2240,21 @@ export async function deleteApplicationOwnedObjectsById({
   resultCallback?: ResultCallback<ApplicationOwnedObjectResult>;
   state: State;
 }): Promise<ApplicationOwnedObjectResult[]> {
-  // the id is written as one name, as the delete of the application writes it: the record that is read says what is deleted
-  const applicationData = await readApplication({
-    applicationId: encodePathName(applicationId),
-    state,
-  });
+  // the record that is read says what is deleted, so it is read by the id as a delete writes it, or not at all
+  let applicationData: ApplicationSkeleton;
+  try {
+    applicationData = (await readManagedObject({
+      type: getRealmManagedApplication({ state }),
+      id: encodeTargetName(applicationId),
+      fields: defaultFields,
+      state,
+    })) as ApplicationSkeleton;
+  } catch (error) {
+    throw new FrodoError(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} application ${applicationId}`,
+      error
+    );
+  }
   return deleteApplicationOwnedObjects({
     applicationData,
     ownership,

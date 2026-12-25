@@ -3,7 +3,7 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { postApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
-import { encodePathName } from '../../../utils/RequestPathUtils';
+import { encodeTargetName } from '../../../utils/RequestPathUtils';
 import { Metadata, SearchTargetFilterOperation } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -235,7 +235,7 @@ export async function deleteGlossarySchema({
   const urlString = util.format(
     glossarySchemaURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    encodePathName(glossaryId)
+    encodeTargetName(glossaryId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},
@@ -262,7 +262,7 @@ export async function deleteApplicationGlossary({
   const urlString = util.format(
     applicationGlossaryURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    encodePathName(applicationId)
+    encodeTargetName(applicationId)
   );
   const { data } = await generateGovernanceApi({
     resource: {},

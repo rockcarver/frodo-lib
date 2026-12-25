@@ -3,7 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
-import { encodePathName } from '../utils/RequestPathUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import { type NoIdObjectSkeletonInterface } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -150,7 +150,7 @@ export async function deletePolicySet({
     policySetURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    encodePathName(policySetName)
+    encodeTargetName(policySetName)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

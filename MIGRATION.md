@@ -3979,16 +3979,18 @@ releases missed):
   to `removeOrphanedNodes` is skipped, and another entry that is not a node is a
   failed node (the call used to end with a `TypeError`).
 
-- **A delete by id addresses the object with that id, also when the id holds a
-  `%` or a `/`.** The delete functions put the id into the path of the request as
-  it was, so a server read `a%41` as `aA` and `a/b` as a path below `a`. A `%`
-  is now sent as `%25`, and a `/` as `%2F`, which the request path guard refuses
-  on the routes that take no slash inside a name: the call fails, or the item of
-  a bulk delete fails, with no request. The reads that such a delete makes by the
-  same id, for example that of a journey, a node or a certificate, are sent the
-  same way, also when a caller makes them. The id of an IDM configuration entity
-  keeps its slashes. Every other id is sent as before. Pass an id as it is, not
-  encoded.
+- **A delete by id addresses the object with that id, or sends nothing.** The
+  delete functions put the id into the path of the request as it was, so a server
+  read `a%41` as `aA`, `a/b` as a path below `a`, and `a?b` or `a;b` as `a`. A
+  `%` is now sent as `%25`, and a `/` as `%2F`, which the request path guard
+  refuses on the routes that take no slash inside a name. An id that holds a `?`
+  or a `;`, or is not well formed text, is refused by a delete by id, and by the
+  activation of a certificate, which a forced delete makes: the call fails, or
+  the item of a bulk delete fails, with no request. The reads by id that a delete
+  makes, for example of a journey, a node or a certificate, send `%` and `/` the
+  same way, also when a caller makes them, and send a `?` and a `;` as before.
+  The id of an IDM configuration entity keeps its slashes. Every other id is sent
+  as before. Pass an id as it is, not encoded.
 
 - **A next descendent of a service with an empty or blank id or type is not
   sent.** `frodo.service.deleteServiceNextDescendent`,
