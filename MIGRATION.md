@@ -30,6 +30,19 @@ releases missed):
 
 **Behavior changes**:
 
+- **The user information of a host is not stored or written any more.** A host
+  may be typed with it (`https://user:password@host/am`). `frodo.cache` keys a
+  cached session by the host without it and keeps that host, so
+  `listCachedSessions` returns it without user information, and
+  `deleteHostTokens` finds the sessions with or without it. An entry that an
+  earlier version wrote with user information is removed when the cache starts
+  or is purged, and the next login writes a new one. The text of an error
+  (`getCombinedMessage`, `toString`), the lines that name a failed request and
+  the messages of the connection profiles leave the user name and the password
+  out; `JSON.stringify` and `inspect` of an error keep the user name of a URL
+  and replace the password, as before. What to change: an application that
+  compares `session.host` with a host it holds compares both without user
+  information.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,

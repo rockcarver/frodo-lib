@@ -21,7 +21,7 @@ import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
-import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import { printableHost, removeUserInfo } from '../utils/SensitiveDataUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -847,7 +847,7 @@ async function probeDeploymentType({
   state: State;
 }): Promise<DeploymentTypeProbe> {
   debugMessage({
-    message: `AuthenticateOps.probeDeploymentType: start [host=${host}]`,
+    message: `AuthenticateOps.probeDeploymentType: start [host=${printableHost(host)}]`,
     state,
   });
   const redirectUri = new URL(redirectUrlTemplate, host).toString();
@@ -2968,12 +2968,12 @@ export async function getTokens({
         state.setPassword(conn.password);
         usingConnectionProfile = true;
         debugMessage({
-          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${state.getHost()}'.`,
+          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${printableHost(state.getHost())}'.`,
           state,
         });
       } else {
         throw new FrodoError(
-          `No stored password found for username '${state.getUsername()}' in the connection profile for '${state.getHost()}'.`,
+          `No stored password found for username '${state.getUsername()}' in the connection profile for '${printableHost(state.getHost())}'.`,
           null,
           'LOGIN_NO_STORED_PASSWORD'
         );
@@ -3852,7 +3852,7 @@ async function resolveBrowserLoginTarget({
   }
   if (!resolved) {
     throw new FrodoError(
-      `Browser login could not determine the deployment type of ${state.getHost()}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
+      `Browser login could not determine the deployment type of ${printableHost(state.getHost())}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
       null,
       'BROWSER_LOGIN_DEPLOYMENT_TYPE_UNKNOWN'
     );

@@ -553,6 +553,21 @@ export function removeUserInfo(url: string): string {
   return url;
 }
 
+/**
+ * What was given as a host, as a message may say it. It can be a URL, an alias
+ * or a part of the URL of a connection profile, so the user info is removed (see
+ * {@link removeUserInfo}) only from what reads as a URL or as
+ * `user:password@host`: an alias such as `admin@prod` stays as it is.
+ * @param {string} host what was given as a host
+ * @returns {string} the text to write
+ */
+export function printableHost(host: string): string {
+  return typeof host === 'string' &&
+    (host.includes('//') || /:[^/?#]*@/.test(host))
+    ? removeUserInfo(host)
+    : host;
+}
+
 /** The characters that end a URL in a text: white space, a quote, an angle bracket or a closing bracket. */
 const URL_BODY_END = /[\s'"<>)\]]/;
 

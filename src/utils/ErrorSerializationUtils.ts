@@ -10,6 +10,7 @@ import {
   REDACTED,
   redactHeaderValue,
   redactUrl,
+  removeUserInfo,
   SECRET_NAME_ENDINGS,
 } from './SensitiveDataUtils';
 
@@ -1070,6 +1071,9 @@ export function describeResponseHeaders(
   return result;
 }
 
+/** A URL whose user info `redactUrl` reads: behind two slashes, with or without a scheme. */
+const USER_INFO_BEHIND_SLASHES = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*@/i;
+
 function describeUrl(config: unknown): string | undefined {
   const url = read(config, 'url');
   const base = read(config, 'baseURL');
@@ -1077,8 +1081,12 @@ function describeUrl(config: unknown): string | undefined {
   const target = typeof url === 'string' ? url : '';
   // a URL that starts with `//` is absolute as well: the client takes its host from it
   const absolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(target);
+  const text =
+    absolute || typeof base !== 'string' ? target : `${base}${target}`;
+  // `redactUrl` reads the user info behind two slashes and replaces its password; a typed host can
+  // hold it behind one slash or none, which a URL parser reads all the same, and there it goes whole
   return cutAfterRedaction(
-    absolute || typeof base !== 'string' ? target : `${base}${target}`,
+    USER_INFO_BEHIND_SLASHES.test(text) ? text : removeUserInfo(text),
     redactUrl
   );
 }
