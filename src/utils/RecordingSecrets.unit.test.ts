@@ -299,6 +299,38 @@ describe('what a recording never holds', () => {
     });
   });
 
+  test.each(['identityServer.getProperty(id)', 'openidm.decrypt(value)'])(
+    '13: the answer of a script that reads secrets back: %s',
+    (source) => {
+      const recorded = entry(
+        {
+          url: 'https://openam-frodo-dev.forgeblocks.com/openidm/script?_action=eval',
+          postData: {
+            mimeType: json,
+            text: JSON.stringify({ type: 'text/javascript', source }),
+          },
+        },
+        {
+          content: {
+            mimeType: json,
+            text: JSON.stringify({ 'esv-made-up-db': 'secret-read' }),
+          },
+        }
+      );
+      expectNothingLeft(recorded);
+    }
+  );
+
+  test('14: keeps the value of an ESV variable in an answer about variables', () => {
+    const text = JSON.stringify({ valueBase64: base64('made-up-setting') });
+    const recorded = entry(
+      { url: 'https://am.example.com/environment/variables/esv-made-up' },
+      { content: { mimeType: json, text } }
+    );
+    expect(redactRecordedSecrets(recorded)).toEqual([]);
+    expect(recorded.response.content.text).toBe(text);
+  });
+
   test('10: keeps what is no secret', () => {
     const picture = `https://cdn.example.com/logo.png?token=${part({ alg: 'HS256' })}.${part({ sub: 'x', aud: 'y' })}.c2ln`;
     const body = JSON.stringify({

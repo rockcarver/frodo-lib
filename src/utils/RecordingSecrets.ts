@@ -130,9 +130,9 @@ const NONE: ReadonlySet<string> = new Set();
 const VARIABLE_MEMBERS: ReadonlySet<string> = new Set(['valuebase64']);
 const VARIABLES_PATH = /\/environment\/variables(\/|\?|$)/;
 
-// The script that reads the values of secrets back answers with a map of them,
-// named by the ids of the secrets.
-const SECRET_READ_SCRIPT = /identityServer\.getProperty/;
+// A script that reads the values of secrets back, or that decrypts them,
+// answers with the values, whatever their members are named.
+const SECRET_READ_SCRIPT = /identityServer\.getProperty|openidm\.decrypt/;
 
 /** Replaces every text of an answer of the script that reads secrets. */
 function redactEveryText(node: any, where: string, found: Found): void {
