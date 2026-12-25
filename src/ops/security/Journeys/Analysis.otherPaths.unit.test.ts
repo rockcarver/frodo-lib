@@ -462,7 +462,7 @@ describe('the other ways of a record', () => {
           m: to({ a: 'g', b: 'u', c: 's' }, 'message'),
           u: username('h'),
           s: ref('SessionDataNode', { outcome: 'i' }, 'session'),
-          g: gate({ True: SUCCESS, False: SUCCESS }),
+          g: gate({ True: SUCCESS, False: SUCCESS, Locked: SUCCESS }),
           h: gate({ True: SUCCESS, False: SUCCESS, Locked: SUCCESS }),
           i: gate({ True: SUCCESS, False: SUCCESS }),
         }),
@@ -474,10 +474,12 @@ describe('the other ways of a record', () => {
       'message[MessageNode]a',
       'gate[IdentityStoreDecisionNode]False',
     ]);
+    // the longer ways that name an identity come before the shorter one of the route of the path
     expect(waysOf(record).map((way) => way.join(' '))).toEqual([
       'message:a gate:False',
       'message:b user:outcome gate:False',
       'message:b user:outcome gate:Locked',
+      'message:a gate:Locked',
     ]);
   });
 

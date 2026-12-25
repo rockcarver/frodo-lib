@@ -246,15 +246,20 @@ describe('the other ways to Success', () => {
   });
 
   it('count a way past no node twice also after going back from one that passed a node twice', () => {
-    // state 2 is the node of state 0 again: the way on from it passes that node twice, the way beside it does not
+    // state 3 is reached by leaving the node of state 0 again: the way on from it passes that node twice, the way that
+    // goes on from state 2 itself, which is taken right after it, does not
     const steps = [
       step(0, 1, 'a'),
       step(1, 2, 'b'),
       step(2, 3, 'c', { node: 'n0' }),
       step(3, undefined, 'd'),
+      step(2, undefined, 'y'),
       step(1, undefined, 'z'),
     ];
-    expect(find(steps).ways).toEqual([['n0:a', 'n1:z']]);
+    expect(find(steps).ways).toEqual([
+      ['n0:a', 'n1:z'],
+      ['n0:a', 'n1:b', 'n2:y'],
+    ]);
   });
 
   it('say when the count stopped before every way was followed', () => {
