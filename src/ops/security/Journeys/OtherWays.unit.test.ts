@@ -70,14 +70,26 @@ const tangle = (states: number): WayStep[] =>
 
 describe('the other ways to Success', () => {
   it('are none when Success cannot be reached or there is no step', () => {
-    expect(find([])).toEqual({ ways: [], more: 0 });
-    expect(find([step(0, 1), step(1, 0)])).toEqual({ ways: [], more: 0 });
+    expect(find([])).toEqual({ ways: [], more: 0, minimum: false });
+    expect(find([step(0, 1), step(1, 0)])).toEqual({
+      ways: [],
+      more: 0,
+      minimum: false,
+    });
   });
 
   it('do not hold the way that is shown', () => {
     const steps = [step(0, undefined, 'a'), step(0, undefined, 'b')];
-    expect(find(steps, ['n0:a'])).toEqual({ ways: [['n0:b']], more: 0 });
-    expect(find([steps[0]], ['n0:a'])).toEqual({ ways: [], more: 0 });
+    expect(find(steps, ['n0:a'])).toEqual({
+      ways: [['n0:b']],
+      more: 0,
+      minimum: false,
+    });
+    expect(find([steps[0]], ['n0:a'])).toEqual({
+      ways: [],
+      more: 0,
+      minimum: false,
+    });
     // a shown way that the steps do not hold takes nothing away
     expect(find(steps, ['n0:gone']).ways).toEqual([['n0:a'], ['n0:b']]);
   });
@@ -93,6 +105,7 @@ describe('the other ways to Success', () => {
     expect(find(steps, ['n0:a', 'n1:go', 'n3:go'])).toEqual({
       ways: [['n0:b', 'n2:go', 'n3:go']],
       more: 0,
+      minimum: false,
     });
   });
 
@@ -106,7 +119,11 @@ describe('the other ways to Success', () => {
       step(2, 3, 'on', { node: 'n0' }),
       step(3, undefined, 'out'),
     ];
-    expect(find(steps)).toEqual({ ways: [['n0:out']], more: 0 });
+    expect(find(steps)).toEqual({
+      ways: [['n0:out']],
+      more: 0,
+      minimum: false,
+    });
   });
 
   it('never come back to a state, so that a loop makes no other way', () => {
@@ -121,6 +138,7 @@ describe('the other ways to Success', () => {
     expect(find(steps)).toEqual({
       ways: [['n0:go', 'n1:on', 'n2:done']],
       more: 0,
+      minimum: false,
     });
   });
 
@@ -183,7 +201,11 @@ describe('the other ways to Success', () => {
       step(1, undefined, 'go', { node: 'x', same: 'x', label: 'x' }),
       step(2, undefined, 'go', { node: 'x', same: 'x', label: 'x' }),
     ];
-    expect(find(steps)).toEqual({ ways: [['n0:a', 'x']], more: 0 });
+    expect(find(steps)).toEqual({
+      ways: [['n0:a', 'x']],
+      more: 0,
+      minimum: false,
+    });
   });
 
   it('are followed once where steps are told the same, so that these cost nothing', () => {
@@ -206,15 +228,61 @@ describe('the other ways to Success', () => {
     expect(more).toBe(0);
   });
 
+  it('count every step that they look at, also one into a state that is held back', () => {
+    // a ladder of 2 ** 10 ways into a hub whose 1,000 other steps lead to states that only lead back to the start: they
+    // stay held back once they were followed, and every later visit of the hub looks at all of their steps again
+    const hub = 10;
+    const steps = [
+      ...ladder(10, 0, hub),
+      ...Array.from({ length: 1_000 }, (_, at) => [
+        step(hub, 100 + at, `t${at}`),
+        step(100 + at, 0, 'back'),
+      ]).flat(),
+      step(hub, undefined, 'out'),
+    ];
+    const { ways, more, minimum } = find(steps, [], { maxWork: 5_000 });
+    expect(ways.length + more).toBeLessThan(10);
+    expect(minimum).toBe(true);
+  });
+
+  it('count a way past no node twice also after going back from one that passed a node twice', () => {
+    // state 2 is the node of state 0 again: the way on from it passes that node twice, the way beside it does not
+    const steps = [
+      step(0, 1, 'a'),
+      step(1, 2, 'b'),
+      step(2, 3, 'c', { node: 'n0' }),
+      step(3, undefined, 'd'),
+      step(1, undefined, 'z'),
+    ];
+    expect(find(steps).ways).toEqual([['n0:a', 'n1:z']]);
+  });
+
+  it('say when the count stopped before every way was followed', () => {
+    const steps = ladder(4);
+    expect(find(steps).minimum).toBe(false);
+    expect(find(steps, [], { maxListed: 0 }).minimum).toBe(false);
+    expect(find(steps, [], { maxWays: 7 }).minimum).toBe(true);
+    expect(find(steps, [], { maxWork: 20 }).minimum).toBe(true);
+    expect(find([]).minimum).toBe(false);
+  });
+
   it('are listed and counted up to the limits', () => {
     const steps = ladder(4);
     expect(find(steps, [], { maxListed: 2 })).toMatchObject({ more: 14 });
     expect(find(steps, [], { maxListed: 2 }).ways).toHaveLength(2);
-    expect(find(steps, [], { maxListed: 0 })).toEqual({ ways: [], more: 16 });
+    expect(find(steps, [], { maxListed: 0 })).toMatchObject({
+      ways: [],
+      more: 16,
+    });
     // the count stops: at least that many ways are there
     expect(find(steps, [], { maxWays: 7 })).toMatchObject({ more: 3 });
-    expect(find(steps, [], { maxWays: 0 })).toEqual({ ways: [], more: 0 });
-    expect(find(steps, [], { maxWork: 0 })).toEqual({ ways: [], more: 0 });
+    // nothing was followed, so nothing is known of the ways that there are
+    for (const limit of [{ maxWays: 0 }, { maxWork: 0 }])
+      expect(find(steps, [], limit)).toEqual({
+        ways: [],
+        more: 0,
+        minimum: true,
+      });
     const cut = find(steps, [], { maxWork: 20 });
     expect(cut.ways.length + cut.more).toBeGreaterThan(0);
     expect(cut.ways.length + cut.more).toBeLessThan(16);
@@ -253,6 +321,7 @@ describe('the other ways to Success', () => {
     expect(find(steps, [], { maxWork: 10_000 })).toEqual({
       ways: [['n0:out', 'n1:go']],
       more: 0,
+      minimum: false,
     });
   });
 

@@ -20,7 +20,7 @@ export interface WayStep extends WayMark {
   to?: number;
   /** What the step is called in a way. */
   label: string;
-  /** How bad a way is that ends with this step, the greater listed first; read of a step into Success only. */
+  /** How serious a way is that ends with this step, the greater listed first; read of a step into Success only. */
   rank?: number;
 }
 
@@ -29,7 +29,7 @@ export interface WayLimits {
   maxListed: number;
   /** The most other ways that are counted. */
   maxWays: number;
-  /** The most steps that are looked at to find them. */
+  /** The most steps that are looked at to find them, every look counted, whether the step is followed or not. */
   maxWork: number;
 }
 
@@ -42,6 +42,8 @@ export interface OtherWays {
   ways: string[][];
   /** The further ways that were counted and are not listed. */
   more: number;
+  /** A limit ended the search before it had followed every way, so that there may be more than were counted. */
+  minimum: boolean;
 }
 
 interface Edge {
@@ -59,15 +61,19 @@ interface Frame {
   found: boolean;
   /** The node that the step to here left; none for the start. */
   passed?: number;
+  /** The state before this one on the way; none for the start. */
+  below?: Frame;
   /** The steps that led here, and the nodes that they left, each as one number. */
   prefix: number;
   route: number;
   label: string;
 }
 
-/** A way that is listed. */
+/** A way that is listed: its last state and its last step, from which its labels are made when the search is done. */
 interface Listed {
-  labels: string[];
+  top: Frame;
+  last: Edge;
+  length: number;
   rank: number;
   /** Another way of its route was found before it, or is the one that is shown. */
   variant: boolean;
@@ -86,12 +92,22 @@ const before = (one: Listed, other: Listed): boolean =>
     ? one.rank > other.rank
     : one.variant !== other.variant
       ? other.variant
-      : one.labels.length < other.labels.length;
+      : one.length < other.length;
+
+/** The labels of a way, step by step: a state holds the label of the step that led to it, so the start has none. */
+const labelsOf = ({ top, last, length }: Listed): string[] => {
+  const labels = new Array<string>(length);
+  labels[length - 1] = last.label;
+  for (let frame = top, at = length - 2; at >= 0; frame = frame.below, at--)
+    labels[at] = frame.label;
+  return labels;
+};
 
 /**
  * Follow every way from state 0 to Success that does not come back to a state
- * that it was in, until `enough` says so. Each arrival is told whether the way
- * passes a node twice, in two states of it. The search is the one of Johnson for
+ * that it was in, until `enough` says so. Each look at a step is told to `look`,
+ * and each arrival whether the way passes a node twice, in two states of it.
+ * The answer is whether it was ended before it was done. The search is the one of Johnson for
  * the circuits of a graph: a state from which Success was not reached stays out
  * of the way until a state that it depends on is free again, so that each
  * further way costs at most about the size of the graph, however tangled it is.
@@ -99,9 +115,10 @@ const before = (one: Listed, other: Listed): boolean =>
 function follow(
   edges: ReadonlyMap<number, Edge[]>,
   enter: (frame: Frame, edge: Edge) => Pick<Frame, 'prefix' | 'route'>,
+  look: () => void,
   arrive: (stack: Frame[], last: Edge, twice: boolean) => void,
   enough: () => boolean
-): void {
+): boolean {
   const stack: Frame[] = [
     { state: 0, next: 0, found: false, prefix: 0, route: 0, label: '' },
   ];
@@ -127,6 +144,8 @@ function follow(
     const frame = stack[stack.length - 1];
     const out = edges.get(frame.state) ?? [];
     if (frame.next < out.length) {
+      // also a step that is not followed: a state with many steps is looked at whole each time the way comes to it
+      look();
       const edge = out[frame.next++];
       if (edge.to === undefined) {
         frame.found = true;
@@ -141,6 +160,7 @@ function follow(
           next: 0,
           found: false,
           passed: edge.node,
+          below: frame,
           ...enter(frame, edge),
           label: edge.label,
         });
@@ -163,6 +183,7 @@ function follow(
         waiting.get(to).add(frame.state);
       }
   }
+  return stack.length > 0;
 }
 
 /**
@@ -176,7 +197,7 @@ function follow(
  * @param steps - The steps of the search.
  * @param shown - The steps of the way that is shown; empty when it has none.
  * @param limits - The most ways listed and counted, and the most steps looked at.
- * @returns The listed ways, and how many further ones were counted.
+ * @returns The listed ways, how many further ones were counted, and whether a limit ended the search.
  */
 export function findOtherWays(
   steps: readonly WayStep[],
@@ -261,39 +282,34 @@ export function findOtherWays(
     count++;
     const route = `${frame.route} ${last.node}`;
     const found: Listed = {
-      labels: [],
+      top: frame,
+      last,
+      length: stack.length,
       rank: last.rank,
       variant: taken.has(route),
     };
     taken.add(route);
-    // the labels are made only for a way that is listed
-    found.labels.length = stack.length;
     let at = listed.findIndex((other) => before(found, other));
     if (at < 0) at = listed.length;
-    if (at >= limits.maxListed) return;
-    for (let index = 1; index < stack.length; index++)
-      found.labels[index - 1] = stack[index].label;
-    found.labels[stack.length - 1] = last.label;
     listed.splice(at, 0, found);
     if (listed.length > limits.maxListed) listed.pop();
   };
 
+  let minimum = false;
   for (const edges of [routed, every])
-    follow(
+    minimum = follow(
       edges,
-      (frame, edge) => {
-        work++;
-        return enter(frame, edge);
-      },
+      enter,
+      () => work++,
       (stack, last, twice) => {
-        work++;
         if (!twice) arrive(stack, last);
       },
       enough
     );
 
   return {
-    ways: listed.map(({ labels }) => labels),
+    ways: listed.map(labelsOf),
     more: count - listed.length,
+    minimum,
   };
 }
