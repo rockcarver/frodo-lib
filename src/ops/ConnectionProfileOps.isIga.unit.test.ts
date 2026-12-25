@@ -173,6 +173,16 @@ describe('loading a connection profile', () => {
     await expect(loaded(newState(undefined, false))).resolves.toBe(false);
   });
 
+  test('the deployment type that the caller set wins over the one of the profile, and holds on every host', async () => {
+    write({ deploymentType: 'cloud' });
+    const state = newState('forgeops');
+
+    await loadConnectionProfileByHost({ host: HOST, state });
+    state.setHost('https://openam-zion.example.com/am');
+
+    expect(state.getDeploymentType()).toBe('forgeops');
+  });
+
   test.each(['forgeops', 'classic'])(
     'a %s profile has no Identity Governance, and keeps no status in the state',
     async (deploymentType) => {

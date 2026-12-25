@@ -277,3 +277,161 @@ describe('a login after the state moved to another tenant', () => {
     }
   );
 });
+
+describe('a login after the state moved from a host of another deployment type', () => {
+  /** A Cloud tenant with Identity Governance, and the profile of it, which holds no type: the login has to detect it. */
+  async function cloudTenant(profiles: string, deploymentType?: string) {
+    const am = await startFakeAm({
+      serviceAccountScopes: [IDM, IGA],
+      authorizationCode: 'code-cloud',
+    });
+    ams.push(am);
+    fs.writeFileSync(
+      profiles,
+      JSON.stringify({ [am.host]: { tenant: am.host, deploymentType } })
+    );
+    return am;
+  }
+
+  /** Logs in with a user name and password. */
+  async function userLogin(frodo: ReturnType<typeof FrodoLib>) {
+    frodo.state.setUsername('someone');
+    frodo.state.setPassword('password');
+    await frodo.login.getTokens();
+  }
+
+  /** An instance whose login to a first host detected that it is a classic deployment. */
+  async function onClassic() {
+    const classic = await am({});
+    const frodo = FrodoLib({ host: classic.host });
+    frodo.state.setUseTokenCache(false);
+    const directory = fs.mkdtempSync(join(tmpdir(), 'frodo-iga-moved-'));
+    directories.push(directory);
+    const profiles = join(directory, 'Connections.json');
+    frodo.state.setConnectionProfilesPath(profiles);
+    frodo.state.setMasterKeyPath(join(directory, 'masterkey.key'));
+    await userLogin(frodo);
+    expect(frodo.state.getDeploymentType()).toBe('classic');
+    return { frodo, profiles };
+  }
+
+  test('logs in with the service account of a Cloud host, and a delete keeps what Identity Governance provides', async () => {
+    const { frodo, profiles } = await onClassic();
+    const cloud = await cloudTenant(profiles, 'cloud');
+
+    await loadConnectionProfileByHost({ host: cloud.host, state: frodo.state });
+    frodo.state.setServiceAccountId('sa-1');
+    frodo.state.setServiceAccountJwk(await createJwkRsa());
+    await frodo.login.getTokens();
+
+    expect(frodo.state.getDeploymentType()).toBe('cloud');
+    expect(frodo.state.getIsIGA()).toBe(true);
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+  });
+
+  test('detects the type of a host whose profile holds none', async () => {
+    const { frodo, profiles } = await onClassic();
+    const cloud = await cloudTenant(profiles);
+
+    await loadConnectionProfileByHost({ host: cloud.host, state: frodo.state });
+    expect(frodo.state.getDeploymentType()).toBeUndefined();
+    await userLogin(frodo);
+
+    expect(frodo.state.getDeploymentType()).toBe('cloud');
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+  });
+
+  test('uses the admin client of the detected type, not the one of the first host', async () => {
+    const forgeops = await am({ authorizationCode: 'code-forgeops' });
+    const frodo = forgeopsUserInstance(forgeops.host);
+    await frodo.login.getTokens();
+    const directory = fs.mkdtempSync(join(tmpdir(), 'frodo-iga-moved-'));
+    directories.push(directory);
+    const profiles = join(directory, 'Connections.json');
+    frodo.state.setConnectionProfilesPath(profiles);
+    frodo.state.setMasterKeyPath(join(directory, 'masterkey.key'));
+    // the type of the first host came from its profile, so it is not the type of the next one
+    frodo.state.setDeploymentType('forgeops', true);
+    const cloud = await cloudTenant(profiles);
+
+    await loadConnectionProfileByHost({ host: cloud.host, state: frodo.state });
+    await userLogin(frodo);
+
+    expect(frodo.state.getDeploymentType()).toBe('cloud');
+    const clientIds = cloud
+      .bodies('/authorize')
+      .map((body) => new URLSearchParams(body).get('client_id'));
+    expect(clientIds).toEqual(['idmAdminClient', 'idmAdminClient']);
+  });
+});
+
+/** A fake AM that is closed after the test. */
+async function am(options: Parameters<typeof startFakeAm>[0]) {
+  const started = await startFakeAm(options);
+  ams.push(started);
+  return started;
+}
+
+/** A ForgeOps instance that logs in with a user name and password. */
+function forgeopsUserInstance(host: string) {
+  const frodo = FrodoLib({ host, deploymentType: 'forgeops' });
+  frodo.state.setUseTokenCache(false);
+  frodo.state.setUsername('someone');
+  frodo.state.setPassword('password');
+  return frodo;
+}
+
+describe('the type of a deployment after a login, on another host', () => {
+  const OTHER = 'https://openam-zion.example.com/am';
+
+  /** A classic tenant with a saved profile under an alias, and a state that is given the alias and the user. */
+  async function aliasOfClassic() {
+    const classic = await am({});
+    const directory = fs.mkdtempSync(join(tmpdir(), 'frodo-iga-alias-'));
+    directories.push(directory);
+    const profiles = join(directory, 'Connections.json');
+    const profile = {
+      tenant: classic.host,
+      alias: 'zz-alias',
+      deploymentType: 'classic',
+    };
+    fs.writeFileSync(profiles, JSON.stringify({ [classic.host]: profile }));
+    const frodo = FrodoLib({ host: 'zz-alias' });
+    frodo.state.setUseTokenCache(false);
+    frodo.state.setConnectionProfilesPath(profiles);
+    frodo.state.setMasterKeyPath(join(directory, 'masterkey.key'));
+    frodo.state.setUsername('someone');
+    frodo.state.setPassword('password');
+    return frodo;
+  }
+
+  test('a type that the profile of an alias gave is not kept', async () => {
+    const frodo = await aliasOfClassic();
+
+    await frodo.login.getTokens();
+    expect(frodo.state.getDeploymentType()).toBe('classic');
+    frodo.state.setHost(OTHER);
+
+    expect(frodo.state.getDeploymentType()).toBeUndefined();
+  });
+
+  test('a type that the caller set is kept, also when the profile of an alias holds the same', async () => {
+    const frodo = await aliasOfClassic();
+    frodo.state.setDeploymentType('classic');
+
+    await frodo.login.getTokens();
+    frodo.state.setHost(OTHER);
+
+    expect(frodo.state.getDeploymentType()).toBe('classic');
+  });
+
+  test('a type that the instance was made with is kept after a login', async () => {
+    const forgeops = await am({ authorizationCode: 'code-forgeops' });
+    const frodo = forgeopsUserInstance(forgeops.host);
+
+    await frodo.login.getTokens();
+    frodo.state.setHost(OTHER);
+
+    expect(frodo.state.getDeploymentType()).toBe('forgeops');
+  });
+});

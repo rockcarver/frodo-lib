@@ -3154,6 +3154,16 @@ releases missed):
   Identity Governance could delete what that provides. On another host the status
   is now unknown until a login, or a profile that holds `true`, determines it.
 
+- **A detected deployment type belongs to its host too.** A type that a login
+  detected, or that a connection profile gave, stayed when the state moved to
+  another host. After a ForgeOps or classic host, a Cloud environment was then
+  taken for one of those: the service account was not used, it had no Identity
+  Governance, and a delete of all could delete what that provides. Such a type is
+  now not given on another host, where the profile or the login determines it. A
+  type that the caller sets, with `setDeploymentType(type)` or when the instance
+  is made, still holds on every host; `setDeploymentType(type, true)` marks a
+  type that was found for the host that the state has.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities

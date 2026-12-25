@@ -724,6 +724,9 @@ async function determineDeploymentType(state: State): Promise<string> {
 
     // detect deployment type
     default: {
+      // an admin client that a host of another type gave this instance is not the one of this host
+      adminClientIds.delete(state);
+
       // if we are using a service account, we know it's cloud
       if (state.getUseBearerTokenForAmApis()) {
         debugMessage({
@@ -1873,7 +1876,10 @@ async function determineDeploymentTypeAndDefaultRealmAndVersion(
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: start`,
     state,
   });
-  state.setDeploymentType(await determineDeploymentType(state));
+  // a type that is known stays as it was set; one that is detected here is the type of this host
+  const known = state.getDeploymentType();
+  const deploymentType = await determineDeploymentType(state);
+  if (!known) state.setDeploymentType(deploymentType, true);
   determineDefaultRealm(state);
   debugMessage({
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: realm=${state.getRealm()}, type=${state.getDeploymentType()}`,
@@ -2979,7 +2985,9 @@ export async function getTokens({
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
       state.setAllowInsecureConnection(conn.allowInsecureConnection);
-      state.setDeploymentType(conn.deploymentType);
+      if (state.getDeploymentType() !== conn.deploymentType) {
+        state.setDeploymentType(conn.deploymentType, true);
+      }
 
       // fail fast if deployment type not applicable
       if (
@@ -3788,7 +3796,7 @@ async function adoptSavedBrowserLoginTarget({
     );
   }
   if (!state.getDeploymentType() && saved.deploymentType) {
-    state.setDeploymentType(saved.deploymentType);
+    state.setDeploymentType(saved.deploymentType, true);
   }
   return saved.deploymentType;
 }
@@ -3849,7 +3857,11 @@ async function resolveBrowserLoginTarget({
       'BROWSER_LOGIN_DEPLOYMENT_TYPE_UNKNOWN'
     );
   }
-  state.setDeploymentType(resolved);
+  if (deploymentType) {
+    state.setDeploymentType(deploymentType);
+  } else if (!state.getDeploymentType()) {
+    state.setDeploymentType(resolved, true);
+  }
   return resolved;
 }
 
@@ -3900,7 +3912,7 @@ async function tryReuseCachedBrowserSession({
     if (!deploymentType) {
       return undefined;
     }
-    state.setDeploymentType(deploymentType);
+    state.setDeploymentType(deploymentType, true);
   }
   let token: AccessTokenMetaType;
   try {

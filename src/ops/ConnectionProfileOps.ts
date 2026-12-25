@@ -938,7 +938,10 @@ export async function loadConnectionProfileByHost({
   state.setHost(conn.tenant);
   state.setIdmHost(state.getIdmHost() || conn.idmHost);
   state.setAllowInsecureConnection(conn.allowInsecureConnection);
-  state.setDeploymentType(state.getDeploymentType() || conn.deploymentType);
+  // a type that a caller set, or that is known for this host, stays
+  if (!state.getDeploymentType()) {
+    state.setDeploymentType(conn.deploymentType, true);
+  }
   // only Cloud has Identity Governance. Only a stored `true` is taken: a profile can hold a `false` that nobody found out, as a
   // status that was not known used to be saved as one. Every other status is left unknown, for the login to determine
   if (
