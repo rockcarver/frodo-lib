@@ -3136,6 +3136,13 @@ releases missed):
   `true`, or remove `isIGA` from the profile so that the next login finds it
   out.
 
+- **A login that cannot read the scopes of service accounts leaves the Identity
+  Governance status unknown.** It used to take the environment to have no
+  Identity Governance, so that a delete of all endpoints, schedules, email
+  templates or configuration deleted what Identity Governance provides, and a
+  profile saved from that login held `isIGA: false`. Such a delete now leaves
+  them, nothing is saved, and a later login reads the scopes again.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
