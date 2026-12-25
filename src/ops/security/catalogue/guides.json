@@ -50,5 +50,37 @@
   "idm:security-guide/passwords": {
     "title": "PingIDM 8 — Manage password policies",
     "url": "https://docs.pingidentity.com/pingidm/8/security-guide/passwords.html"
+  },
+  "aic:journeys": {
+    "title": "Advanced Identity Cloud — Configure journeys",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-authentication/configure-authentication-trees.html"
+  },
+  "aic:id-token-encryption": {
+    "title": "Advanced Identity Cloud — Encrypt ID tokens",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-oidc1/encrypting-oidc-idtokens.html"
+  },
+  "aic:password-policy": {
+    "title": "Advanced Identity Cloud — Password policy",
+    "url": "https://docs.pingidentity.com/pingoneaic/authentication/password-policy.html"
+  },
+  "am:core-authentication": {
+    "title": "PingAM 8 — Core authentication attributes",
+    "url": "https://docs.pingidentity.com/pingam/8/am-authentication/authn-core-settings.html"
+  },
+  "am:client-registration": {
+    "title": "PingAM 8 — Client application registration",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-register-client.html"
+  },
+  "am:ropc-grant": {
+    "title": "PingAM 8 — Resource owner password credentials grant",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-ropc-grant.html"
+  },
+  "node:email-suspend": {
+    "title": "Email Suspend node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/email-suspend.html"
+  },
+  "node:identity-store": {
+    "title": "Identity Store Decision node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/cloud/identity-store-decision.html"
   }
 }

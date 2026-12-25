@@ -8,7 +8,8 @@
  * (`utils/PollyUtils.ts`). The names that a file-set pull takes for secrets are a
  * list of their own, shorter, because a name that is wrong there changes a file
  * ({@link SECRET_MEMBER_NAMES}); each of them except `key` is hidden in a request
- * as well. A name that belongs in a list is added here and nowhere else. A key
+ * as well, and every one of them, `key` included, in the answer to a failed
+ * request. A name that belongs in a list is added here and nowhere else. A key
  * set, and the key of a remote connector server, are credentials that a name
  * alone does not say (see `holdsSecretKeySet` and `hideByPlace`).
  */

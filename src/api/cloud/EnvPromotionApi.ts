@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import { generateEnvApi } from '../BaseApi';
 
 const promotionURLTemplate = '%s/environment/promotion';
@@ -179,7 +180,7 @@ export async function unlockEnvironment({
   const urlString = util.format(
     unlockEnvByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    promotionId
+    encodeTargetName(promotionId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),

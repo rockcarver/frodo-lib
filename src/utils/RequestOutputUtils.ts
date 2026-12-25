@@ -18,14 +18,23 @@
  *   {@link PART_LENGTH} characters.
  * - In the answer to any other request only what is a credential in itself is
  *   replaced, and the credentials that the request was sent with.
+ * - In every answer the values at members that hold a secret are replaced, by
+ *   the names and the rules of a request body and by the names that the pulls
+ *   take for secrets ({@link SECRET_MEMBER_NAMES}): an answer can hold what the
+ *   tenant stores. What is deeper than the walk reads is written as
+ *   `[Truncated]`, and an answer that a walk would not end for (one that holds
+ *   itself, which no parsed JSON does) is not written.
+ *   `error.response.data` stays as the server sent it.
  */
 import axios from 'axios';
 import {
+  answerBodyOf,
   describeError,
   describeErrorText,
   describeResponseHeaders,
   isNameOfSecret,
   MAX_STRUCTURED_TEXT,
+  readAnswerWith,
   redactStructure,
   type StructureRules,
 } from './ErrorSerializationUtils';
@@ -33,6 +42,7 @@ import {
   holdsSecretMember,
   isSensitiveFieldName,
   isSensitiveHeaderName,
+  isSensitiveName,
   normalizeName,
   redactByShape,
   redactCredentials,
@@ -40,6 +50,7 @@ import {
   redactForm,
   redactHeaderValue,
   redactUrl,
+  SECRET_MEMBER_NAMES,
   SENSITIVE_HEADER_NAMES,
 } from './SensitiveDataUtils';
 
@@ -59,6 +70,19 @@ const NOT_PRINTED = '<not printed>';
 
 /** How many JSON texts inside texts of a body are read. */
 const MAX_TEXTS_IN_TEXTS = 4;
+
+/**
+ * The most objects and lists that an answer is walked as, one that stands at several places counted at each, and with
+ * them the places of a list that hold nothing.
+ */
+const MAX_OBJECTS_OF_AN_ANSWER = 1_000_000;
+
+/**
+ * A member that a sentence quotes as JSON writes it, `"key":"..."` or `"key":1`, also as a text in a string writes
+ * it. The loops are unrolled, so that a long value does not run the stack of the engine out.
+ */
+const QUOTED_PAIR =
+  /(\\?["']([A-Za-z0-9_.-]{1,64})\\?["']\s*:\s*)("[^"\\]*(?:\\[\s\S][^"\\]*)*"?|'[^'\\]*(?:\\[\s\S][^'\\]*)*'?|\\"[^"\\]*(?:\\(?!")[^"\\]*)*(?:\\")?|-?\d[\d.eE+-]*)/g;
 
 /**
  * The members that hold the value in an object that stands under a sensitive name:
@@ -104,6 +128,8 @@ type Walk = {
   secretEndpoint: boolean;
   /** every text is read for the names of credentials too: the request holds one */
   thorough: boolean;
+  /** the body is an answer: the names that the pulls take for secrets are sensitive too */
+  answer?: boolean;
 };
 
 /** A request body as it may be written. */
@@ -249,7 +275,13 @@ function rulesOf(walk: Walk, nesting: number): StructureRules {
       HEADER_NAMES.has(normalizeName(previous)) &&
       !/^[A-Za-z-]*$/.test(String(list[1])),
     alsoNamed: (value) => walk.secretEndpoint || isPatchOfSecret(value),
+    alsoSensitive: (name) =>
+      !!walk.answer && SECRET_MEMBER_NAMES.has(normalizeName(name)),
     text: (value) => maskText(value, walk, nesting),
+    // in an answer, what is too deep to be read is not written
+    truncated: () => {
+      if (walk.answer) walk.found = true;
+    },
     // of a set that is an object, what is public is no value of the request: an answer that
     // names the algorithm or the type of the key stays readable
     replaceKeySet: (value) => {
@@ -298,8 +330,38 @@ function maskText(text: string, walk: Walk, nesting: number): string {
   if (walk.thorough || holdsSecretMember(written)) {
     written = redactCredentials(written);
   }
+  if (walk.answer) written = hideQuotedMembers(written);
   if (written !== text) walk.found = true;
   return written;
+}
+
+/**
+ * The quoted members of a sentence whose names say that they hold a secret, with their values replaced: the names of
+ * the walk, the ones that the pulls take for secrets included, of which the rules for a text do not know all. A
+ * reference stays.
+ */
+function hideQuotedMembers(text: string): string {
+  return text.replace(
+    QUOTED_PAIR,
+    (match: string, start: string, name: string, value: string) => {
+      if (
+        !isSensitiveName(name) &&
+        !SECRET_MEMBER_NAMES.has(normalizeName(name))
+      ) {
+        return match;
+      }
+      const quote = /^(?:\\?["'])?/.exec(value)[0];
+      const end =
+        quote && value.length > quote.length && value.endsWith(quote)
+          ? value.length - quote.length
+          : value.length;
+      const inner = value.slice(quote.length, end);
+      if (inner === '' || inner === REDACTED || PLACEHOLDER.test(inner)) {
+        return match;
+      }
+      return `${start}${quote || '"'}${REDACTED}${quote || '"'}`;
+    }
+  );
 }
 
 function readBody(data: unknown, walk: Walk): MaskedBody {
@@ -613,12 +675,79 @@ function scrubDeep(value: unknown, values: readonly string[]): unknown {
   );
 }
 
+/** Whether an answer is a body of members, which is walked: no text, binary data or stream. */
+function isBodyOfMembers(body: unknown): body is Record<string, unknown> {
+  return (
+    isObject(body) &&
+    !ArrayBuffer.isView(body) &&
+    !(body instanceof ArrayBuffer) &&
+    typeof body.pipe !== 'function'
+  );
+}
+
+/**
+ * Whether a walk of a value ends in a reasonable time: no object in it holds itself, and there is not more in it
+ * than a walk takes (see {@link MAX_OBJECTS_OF_AN_ANSWER}). A body that is parsed from JSON holds no object twice
+ * and no list with a hole; one that code built can, and each walk of the levels of such a value can double its work,
+ * or go through a billion places of an empty list.
+ */
+function walkEnds(value: unknown): boolean {
+  // the objects on the way to the one that is looked at
+  const open = new Set<object>();
+  const left: [object: unknown, done: boolean][] = [[value, false]];
+  let count = 0;
+  while (left.length) {
+    const [next, done] = left.pop();
+    if (!isObject(next) || ArrayBuffer.isView(next)) continue;
+    if (done) {
+      open.delete(next);
+      continue;
+    }
+    if (open.has(next)) return false;
+    const items = Object.values(next);
+    count += 1;
+    if (Array.isArray(next)) count += Math.max(0, next.length - items.length);
+    if (count > MAX_OBJECTS_OF_AN_ANSWER) return false;
+    open.add(next);
+    left.push([next, true]);
+    for (const item of items) {
+      if (isObject(item)) left.push([item, false]);
+    }
+  }
+  return true;
+}
+
+/**
+ * The body of an answer with the values at members that hold a secret replaced,
+ * by the walk that masks a request body, also in a JSON text inside a string,
+ * and without what is too deep to be read; the body itself when there is no such
+ * value.
+ */
+function answerWithoutSecretMembers(body: unknown, url: string): unknown {
+  const walk: Walk = {
+    found: false,
+    named: false,
+    values: new Set(),
+    secretEndpoint: isSecretEndpoint(url),
+    thorough: false,
+    answer: true,
+  };
+  let written = body;
+  if (typeof body === 'string') {
+    written = maskText(body, walk, 0);
+  } else if (isBodyOfMembers(body)) {
+    written = redactStructure(body, rulesOf(walk, 0));
+  }
+  return walk.found ? written : body;
+}
+
 /**
  * The body of the answer to a failed request as a message of the library may say
  * it: every value of the request that the server repeats in it is replaced, in
  * any of the ways {@link scrubberOf} knows it, what is a credential by its
- * shape, and, for a request that holds a credential, a sensitive member of a
- * JSON text in it. Nothing else changes.
+ * shape, for a request that holds a credential a sensitive member of a JSON text
+ * in it, and in every answer the values at members that hold a secret (see
+ * {@link SECRET_MEMBER_NAMES}). Nothing else changes.
  * @param {unknown} error the error of the request
  * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
  * @returns {unknown} the body, the same value when nothing in it is replaced
@@ -635,7 +764,10 @@ export function answerWithoutRequestValues(
     const request = requestSecrets(config, headerNames);
     const numbers = new Set(request.secretBearing ? request.values : []);
     const scrub = scrubberOf(request.values);
-    return mapLeaves(response?.data, (leaf) => {
+    if (isBodyOfMembers(response?.data) && !walkEnds(response.data)) {
+      return { message: NOT_PRINTED };
+    }
+    const unrepeated = mapLeaves(response?.data, (leaf) => {
       if (typeof leaf === 'number') {
         return numbers.has(String(leaf)) ? REDACTED : leaf;
       }
@@ -644,9 +776,68 @@ export function answerWithoutRequestValues(
         ? redactCredentials(written)
         : written;
     });
+    return answerWithoutSecretMembers(
+      unrepeated,
+      String((config as { url?: unknown } | undefined)?.url ?? '')
+    );
   } catch {
     return { message: NOT_PRINTED };
   }
+}
+
+/**
+ * What was made of the answer of an error that the request layer did not make,
+ * with the body it was made from: an error is asked several times for its text,
+ * and an answer can be long.
+ */
+const madeOfAnswers = new WeakMap<object, { data: unknown; body: unknown }>();
+
+/** What may be said of the answer `data` of an error that the request layer did not make. */
+function madeOfAnswer(error: object, data: unknown): unknown {
+  let made = madeOfAnswers.get(error);
+  if (!made || made.data !== data) {
+    made = { data, body: answerWithoutRequestValues(error) };
+    madeOfAnswers.set(error, made);
+  }
+  return made.body;
+}
+
+/**
+ * The body of the answer to a failed request as any output of the library may
+ * say it, whether the request layer made the error or not.
+ * @param {unknown} error the error of a request
+ * @returns {unknown} the body, the same value when nothing in it is replaced
+ */
+export function printableAnswerOf(error: unknown): unknown {
+  // asked only for an error that has an answer, so `error` is an object
+  return answerBodyOf(error, (data) => madeOfAnswer(error as object, data));
+}
+
+/**
+ * Has every view of the error of a request say its answer as
+ * {@link printableAnswerOf} does, also the view that another error writes of an
+ * error that the request layer did not make. The error is not changed; one that
+ * is not the error of a request is left alone.
+ * @param {unknown} error the error that another error wraps
+ */
+export function readAnswerPrintably(error: unknown): void {
+  try {
+    const { name, isAxiosError } = error as {
+      name?: unknown;
+      isAxiosError?: unknown;
+    };
+    if (name !== 'AxiosError' && isAxiosError !== true) return;
+  } catch {
+    return;
+  }
+  readAnswerWith(error, () => {
+    try {
+      const data = (error as { response?: { data?: unknown } }).response?.data;
+      return data === undefined ? data : madeOfAnswer(error as object, data);
+    } catch {
+      return { message: NOT_PRINTED };
+    }
+  });
 }
 
 /** A header that holds URLs with the sensitive values of the URLs replaced, any other as it is. */

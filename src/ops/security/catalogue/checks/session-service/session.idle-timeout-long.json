@@ -38,7 +38,7 @@
     {
       "level": 1,
       "strategy": "guarded",
-      "summary": "Reduce the idle timeout to the policy value.",
+      "summary": "Reduce the Maximum Idle Time of the realm's Session service to the policy value.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -47,7 +47,6 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Realm > Services > Session",
         "docs": [
           "am:security/session-state-session-termination"
         ]

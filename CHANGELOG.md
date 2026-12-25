@@ -10,6 +10,30 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-94] - 2026-12-25
+
+### Fixed
+- Ensured the Identity Governance status remains unknown unless explicitly determined during a login, preventing incorrect status assumptions and related deletion issues (#1468).
+- Corrected delete-by-id operations to ensure the ID is accurately addressed in the request path, avoiding unintended interpretations of special characters like slashes or query markers (#1469).
+- Enhanced error handling by redacting sensitive information in error messages, ensuring that secret data is not exposed in logs or error outputs (#1466).
+
+## [v5.0.0-93] - 2026-12-24
+
+### Added
+- Introduced `frodo.idm.connector.deleteConnectorServer(serverName, options?)` to delete a connector server, mirroring the command line's delete process with the same request sequence (read, write, read) (#1453).
+- Enabled selection by name in file-set pull and push operations for additional types: organization privileges, secret mappings, remote proxies, connector definitions, connector mappings, and managed objects. This uses `select?: ObjectSelector` (`{ id }`, `{ name }`, or `{ prefixes }`) as an optional parameter (#1454).
+
+### Removed
+- Removed support for proxy auto-config (PAC) scripts. Proxy settings naming a PAC script are now refused, and related packages are no longer included. All other proxy settings remain unchanged (#1462).
+
+### Fixed
+- Corrected handling of unknown Identity Governance status in connection profiles, ensuring it remains unknown until explicitly determined (#1464).
+- Bulk delete operations now preserve built-in IDM configurations and refuse IDs that do not match the intended targets. The functions `frodo.idm.config.deleteConfigEntities`, `frodo.idm.config.deleteConfigEntitiesByType`, and `frodo.email.template.deleteEmailTemplates` now include an `includeBuiltIns` argument to control this behavior (#1452).
+
+### Security
+- Security checks now link directly to documentation pages instead of console routes, providing more stable and actionable guidance (#1456).
+- Updated `basic-ftp` dependency from version 6.2.1 to 6.2.6 to address security vulnerabilities GHSA-5pm8-86m8-9m6r and GHSA-7v6x-2p2j-9w2m. This update is bundled into `dist/index.mjs` and affects frodo-cli (#1455).
+
 ## [v5.0.0-92] - 2026-12-24
 
 ### Added
@@ -3487,6 +3511,8 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94
+[v5.0.0-93]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-92...v5.0.0-93
 [v5.0.0-92]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-91...v5.0.0-92
 [v5.0.0-91]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-90...v5.0.0-91
 [v5.0.0-90]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-89...v5.0.0-90

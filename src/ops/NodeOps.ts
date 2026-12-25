@@ -8,9 +8,11 @@ import {
   getNode as _getNode,
   getNodes as _getNodes,
   getNodesByType as _getNodesByType,
+  getNodesByTypeUnversioned as _getNodesByTypeUnversioned,
   getNodeSchema as _getNodeSchema,
   getNodeType as _getNodeType,
   getNodeTypes as _getNodeTypes,
+  getNodeUnversioned as _getNodeUnversioned,
   putNode as _putNode,
   createCustomNode,
   CustomNodeSkeleton,
@@ -958,6 +960,50 @@ export async function readNode({
     });
   } catch (error) {
     throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
+  }
+}
+
+/**
+ * Read a node the way the read of all nodes reads, see `getNodeUnversioned`. For a reader that reads some nodes in place
+ * of the read of all nodes; it is not part of the facade.
+ * @param {String} nodeId node uuid
+ * @param {String} nodeType node type
+ * @returns {Promise} a promise that resolves to a node object
+ */
+export async function readNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  try {
+    return await _getNodeUnversioned({ nodeId, nodeType, state });
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
+  }
+}
+
+/**
+ * Read the nodes of one type the way the read of all nodes reads, see `getNodesByTypeUnversioned`. It is not part of the
+ * facade.
+ * @param {String} nodeType node type
+ * @returns {Promise<NodeSkeleton[]>} a promise that resolves to the nodes of the type
+ */
+export async function readNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton[]> {
+  try {
+    const { result } = await _getNodesByTypeUnversioned({ nodeType, state });
+    return result;
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} nodes`, error);
   }
 }
 

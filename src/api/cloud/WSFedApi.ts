@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import { NoIdObjectSkeletonInterface } from '../ApiTypes';
 import { generateWSFedApi } from '../BaseApi';
 
@@ -571,7 +572,7 @@ export async function deleteSigningKeyPairById({
   const urlString = util.format(
     signingKeyPairByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    id
+    encodeTargetName(id)
   );
   await generateWSFedApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.WSFedAdminScope],
@@ -596,7 +597,7 @@ export async function deleteSigningKeyPairCertificate({
   const urlString = util.format(
     signingKeyPairCertificateByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    keyPairId
+    encodeTargetName(keyPairId)
   );
   await generateWSFedApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.WSFedAdminScope],
@@ -860,7 +861,7 @@ export async function deleteIdpAdapterById({
   const urlString = util.format(
     idpAdapterByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    id
+    encodeTargetName(id)
   );
   await generateWSFedApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.WSFedAdminScope],

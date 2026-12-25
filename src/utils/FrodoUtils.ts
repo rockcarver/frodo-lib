@@ -1,7 +1,6 @@
 import os from 'os';
 import path from 'path';
-import { answerBodyOf } from './ErrorSerializationUtils';
-import { answerWithoutRequestValues } from './RequestOutputUtils';
+import { printableAnswerOf } from './RequestOutputUtils';
 
 export type FrodoUtils = {
   /**
@@ -18,10 +17,11 @@ export type FrodoUtils = {
   /**
    * The body of the answer to a failed request as it may be printed, for a
    * caller that writes the answer of a request error itself: without the values
-   * of the request that the server repeats in it and without what is a
-   * credential by its shape. `error.response.data` stays as the server sent it,
-   * for code that decides on it. The error of a request is what it takes, not
-   * an error that wraps one.
+   * of the request that the server repeats in it, without what is a credential
+   * by its shape and without the values at members that hold a secret (a
+   * password, a key, a token and the like). `error.response.data` stays as the
+   * server sent it, for code that decides on it. The error of a request is what
+   * it takes, not an error that wraps one.
    * @param {unknown} error the error of a request
    * @returns {unknown} the body, the same value when nothing in it is replaced
    */
@@ -37,8 +37,7 @@ export default (): FrodoUtils => {
       return sleep(ms);
     },
     getPrintableResponseData(error: unknown): unknown {
-      // an error that the library did not make holds its request too
-      return answerBodyOf(error, () => answerWithoutRequestValues(error));
+      return printableAnswerOf(error);
     },
   };
 };

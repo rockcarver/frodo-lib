@@ -3,6 +3,7 @@ import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getRealmPath } from '../../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../../utils/JsonUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import {
   type EntityType,
   type IdObjectSkeletonInterface,
@@ -207,8 +208,8 @@ export async function deleteProviderByTypeAndId({
     providerByTypeAndIdURLTemplate,
     state.getHost(),
     getRealmPath('/'),
-    providerType,
-    providerId
+    encodeTargetName(providerType),
+    encodeTargetName(providerId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

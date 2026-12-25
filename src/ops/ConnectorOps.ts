@@ -17,6 +17,7 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
+import { encodeTargetPath } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { readConfigEntitiesByType } from './IdmConfigOps';
 import {
@@ -720,9 +721,12 @@ export async function deleteConnectors({
         });
         if (deep) {
           // the mappings are deleted before the request that deletes the connector, which is the first one that carries its id in
-          // a path: ask the guard about that path now, so that an id that it refuses deletes no mapping
+          // a path: write that path and ask the guard about it now, so that an id that is refused deletes no mapping
           assertPathBeforeWrites(
-            getConfigEntityUrl({ entityId: connectorId, state })
+            getConfigEntityUrl({
+              entityId: encodeTargetPath(connectorId),
+              state,
+            })
           );
           const mappings = await readMappings({
             connectorId: connectorName,
@@ -781,10 +785,10 @@ export async function deleteConnector({
   try {
     if (deep) {
       // the mappings are deleted before the request that deletes the connector, which is the first one that carries its id in a
-      // path: ask the guard about that path now, so that an id that it refuses deletes no mapping
+      // path: write that path and ask the guard about it now, so that an id that is refused deletes no mapping
       assertPathBeforeWrites(
         getConfigEntityUrl({
-          entityId: `${CONNECTOR_TYPE}/${connectorId}`,
+          entityId: encodeTargetPath(`${CONNECTOR_TYPE}/${connectorId}`),
           state,
         })
       );
