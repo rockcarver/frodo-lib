@@ -285,7 +285,9 @@ Build does the following:
 - Runs `npm run check` (ESLint 10 + Prettier, including import order) and a
   critical-level security audit (check only: it fails the build on a critical
   advisory and never rewrites the lockfile)
-- Builds library + docs and uploads `build.zip`
+- Builds library + docs and uploads `build.zip`. The release jobs publish and
+  commit what the zip holds, so its line names everything that `package.json`
+  publishes (`src/pipelineWorkflow.test.ts` compares the two)
 
 ### Test
 
@@ -440,6 +442,17 @@ GitHub release. Failing before the publish leaves nothing to clean up: dispatch
 again. A branch that cannot be read fails the step too. The step cannot cover a
 merge in the minutes between it and the push of the release commit, so do not
 merge into `main` while a release run is in progress.
+
+`npm-release` has no checkout: it publishes the content of `build.zip`. Before
+it publishes, **Refuse to publish a package without its documents and
+notices** lists what `npm pack` would put in the tarball and fails the run
+when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
+in it. Nothing is published then, and a fix of the zip line is followed by a new
+dispatch. `npm run build` writes the notices file
+(`scripts/third-party-notices.mjs`); when it cannot, the build passes with a
+warning and this check is what stops the release. The
+changelog in the package is the one of the commit the run was dispatched from:
+the entry of the version being published is written afterwards, by `Release`.
 
 ### Release
 
