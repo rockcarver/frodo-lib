@@ -7,7 +7,7 @@
  * tenant must replay against any host (decision record 0010), so every host in
  * a recorded URL, request header and response header becomes the default one.
  * And of what a recording never holds: session values, wherever a request or a
- * response carries them.
+ * response carries them, and the passwords of a request body.
  */
 import fs from 'fs';
 import http from 'http';
@@ -200,13 +200,17 @@ describe('filterRecording() session values', () => {
     const encoded = SESSION.replaceAll('*', '%2A');
     const recording = entry({
       url: `https://openam-frodo-dev.forgeblocks.com/am/json/x?tokenId=${encoded}&a=1`,
-      queryString: [{ name: 'tokenId', value: SESSION }],
+      queryString: [
+        { name: 'tokenId', value: SESSION },
+        { name: 'lower', value: encoded.replaceAll('%2A', '%2a') },
+      ],
     });
     filterRecording(recording);
     expect(recording.request.url).toBe(
       'https://openam-frodo-dev.forgeblocks.com/am/json/x?tokenId=<token id>&a=1'
     );
     expect(recording.request.queryString[0].value).toBe('<token id>');
+    expect(recording.request.queryString[1].value).toBe('<token id>');
   });
 
   test('5: Hides a session value in a member of a body that has no rule', () => {
@@ -243,11 +247,76 @@ describe('filterRecording() session values', () => {
     }
   });
 
+  test('7: Hides the passwords of a JSON request body, also the answer to a password callback', () => {
+    const recording = entry({
+      postData: {
+        mimeType: 'application/json',
+        text: JSON.stringify({
+          authId: 'made-up-auth-id',
+          callbacks: [
+            {
+              type: 'PasswordCallback',
+              input: [{ name: 'IDToken2', value: 'made-up-password' }],
+            },
+          ],
+          user: { userName: 'sample', password: 'made-up-password' },
+          'smtp.password': 'made-up-password',
+          enabled: true,
+        }),
+      },
+    });
+    filterRecording(recording);
+    expect(JSON.parse(recording.request.postData.text)).toEqual({
+      authId: '<auth id>',
+      callbacks: [
+        {
+          type: 'PasswordCallback',
+          input: [{ name: 'IDToken2', value: '<redacted>' }],
+        },
+      ],
+      user: { userName: 'sample', password: '<redacted>' },
+      'smtp.password': '<redacted>',
+      enabled: true,
+    });
+  });
+
+  test('8: Hides the password fields of a form post', () => {
+    const recording = entry({
+      postData: {
+        mimeType: FORM,
+        text: 'grant_type=password&username=sample&password=made-up-password',
+      },
+    });
+    filterRecording(recording);
+    expect(recording.request.postData.text).toBe(
+      'grant_type=password&username=sample&password=<redacted>'
+    );
+  });
+
+  test('9: A long run of characters is scanned once, not from each of its positions', () => {
+    const run = 'a'.repeat(100_000);
+    const text = `${run} ${run}. ${run}.*`;
+    const recording = entry(
+      { postData: { mimeType: 'text/plain', text } },
+      { mimeType: 'text/plain', text }
+    );
+    const start = Date.now();
+    filterRecording(recording);
+    // a few milliseconds; more than a minute if each position is tried
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(recording.response.content.text).toBe(text);
+  });
+
   // Polly finds a recording by an id it makes from the live request, before the
   // recording is filtered: what is hidden in the file plays no part in a replay.
-  test('7: A filtered recording of an authorization request replays, also with the body matched', async () => {
+  test('10: Filtered recordings of a sign-in and an authorization request replay, also with the body matched', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frodo-recorder-'));
-    const server = http.createServer((_request, response) => {
+    const server = http.createServer((request, response) => {
+      if (request.url?.endsWith('/authenticate')) {
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        response.end('signed in');
+        return;
+      }
       response.writeHead(302, { location: '/callback?code=made-up' });
       response.end();
     });
@@ -265,24 +334,39 @@ describe('filterRecording() session values', () => {
       polly.server.any().on('beforePersist', (_request, recording) => {
         filterRecording(recording);
       });
+      const options = {
+        maxRedirects: 0,
+        proxy: false as const,
+        validateStatus: () => true,
+      };
       try {
+        const signIn = await axios.post(
+          `http://127.0.0.1:${port}/am/json/authenticate`,
+          {
+            callbacks: [
+              {
+                type: 'PasswordCallback',
+                input: [{ name: 'IDToken2', value: 'made-up-password' }],
+              },
+            ],
+          },
+          options
+        );
         const response = await axios.post(
           `http://127.0.0.1:${port}/am/oauth2/authorize`,
           `csrf=${SESSION}&decision=allow`,
           {
+            ...options,
             headers: { 'Content-Type': FORM, '1234567890abcde': SESSION },
-            maxRedirects: 0,
-            proxy: false,
-            validateStatus: () => true,
           }
         );
-        return response.status;
+        return [signIn.status, response.status];
       } finally {
         await polly.stop();
       }
     };
     try {
-      expect(await authorize(MODES.RECORD)).toBe(302);
+      expect(await authorize(MODES.RECORD)).toEqual([200, 302]);
       await new Promise((done) => server.close(done));
       const [name] = fs.readdirSync(dir);
       const text = fs.readFileSync(
@@ -291,8 +375,9 @@ describe('filterRecording() session values', () => {
       );
       expect(text).toContain('csrf=<redacted>&decision=allow');
       expect(text).not.toContain('AAJTSQ');
-      // nothing listens anymore: the answer can only come from the recording
-      expect(await authorize(MODES.REPLAY)).toBe(302);
+      expect(text).not.toContain('made-up-password');
+      // nothing listens anymore: the answers can only come from the recording
+      expect(await authorize(MODES.REPLAY)).toEqual([200, 302]);
     } finally {
       server.close();
       fs.rmSync(dir, { recursive: true, force: true });

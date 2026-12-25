@@ -2,14 +2,16 @@ import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
 import {
   isSensitiveHeaderName,
+  redactBody,
   REDACTED,
-  redactForm,
 } from './SensitiveDataUtils';
 
 // An AM session value, as it is or percent-encoded: a first part, then `.*`,
-// then a part that starts with `AAJTSQ`, up to the closing `*`.
+// then a part that starts with `AAJTSQ`, up to the closing `*`. The lookbehind
+// lets a match start only at the start of a run of characters: without it every
+// position of a long run is tried again, which takes minutes on a large body.
 const SESSION_VALUE =
-  /[A-Za-z0-9_-]+\.(?:\*|%2A)AAJTSQ(?:[A-Za-z0-9+/=_.-]|%(?!2A)[0-9A-F]{2})*(?:\*|%2A)?/gi;
+  /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.(?:\*|%2A)AAJTSQ(?:[A-Za-z0-9+/=_.-]|%(?!2A)[0-9A-F]{2})*(?:\*|%2A)?/gi;
 
 export type Recording = {
   request: {
@@ -110,8 +112,12 @@ export function filterRecording(
     }
   }
 
-  // request post body
+  // request post body: first what the curl line of a request hides (passwords,
+  // also the answer to a password callback, and the other names of the shared
+  // list), then what has a placeholder of its own in a recording
   if (recording.request?.postData?.text) {
+    const { data, found } = redactBody(recording.request.postData.text);
+    if (found) recording.request.postData.text = data;
     obfuscateData(recording.request.postData);
   }
 
@@ -235,10 +241,12 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
     // XML content
   } else if (data.mimeType.startsWith('text/xml')) {
     data.text = obfuscateXmlString(data.text);
-    // Form data content: the fields on the shared list of sensitive names, among
-    // them `csrf`, which carries the session value of an authorization request
+    // Form data content
   } else if (data.mimeType.startsWith('application/x-www-form-urlencoded')) {
-    data.text = redactForm(data.text).data;
+    data.text = data.text.replace(
+      /assertion=.+?&/,
+      'assertion=<assertion jwt token>&'
+    );
   }
 }
 
