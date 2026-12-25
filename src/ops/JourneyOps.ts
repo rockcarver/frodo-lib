@@ -128,6 +128,7 @@ import {
   inRealm,
   isCloudRootRealm,
   isSelected,
+  listedRealm,
   notFoundInRealm,
   ownMemberOf,
   ownPlainMember,
@@ -6479,7 +6480,8 @@ export async function pullJourneys(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -7150,7 +7152,7 @@ export async function mergeJourneys(options: {
   const results: JourneyRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);

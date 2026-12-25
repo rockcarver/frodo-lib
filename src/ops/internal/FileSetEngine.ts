@@ -1233,6 +1233,20 @@ export function ownMemberOf(holder: object, key: string): unknown {
 }
 
 /**
+ * A realm that the tenant listed, as the library addresses it and as a file set holds it: its name for the root realm (`/`) and
+ * for a realm directly below it, and `parent/child` for a sub-realm, whose name alone would address a realm of the root realm.
+ * Only members that the entry holds itself count.
+ * @param {object} listed the entry of the list of realms
+ * @returns {unknown} the realm; what the entry holds for a name when that is no text
+ */
+export function listedRealm(listed: object): unknown {
+  const name = ownMemberOf(listed, 'name');
+  const parent = ownMemberOf(listed, 'parentPath');
+  if (typeof name !== 'string' || typeof parent !== 'string') return name;
+  return [...parent.split('/').filter((part) => part !== ''), name].join('/');
+}
+
+/**
  * The name that an object holds itself. A `name` that only the prototype chain holds is none, so that it cannot make an object
  * that has no name one that a selection names.
  * @param {object} holder the object of the answer of a tenant, or of a file
@@ -3449,17 +3463,84 @@ export function realmOrderOf(options: object): RealmOrder | undefined {
   );
 }
 
+/** The folders that a file set holds in the folder of a realm, one for each kind of type: any other folder there may be a sub-realm. */
+const FOLDERS_OF_A_REALM: ReadonlySet<string> = new Set([
+  'applications',
+  'authorization',
+  'journeys',
+  'password-policy',
+  'realm-config',
+  'scripts',
+  'secret-mappings',
+  'services',
+  'themes',
+]);
+
+/** How many names below a realm of the root realm a sub-realm is looked for. */
+const SUB_REALM_DEPTH = 8;
+
 /**
- * The realms that a file set has folders for: the folders below `realms`, as realms, in the order of their names (the root realm
+ * Whether a deployment can have sub-realms: PingOne Advanced Identity Cloud has none. A state that does not say its deployment
+ * type may.
+ * @param {State} state Optional. The state
+ * @returns {boolean} false for a Cloud deployment
+ */
+export function mayHaveSubRealms(state?: State): boolean {
+  return state?.getDeploymentType() !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY;
+}
+
+/**
+ * The folders of the sub-realms at and below a folder of a realm: a folder below the folder of a realm that is not the folder of a
+ * type and holds one is the folder of a sub-realm. A folder that cannot be listed has none here; the realm that it is below is
+ * listed all the same, and the read of its files says what is wrong with it.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} folder the folder, below `realms`
+ * @param {number} depth how many names the folder is below a realm of the root realm
+ * @returns {Promise<string[]>} the folders of the sub-realms, below `realms`
+ */
+async function subRealmFolders(
+  reader: FileSetReader,
+  folder: string,
+  depth: number
+): Promise<string[]> {
+  let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+  try {
+    entries = await reader.listDirectory(`realms/${folder}`);
+  } catch {
+    return [];
+  }
+  const names = (entries ?? [])
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => entry.name);
+  const found =
+    depth > 0 && names.some((name) => FOLDERS_OF_A_REALM.has(name))
+      ? [folder]
+      : [];
+  if (depth === SUB_REALM_DEPTH) return found;
+  for (const name of names) {
+    if (FOLDERS_OF_A_REALM.has(name)) continue;
+    found.push(
+      ...(await subRealmFolders(reader, `${folder}/${name}`, depth + 1))
+    );
+  }
+  return found;
+}
+
+/**
+ * The realms that a file set has folders for: the folders below `realms`, as realms, and the folders of their sub-realms
+ * (`realms/parent/child` is the realm `parent/child`; a Cloud deployment has none, so they are not looked for when the state says
+ * it is one), in the order of their names (the root realm
  * first) or, when the order says `folder-name`, in the order of the names of their folders. Both orders are ordinal.
  * @param {FileSetReader} reader the reader of the file set
  * @param {RealmOrder} order Optional. How the realms are ordered (see {@link RealmOrder}). Default: `realm-name`
+ * @param {State} state Optional. The state, which knows the deployment type
  * @returns {Promise<string[]>} the realms
  * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed (`withoutRequest`)
  */
 export async function realmsOfTree(
   reader: FileSetReader,
-  order: RealmOrder = 'realm-name'
+  order: RealmOrder = 'realm-name',
+  state?: State
 ): Promise<string[]> {
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -3471,6 +3552,13 @@ export async function realmsOfTree(
   const folders = (entries ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => entry.name);
+  // the folders below the folder of the root realm are no sub-realms: the realms below the root realm are beside it
+  const parents = mayHaveSubRealms(state)
+    ? folders.filter((name) => name !== 'root')
+    : [];
+  for (const folder of parents) {
+    folders.push(...(await subRealmFolders(reader, folder, 0)));
+  }
   return order === 'folder-name'
     ? folders.sort(compareOrdinal).map(realmOfDir)
     : folders.map(realmOfDir).sort(compareOrdinal);
@@ -3535,7 +3623,7 @@ export async function mergeRealmList(
   const results: RealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);

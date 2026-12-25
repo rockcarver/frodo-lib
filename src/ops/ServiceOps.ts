@@ -45,6 +45,7 @@ import {
   isCloudRootRealm,
   isSelected,
   isSelectedEntry,
+  listedRealm,
   mergeSingleton,
   notFoundInRealm,
   ownMemberOf,
@@ -2020,7 +2021,7 @@ async function readServiceRealms({
   const results: ServiceRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader, order),
+    realmNames: () => realmsOfTree(reader, order, state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -2153,7 +2154,8 @@ export async function pullServicesConfig(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {

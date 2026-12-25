@@ -53,8 +53,8 @@ import { keepExactMatches } from './internal/ExactMatch';
 import {
   inRealm,
   isCloudRootRealm,
+  listedRealm,
   ownMemberOf,
-  ownNameOf,
   ownPlainMember,
   parseAsWritten,
   readAndSplitRealmList,
@@ -2080,7 +2080,7 @@ export async function pullSaml2ProvidersConfig(options: {
       selection === undefined ? undefined : [...selection.visits.keys()],
     // the name that the realm holds itself: one without a name of its own is a finding, and no request is sent for it
     realmNames: async () =>
-      (await getRealms({ state })).map((r) => ownNameOf(r) as string),
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) =>
       readProvidersOfRealm({ ids: selection?.visits.get(visit), state }),
     specOf: saml2ProvidersSpecOf,
@@ -2321,7 +2321,7 @@ export async function mergeSaml2ProvidersConfig({
   const realms: [string, ListRead[]][] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -2450,7 +2450,7 @@ export async function pushSaml2ProvidersConfig(options: {
     selection === undefined
       ? await realmsToVisit({
           realm,
-          realmNames: () => realmsOfTree(reader, order),
+          realmNames: () => realmsOfTree(reader, order, state),
           state,
         })
       : inRealmOrder([...selection.visits.keys()], order);

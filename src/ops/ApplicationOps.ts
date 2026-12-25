@@ -109,9 +109,9 @@ import { keepExactMatches } from './internal/ExactMatch';
 import {
   inRealm,
   isCloudRootRealm,
+  listedRealm,
   mergeList,
   ownMemberOf,
-  ownNameOf,
   ownPlainMember,
   readFileSetJson,
   realmFolderIfName,
@@ -5339,7 +5339,7 @@ export async function pullApplicationsConfig(options: {
       realm,
       // the name that the realm holds itself: one without a name of its own is a finding, and no request is sent for it
       realmNames: async () =>
-        (await getRealms({ state })).map((r) => ownNameOf(r) as string),
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -6407,7 +6407,9 @@ export async function pushApplicationsConfig(options: {
   const files = filesOfPush(reader, state);
   const asked = realm && realm !== constants.DEFAULT_REALM_KEY;
   const outcomes: PushOutcome[] = [];
-  for (const visit of asked ? [realm] : await realmsOfTree(reader, order)) {
+  for (const visit of asked
+    ? [realm]
+    : await realmsOfTree(reader, order, state)) {
     const realmFolder =
       visit === constants.DEFAULT_REALM_KEY
         ? undefined

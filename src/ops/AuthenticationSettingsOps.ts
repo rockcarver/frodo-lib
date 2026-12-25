@@ -9,6 +9,7 @@ import { getMetadata } from '../utils/ExportImportUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { listedRealm } from './internal/FileSetEngine';
 import {
   objectOfAnswer,
   skipWhenNotAvailable,
@@ -459,7 +460,8 @@ export async function pullAuthenticationSettingsConfig({
 }): Promise<PullResult> {
   return readAndSplitRealmSingletons({
     realm,
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: () =>
       skipWhenNotAvailable<RealmSingletonRead>({
         run: async () => ({

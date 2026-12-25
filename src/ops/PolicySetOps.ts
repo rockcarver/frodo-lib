@@ -52,8 +52,8 @@ import {
 import {
   fileOfObject,
   inRealm,
+  listedRealm,
   ownMemberOf,
-  ownNameOf,
   ownPlainMember,
   readFileSetJson,
   realmFolderIfName,
@@ -1751,7 +1751,7 @@ export async function pullPolicySetsConfig(options: {
     visits = realmsOfSelection(names);
   } else {
     try {
-      visits = (await getRealms({ state })).map((entry) => ownNameOf(entry));
+      visits = (await getRealms({ state })).map((entry) => listedRealm(entry));
     } catch (error) {
       return {
         fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -2174,7 +2174,7 @@ export async function mergePolicySetsConfig(options: {
   } else {
     visits =
       names === undefined
-        ? await realmsOfTree(reader, 'folder-name')
+        ? await realmsOfTree(reader, 'folder-name', state)
         : realmsOfSelection(names);
   }
   const results: PolicySetsFiles[] = [];

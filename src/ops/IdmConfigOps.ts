@@ -62,6 +62,8 @@ import {
   fillNamesHeld,
   isCloudRootRealm,
   isSelected,
+  listedRealm,
+  mayHaveSubRealms,
   mergeAndWriteList,
   mergeAndWriteSingleton,
   mergeList,
@@ -397,7 +399,7 @@ export type IdmConfig = {
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the organization privileges (the config entities that hold the privileges that the owners and the administrators of an organization have: `privilegeAssignments`, which is global, and one for each realm, `<realm>OrgPrivileges`, or `privileges` for the root realm of a deployment that is not PingOne Advanced Identity Cloud) as a file set. The file set holds one file for each entity, `org-privileges/<name>.json`, and owns the folder `org-privileges`, unless one realm was asked for or an entity did not become its file (it could not be read, the tenant answered with something that is not that entity: an answer with no text `_id`, or with the `_id` of another entity than the one asked for, or the name of a realm that the tenant lists is no name for a request): a read that was narrowed to one realm cannot say what the tenant no longer has, and a set that lacks the file of such an entity must not let a caller that cleans an owned folder remove the file that it holds, so the set owns no folder then. The pull reads the list of realms first (unless one realm was asked for), then `privilegeAssignments`, then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, except the file of the privilege assignments, which never has it, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an entity that cannot be read (the finding is `unreadable`, with the status), an answer that holds another `_id` than the one that was asked for, the valid `_id` of another entity as well (`unreadable`, for the id that was asked for, and the answer is written as no file), an answer that is not an object that holds an `_id` that is a text (`unreadable`, with no id: the answer holds none to name), a realm that is not a name (`refused`, and no request is sent for it), an id that is not one name, or holds `${`, or leaves no file name (`refused`), and an id whose file name another one has (`collision`). A realm that has no configuration (the tenant answers 404) is a `notice` finding when no realm was asked for, and `unreadable` when one was: what was asked for has to exist. The privilege assignments have to exist. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no organization privileges: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the id of the entity. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected entities only: the entity whose `_id` is an id (`{ id }`), the entity with a name (`{ name }`, which is its `_id` too, as these entities have no other name) or the entities whose `_id` starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the requests of the pull of every entity and keeps the files and the findings of the selected ones; a finding about an entity has its `name`, and the findings about the list of realms are kept. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. When the entities were read and none has the id or the name, and nothing says that it could not be read, that is one more `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * Pull the organization privileges (the config entities that hold the privileges that the owners and the administrators of an organization have: `privilegeAssignments`, which is global, and one for each realm, `<realm>OrgPrivileges`, or `privileges` for the root realm of a deployment that is not PingOne Advanced Identity Cloud) as a file set. The file set holds one file for each entity, `org-privileges/<name>.json`, and owns the folder `org-privileges`, unless one realm was asked for or an entity did not become its file (it could not be read, the tenant answered with something that is not that entity: an answer with no text `_id`, or with the `_id` of another entity than the one asked for, or the name of a realm that the tenant lists is no name for a request): a read that was narrowed to one realm cannot say what the tenant no longer has, and a set that lacks the file of such an entity must not let a caller that cleans an owned folder remove the file that it holds, so the set owns no folder then. The pull reads the list of realms first (unless one realm was asked for), then `privilegeAssignments`, then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, except the file of the privilege assignments, which never has it, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an entity that cannot be read (the finding is `unreadable`, with the status), an answer that holds another `_id` than the one that was asked for, the valid `_id` of another entity as well (`unreadable`, for the id that was asked for, and the answer is written as no file), an answer that is not an object that holds an `_id` that is a text (`unreadable`, with no id: the answer holds none to name), a realm that is not a name (`refused`, and no request is sent for it), an id that is not one name, or holds `${`, or leaves no file name (`refused`), and an id whose file name another one has (`collision`). A realm that has no configuration (the tenant answers 404) is a `notice` finding when no realm was asked for, and `unreadable` when one was: what was asked for has to exist. The privilege assignments have to exist. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no organization privileges: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The organization privileges of a sub-realm are not handled: a sub-realm that the tenant lists is a `notice` finding in a pull of every realm and a `refused` one when it was asked for, and no request is sent for its entity. The id of a finding is the id of the entity. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected entities only: the entity whose `_id` is an id (`{ id }`), the entity with a name (`{ name }`, which is its `_id` too, as these entities have no other name) or the entities whose `_id` starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the requests of the pull of every entity and keeps the files and the findings of the selected ones; a finding about an entity has its `name`, and the findings about the list of realms are kept. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. When the entities were read and none has the id or the name, and nothing says that it could not be read, that is one more `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {string} realm Optional. The one realm to pull (its entity, and the privilege assignments); every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. The entities to pull: `{ id }`, `{ name }` or `{ prefixes }`; every entity when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -418,13 +420,13 @@ export type IdmConfig = {
     select?: ObjectSelector
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the password policy (the config entity `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm of a deployment that is not PingOne Advanced Identity Cloud: the validators that a password has to pass, and how it is stored) as a file set. The file set holds one file for each realm, `realms/<realm folder>/password-policy/<name>.json`, where the name is the id of the entity without `fieldPolicy/` and with `-password-policy` after it (`alpha_user-password-policy.json`, `user-password-policy.json` for the root realm), and owns the folder `realms/<realm folder>/password-policy` of each realm that was read. The pull reads the list of realms first (unless one realm was asked for), then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one realm that cannot be read does not stop the others: it is a finding of the kind `unreadable` that names the realm folder and holds the cause (the error, the request that failed and what the tenant said, on one line, with every control character escaped and the text cut), the realm leaves no file and owns no folder, and the other realms are pulled. A realm that is not a name (`refused`, and no request is sent for it), an answer that is not an object (`unreadable`) or whose `_id` is not the id of the entity of the realm (`refused`, because a push would refuse the file), and a file name that another realm has on a file system that ignores case (`collision`) are findings too. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no password policy: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the folder of the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the password policy (the config entity `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm of a deployment that is not PingOne Advanced Identity Cloud: the validators that a password has to pass, and how it is stored) as a file set. The file set holds one file for each realm, `realms/<realm folder>/password-policy/<name>.json`, where the name is the id of the entity without `fieldPolicy/` and with `-password-policy` after it (`alpha_user-password-policy.json`, `user-password-policy.json` for the root realm), and owns the folder `realms/<realm folder>/password-policy` of each realm that was read. The pull reads the list of realms first (unless one realm was asked for), then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one realm that cannot be read does not stop the others: it is a finding of the kind `unreadable` that names the realm folder and holds the cause (the error, the request that failed and what the tenant said, on one line, with every control character escaped and the text cut), the realm leaves no file and owns no folder, and the other realms are pulled. A realm that is not a name (`refused`, and no request is sent for it), an answer that is not an object (`unreadable`) or whose `_id` is not the id of the entity of the realm (`refused`, because a push would refuse the file), and a file name that another realm has on a file system that ignores case (`collision`) are findings too. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no password policy: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The password policy of a sub-realm is not handled: a sub-realm is a `notice` finding in a pull of every realm and a `refused` one when it was asked for, and no request is sent for it. The id of a finding is the folder of the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
   pullPasswordPolicyConfig(realm?: string): Promise<PullResult>;
   /**
-   * Push the password policy from a file set: for each realm, read its file (`realms/<realm folder>/password-policy/<name>.json`, the name that a pull gives, never any other file of the folder), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request for each realm, in the order of the realm folders. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms, so a folder for a realm that the tenant does not have is pushed too. The file holds the entity itself, or the entity inside `{ "idm": { "<id>": { ... } } }`; its `_id` has to be the id that the realm gives (`fieldPolicy/<realm>_user`, `fieldPolicy/user` for the root realm), and a file that holds another id, which could be any other config entity of the tenant, or that wraps more than that one entity, fails with no request. A realm folder that has no file is skipped with a note, and no request; a realm that was asked for and has no file fails. A file that cannot be used, and an entity that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other realms are pushed. The root realm of a Cloud deployment is never pushed. The id of an outcome is the folder of the realm, or the path of the file when it could not be used.
+   * Push the password policy from a file set: for each realm, read its file (`realms/<realm folder>/password-policy/<name>.json`, the name that a pull gives, never any other file of the folder), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request for each realm, in the order of the realm folders. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms, so a folder for a realm that the tenant does not have is pushed too. The file holds the entity itself, or the entity inside `{ "idm": { "<id>": { ... } } }`; its `_id` has to be the id that the realm gives (`fieldPolicy/<realm>_user`, `fieldPolicy/user` for the root realm), and a file that holds another id, which could be any other config entity of the tenant, or that wraps more than that one entity, fails with no request. A realm folder that has no file is skipped with a note, and no request; a realm that was asked for and has no file fails. A file that cannot be used, and an entity that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other realms are pushed. The root realm of a Cloud deployment is never pushed. The password policy of a sub-realm is not handled: a sub-realm has an error for its outcome when it was asked for or the file set has a password policy folder for it, and no request is sent for it. The id of an outcome is the folder of the realm, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each realm that was visited, in the order of the realm folders: the folder of the realm (the path of the file when it could not be used), the error if there was one, and the note when the realm was skipped
@@ -3702,6 +3704,26 @@ const ORG_PRIVILEGES_SPEC: ListSpec = {
 };
 
 /**
+ * Why the password policy or the organization privileges of a realm are not handled: they are handled for the root realm and for
+ * the realms directly below it, whose name makes the id of the config entity. A sub-realm has a path for a name; a Cloud
+ * deployment has no sub-realm.
+ * @param {string} realm the realm
+ * @param {string} what the type, in the words of the sentence
+ * @param {State} state the state, which knows the deployment type
+ * @returns {string | undefined} the sentence, or undefined for a realm that is no sub-realm
+ */
+function subRealmRefusal(
+  realm: string,
+  what: string,
+  state: State
+): string | undefined {
+  return mayHaveSubRealms(state) &&
+    realm.split('/').filter((name) => name !== '').length > 1
+    ? `${what} of a sub-realm are not supported, only those of the root realm and of the realms directly below it`
+    : undefined;
+}
+
+/**
  * The id of the config entity of the organization privileges of a realm.
  * @param {string} realm the name of the realm; `/` for the root realm
  * @returns {string} `privileges` for the root realm, `<realm>OrgPrivileges` for any other
@@ -3885,7 +3907,8 @@ export async function pullOrgPrivilegesConfig(options: {
   try {
     realms = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -3908,6 +3931,15 @@ export async function pullOrgPrivilegesConfig(options: {
         id: name,
         message:
           'it is not the name of a realm: a request is never sent for it',
+      });
+      continue;
+    }
+    const why = subRealmRefusal(name, 'organization privileges', state);
+    if (why !== undefined) {
+      findings.push({
+        kind: asked ? 'refused' : 'notice',
+        id: name,
+        message: why,
       });
     } else {
       ids.push(orgPrivilegesIdOf(name));
@@ -4140,6 +4172,8 @@ const PASSWORD_POLICY_SPEC: RealmSingletonSpec = {
       `${realmFolder === 'root' ? PASSWORD_POLICY_OBJECT : `${realmFolder}_${PASSWORD_POLICY_OBJECT}`}${PASSWORD_POLICY_FILE_SUFFIX}`
     )}.json`,
   idOf: passwordPolicyIdOf,
+  unsupported: (realm, state) =>
+    subRealmRefusal(realm, 'password policies', state),
   keepRev: true,
   ownsFolder: true,
   unwrap: unwrapPasswordPolicy,
@@ -4215,7 +4249,8 @@ export async function pullPasswordPolicyConfig({
 }): Promise<PullResult> {
   return readAndSplitRealmSingletons({
     realm,
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: async (name) => ({
       object: await readConfigEntity({
         entityId: passwordPolicyIdOf(name),
