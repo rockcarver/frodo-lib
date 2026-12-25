@@ -46,7 +46,6 @@ Some functions look an object up and delete it by the id that the tenant lists f
 - Not covered, and a known gap: the write paths of a service (`putService`, `putServiceNextDescendent`, a push from a file) do not check the id. So `importService` with `clean` on is refused for an id that is not a plain id (the delete that comes first refuses it and nothing is sent), and with `clean` off sends `PUT` for it as the file holds it (`a;b`, `a?x`, ` a` and `a/b` are all sent).
 - A blank at an end of an id is refused for a plain id only; elsewhere the guard refuses it where it ends the URL.
 - Not known: nobody has tried a `;`, a `?` or a `%25` against a tenant. The harm rests on how a server reads a path, which is not verified, so the record refuses an id that no tenant is known to list and protects against a behaviour that was not observed.
-- The record is proposed. While it is, the decision is reversible: the checks are the whole change.
 
 ## Alternatives considered
 

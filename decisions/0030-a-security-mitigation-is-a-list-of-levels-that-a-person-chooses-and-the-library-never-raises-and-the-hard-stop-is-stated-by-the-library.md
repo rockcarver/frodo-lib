@@ -23,7 +23,7 @@ A flaw can often be contained in more than one way, and the ways differ in what 
 - **The library states the hard stop.** The plan of every hard stop carries one sentence of the library, among its confirmations: it blocks further use of the flaw from now on, ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened. A check file can neither leave it out nor reword it, and the digest that an approval is bound to covers it.
 - **A level says only what it prevents.** No level claims to end a session or to take back a privilege, and the text of a level states no behaviour of the platform that has not been shown on a real deployment: what is not shown is written as not confirmed.
 - **An approval is for one level.** The digest of a plan covers its level, so an approval of one level never applies another.
-- **What the library can check, it checks.** A condition that the library can evaluate, such as who still refers to a journey, is evaluated when the plan is made and again when it is applied, and what it found is covered by the digest.
+- **A condition that is not a confirmation refuses the write.** The library does not check whether such a condition holds, for example who still refers to a journey: a mitigation that states one is not written by the library, and a person makes the change. The digest covers the confirmations of a plan, not these conditions.
 - **A level is never applied by a machine on its own.** The methods that plan, apply and revert a mitigation stay off the MCP tool surface.
 
 ## Consequences
