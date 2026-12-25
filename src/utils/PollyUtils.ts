@@ -1,6 +1,11 @@
 import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
-import { isSensitiveHeaderName, REDACTED } from './SensitiveDataUtils';
+import { redactRecordedSecrets } from './RecordingSecrets';
+import {
+  isSensitiveHeaderName,
+  redactBody,
+  REDACTED,
+} from './SensitiveDataUtils';
 
 export type Recording = {
   request: {
@@ -101,8 +106,12 @@ export function filterRecording(
     }
   }
 
-  // request post body
+  // request post body: first what the curl line of a request hides (passwords,
+  // also the answer to a password callback, and the other names of the shared
+  // list), then what has a placeholder of its own in a recording
   if (recording.request?.postData?.text) {
+    const { data, found } = redactBody(recording.request.postData.text);
+    if (found) recording.request.postData.text = data;
     obfuscateData(recording.request.postData);
   }
 
@@ -141,6 +150,10 @@ export function filterRecording(
   if (recording.response?.content?.text) {
     obfuscateData(recording.response.content);
   }
+
+  // whatever token, session value or password the rules above left, wherever
+  // it stands: the same definition as the check of the committed recordings
+  redactRecordedSecrets(recording);
 }
 
 function obfuscateHeader(header: { name: string; value: string }): void {
@@ -225,6 +238,8 @@ function obfuscateJsonString(json: string): string {
       if (key === 'access_token') return '<access token>';
       if (key === 'id_token') return '<id token>';
       if (key === 'tokenId') return '<token id>';
+      // the state of an authentication flow, which refers to its session
+      if (key === 'authId') return '<auth id>';
       if (key === 'accessKey') return '<access key>';
       return value;
     });
