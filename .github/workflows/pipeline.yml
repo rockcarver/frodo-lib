@@ -272,8 +272,10 @@ jobs:
       - name: Zip build artifacts
         # scripts/patch-axios-types.cjs must ride along: package.json's
         # postinstall (added with the tsdown migration) needs it during the
-        # artifact-only npm ci in the release jobs.
-        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs
+        # artifact-only npm ci in the release jobs. The `npm-release` job
+        # publishes what this line holds and nothing else (it has no checkout),
+        # so everything that package.json publishes is named here.
+        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt
 
       - uses: actions/upload-artifact@v7
         with:
@@ -724,6 +726,24 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # What the Build job's zip line leaves out is missing on npm, and a
+      # version cannot be published a second time.
+      - name: Refuse to publish a package without its documents and notices
+        run: |
+          set -euo pipefail
+          packed="$(npm pack --dry-run --json --ignore-scripts)"
+          missing=''
+          for file in LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt; do
+            if ! jq -e --arg file "${file}" '[.. | objects | select(.path? == $file and .size > 0)] | length > 0' <<<"${packed}" >/dev/null; then
+              missing="${missing} ${file}"
+            fi
+          done
+          if [ -n "${missing}" ]; then
+            echo "::error::The package would be published without:${missing}. See the zip line of the Build job. Nothing was published."
+            exit 1
+          fi
+          echo "The package holds LICENSE, README.md, CHANGELOG.md and THIRD-PARTY-NOTICES.txt"
 
       - name: Publish package
         id: npm-publish

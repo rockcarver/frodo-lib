@@ -2,6 +2,8 @@ frodo-lib-debug.log
 tsup.config.bundled_*.mjs
 types
 dist
+# written by the build (scripts/third-party-notices.mjs)
+THIRD-PARTY-NOTICES.txt
 
 # MacOS Desktop Services Store
 .DS_Store
