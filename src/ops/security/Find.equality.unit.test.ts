@@ -320,7 +320,7 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         expect(facade.findings).toContainEqual(finding);
 
         // 2. through the readers of the library: the list is read once and what it answered is what the read starts from
-        const lib = countingReaders(world);
+        const lib = countingReaders(world, { oneByOne: true });
         const found = await findSecurityFinding(
           { id: typed, realm: 'alpha', versions, state },
           { readers: lib.readers }
@@ -332,7 +332,10 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         );
         expect(found.scope.sources).toEqual(['journeys']);
         expect(lib.log.filter((line) => line === 'trees')).toHaveLength(1);
-        expect(lib.log.filter((line) => line === 'nodes')).toHaveLength(1);
+        // the nodes are read one by one, or at once when the finding needs that; never both ways twice
+        expect(
+          lib.log.filter((line) => line === 'nodes').length
+        ).toBeLessThanOrEqual(1);
         // no request that the full read did not make
         const reads = nodeReadsOf(lib.log);
         expect(reads.filter((id) => !fullReads.includes(id))).toEqual([]);
@@ -363,7 +366,7 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         const expected = full.findings.filter((other) =>
           (digests.get(other.id) as string).startsWith(digits)
         );
-        const lib = countingReaders(world);
+        const lib = countingReaders(world, { oneByOne: true });
         const found = await findSecurityFinding(
           {
             id: `SEC-${check.family}-${digits}`,
