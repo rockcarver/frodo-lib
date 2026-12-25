@@ -167,6 +167,12 @@ describe('loading a connection profile', () => {
     await expect(loaded(newState(undefined, true))).resolves.toBe(true);
   });
 
+  test('a stored `true` does not replace a status that the state knows', async () => {
+    write({ deploymentType: 'cloud', isIGA: true });
+
+    await expect(loaded(newState(undefined, false))).resolves.toBe(false);
+  });
+
   test.each(['forgeops', 'classic'])(
     'a %s profile has no Identity Governance, and keeps no status in the state',
     async (deploymentType) => {

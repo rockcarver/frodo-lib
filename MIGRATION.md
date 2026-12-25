@@ -3136,14 +3136,23 @@ releases missed):
 - **Only a stored `true` says from a connection profile whether an environment
   has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
   stored `false`, which a profile can hold without anybody having found it out:
-  the login determines the status from the scopes of service accounts, which it
-  reads anyway. A read that fails, or answers no scope, leaves the status
-  unknown. It used to take the environment to have no Identity Governance, so
+  the login determines the status from the scopes of service accounts. A read
+  that fails, or answers no scope, leaves the status unknown. It used to take the environment to have no Identity Governance, so
   that a delete of all endpoints, schedules, email templates or configuration
   deleted what Identity Governance provides. Such a delete now leaves them, and
   nothing is saved. A browser or device login does not read the scopes: there the
-  status stays unknown unless the profile holds `true`. The environment variable
-  `FRODO_IGA` still decides where it is set.
+  status stays unknown unless the profile holds `true`. Where a profile held
+  `false` for an environment with Identity Governance, a full export and the
+  application functions now include the parts of Identity Governance. The
+  environment variable `FRODO_IGA` still decides where it is set: set it to
+  `false` to keep those parts out.
+
+- **The Identity Governance status belongs to the host that it was determined
+  for.** A state that moved to another host, by `setHost` or by
+  `loadConnectionProfileByHost` on an instance that had logged in, kept the
+  status of the first host, so that a delete of all on an environment with
+  Identity Governance could delete what that provides. On another host the status
+  is now unknown until a login, or a profile that holds `true`, determines it.
 
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and

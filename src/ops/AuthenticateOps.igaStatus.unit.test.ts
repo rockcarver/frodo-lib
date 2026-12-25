@@ -2,7 +2,8 @@
  * Unit tests for what a login knows about Identity Governance. The list of service account scopes tells it. Where that list
  * cannot be read, or is empty, the status stays unknown: it is not taken for "no Identity Governance", so deletes leave what
  * Identity Governance provides, a connection profile does not keep it, and a later login reads again. A `false` that a
- * connection profile holds is not used: the login determines the status.
+ * connection profile holds is not used: the login determines the status. The status of one tenant is not the status of
+ * another that the same instance moves to.
  *
  * Run with:
  *
@@ -57,12 +58,15 @@ async function instanceFor(options: Parameters<typeof startFakeAm>[0]) {
   frodo.state.setMasterKeyPath(join(directory, 'masterkey.key'));
   frodo.state.setServiceAccountId('sa-1');
   frodo.state.setServiceAccountJwk(await createJwkRsa());
-  const savedProfile = async () => {
-    // a save reads the service account of the profile, which the fake tenant does not hold: the profile is saved without it
-    frodo.state.setServiceAccountId(undefined);
-    frodo.state.setServiceAccountJwk(undefined);
-    await frodo.conn.saveConnectionProfile(am.host);
-    return JSON.parse(fs.readFileSync(profiles, 'utf8'))[am.host];
+  /** The saved profile of a tenant; with no tenant named, the one of the instance is saved first. */
+  const savedProfile = async (host?: string) => {
+    if (host === undefined) {
+      // a save reads the service account of the profile, which the fake tenant does not hold: it is saved without it
+      frodo.state.setServiceAccountId(undefined);
+      frodo.state.setServiceAccountJwk(undefined);
+      await frodo.conn.saveConnectionProfile(am.host);
+    }
+    return JSON.parse(fs.readFileSync(profiles, 'utf8'))[host ?? am.host];
   };
   /** Loads a saved profile of the tenant that holds this status, as a login does before it logs in. */
   const loadProfile = async (isIGA: unknown) => {
@@ -73,7 +77,7 @@ async function instanceFor(options: Parameters<typeof startFakeAm>[0]) {
     frodo.state.setServiceAccountId('sa-1');
     frodo.state.setServiceAccountJwk(jwk);
   };
-  return { am, frodo, savedProfile, loadProfile };
+  return { am, frodo, profiles, savedProfile, loadProfile };
 }
 
 /** Makes the access token of an instance about to expire, so that its next getTokens() logs in again. */
@@ -194,4 +198,82 @@ describe('an empty list of scopes', () => {
     expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
     expect(await savedProfile()).not.toHaveProperty('isIGA');
   });
+});
+
+describe('a login after the state moved to another tenant', () => {
+  /** An instance that logged in to a tenant without Identity Governance, and a second tenant that has it. */
+  async function movedTo(options: Parameters<typeof startFakeAm>[0]) {
+    const first = await instanceFor({ serviceAccountScopes: [IDM] });
+    await first.frodo.login.getTokens();
+    expect(first.frodo.state.getIsIGA()).toBe(false);
+    const second = await startFakeAm(options);
+    ams.push(second);
+    return { ...first, second };
+  }
+
+  test('determines the status of that tenant, so that a delete keeps what Identity Governance provides', async () => {
+    const { frodo, second } = await movedTo({
+      serviceAccountScopes: [IDM, IGA],
+    });
+
+    frodo.state.setHost(second.host);
+    expireCredentials(frodo);
+    await frodo.login.getTokens();
+
+    expect(second.count(SCOPES)).toBe(1);
+    expect(frodo.state.getIsIGA()).toBe(true);
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+  });
+
+  test('leaves the status unknown when the scopes of that tenant cannot be read', async () => {
+    const { frodo, second } = await movedTo({
+      serviceAccountScopes: [IDM, IGA],
+      failedServiceAccountScopeReads: 2,
+    });
+
+    frodo.state.setHost(second.host);
+    expireCredentials(frodo);
+    await frodo.login.getTokens();
+
+    expect(frodo.state.getIsIGA()).toBeUndefined();
+    expect(frodo.idm.config.isBuiltInConfigEntity(IGA_SCHEDULE)).toBe(true);
+  });
+
+  test('saves no status of the first tenant in the profile of the second', async () => {
+    const { frodo, savedProfile, second } = await movedTo({});
+
+    frodo.state.setHost(second.host);
+    frodo.state.setServiceAccountId(undefined);
+    frodo.state.setServiceAccountJwk(undefined);
+    await frodo.conn.saveConnectionProfile(second.host);
+
+    expect(frodo.state.getIsIGA()).toBeUndefined();
+    await expect(savedProfile(second.host)).resolves.not.toHaveProperty(
+      'isIGA'
+    );
+  });
+
+  test.each([
+    ['holds `true`', true, true],
+    ['holds `false`', false, undefined],
+    ['holds no status', undefined, undefined],
+  ])(
+    'takes from a profile of that tenant which %s only its own status',
+    async (_name, stored, taken) => {
+      const { frodo, profiles, second } = await movedTo({});
+      const tenant = {
+        tenant: second.host,
+        deploymentType: 'cloud',
+        isIGA: stored,
+      };
+      fs.writeFileSync(profiles, JSON.stringify({ [second.host]: tenant }));
+
+      await loadConnectionProfileByHost({
+        host: second.host,
+        state: frodo.state,
+      });
+
+      expect(frodo.state.getIsIGA()).toBe(taken);
+    }
+  );
 });

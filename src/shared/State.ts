@@ -531,6 +531,10 @@ export default (initialState: StateInterface): State => {
     },
 
     setHost(host: string) {
+      // a status of Identity Governance that no host is noted for belongs to the host that the state had, or to this first one
+      if (state.isIGA !== undefined && state.isIGAHost === undefined) {
+        state.isIGAHost = state.host ?? host;
+      }
       state.host = host;
     },
     getHost() {
@@ -587,15 +591,17 @@ export default (initialState: StateInterface): State => {
 
     setIsIGA(isIGA: boolean) {
       state.isIGA = isIGA;
+      state.isIGAHost = this.getHost();
     },
     getIsIGA(): boolean | undefined {
       if (this.getDeploymentType() !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
         return false;
-      return process.env.FRODO_IGA === 'true'
-        ? true
-        : process.env.FRODO_IGA === 'false'
-          ? false
-          : state.isIGA;
+      if (process.env.FRODO_IGA === 'true') return true;
+      if (process.env.FRODO_IGA === 'false') return false;
+      // what was found out for one host says nothing about another one
+      return state.isIGAHost === undefined || state.isIGAHost === this.getHost()
+        ? state.isIGA
+        : undefined;
     },
 
     setIsPingFed(isPingFed: boolean) {
@@ -1171,6 +1177,8 @@ export interface StateInterface {
   useRealmPrefixOnManagedObjects?: boolean;
   deploymentType?: string;
   isIGA?: boolean;
+  /** the host that `isIGA` belongs to; a state that moved to another host does not know its status */
+  isIGAHost?: string;
   isPingFed?: boolean;
   adminClientId?: string;
   adminClientRedirectUri?: string;
