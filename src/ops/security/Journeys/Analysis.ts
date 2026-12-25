@@ -10,6 +10,7 @@ import {
   type NodeClassificationRow,
   type OpaqueReason,
 } from './NodeClassification';
+import { findOtherWays, type WayMark, type WayStep } from './OtherWays';
 
 /** The id of the Success terminal of every journey. */
 const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
@@ -156,6 +157,12 @@ export interface SessionGateLimits {
   maxPageOutcomes: number;
   /** The most wires of the ways of a journey that a record says; a journey with more says none. */
   maxWires: number;
+  /** The most other paths of a journey that a record lists beside its path. */
+  maxOtherPaths: number;
+  /** The most other ways of a journey that are counted; a journey with more counts that many. */
+  maxWays: number;
+  /** The most steps of the search that are looked at again to find the other ways; the count stops there. */
+  maxWayWork: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -167,6 +174,9 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxPageChildren: 500,
   maxPageOutcomes: 2_000,
   maxWires: 2_000,
+  maxOtherPaths: 4,
+  maxWays: 1_000,
+  maxWayWork: 200_000,
 });
 
 export interface SessionGateOptions {
@@ -200,6 +210,26 @@ export interface SessionGateRecord {
   callers: number;
   /** The path that explains the verdict, as `name[type]outcome` steps, bounded; a cut is marked. */
   path: string[];
+  /**
+   * Other ways to Success with the same verdict as `path` (or, when
+   * `denyReachesSuccess`, through an outcome of a gate that should deny), each
+   * as `path` is: at most four. The worst come first; of those, one for each
+   * route (a sequence of nodes) that no way before it takes, so that the other
+   * outcomes of a route that is shown do not crowd out another route; then the
+   * shortest. A way passes no node twice, so that going round a loop makes no
+   * other way (`path` itself may). Two ways that read the same are one, the
+   * choices of a Choice Collector that lead to one node are not told apart, and
+   * a way through an inner journey is one step, as in `path`. A long way is cut
+   * in the middle, so two ways that differ only there read the same. Absent when
+   * no other way was found.
+   */
+  otherPaths?: string[][];
+  /**
+   * With `otherPaths`: how many further ways were found and are not listed. The
+   * search is bounded (1,000 ways, 200,000 steps), so that in a journey that has
+   * more than it follows there are at least this many.
+   */
+  morePaths?: number;
   /** The number of nodes of the journey that the analysis treats as opaque. */
   opaqueNodes: number;
   /**
@@ -225,6 +255,31 @@ export interface SessionGateRecord {
 }
 
 type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
+
+/** What a way to Success that no gate stops is counted as: the verdict that it gives, or a wrong wire. */
+type WayClass =
+  'definite' | 'unbound' | 'possible' | 'probable' | 'condition' | 'deny';
+
+/** The classes of ways by their verdicts, the worst first: a record shows the first that there is, unless a gate condition or a wrong wire goes before it. */
+const VERDICT_CLASSES = [
+  'definite',
+  'unbound',
+  'possible',
+  'probable',
+  'condition',
+] as const;
+
+/** The way that a record shows, for the other ways of its class: each of its steps as two ways are told apart. */
+interface Sought {
+  class: WayClass;
+  shown: WayMark[];
+}
+
+/** The other ways of the class of the way that a record shows. */
+interface Others {
+  paths: string[][];
+  more: number;
+}
 
 /**
  * What a path knows about who the requester can be and about an email link that
@@ -419,6 +474,10 @@ interface Analysis {
   sessionBound: boolean;
   denyReachesSuccess: boolean;
   path: string[];
+  /** The way that `path` shows; absent when it shows none. */
+  sought?: Sought;
+  /** The other ways of that class; only a search with the link rules lists them. */
+  others?: Others;
   opaqueNodes: number;
   /** The mailed attributes of the links that are bound to the account by value and that a path to Success depends on as its gate, here or in an inner journey; empty when no link does. */
   proven: ReadonlySet<string>;
@@ -542,11 +601,13 @@ export function securityJourneyCallers(
  *
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
- * tenant lists the outcomes of a node never lowers a finding. Within one
- * verdict that is the path of the highest rating; across verdicts a path that
- * reaches Success through the condition outcome of a gate (medium) wins over a
- * path that is only review, low or info, and loses to a path that the checks
- * rate medium or higher (and to a wrong wire, which is critical). A journey that
+ * tenant lists the outcomes of a node never lowers a finding. It lists up to
+ * four others with the same verdict beside it (`otherPaths`) and counts the rest
+ * (`morePaths`); nothing else of a record, no verdict and no rating, depends on
+ * them. Within one verdict that is the path of the highest rating; across
+ * verdicts a path that reaches Success through the condition outcome of a gate
+ * (medium) wins over a path that is only review, low or info, and loses to a
+ * path that the checks rate medium or higher (and to a wrong wire, which is critical). A journey that
  * evaluates this one still reads its gating, not that finding. The outcomes of a node are followed in the order of
  * their names, so that of two paths of the same rating the record always shows
  * the same one, whatever the order in which the platform lists the outcomes.
@@ -598,6 +659,18 @@ export function analyzeSessionGates(
     outcome: string
   ): string =>
     `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`;
+
+  /** A path, bounded: a longer one is cut in the middle and says so. */
+  const cutPath = (labels: string[]): string[] => {
+    if (labels.length <= limits.maxPathSteps) return labels;
+    const tail = Math.floor((limits.maxPathSteps - 1) / 2);
+    const head = limits.maxPathSteps - 1 - tail;
+    return [
+      ...labels.slice(0, head),
+      `[${labels.length - head - tail} steps not shown]`,
+      ...labels.slice(labels.length - tail),
+    ];
+  };
 
   const callers = securityJourneyCallers(journeys, configs);
 
@@ -1118,7 +1191,9 @@ export function analyzeSessionGates(
     stack: string[],
     rules: boolean,
     // search one path only: the answer is what that path alone makes of the journey
-    held?: Held
+    held?: Held,
+    // list the other ways of the way that another search of this journey shows, not of the way that this one shows
+    wanted?: Sought
   ): Analysis {
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
@@ -1199,6 +1274,9 @@ export function analyzeSessionGates(
     const seen = new Map<string, number>();
     const stateOf: number[] = [];
     const open: number[] = [];
+    // the class of each of these arrivals, and those that came through an outcome that should deny
+    const classes = new Map<number, WayClass>();
+    const denying = new Set<number>();
     const children = new Map<string, Analysis>();
     let sawDoubt = false;
     const pending: number[] = [];
@@ -1253,6 +1331,7 @@ export function analyzeSessionGates(
                     onlyUnprovenLinks(state.link)
                   ? 'unbound'
                   : 'definite';
+        classes.set(index, category);
         if (state.doubt) sawDoubt = true;
         if (category === 'unbound') {
           for (const email of state.link.unproven) unproven.add(email);
@@ -1263,8 +1342,10 @@ export function analyzeSessionGates(
         if (best === undefined || rank(state) > rank(trail[best]))
           found[category] = index;
         // a wrong wire is only claimed on a path that no opaque node is on
-        if ((state.deny || state.link.failed) && !state.oo && !state.od)
+        if ((state.deny || state.link.failed) && !state.oo && !state.od) {
+          denying.add(index);
           found.deny ??= index;
+        }
         continue;
       }
       const key = [
@@ -1487,14 +1568,63 @@ export function analyzeSessionGates(
       for (let at = index; at > 0; at = trail[at].parent)
         labels.push(trail[at].label);
       labels.reverse();
-      if (labels.length <= limits.maxPathSteps) return labels;
-      const tail = Math.floor((limits.maxPathSteps - 1) / 2);
-      const head = limits.maxPathSteps - 1 - tail;
-      return [
-        ...labels.slice(0, head),
-        `[${labels.length - head - tail} steps not shown]`,
-        ...labels.slice(labels.length - tail),
-      ];
+      return cutPath(labels);
+    };
+
+    /** Whether the choices of a node are told apart: not those of a Choice Collector. */
+    const isChoice = (id: string): boolean =>
+      membersOf(id, references.get(id)).some(
+        ({ type }) => type === CHOICE_COLLECTOR_NODE_TYPE
+      );
+
+    /** A step as two ways are told apart: by what it reads as, but the choices of a Choice Collector that lead to one node are one step. */
+    const markOf = (index: number): WayMark => {
+      const { id, parent, label } = trail[index];
+      const node = trail[parent].id;
+      return {
+        node,
+        same: isChoice(node)
+          ? `${stepLabel(references.get(node), '')} ${id}`
+          : label,
+      };
+    };
+
+    /** The way of an arrival, step by step, as two ways are told apart. */
+    const marksOf = (index: number): WayMark[] => {
+      const marks: WayMark[] = [];
+      for (let at = index; at > 0; at = trail[at].parent)
+        marks.push(markOf(at));
+      return marks.reverse();
+    };
+
+    /** The other ways of the class of the way that is shown: every step of the search counts, so that ways that meet again are each found. */
+    const othersOf = ({ class: asked, shown }: Sought): Others => {
+      const steps: WayStep[] = [];
+      // backwards, so that the outcomes of a node come in the order of their names, as the search followed them
+      for (let index = trail.length - 1; index > 0; index--) {
+        const { id, parent, label } = trail[index];
+        const arrival = id === SUCCESS_NODE_ID;
+        if (
+          arrival
+            ? asked === 'deny'
+              ? !denying.has(index)
+              : classes.get(index) !== asked
+            : stateOf[index] === undefined
+        )
+          continue;
+        steps.push({
+          ...markOf(index),
+          from: stateOf[parent],
+          label,
+          ...(arrival ? { rank: rank(trail[index]) } : { to: stateOf[index] }),
+        });
+      }
+      const { ways, more } = findOtherWays(steps, shown, {
+        maxListed: limits.maxOtherPaths,
+        maxWays: limits.maxWays,
+        maxWork: limits.maxWayWork,
+      });
+      return { paths: ways.map(cutPath), more };
     };
 
     /**
@@ -1541,10 +1671,7 @@ export function analyzeSessionGates(
           continue;
         }
         const from = trail[parent].id;
-        const choice = membersOf(from, references.get(from)).some(
-          ({ type }) => type === CHOICE_COLLECTOR_NODE_TYPE
-        );
-        const told = choice ? null : outcome;
+        const told = isChoice(from) ? null : outcome;
         const key = JSON.stringify([from, told, to]);
         const held = found.get(key);
         // of the choices that lead to one node, the label of the first by name
@@ -1592,7 +1719,20 @@ export function analyzeSessionGates(
     const pathAt = found.deny ?? shownAt;
     let path = pathAt !== undefined ? pathOf(pathAt) : [];
     const way = pathAt !== undefined ? wayOf(pathAt) : undefined;
-    if (truncated && verdict !== 'UNGATED_DEFINITE') {
+    const shownClass: WayClass | undefined =
+      found.deny !== undefined
+        ? 'deny'
+        : conditionFirst
+          ? 'condition'
+          : VERDICT_CLASSES.find((one) => found[one] !== undefined);
+    // a journey that is not verified shows a note in the place of a path, so that there is no other way to it either
+    const unverified = truncated && verdict !== 'UNGATED_DEFINITE';
+    const sought =
+      pathAt === undefined || unverified
+        ? undefined
+        : { class: shownClass, shown: marksOf(pathAt) };
+    const listing = wanted ?? sought;
+    if (unverified) {
       // the search was cut short: that is never an answer that the journey is gated
       verdict = 'UNGATED_POSSIBLE';
       shown = verdict;
@@ -1609,6 +1749,9 @@ export function analyzeSessionGates(
       sessionBound: shownAt !== undefined && trail[shownAt].bound,
       denyReachesSuccess: found.deny !== undefined,
       path,
+      sought,
+      // a record never lists the ways of a search without the link rules, or of one path
+      others: rules && !held && listing ? othersOf(listing) : undefined,
       opaqueNodes,
       proven,
       retyped,
@@ -1726,9 +1869,17 @@ export function analyzeSessionGates(
   for (const name of names) analyze(name, []);
   return names.map((name) => {
     const journey = journeys.get(name);
+    const judged = analyze(name, []);
     const result = mailedBelow.has(name)
-      ? standing(journey, analyze(name, [], false), analyze(name, []))
-      : analyze(name, []);
+      ? standing(journey, analyze(name, [], false), judged)
+      : judged;
+    // the other ways are those of the rules too: where the record keeps the path that there was before them, they are
+    // searched again for that path
+    const others =
+      result === judged
+        ? judged.others
+        : result.sought &&
+          run(journey, [name], true, undefined, result.sought).others;
     // the ways are those of the rules, also where the record keeps the path that there was before them
     const wires = options.ways ? waysOf(name) : undefined;
     return {
@@ -1745,6 +1896,9 @@ export function analyzeSessionGates(
       denyReachesSuccess: result.denyReachesSuccess,
       callers: callers.get(name)?.size ?? 0,
       path: result.path,
+      ...(others?.paths.length
+        ? { otherPaths: others.paths, morePaths: others.more }
+        : {}),
       opaqueNodes: result.opaqueNodes,
       ...(wires ? saidOfWays(wires) : {}),
     };

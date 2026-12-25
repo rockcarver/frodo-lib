@@ -8,7 +8,8 @@
  * on the main branch before the scope was added (the log of every request that the readers saw, in the order in which the
  * calls started, and the records), and they must not change. The source has since come to read more, for the digests of
  * what a record says was read: those requests come after the others, and they and the members that they make are left
- * out of what is compared.
+ * out of what is compared. The same holds of the other ways that a record has come to list beside its path: with them
+ * left out, every record is the one that it was.
  */
 import { createHash } from 'node:crypto';
 import type { State } from '../../../shared/State';
@@ -77,6 +78,8 @@ async function readLogged(
             labels: _labels,
             multipleWays: _multipleWays,
             read: _read,
+            otherPaths: _otherPaths,
+            morePaths: _morePaths,
             ...record
           }) => record
         ),
