@@ -40,7 +40,11 @@ Most enterprise use of the library goes through a proxy, so a broken proxy suppo
 
 ## Known deviations
 
-- A pull request from a fork does not run the live probe: such a run gets no repository variable, so it has no tenant to ask, and the workflow sets `FRODO_PROXY_LIVE` to `0` for it ([frodo-lib#1387](https://github.com/rockcarver/frodo-lib/issues/1387)). The rest of the named set runs, and every other run keeps the rules above.
+### Deviation 1
+
+- date: 2026-12-25
+- case: issue 1387
+- reason: A pull request from a fork gets no repository variable, so it has no tenant for the live probe. The workflow sets FRODO_PROXY_LIVE to 0 for such a run, and only for such a run; the rest of the named set runs.
 
 ## Alternatives considered
 
