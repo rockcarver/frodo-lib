@@ -4002,9 +4002,9 @@ releases missed):
   included, in members, in a JSON text inside a string and where a message quotes
   such a member as JSON writes it. A member that holds nothing is shown as it is,
   and so are names that are not among these, such as `keyName`, `tokenEndpoint`
-  and `privateKeyId`. As elsewhere in the library, a member called `key` is taken
-  for a secret wherever it stands, also where it names something, such as the
-  `key` of a name and value pair. What is nested deeper than 64 levels is written
+  and `privateKeyId`. As in the pulls, a member called `key` is taken for a
+  secret wherever it stands, also where it names something, such as the `key` of
+  a name and value pair. What is nested deeper than 64 levels is written
   as `[Truncated]`. An answer that holds itself, or more than a million objects,
   lists and empty places of lists, is written as `<not printed>`: the answers of
   a server are not like that, only an error that code built. Code that reads one
