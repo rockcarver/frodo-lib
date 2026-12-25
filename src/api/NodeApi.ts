@@ -326,6 +326,73 @@ export async function getNode({
 }
 
 /**
+ * Get a node the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node type version
+ * in the path, also with AM 8.1.0 or later. {@link getNode} reads one version of the node type and can answer a node
+ * differently from the read of all nodes, or a node that the read of all nodes does not list. See also
+ * {@link getNodesByTypeUnversioned}.
+ * @param {string} nodeId node uuid
+ * @param {string} nodeType node type
+ * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
+ */
+export async function getNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  const urlString = util.format(
+    nodeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    '',
+    encodePathName(nodeId)
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
+ * Get the nodes of one type the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node
+ * type version in the path, also with AM 8.1.0 or later, so that the list holds what the read of all nodes holds of the
+ * type.
+ * @param {string} nodeType node type
+ * @returns {Promise<PagedResult<NodeSkeleton>>} a promise that resolves to an object containing an array of node objects
+ */
+export async function getNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<PagedResult<NodeSkeleton>> {
+  const urlString = util.format(
+    queryAllNodesByTypeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    ''
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
  * Create node by type
  * @param {string} nodeType node type
  * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
