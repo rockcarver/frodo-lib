@@ -1,6 +1,15 @@
 import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
-import { isSensitiveHeaderName, REDACTED } from './SensitiveDataUtils';
+import {
+  isSensitiveHeaderName,
+  REDACTED,
+  redactForm,
+} from './SensitiveDataUtils';
+
+// An AM session value, as it is or percent-encoded: a first part, then `.*`,
+// then a part that starts with `AAJTSQ`, up to the closing `*`.
+const SESSION_VALUE =
+  /[A-Za-z0-9_-]+\.(?:\*|%2A)AAJTSQ(?:[A-Za-z0-9+/=_.-]|%(?!2A)[0-9A-F]{2})*(?:\*|%2A)?/gi;
 
 export type Recording = {
   request: {
@@ -141,6 +150,22 @@ export function filterRecording(
   if (recording.response?.content?.text) {
     obfuscateData(recording.response.content);
   }
+
+  // a session value in any other place: a header that is named like the session
+  // cookie, the URL and its query, a member the rules above do not know
+  obfuscateSessionValues(recording);
+}
+
+function obfuscateSessionValues(node: unknown): void {
+  if (!node || typeof node !== 'object') return;
+  for (const [key, value] of Object.entries(node)) {
+    if (typeof value !== 'string') {
+      obfuscateSessionValues(value);
+      continue;
+    }
+    const cleaned = value.replace(SESSION_VALUE, '<token id>');
+    if (cleaned !== value) node[key] = cleaned;
+  }
 }
 
 function obfuscateHeader(header: { name: string; value: string }): void {
@@ -210,12 +235,10 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
     // XML content
   } else if (data.mimeType.startsWith('text/xml')) {
     data.text = obfuscateXmlString(data.text);
-    // Form data content
+    // Form data content: the fields on the shared list of sensitive names, among
+    // them `csrf`, which carries the session value of an authorization request
   } else if (data.mimeType.startsWith('application/x-www-form-urlencoded')) {
-    data.text = data.text.replace(
-      /assertion=.+?&/,
-      'assertion=<assertion jwt token>&'
-    );
+    data.text = redactForm(data.text).data;
   }
 }
 
@@ -225,6 +248,8 @@ function obfuscateJsonString(json: string): string {
       if (key === 'access_token') return '<access token>';
       if (key === 'id_token') return '<id token>';
       if (key === 'tokenId') return '<token id>';
+      // the state of an authentication flow, which refers to its session
+      if (key === 'authId') return '<auth id>';
       if (key === 'accessKey') return '<access key>';
       return value;
     });

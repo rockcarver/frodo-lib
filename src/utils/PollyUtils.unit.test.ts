@@ -6,8 +6,31 @@
  * Unit tests of the host handling of recordings: a recording made against any
  * tenant must replay against any host (decision record 0010), so every host in
  * a recorded URL, request header and response header becomes the default one.
+ * And of what a recording never holds: session values, wherever a request or a
+ * response carries them.
  */
-import { filterRecording, obfuscateHostsString } from './PollyUtils';
+import fs from 'fs';
+import http from 'http';
+import { AddressInfo } from 'net';
+import os from 'os';
+import path from 'path';
+import NodeHttpAdapter from '@pollyjs/adapter-node-http';
+import { Polly } from '@pollyjs/core';
+import FSPersister from '@pollyjs/persister-fs';
+import { MODES } from '@pollyjs/utils';
+import axios from 'axios';
+import {
+  filterRecording,
+  obfuscateHostsString,
+  orderedMatchRequestsBy,
+} from './PollyUtils';
+
+Polly.register(NodeHttpAdapter);
+Polly.register(FSPersister);
+
+// made up, in the shape of an AM session value
+const SESSION = 'made-up-first.*AAJTSQmadeUpSecondPart..*';
+const FORM = 'application/x-www-form-urlencoded';
 
 const DEFAULT_HOST = 'openam-frodo-dev.forgeblocks.com';
 
@@ -120,6 +143,159 @@ describe('filterRecording() hosts', () => {
     for (const e of har.log.entries) {
       expect(e.request.url).toContain(DEFAULT_HOST);
       expect(e.response.headers[0].value).toContain(DEFAULT_HOST);
+    }
+  });
+});
+
+describe('filterRecording() session values', () => {
+  function entry(
+    request: Record<string, unknown> = {},
+    content: Record<string, unknown> = {}
+  ) {
+    return {
+      request: {
+        url: 'https://openam-frodo-dev.forgeblocks.com/am/oauth2/authorize',
+        headers: [],
+        ...request,
+      },
+      response: { headers: [], content },
+    } as any;
+  }
+
+  test('1: Hides the csrf field of a form post, whatever shape its value has', () => {
+    const recording = entry({
+      postData: {
+        mimeType: FORM,
+        text: 'scope=openid&csrf=made-up-value&decision=allow',
+      },
+    });
+    filterRecording(recording);
+    expect(recording.request.postData.text).toBe(
+      'scope=openid&csrf=<redacted>&decision=allow'
+    );
+  });
+
+  test('2: Hides the other sensitive fields of a form post, also the last one', () => {
+    const recording = entry({
+      postData: {
+        mimeType: `${FORM}; charset=UTF-8`,
+        text: 'client_id=cli&assertion=made-up-assertion',
+      },
+    });
+    filterRecording(recording);
+    expect(recording.request.postData.text).toBe(
+      'client_id=cli&assertion=<redacted>'
+    );
+  });
+
+  test('3: Hides a session value in a header that is named like the session cookie', () => {
+    const recording = entry({
+      headers: [{ name: '1234567890abcde', value: SESSION }],
+    });
+    filterRecording(recording);
+    expect(recording.request.headers[0].value).toBe('<token id>');
+  });
+
+  test('4: Hides a session value in the URL and the query, also percent-encoded', () => {
+    const encoded = SESSION.replaceAll('*', '%2A');
+    const recording = entry({
+      url: `https://openam-frodo-dev.forgeblocks.com/am/json/x?tokenId=${encoded}&a=1`,
+      queryString: [{ name: 'tokenId', value: SESSION }],
+    });
+    filterRecording(recording);
+    expect(recording.request.url).toBe(
+      'https://openam-frodo-dev.forgeblocks.com/am/json/x?tokenId=<token id>&a=1'
+    );
+    expect(recording.request.queryString[0].value).toBe('<token id>');
+  });
+
+  test('5: Hides a session value in a member of a body that has no rule', () => {
+    const recording = entry(
+      { postData: { mimeType: 'text/plain', text: `a ${SESSION} b` } },
+      {
+        mimeType: 'application/json',
+        text: JSON.stringify({ realm: '/', ssoRef: SESSION }),
+      }
+    );
+    filterRecording(recording);
+    expect(recording.request.postData.text).toBe('a <token id> b');
+    expect(JSON.parse(recording.response.content.text)).toEqual({
+      realm: '/',
+      ssoRef: '<token id>',
+    });
+  });
+
+  test('6: Hides the state of an authentication flow in both directions', () => {
+    const body = () => ({
+      mimeType: 'application/json',
+      text: JSON.stringify({ authId: 'made-up-auth-id', stage: 'login' }),
+    });
+    const recording = entry({ postData: body() }, body());
+    filterRecording(recording);
+    for (const data of [
+      recording.request.postData,
+      recording.response.content,
+    ]) {
+      expect(JSON.parse(data.text)).toEqual({
+        authId: '<auth id>',
+        stage: 'login',
+      });
+    }
+  });
+
+  // Polly finds a recording by an id it makes from the live request, before the
+  // recording is filtered: what is hidden in the file plays no part in a replay.
+  test('7: A filtered recording of an authorization request replays, also with the body matched', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frodo-recorder-'));
+    const server = http.createServer((_request, response) => {
+      response.writeHead(302, { location: '/callback?code=made-up' });
+      response.end();
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const authorize = async (mode: typeof MODES.RECORD) => {
+      const polly = new Polly('authorize', {
+        adapters: ['node-http'],
+        persister: 'fs',
+        persisterOptions: { fs: { recordingsDir: dir } },
+        mode,
+        recordIfMissing: mode === MODES.RECORD,
+        matchRequestsBy: orderedMatchRequestsBy(false),
+      });
+      polly.server.any().on('beforePersist', (_request, recording) => {
+        filterRecording(recording);
+      });
+      try {
+        const response = await axios.post(
+          `http://127.0.0.1:${port}/am/oauth2/authorize`,
+          `csrf=${SESSION}&decision=allow`,
+          {
+            headers: { 'Content-Type': FORM, '1234567890abcde': SESSION },
+            maxRedirects: 0,
+            proxy: false,
+            validateStatus: () => true,
+          }
+        );
+        return response.status;
+      } finally {
+        await polly.stop();
+      }
+    };
+    try {
+      expect(await authorize(MODES.RECORD)).toBe(302);
+      await new Promise((done) => server.close(done));
+      const [name] = fs.readdirSync(dir);
+      const text = fs.readFileSync(
+        path.join(dir, name, 'recording.har'),
+        'utf8'
+      );
+      expect(text).toContain('csrf=<redacted>&decision=allow');
+      expect(text).not.toContain('AAJTSQ');
+      // nothing listens anymore: the answer can only come from the recording
+      expect(await authorize(MODES.REPLAY)).toBe(302);
+    } finally {
+      server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

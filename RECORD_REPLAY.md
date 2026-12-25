@@ -239,7 +239,8 @@ The three types get separate cassettes because their login flows differ: forgeop
 
 - request/response headers: username/password headers, `Authorization`, `Cookie`/`Set-Cookie`, API key and secret headers, user agent, transaction id, date, etag, `alt-svc`, `via`
 - response cookies
-- bodies: `access_token`, `id_token`, `tokenId`, `accessKey`, the JWT `assertion` in form posts, X.509 certificates in XML, and secret-looking variables in script bodies
+- bodies: `access_token`, `id_token`, `tokenId`, `authId`, `accessKey`, the fields of a form post whose names are on the shared list of `SensitiveDataUtils.ts` (the session value in `csrf`, the JWT `assertion`, passwords, secrets and tokens), X.509 certificates in XML, and secret-looking variables in script bodies
+- session values of AM anywhere else in a recorded entry, for one in a header that is named like the session cookie or in a URL (not inside a compressed response body)
 
 This is a **denylist**. It does not know about secrets in fields it has not been taught, so **review a recording's diff before committing it**, and never record against an environment holding data you cannot publish.
 
