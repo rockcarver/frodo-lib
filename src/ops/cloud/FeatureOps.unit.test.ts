@@ -101,6 +101,24 @@ describe('hasFeature()', () => {
     }
   });
 
+  test('7b: the debug output of a refused read leaves out the value at a member that holds a secret', async () => {
+    const srv = await startServer(() => ({
+      status: 403,
+      body: { message: 'denied', detail: { password: 'made-up-stored-value' } },
+    }));
+    try {
+      const state = srv.stateFor();
+      const debug: string[] = [];
+      state.setDebugHandler((message) => debug.push(String(message)));
+      await hasFeature({ featureId: 'service-accounts', state });
+      const text = debug.join('\n');
+      expect(text).toContain('"password":"<redacted>"');
+      expect(text).not.toContain('made-up-stored-value');
+    } finally {
+      await srv.close();
+    }
+  });
+
   test('8: after a failed read it does not ask again for the same host, and readFeatures still tells the truth', async () => {
     const srv = await startServer(() => ({
       status: 403,

@@ -3991,6 +3991,29 @@ releases missed):
   is empty, or is not a text, is now an error and no request is made; leave the
   id out (or pass `null`) to delete every exporter.
 
+- **What the library says of the answer to a failed request shows `<redacted>`
+  at members that hold a secret.** This covers the `Detail:` and the other lines
+  of `FrodoError.getCombinedMessage`, the fields `httpMessage`, `httpDetail`,
+  `httpErrorText`, `httpErrorReason` and `httpDescription`, `toJSON` and
+  `util.inspect` of an error, the default error handler, the debug and progress
+  messages that quote an answer, the lines of `curlirize` and
+  `frodo.utils.getPrintableResponseData`. The names are those that the curl
+  output hides in a request and those that the pulls take for secrets, `key`
+  included, in members, in a JSON text inside a string and where a message quotes
+  such a member as JSON writes it. A member that holds nothing is shown as it is,
+  and so are names that are not among these, such as `keyName`, `tokenEndpoint`
+  and `privateKeyId`. As in the pulls, a member called `key` is taken for a
+  secret wherever it stands, also where it names something, such as the `key` of
+  a name and value pair. What is nested deeper than 64 levels is written
+  as `[Truncated]`. An answer that holds itself, or more than a million objects,
+  lists and empty places of lists, is written as `<not printed>`: the answers of
+  a server are not like that, only an error that code built. Code that reads one
+  of these fields finds these texts in the
+  place of the values. A `FrodoError` that wraps a request error that the library
+  did not make also leaves out the values of its request that the answer repeats.
+  `error.response.data` and the requests are not changed, and with
+  `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

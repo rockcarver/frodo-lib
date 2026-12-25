@@ -19,8 +19,8 @@ import {
   ProgressIndicatorType,
 } from '../utils/Console';
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
-import { answerBodyOf } from '../utils/ErrorSerializationUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
+import { printableAnswerOf } from '../utils/RequestOutputUtils';
 import { getPackageVersion } from './Version';
 
 /**
@@ -1304,9 +1304,9 @@ const globalState: StateInterface = {
       case 'AxiosError': {
         const code = error['code'];
         const status = error['response'] ? error['response'].status : null;
-        // without the values of the request that the answer repeats
+        // without the values of the request that the answer repeats and without secrets
         const answer = error['response']
-          ? (answerBodyOf(error) as Record<string, any>)
+          ? (printableAnswerOf(error) as Record<string, any>)
           : null;
         const message = answer ? answer.message : null;
         const detail = answer ? answer.detail : null;

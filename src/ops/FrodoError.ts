@@ -1,7 +1,6 @@
 import { inspect, type InspectOptions } from 'util';
 import { AxiosError, type AxiosResponse } from 'axios';
 import {
-  answerBodyOf,
   chargeCombinedMessageBudget,
   combinedMessageBudgetSpent,
   describeDetailOfCombinedMessage,
@@ -10,7 +9,11 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
-import { maskRequestUrl } from '../utils/RequestOutputUtils';
+import {
+  maskRequestUrl,
+  printableAnswerOf,
+  readAnswerPrintably,
+} from '../utils/RequestOutputUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -209,6 +212,8 @@ export class FrodoError extends Error {
 
     // determine if http error and set http error fields
     if (originalErrors) {
+      // every view of this error says an answer the same way, also one of an error the request layer did not make
+      this.originalErrors.forEach(readAnswerPrintably);
       const originalError = this.originalErrors[0];
       this.isHttpError = originalError.name === 'AxiosError';
       // the code of a FrodoError names a condition of the library, not a
@@ -218,9 +223,9 @@ export class FrodoError extends Error {
       this.httpStatus = originalError['response']
         ? originalError['response'].status
         : null;
-      // the answer as a message may say it, without the values of the request that it repeats
+      // the answer as a message may say it: without the values of the request that it repeats and without secrets
       const answer = originalError['response']
-        ? (answerBodyOf(originalError) as Record<string, any>)
+        ? (printableAnswerOf(originalError) as Record<string, any>)
         : undefined;
       this.httpMessage = answer ? answer.message : null;
       this.httpDetail = answer ? answer.detail : null;
@@ -267,7 +272,7 @@ export class FrodoError extends Error {
         case 'AxiosError':
           {
             const answer = (originalError as AxiosError).response
-              ? (answerBodyOf(originalError) as Record<string, any>)
+              ? (printableAnswerOf(originalError) as Record<string, any>)
               : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url

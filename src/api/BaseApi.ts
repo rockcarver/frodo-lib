@@ -36,6 +36,7 @@ import {
   maskPrintedError,
   maskRequestBody,
   maskRequestUrl,
+  printableAnswerOf,
 } from '../utils/RequestOutputUtils';
 import {
   isSensitiveHeaderName,
@@ -865,7 +866,12 @@ function curlirizeCallback(state: State, revealed: { secrets: boolean }) {
       if (axios.isAxiosError(err)) {
         // Access to config, request, and response
         const output = curlOutput(state, err.config);
-        const data = err.response?.data;
+        // the body as any message may say it; the switch that shows secrets shows it as it came
+        const data = (
+          state.getCurlirizeSecrets()
+            ? err.response?.data
+            : printableAnswerOf(err)
+        ) as Record<string, unknown> | undefined;
         printMessage({
           message: `${err.response?.status}${
             data?.['reason'] ? ' ' + output.text(data['reason']) : ''

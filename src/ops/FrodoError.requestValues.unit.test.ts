@@ -5,8 +5,9 @@
  *
  * What the errors of the library say of the answer to a request that failed, with the curl output off: the combined
  * message, the fields that copy the answer, the view that `JSON.stringify` and `util.inspect` write, the copy without
- * the request, and the default error handler. A value of the request that the server repeats is in none of them. An
- * answer that repeats none is said byte for byte, and `error.response.data`, which code decides on, is never changed.
+ * the request, and the default error handler. A value of the request that the server repeats is in none of them, and
+ * neither is a value of the answer at a member that holds a secret. An answer with neither is said byte for byte, and
+ * `error.response.data`, which code decides on, is never changed.
  *
  * No network beyond the loopback and no recordings: a local server for the ESV writes, a stub adapter for the rest.
  * All values are made-up sentinels.
@@ -594,9 +595,32 @@ describe('the error of a request: an answer that repeats no value is said byte f
     expect(error.httpDetail).toBe(data.detail);
   });
 
-  test('2: a sensitive member in the answer to a request without a credential stays', async () => {
+  test('2: names that only look like the name of a secret, and members that hold nothing, are said', async () => {
     const state = newState();
-    const data = { message: 'stored {"password":"of-somebody-else"}' };
+    const data = {
+      code: 403,
+      reason: 'Forbidden',
+      message: 'Policy validation failed: the password is too short',
+      detail: {
+        result: false,
+        failedPolicyRequirements: [
+          {
+            property: 'password',
+            policyRequirements: [
+              { policyRequirement: 'MIN_LENGTH', params: { minLength: 8 } },
+            ],
+          },
+        ],
+        validAttributes: ['userPassword', 'authorization', 'status'],
+        keyName: 'sample-key-name',
+        privateKeyId: 'sample-key-id',
+        tokenEndpoint: 'https://as.example.test/token',
+        password: null,
+        secret: '',
+        apiKey: false,
+        jwkSet: { keys: [{ kty: 'RSA', n: 'c2FtcGxl', e: 'AQAB' }] },
+      },
+    };
 
     const error = new FrodoError(
       'Error writing',
@@ -604,6 +628,10 @@ describe('the error of a request: an answer that repeats no value is said byte f
     );
 
     expect(error.httpMessage).toBe(data.message);
+    expect(error.httpDetail).toBe(data.detail);
+    expect(error.getCombinedMessage()).toContain(
+      `Detail: ${JSON.stringify(data.detail)}`
+    );
   });
 
   test('3: an error that the request layer did not make is said as it is', () => {
@@ -615,5 +643,387 @@ describe('the error of a request: an answer that repeats no value is said byte f
     expect(new FrodoError('Error reading', error).httpMessage).toBe(
       'sample failure'
     );
+  });
+});
+
+/** Made-up values that a tenant holds and a request does not. */
+const STORED = {
+  password: 'stored-password-41d7a',
+  clientSecret: 'stored-clientsecret-92be0',
+  jwtPem: 'stored-jwtpem-5c3f8',
+  key: 'stored-key-0aa17e',
+  token: 'stored-token-77c01b',
+  bearer: 'stored-bearer-3e9f42',
+  inText: 'stored-intext-d4b605',
+  inMessage: 'stored-inmessage-18ac3',
+  inForm: 'stored-inform-6f2d91',
+  serverKey: 'stored-serverkey-b80c4',
+  paired: 'stored-paired-e5a973',
+  nested: 'stored-nested-2cb04f',
+  d: 'stored-privatepart-9d1e6',
+};
+
+/** An answer that holds each of them at a member whose name says that it is a secret. */
+const holding = () => ({
+  code: 400,
+  reason: 'Bad Request',
+  message: `refused: {"password":"${STORED.inMessage}"}`,
+  detail: {
+    password: STORED.password,
+    client_secret: STORED.clientSecret,
+    jwtPem: STORED.jwtPem,
+    Key: STORED.key,
+    token: [STORED.token],
+    authorization: `Bearer ${STORED.bearer}`,
+    note: `password=${STORED.inForm}`,
+    remoteConnectorServers: [{ name: 'sample-rcs', key: STORED.serverKey }],
+    attributes: [{ name: 'password', value: STORED.paired }],
+    configurationProperties: { proxy: { proxy_password: STORED.nested } },
+    jwkSet: JSON.stringify({
+      keys: [{ kty: 'RSA', n: 'c2FtcGxl', e: 'AQAB', d: STORED.d }],
+    }),
+  },
+  error_description: `{"clientSecret":"${STORED.inText}","id":"sample"}`,
+});
+
+describe('the error of a request: values at members that hold a secret', () => {
+  test.each<[string, unknown, 'get' | 'post']>([
+    ['a request with a password', { password: PLAIN }, 'post'],
+    ['a request without a credential', { name: 'demo' }, 'post'],
+    ['a read', undefined, 'get'],
+  ])('1: %s: in no view of the error', async (_name, body, method) => {
+    const state = newState();
+    const data = holding();
+
+    const caught = await failed(state, body, () => data, method);
+    const error = new FrodoError(
+      'Error importing',
+      new FrodoError('Error writing', caught)
+    );
+    const views = [
+      saidBy(state, error),
+      saidBy(state, caught),
+      saidBy(state, withoutRequest(error)),
+      JSON.stringify(frodo.utils.getPrintableResponseData(caught)),
+    ].join('\n');
+
+    expect(foundIn(views, ...Object.values(STORED))).toEqual([]);
+    // the answer itself is what the server sent
+    expect(caught.response.data).toBe(data);
+    expect(data).toEqual(holding());
+  });
+
+  test('2: what stands beside them is said', async () => {
+    const state = newState();
+
+    const error = new FrodoError(
+      'Error writing',
+      await failed(state, undefined, holding, 'get')
+    );
+
+    expect(error.getCombinedMessage()).toContain('Reason: Bad Request');
+    expect(error.getCombinedMessage()).toContain(
+      'Message: refused: {"password":"<redacted>"}'
+    );
+    expect(error.getCombinedMessage()).toContain(
+      'Description: {"clientSecret":"<redacted>","id":"sample"}'
+    );
+    expect(error.httpDetail).toMatchObject({
+      password: '<redacted>',
+      Key: '<redacted>',
+      remoteConnectorServers: [{ name: 'sample-rcs', key: '<redacted>' }],
+      attributes: [{ name: 'password', value: '<redacted>' }],
+    });
+  });
+
+  test('3: a reference at a member that only the pulls take for a secret is said', async () => {
+    const state = newState();
+    const data = { detail: { key: '&{esv.sample.key}' } };
+
+    const error = new FrodoError(
+      'Error reading',
+      await failed(state, undefined, () => data, 'get')
+    );
+
+    expect(error.httpDetail).toBe(data.detail);
+  });
+
+  test('4: a body that is a text of JSON', () => {
+    const data = JSON.stringify({ detail: { password: STORED.password } });
+    const error = new AxiosError('failed', 'ERR_BAD_REQUEST', undefined, {}, {
+      status: 400,
+      data,
+    } as any);
+
+    expect(frodo.utils.getPrintableResponseData(error)).toBe(
+      '{"detail":{"password":"<redacted>"}}'
+    );
+    expect(error.response.data).toBe(data);
+  });
+
+  test('5: an error that the request layer did not make, with and without its request', () => {
+    const state = newState();
+    const answering = (config: any) =>
+      new AxiosError('failed', 'ERR_BAD_REQUEST', config, undefined, {
+        status: 400,
+        statusText: 'sample status',
+        headers: {},
+        config,
+        data: { detail: { password: STORED.password, id: 'sample' } },
+      });
+
+    for (const config of [
+      undefined,
+      { url: '/a', headers: new AxiosHeaders() },
+    ]) {
+      const foreign = answering(config);
+      const error = new FrodoError('Error reading', foreign);
+
+      expect(
+        foundIn(
+          [
+            error.getCombinedMessage(),
+            JSON.stringify(error.httpDetail),
+            handled(state, foreign),
+            JSON.stringify(frodo.utils.getPrintableResponseData(foreign)),
+          ].join('\n'),
+          STORED.password
+        )
+      ).toEqual([]);
+      expect(error.httpDetail).toEqual({
+        password: '<redacted>',
+        id: 'sample',
+      });
+      expect((foreign.response.data as any).detail.password).toBe(
+        STORED.password
+      );
+    }
+  });
+
+  test('6: the status line of the curl output, and the switch that shows secrets', async () => {
+    const line = async (showSecrets: boolean) => {
+      const state = newState();
+      const printed: string[] = [];
+      state.setCurlirize(true);
+      state.setCurlirizeSecrets(showSecrets);
+      state.setCurlirizeHandler(() => undefined);
+      state.setPrintHandler((message) => printed.push(String(message)));
+      await failed(
+        state,
+        undefined,
+        () => ({
+          message: 'refused',
+          error_description: `{"key":"${STORED.key}"}`,
+        }),
+        'get'
+      );
+      return printed.join('\n');
+    };
+
+    expect(await line(false)).toContain('refused - {"key":"<redacted>"}');
+    expect(await line(true)).toContain(`refused - {"key":"${STORED.key}"}`);
+  });
+});
+
+/** An error of a request that the request layer did not make, whose answer is `data`. */
+function foreign(data: unknown, config?: unknown): any {
+  return new AxiosError(
+    'Request failed with status code 400',
+    'ERR_BAD_REQUEST',
+    config as any,
+    undefined,
+    {
+      status: 400,
+      statusText: 'sample status',
+      headers: {},
+      config: config as any,
+      data,
+    }
+  );
+}
+
+/** Puts a member into `target` that counts how often it is read, and stops a walk that does not end. */
+function counting(target: Record<string, unknown>): { reads: number } {
+  const count = { reads: 0 };
+  Object.defineProperty(target, 'probe', {
+    enumerable: true,
+    get() {
+      if (++count.reads > 2_000_000) throw new Error('walked without end');
+      return 'x';
+    },
+  });
+  return count;
+}
+
+describe('the error of a request: an answer that code built', () => {
+  const config = { url: '/a', headers: new AxiosHeaders() };
+
+  test.each<[string, boolean, unknown]>([
+    ['the body holds itself, with a request', false, config],
+    ['the body holds itself, without a request', false, undefined],
+    ['the detail holds itself', true, config],
+  ])('1: %s: it is not walked, and not said', (_name, inDetail, request) => {
+    const state = newState();
+    const detail: Record<string, unknown> = { password: STORED.password };
+    const data: Record<string, unknown> = { message: 'sample', detail };
+    const holder = inDetail ? detail : data;
+    const count = counting(holder);
+    holder.first = holder;
+    holder.second = holder;
+    const alone = foreign(data, request);
+
+    expect(frodo.utils.getPrintableResponseData(alone)).toEqual({
+      message: '<not printed>',
+    });
+    const error = new FrodoError('Error reading', foreign(data, request));
+    const views = [
+      error.getCombinedMessage(),
+      JSON.stringify(error),
+      inspect(error, { depth: 12 }),
+      handled(state, alone),
+    ].join('\n');
+
+    expect(error.httpMessage).toBe('<not printed>');
+    expect(foundIn(views, STORED.password)).toEqual([]);
+    expect(count.reads).toBeLessThan(10);
+  });
+
+  test('2: levels that hold the level below twice, so that each level doubles a walk', () => {
+    const bottom: Record<string, unknown> = { password: STORED.password };
+    const count = counting(bottom);
+    let detail: Record<string, unknown> = bottom;
+    for (let level = 0; level < 40; level++) {
+      detail = { first: detail, second: detail };
+    }
+
+    const error = new FrodoError(
+      'Error reading',
+      foreign({ message: 'sample', detail })
+    );
+
+    expect(error.getCombinedMessage()).toContain('Message: <not printed>');
+    expect(count.reads).toBeLessThan(1_100_000);
+  });
+
+  test('3: an object that stands at two places is said at both, without its secret', () => {
+    const item = { id: 'sample', password: STORED.password };
+
+    const error = new FrodoError(
+      'Error reading',
+      foreign({ detail: [item, item] })
+    );
+
+    expect(error.httpDetail).toEqual([
+      { id: 'sample', password: '<redacted>' },
+      { id: 'sample', password: '<redacted>' },
+    ]);
+  });
+  test('4: a list that is nearly all holes is not walked place by place, and not said', () => {
+    const list: unknown[] = [];
+    list[5_000_000] = { password: STORED.password };
+
+    const error = new FrodoError('Error reading', foreign({ detail: list }));
+
+    expect(error.getCombinedMessage()).toContain('Message: <not printed>');
+    expect(error.httpDetail).toBeUndefined();
+  });
+});
+
+describe('the error of a request: members that are deep, quoted, or in another view', () => {
+  /** `levels` objects, one in the other, around `value`. */
+  const nested = (levels: number, value: unknown) => {
+    let detail = value;
+    for (let level = 0; level < levels; level++) detail = { n: detail };
+    return detail;
+  };
+
+  test.each<[string, (body: unknown) => unknown]>([
+    ['members', (body) => body],
+    ['a JSON text', (body) => JSON.stringify(body)],
+    ['a JSON text in a member', (body) => ({ note: JSON.stringify(body) })],
+  ])(
+    '1: a secret deeper than the walk reads, in %s, is not written',
+    (_name, written) => {
+      const state = newState();
+      const data = written(nested(70, { password: STORED.password }));
+      const caught = foreign(data);
+      const error = new FrodoError('Error reading', caught);
+      const views = [
+        saidBy(state, error),
+        handled(state, caught),
+        JSON.stringify(frodo.utils.getPrintableResponseData(caught)),
+      ].join('\n');
+
+      expect(foundIn(views, STORED.password)).toEqual([]);
+      expect(
+        JSON.stringify(frodo.utils.getPrintableResponseData(caught))
+      ).toContain('[Truncated]');
+    }
+  );
+
+  test('2: a quoted `key` in a sentence, also as a text in a string writes it, and as a number', async () => {
+    const state = newState();
+    const data = {
+      message: `refused {"Key":"${STORED.key}","keyName":"kept-name"}`,
+      reason: `refused \\"key\\":\\"${STORED.inText}\\" here`,
+      error_description: `"k_e_y": 918273645, "pin": 918273646 and "key":"&{esv.sample.key}"`,
+    };
+
+    const error = new FrodoError(
+      'Error reading',
+      await failed(state, undefined, () => data, 'get')
+    );
+
+    expect(error.httpMessage).toBe(
+      'refused {"Key":"<redacted>","keyName":"kept-name"}'
+    );
+    expect(error.httpErrorReason).toBe(
+      'refused \\"key\\":\\"<redacted>\\" here'
+    );
+    expect(error.httpDescription).toBe(
+      '"k_e_y": "<redacted>", "pin": "<redacted>" and "key":"&{esv.sample.key}"'
+    );
+    expect(
+      foundIn(saidBy(state, error), STORED.key, STORED.inText, '91827364')
+    ).toEqual([]);
+  });
+
+  test('3: the views of the original errors of a request that the library did not make', () => {
+    const request = {
+      url: '/a',
+      data: JSON.stringify({ password: PLAIN }),
+      headers: new AxiosHeaders(),
+    };
+    const answer = () => ({
+      message: `refused ${PLAIN}`,
+      detail: { key: STORED.key, id: 'kept-id' },
+    });
+    const first = foreign(answer(), request);
+    const second = foreign({ detail: { key: STORED.serverKey } }, request);
+
+    const error = new FrodoError(
+      'Error reading',
+      new FrodoError('Error reading one', [first, second])
+    );
+    const views = [JSON.stringify(error), inspect(error, { depth: 12 })].join(
+      '\n'
+    );
+
+    expect(foundIn(views, PLAIN, STORED.key, STORED.serverKey)).toEqual([]);
+    expect(views).toContain('kept-id');
+    expect(first.response.data).toEqual(answer());
+  });
+
+  test('4: an answer that is put in the place of another one is read anew', () => {
+    const caught = foreign({ message: 'first' });
+    expect(frodo.utils.getPrintableResponseData(caught)).toEqual({
+      message: 'first',
+    });
+
+    caught.response.data = { detail: { password: STORED.password } };
+
+    expect(frodo.utils.getPrintableResponseData(caught)).toEqual({
+      detail: { password: '<redacted>' },
+    });
   });
 });
