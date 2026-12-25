@@ -161,8 +161,10 @@ export interface SessionGateLimits {
   maxOtherPaths: number;
   /** The most other ways of a journey that are counted; a journey with more counts that many. */
   maxWays: number;
-  /** The most steps of the search that are looked at again to find the other ways; the count stops there. */
+  /** The most looks at a step of the search to find the other ways; the count stops there. */
   maxWayWork: number;
+  /** The most bytes of `path` and `otherPaths` of a record together, as JSON in UTF-8; another path that would pass them is counted and not listed. */
+  maxPathBytes: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -177,6 +179,7 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxOtherPaths: 4,
   maxWays: 1_000,
   maxWayWork: 200_000,
+  maxPathBytes: 48 * 1024,
 });
 
 export interface SessionGateOptions {
@@ -211,25 +214,33 @@ export interface SessionGateRecord {
   /** The path that explains the verdict, as `name[type]outcome` steps, bounded; a cut is marked. */
   path: string[];
   /**
-   * Other ways to Success with the same verdict as `path` (or, when
-   * `denyReachesSuccess`, through an outcome of a gate that should deny), each
-   * as `path` is: at most four. The worst come first; of those, one for each
-   * route (a sequence of nodes) that no way before it takes, so that the other
-   * outcomes of a route that is shown do not crowd out another route; then the
-   * shortest. A way passes no node twice, so that going round a loop makes no
-   * other way (`path` itself may). Two ways that read the same are one, the
-   * choices of a Choice Collector that lead to one node are not told apart, and
-   * a way through an inner journey is one step, as in `path`. A long way is cut
-   * in the middle, so two ways that differ only there read the same. Absent when
-   * no other way was found.
+   * Other ways to Success that are as serious as the one of `path`: with the
+   * same verdict (or, when `denyReachesSuccess`, through an outcome of a gate
+   * that should deny) and, as the checks rate a way, no less: not one that names
+   * nobody, creates an account or starts from a session beside a path that does
+   * not. Each is as `path` is, at most four. The worst come first; of those, one
+   * for each route (a sequence of nodes) that no way before it takes, so that
+   * the other outcomes of a route that is shown do not crowd out another route;
+   * then the shortest; then the one found first. A way passes no node twice, so
+   * that going round a loop makes no other way (`path` itself may). Two ways
+   * that read the same are one, the choices of a Choice Collector that lead to
+   * one node are not told apart, and a way through an inner journey is one step,
+   * as in `path`. A long way is cut in the middle, so two ways that differ only
+   * there read the same. Absent when there is nothing to say of another way.
    */
   otherPaths?: string[][];
   /**
-   * With `otherPaths`: how many further ways were found and are not listed. The
-   * search is bounded (1,000 ways, 200,000 steps), so that in a journey that has
-   * more than it follows there are at least this many.
+   * With `otherPaths`: how many further ways were found and are not listed, the
+   * ones that would pass the size of the paths of a record included.
    */
   morePaths?: number;
+  /**
+   * With `otherPaths`, and only when true: the search did not follow every way,
+   * so that there may be more than `morePaths` says. It stops at 1,000 ways and
+   * at 200,000 looks at a step, and where the search of the journey itself was
+   * cut short it has only what that one followed.
+   */
+  morePathsIsMinimum?: boolean;
   /** The number of nodes of the journey that the analysis treats as opaque. */
   opaqueNodes: number;
   /**
@@ -272,6 +283,8 @@ const VERDICT_CLASSES = [
 /** The way that a record shows, for the other ways of its class: each of its steps as two ways are told apart. */
 interface Sought {
   class: WayClass;
+  /** The rating of the way that is shown: no way that is rated below it is listed beside it. */
+  rank: number;
   shown: WayMark[];
 }
 
@@ -279,6 +292,13 @@ interface Sought {
 interface Others {
   paths: string[][];
   more: number;
+  minimum: boolean;
+}
+
+/** What another search of the same journey is asked to list: the other ways of the way that it shows, with the inner journeys as it was answered. */
+interface Wanted {
+  sought: Sought;
+  children: ReadonlyMap<string, Analysis> | undefined;
 }
 
 /**
@@ -602,9 +622,9 @@ export function securityJourneyCallers(
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
  * tenant lists the outcomes of a node never lowers a finding. It lists up to
- * four others with the same verdict beside it (`otherPaths`) and counts the rest
- * (`morePaths`); nothing else of a record, no verdict and no rating, depends on
- * them. Within one verdict that is the path of the highest rating; across
+ * four others as serious as that one beside it (`otherPaths`) and counts the
+ * rest (`morePaths`, and `morePathsIsMinimum` where there may be still more);
+ * nothing else of a record, no verdict and no rating, depends on them. Within one verdict that is the path of the highest rating; across
  * verdicts a path that reaches Success through the condition outcome of a gate
  * (medium) wins over a path that is only review, low or info, and loses to a
  * path that the checks rate medium or higher (and to a wrong wire, which is critical). A journey that
@@ -1193,7 +1213,7 @@ export function analyzeSessionGates(
     // search one path only: the answer is what that path alone makes of the journey
     held?: Held,
     // list the other ways of the way that another search of this journey shows, not of the way that this one shows
-    wanted?: Sought
+    wanted?: Wanted
   ): Analysis {
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
@@ -1460,7 +1480,8 @@ export function analyzeSessionGates(
           // only a name that is text can be a journey; what a path was answered before is answered again when it is walked
           const inner = typeof tree === 'string' ? tree : undefined;
           const child =
-            held?.children?.get(inner) ?? analyze(tree, stack, rules);
+            (held ?? wanted)?.children?.get(inner) ??
+            analyze(tree, stack, rules);
           if (inner !== undefined) children.set(inner, child);
           // a link of the inner journey is bound to what that journey looked up: it says nothing about an account that was
           // named or found before it, or that a node whose effect is not known may have set
@@ -1598,7 +1619,11 @@ export function analyzeSessionGates(
     };
 
     /** The other ways of the class of the way that is shown: every step of the search counts, so that ways that meet again are each found. */
-    const othersOf = ({ class: asked, shown }: Sought): Others => {
+    const othersOf = ({
+      class: asked,
+      rank: serious,
+      shown,
+    }: Sought): Others => {
       const steps: WayStep[] = [];
       // backwards, so that the outcomes of a node come in the order of their names, as the search followed them
       for (let index = trail.length - 1; index > 0; index--) {
@@ -1606,9 +1631,9 @@ export function analyzeSessionGates(
         const arrival = id === SUCCESS_NODE_ID;
         if (
           arrival
-            ? asked === 'deny'
-              ? !denying.has(index)
-              : classes.get(index) !== asked
+            ? (asked === 'deny'
+                ? !denying.has(index)
+                : classes.get(index) !== asked) || rank(trail[index]) < serious
             : stateOf[index] === undefined
         )
           continue;
@@ -1619,12 +1644,17 @@ export function analyzeSessionGates(
           ...(arrival ? { rank: rank(trail[index]) } : { to: stateOf[index] }),
         });
       }
-      const { ways, more } = findOtherWays(steps, shown, {
+      const { ways, more, minimum } = findOtherWays(steps, shown, {
         maxListed: limits.maxOtherPaths,
         maxWays: limits.maxWays,
         maxWork: limits.maxWayWork,
       });
-      return { paths: ways.map(cutPath), more };
+      // a search of the journey that was cut short followed only some of its steps
+      return {
+        paths: ways.map(cutPath),
+        more,
+        minimum: minimum || truncated,
+      };
     };
 
     /**
@@ -1730,8 +1760,12 @@ export function analyzeSessionGates(
     const sought =
       pathAt === undefined || unverified
         ? undefined
-        : { class: shownClass, shown: marksOf(pathAt) };
-    const listing = wanted ?? sought;
+        : {
+            class: shownClass,
+            rank: rank(trail[pathAt]),
+            shown: marksOf(pathAt),
+          };
+    const listing = wanted?.sought ?? sought;
     if (unverified) {
       // the search was cut short: that is never an answer that the journey is gated
       verdict = 'UNGATED_POSSIBLE';
@@ -1838,6 +1872,36 @@ export function analyzeSessionGates(
     return wires.size ? wires : undefined;
   };
 
+  /**
+   * The members of a record that say the other ways beside its path: none when
+   * there is nothing to say. The paths of a record are bounded together, so that
+   * a finding stays small whatever the names of the steps are.
+   */
+  const saidOfOthers = (
+    path: string[],
+    others: Others | undefined
+  ): Pick<
+    SessionGateRecord,
+    'otherPaths' | 'morePaths' | 'morePathsIsMinimum'
+  > => {
+    if (!others) return {};
+    const bytes = (way: string[]): number =>
+      Buffer.byteLength(JSON.stringify(way));
+    let size = bytes(path);
+    let listed = 0;
+    for (; listed < others.paths.length; listed++) {
+      size += bytes(others.paths[listed]);
+      if (size > limits.maxPathBytes) break;
+    }
+    const more = others.more + others.paths.length - listed;
+    if (!listed && !more && !others.minimum) return {};
+    return {
+      otherPaths: others.paths.slice(0, listed),
+      morePaths: more,
+      ...(others.minimum ? { morePathsIsMinimum: true } : {}),
+    };
+  };
+
   /** The members of a record that say its ways. */
   const saidOfWays = (
     wires: Map<string, Wire>
@@ -1874,12 +1938,15 @@ export function analyzeSessionGates(
       ? standing(journey, analyze(name, [], false), judged)
       : judged;
     // the other ways are those of the rules too: where the record keeps the path that there was before them, they are
-    // searched again for that path
+    // searched again for that path, with the inner journeys answered as they were for the rules
     const others =
       result === judged
         ? judged.others
         : result.sought &&
-          run(journey, [name], true, undefined, result.sought).others;
+          run(journey, [name], true, undefined, {
+            sought: result.sought,
+            children: judged.children,
+          }).others;
     // the ways are those of the rules, also where the record keeps the path that there was before them
     const wires = options.ways ? waysOf(name) : undefined;
     return {
@@ -1896,9 +1963,7 @@ export function analyzeSessionGates(
       denyReachesSuccess: result.denyReachesSuccess,
       callers: callers.get(name)?.size ?? 0,
       path: result.path,
-      ...(others?.paths.length
-        ? { otherPaths: others.paths, morePaths: others.more }
-        : {}),
+      ...saidOfOthers(result.path, others),
       opaqueNodes: result.opaqueNodes,
       ...(wires ? saidOfWays(wires) : {}),
     };

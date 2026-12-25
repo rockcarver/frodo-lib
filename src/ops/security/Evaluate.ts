@@ -1040,11 +1040,15 @@ function securityOtherPaths(
   )
     return {};
   const paths = securityOwnMember(record, 'otherPaths');
-  if (!Array.isArray(paths) || !paths.length) return {};
-  const more = securityOwnMember(record, 'morePaths');
+  if (!Array.isArray(paths)) return {};
+  const counted = securityOwnMember(record, 'morePaths');
+  const more = typeof counted === 'number' ? counted : 0;
+  const minimum = securityOwnMember(record, 'morePathsIsMinimum') === true;
+  if (!paths.length && !more && !minimum) return {};
   return {
     otherPaths: safeSecurityEvidenceValue(paths),
-    morePaths: typeof more === 'number' ? more : 0,
+    morePaths: more,
+    ...(minimum ? { morePathsIsMinimum: true } : {}),
   };
 }
 

@@ -478,7 +478,7 @@ export interface SecurityFinding {
   name?: string;
   explanation?: string;
   riskRationale?: string;
-  /** What the check shows of what it found. A finding of a journey with more than one way of the verdict of its `path` also has `otherPaths`, up to four further ways shaped like `path`, and `morePaths`, how many more were found; they are no part of the `fingerprint`. */
+  /** What the check shows of what it found. A finding of a journey with more than one way as serious as its `path` also has `otherPaths`, up to four further ways shaped like `path`, `morePaths`, how many more were found, and `morePathsIsMinimum` (true) when there may be still more; they are no part of the `fingerprint`. */
   evidence: Record<string, unknown>;
   fingerprint: string;
   origin: SecurityOrigin;

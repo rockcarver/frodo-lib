@@ -1491,6 +1491,7 @@ describe('a finding that the rules leave as it was', () => {
       const {
         otherPaths: _otherPaths,
         morePaths: _morePaths,
+        morePathsIsMinimum: _morePathsIsMinimum,
         ...record
       } = analyzeSessionGates(one, { limits }).find(
         (found) => found._id === name

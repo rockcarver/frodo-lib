@@ -192,13 +192,14 @@ describe('the other ways of a record', () => {
 
   it('tell the choices of a Choice Collector that lead to one node as one way', () => {
     const data = chain({
-      c: ref('ChoiceCollectorNode', { a: 'u', b: 'u', c: SUCCESS }, 'choice'),
+      c: ref('ChoiceCollectorNode', { a: 'u', b: 'u', c: 'v' }, 'choice'),
       u: username(SUCCESS),
+      v: username(SUCCESS),
     });
     const record = recordOf(data);
     expect(waysOf(record)).toEqual([
       ['choice:a', 'user:outcome'],
-      ['choice:c'],
+      ['choice:c', 'user:outcome'],
     ]);
     expect(record.morePaths).toBe(0);
   });
@@ -409,6 +410,7 @@ describe('the other ways of a record', () => {
     const many = recordOf(chain(row(200, 'm')));
     expect(many.otherPaths).toHaveLength(4);
     expect(many.morePaths).toBe(1_000 - 4);
+    expect(many.morePathsIsMinimum).toBe(true);
     const states = 40;
     const tangle = Object.fromEntries(
       Array.from({ length: states }, (_, from) => [
@@ -428,4 +430,229 @@ describe('the other ways of a record', () => {
     expect(record.otherPaths).toHaveLength(4);
     expect(record.morePaths).toBeGreaterThan(0);
   });
+
+  it('are only ways as serious as the path, not those of a weaker finding', () => {
+    // one way names an identity and is the finding; the others name nobody, create an account or start from a session
+    const data = chain({
+      c: ref(
+        'ChoiceCollectorNode',
+        { login: 'u', again: 'v', guest: 'm', register: 'k', stepup: 's' },
+        'choose'
+      ),
+      u: username(SUCCESS),
+      v: ref('ValidatedUsernameNode', { outcome: SUCCESS }, 'other user'),
+      m: to({ true: SUCCESS, false: SUCCESS }, 'welcome'),
+      k: ref('CreateObjectNode', { CREATED: SUCCESS }, 'create'),
+      s: ref('SessionDataNode', { outcome: SUCCESS }, 'session'),
+    });
+    const record = recordOf(data);
+    expect(record.identitySource).toBe(true);
+    expect(waysOf(record)).toEqual([
+      ['choose:again', 'other user:outcome'],
+      ['choose:login', 'user:outcome'],
+    ]);
+    expect(record.morePaths).toBe(0);
+  });
+
+  it('list a way of a wrong wire that is more serious than the path first, and none that is less', () => {
+    // the path is the first wrong wire that is found; after it, one that names an identity and one that starts a session
+    const data = snapshot(
+      [
+        journey('j', 'm', {
+          m: to({ a: 'g', b: 'u', c: 's' }, 'message'),
+          u: username('h'),
+          s: ref('SessionDataNode', { outcome: 'i' }, 'session'),
+          g: gate({ True: SUCCESS, False: SUCCESS }),
+          h: gate({ True: SUCCESS, False: SUCCESS, Locked: SUCCESS }),
+          i: gate({ True: SUCCESS, False: SUCCESS }),
+        }),
+      ],
+      ['g', 'h', 'i'].map((id) => config(id, GATE_OUTCOMES))
+    );
+    const record = recordOf(data);
+    expect(record.path).toEqual([
+      'message[MessageNode]a',
+      'gate[IdentityStoreDecisionNode]False',
+    ]);
+    expect(waysOf(record).map((way) => way.join(' '))).toEqual([
+      'message:a gate:False',
+      'message:b user:outcome gate:False',
+      'message:b user:outcome gate:Locked',
+    ]);
+  });
+
+  it('are those of the side exit, also beside a weaker way with no proof', () => {
+    // the journey is evaluated by another one and names nobody: its way with no proof ranks below the side exit
+    const data = snapshot(
+      [
+        journey('j', 'm', {
+          m: to({ a: 'n', b: 'g', c: 'h' }, 'message'),
+          n: to({ true: SUCCESS }, 'plain'),
+          g: gate({ True: SUCCESS, False: FAILURE, Expired: SUCCESS }),
+          h: gate({ True: SUCCESS, False: FAILURE, Expired: SUCCESS }),
+        }),
+        journey('caller', 'x', {
+          x: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+      ],
+      [
+        config('g', GATE_OUTCOMES),
+        config('h', GATE_OUTCOMES),
+        config('x', ['true', 'false'], { tree: 'j' }),
+      ]
+    );
+    const record = recordOf(data);
+    expect(record.verdict).toBe('GATE_CONDITION');
+    expect(waysOf(record)).toEqual([
+      ['message:b', 'gate:Expired'],
+      ['message:c', 'gate:Expired'],
+    ]);
+  });
+
+  it('are none beside the note of a journey that is not verified, though ways were found before the search stopped', () => {
+    const data = chain({
+      m: to({ a: 's', b: 'n0' }, 'message'),
+      s: script({ x: SUCCESS, y: SUCCESS }),
+      n0: to({ true: 'n1' }),
+      n1: to({ true: 'n2' }),
+      n2: to({ true: 'n3' }),
+      n3: to({ true: FAILURE }),
+    });
+    expect(recordOf(data).otherPaths).toHaveLength(1);
+    const cut = recordOf(data, 'j', { maxStates: 6 });
+    expect(cut.path[0]).toMatch(/^\[not verified/);
+    expect(cut).not.toHaveProperty('otherPaths');
+    expect(cut).not.toHaveProperty('morePaths');
+  });
+
+  it('hold only steps that were followed to Success where the search was cut short, and say that there may be more', () => {
+    // the way by `a` is found; the search stops in the chain by `b`, before it looks at where `c` leads
+    const data = chain({
+      m: to({ a: SUCCESS, b: 'n0', c: 'z' }, 'message'),
+      n0: to({ true: 'n1' }),
+      n1: to({ true: 'n2' }),
+      n2: to({ true: FAILURE }),
+      z: to({ true: FAILURE }),
+    });
+    const cut = recordOf(data, 'j', { maxStates: 5 });
+    expect(cut.verdict).toBe('UNGATED_DEFINITE');
+    expect(cut.otherPaths).toEqual([]);
+    expect(cut.morePaths).toBe(0);
+    expect(cut.morePathsIsMinimum).toBe(true);
+    // the whole search says no such thing
+    expect(recordOf(data)).not.toHaveProperty('morePaths');
+  });
+
+  it('say when the count of the rest is only a minimum', () => {
+    expect(recordOf(chain(row(3, 'm')))).not.toHaveProperty(
+      'morePathsIsMinimum'
+    );
+    expect(recordOf(chain(row(12, 'm'))).morePathsIsMinimum).toBe(true);
+    expect(
+      recordOf(chain(row(3, 'm')), 'j', { maxWayWork: 10 }).morePathsIsMinimum
+    ).toBe(true);
+  });
+
+  it('are resolved as the search of the record resolved the inner journeys, where the record keeps the path from before the link rules', () => {
+    // the journey evaluates itself by `c`, which is a way that cannot be told and so is never listed as a way with no
+    // proof, with or without an email link on another way
+    const parts = {
+      choice: node('MessageNode', { a: 'open', b: 'form', c: 'self' }),
+      open: node('ValidatedUsernameNode', { outcome: SUCCESS }),
+      self: evaluates('j', 'after'),
+      after: node('ValidatedUsernameNode', { outcome: SUCCESS }),
+      form: node(
+        'AttributeCollectorNode',
+        { outcome: 'find' },
+        { attributesToCollect: ['mail'] }
+      ),
+      find: identifies('mail', 'mail'),
+      mail: suspends('mail', SUCCESS),
+    };
+    const record = recordOf(realm(built('j', 'choice', parts)));
+    expect(record.verdict).toBe('UNGATED_DEFINITE');
+    expect(record).not.toHaveProperty('otherPaths');
+  });
+
+  it('do not list the path of a record again, where the record keeps the path from before the link rules', () => {
+    // under the rules the search goes round the loop once more on its way to Success, so that its own path is another
+    const data = realm(
+      built('j', 'choose', {
+        choose: node('ChoiceCollectorNode', { a: 'choose', b: SUCCESS }),
+        link: suspends('mail', FAILURE),
+      })
+    );
+    const record = recordOf(data);
+    expect(record.path).toEqual(['ChoiceCollectorNode[ChoiceCollectorNode]b']);
+    expect(record).not.toHaveProperty('otherPaths');
+  });
+
+  it('keep the paths of a finding together within their size, with the rest counted', () => {
+    const wide = (name: string) => `${name}${'界'.repeat(78)}`;
+    const data = chain(
+      Object.fromEntries([
+        [
+          'e',
+          to(
+            Object.fromEntries(
+              Array.from({ length: 6 }, (_, way) => [
+                wide(`${way}`),
+                `w${way}n0`,
+              ])
+            ),
+            wide('e')
+          ),
+        ],
+        ...Array.from({ length: 6 }, (_, way) =>
+          Array.from({ length: 39 }, (_, at) => [
+            `w${way}n${at}`,
+            to(
+              { [wide('on')]: at === 38 ? SUCCESS : `w${way}n${at + 1}` },
+              wide(`${way}${at}`)
+            ),
+          ])
+        ).flat(),
+      ]),
+      'e'
+    );
+    const record = recordOf(data);
+    const size = Buffer.byteLength(
+      JSON.stringify([record.path, ...record.otherPaths])
+    );
+    expect(size).toBeLessThanOrEqual(48 * 1024 + 16);
+    expect(record.otherPaths.length).toBeGreaterThan(0);
+    expect(record.otherPaths.length).toBeLessThan(4);
+    expect(record.otherPaths.length + record.morePaths).toBe(5);
+    expect(record).not.toHaveProperty('morePathsIsMinimum');
+  });
+
+  it('take no longer on a journey that leads the search over the same steps again and again', () => {
+    // two ladders of outcomes whose names read the same, into a hub with 15,000 outcomes that lead back to the start:
+    // without a count of every step that is looked at, this takes tens of seconds
+    const long = 'x'.repeat(90);
+    const [layers, spokes] = [17, 15_000];
+    const nodes: Record<string, ReturnType<typeof ref>> = {
+      e: to({ [`${long}1`]: 'a0', [`${long}2`]: 'b0' }, 'entry'),
+    };
+    for (let layer = 0; layer < layers; layer++)
+      for (const side of ['a', 'b'])
+        nodes[`${side}${layer}`] = to(
+          {
+            [`${long}1`]: layer === layers - 1 ? 'h' : `a${layer + 1}`,
+            [`${long}2`]: layer === layers - 1 ? 'h' : `b${layer + 1}`,
+          },
+          'step'
+        );
+    const hub: Record<string, string> = { out: SUCCESS };
+    for (let spoke = 0; spoke < spokes; spoke++) {
+      hub[`t${spoke}`] = `t${spoke}`;
+      nodes[`t${spoke}`] = to({ back: 'e' }, `t${spoke}`);
+    }
+    nodes.h = to(hub, 'hub');
+    const data = chain(nodes, 'e');
+    const before = performance.now();
+    const record = recordOf(data);
+    expect(performance.now() - before).toBeLessThan(10_000);
+    expect(record.morePathsIsMinimum).toBe(true);
+  }, 120_000);
 });

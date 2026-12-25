@@ -80,6 +80,7 @@ async function readLogged(
             read: _read,
             otherPaths: _otherPaths,
             morePaths: _morePaths,
+            morePathsIsMinimum: _morePathsIsMinimum,
             ...record
           }) => record
         ),

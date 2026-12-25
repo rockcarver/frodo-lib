@@ -325,10 +325,63 @@ describe('what a finding takes from a record of a reader of a caller', () => {
   };
 
   it('is nothing when the record lists no other way', async () => {
-    for (const otherPaths of [undefined, [], 'text', 7, { length: 2 }])
+    for (const otherPaths of [undefined, 'text', 7, { length: 2 }])
       expect(await evidenceOf({ otherPaths, morePaths: 3 })).toStrictEqual(
         PLAIN
       );
+    expect(await evidenceOf({ otherPaths: [], morePaths: 0 })).toStrictEqual(
+      PLAIN
+    );
+  });
+
+  it('says of an empty list what it counted, and when the count is only a minimum', async () => {
+    expect(await evidenceOf({ otherPaths: [], morePaths: 3 })).toStrictEqual({
+      ...PLAIN,
+      otherPaths: [],
+      morePaths: 3,
+    });
+    expect(
+      await evidenceOf({
+        otherPaths: [],
+        morePaths: 0,
+        morePathsIsMinimum: true,
+      })
+    ).toStrictEqual({
+      ...PLAIN,
+      otherPaths: [],
+      morePaths: 0,
+      morePathsIsMinimum: true,
+    });
+    // only the value true says so
+    expect(
+      await evidenceOf({
+        otherPaths: [['x[Y]z']],
+        morePaths: 0,
+        morePathsIsMinimum: 'no',
+      })
+    ).not.toHaveProperty('morePathsIsMinimum');
+  });
+
+  it('leaves a check its own evidence of the name', async () => {
+    const own = JOURNEY_CHECKS.find(
+      (check) => check.id === 'journey.session-not-gated'
+    );
+    const { findings } = await runSecurityChecks({
+      checks: [
+        {
+          ...own,
+          evidence: [
+            ...own.evidence,
+            { name: 'otherPaths', path: 'path', matching: '^a' },
+          ],
+        },
+      ],
+      readSource: () => [record({ otherPaths: [['x[Y]z']], morePaths: 2 })],
+    });
+    expect(findings[0].evidence).toStrictEqual({
+      ...PLAIN,
+      otherPaths: ['a[B]c'],
+    });
   });
 
   it('is bounded and masked as evidence is', async () => {
