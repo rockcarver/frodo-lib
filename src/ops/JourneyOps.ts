@@ -129,6 +129,8 @@ import {
   isCloudRootRealm,
   isSelected,
   listedRealm,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   ownPlainMember,
@@ -5894,8 +5896,7 @@ function splitJourneysOfRealms(
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -7160,9 +7161,7 @@ export async function mergeJourneys(options: {
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }

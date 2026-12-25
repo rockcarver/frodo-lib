@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
 import { getConfigEntity, putConfigEntity } from '../api/IdmConfigApi';
+import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from '../utils/Base64Utils';
 import {
@@ -23,9 +24,12 @@ import {
   resetEsvNamesWrittenInFiles,
 } from './internal/EsvPlaceholderPrecondition';
 import {
+  holdsFolder,
   inRealm,
   isCloudRootRealm,
   listedRealm,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   realmFolderIfName,
@@ -39,6 +43,7 @@ import {
   settleSelectionOfRealm,
   skippedOf,
   statusWords,
+  subRealmRefusal,
   withoutRequest,
   type RealmOrder,
 } from './internal/FileSetEngine';
@@ -176,7 +181,7 @@ export type Theme = {
    */
   deleteThemes(realm?: string): Promise<ThemeSkeleton[]>;
   /**
-   * Pull the themes of the realms as a file set: one folder for each theme, `realms/<realm folder>/themes/<theme name>/`, which holds the JSON of the theme, `<theme name>.json`, and the pages that were taken out of it. The folder of the root realm is `root`, and the name of a theme and of a locale is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). A member of a theme that holds a page (`accountFooter`, `journeyFooter`, `journeyHeader`, `journeyJustifiedContent`, `journeyFooterScriptTag`, `accountFooterScriptTag`) is taken out into a file of its own when it is not empty: a text becomes `<member>.html` and an object of texts, one for each locale, becomes `<member>/<locale>.html`, and the JSON holds `{ "file": "<path of the file below the folder of the theme>" }` where the text was. The two script tags are held as base64 by the tenant and are written decoded. The pages are written as they are (a `${` in one of them is not escaped, and a push does not fill a placeholder in one), and end with a newline. The JSON keeps the keys in order, has every `${` escaped, so that a push reads it as text, and leaves out `_rev` and the modified properties. A pull reads the list of realms first (unless one realm was asked for), then the themes of each realm in the order of the list, one request for each, as the tenant has them. What cannot be read or written is a finding and not an error, so that one realm or one theme does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a theme that holds no `_id` that is a text, or whose pages cannot be written, is an `unreadable` or `refused` finding and leaves no file (the pull never makes up an id, so that the files are the same for the same themes); two themes whose folder is one folder on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no themes: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<id>`, and the realm folder for a finding about the realm. The file set owns the folder of the themes of every realm that was read without a finding that says a theme is missing. Nothing is written: the caller writes the file set where it wants it. In the theme document of the tenant the themes of a realm are under its name, which is the last name of the path of a sub-realm.
+   * Pull the themes of the realms as a file set: one folder for each theme, `realms/<realm folder>/themes/<theme name>/`, which holds the JSON of the theme, `<theme name>.json`, and the pages that were taken out of it. The folder of the root realm is `root`, and the name of a theme and of a locale is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). A member of a theme that holds a page (`accountFooter`, `journeyFooter`, `journeyHeader`, `journeyJustifiedContent`, `journeyFooterScriptTag`, `accountFooterScriptTag`) is taken out into a file of its own when it is not empty: a text becomes `<member>.html` and an object of texts, one for each locale, becomes `<member>/<locale>.html`, and the JSON holds `{ "file": "<path of the file below the folder of the theme>" }` where the text was. The two script tags are held as base64 by the tenant and are written decoded. The pages are written as they are (a `${` in one of them is not escaped, and a push does not fill a placeholder in one), and end with a newline. The JSON keeps the keys in order, has every `${` escaped, so that a push reads it as text, and leaves out `_rev` and the modified properties. A pull reads the list of realms first (unless one realm was asked for), then the themes of each realm in the order of the list, one request for each, as the tenant has them. What cannot be read or written is a finding and not an error, so that one realm or one theme does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a theme that holds no `_id` that is a text, or whose pages cannot be written, is an `unreadable` or `refused` finding and leaves no file (the pull never makes up an id, so that the files are the same for the same themes); two themes whose folder is one folder on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no themes: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<id>`, and the realm folder for a finding about the realm. The file set owns the folder of the themes of every realm that was read without a finding that says a theme is missing. Nothing is written: the caller writes the file set where it wants it. The themes of a sub-realm are not pulled: in the theme document of the tenant the themes of a realm are under its name, which another realm can have. A sub-realm is a `notice` finding in a pull of every realm and a `refused` one when it was asked for, and no request is sent for it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the themes that this names: the theme with an id (`{ id }`), the theme with a name (`{ name }`) or the themes whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every theme when it is left out. The pull sends the same requests as the pull of every theme (the list of realms when no realm was asked for, and one read of the theme configuration of each realm), splits the whole list, so that the names of the folders and the collisions are decided as they are for every theme, and keeps what is about the selected themes: their folders, and the findings about them. A finding about a theme that was selected has its `name` when the theme has one, as it has its `id`; a finding about another theme is not in the result, except a `collision` that names a selected theme as the one that has the folder name. Findings are told apart by id: an id that the answer of the tenant holds twice is one id, so a selection that names one of the themes with it keeps the findings about both, and they carry the name of the theme that the selection names. A realm that was read and holds no theme with the selected id is one `unreadable` finding, `<realm folder>/<id>`; one that holds none with the selected name is an `unreadable` finding that has the `name` and no `id`; a selection by prefix that matches nothing gives no finding. The file set owns the folder of each theme that was written and no other, so that a caller that cleans owned folders removes only what the tenant no longer has for those themes, and not the themes that were left out. A selection that is refused (not an object, none of the three, more than one, a text that is empty, a list that is empty or has a hole or an entry that is not a text that is not empty, a member that is none of the three, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every theme.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -186,7 +191,7 @@ export type Theme = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the themes of the realms from a file set: for each realm, read the folders `realms/<realm folder>/themes/<theme name>/` in the order of their names, put the text of each page that the JSON of a theme refers to (`{ "file": "<path below the folder of the theme>" }`) into the theme (the two script tags are encoded as base64 again), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the themes of the realm with one read and one write of the theme configuration of the tenant, which holds the themes of every realm in one document: a theme with the id of a theme that the realm has replaces it, any other theme is added after the themes that the realm has, no theme is removed, and when a theme of the write is the default theme, the last one that is met (the themes that the realm has, in their order, then the added themes, in the order of the keys of an object: the order of the folder names, except that an `_id` that is a whole number comes first, in numeric order) is the only default theme of the realm. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A reference is read only when it is the one that a pull wrote (a placeholder never makes one) and names a file inside the folder of the theme. A folder that cannot be used (its JSON is missing or not JSON, it holds no `_id` that is a text, a page is missing, or another folder holds the same `_id`), and a theme that names an ESV that the tenant does not hold (the theme is refused before anything is written and the others are written), are the error of their outcome, and the push does not throw for it. The push judges the `_id` of a theme and the references of its JSON and not its `name`: a theme whose `name` is the empty text, which a pull never writes, is pushed as it is. When the write of a realm fails, every theme of the realm that was to be written has that failure as its outcome. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<id of the theme>`, the path of the JSON when the folder could not be used, and the realm folder for a realm that failed as a whole.
+   * Push the themes of the realms from a file set: for each realm, read the folders `realms/<realm folder>/themes/<theme name>/` in the order of their names, put the text of each page that the JSON of a theme refers to (`{ "file": "<path below the folder of the theme>" }`) into the theme (the two script tags are encoded as base64 again), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the themes of the realm with one read and one write of the theme configuration of the tenant, which holds the themes of every realm in one document: a theme with the id of a theme that the realm has replaces it, any other theme is added after the themes that the realm has, no theme is removed, and when a theme of the write is the default theme, the last one that is met (the themes that the realm has, in their order, then the added themes, in the order of the keys of an object: the order of the folder names, except that an `_id` that is a whole number comes first, in numeric order) is the only default theme of the realm. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A reference is read only when it is the one that a pull wrote (a placeholder never makes one) and names a file inside the folder of the theme. A folder that cannot be used (its JSON is missing or not JSON, it holds no `_id` that is a text, a page is missing, or another folder holds the same `_id`), and a theme that names an ESV that the tenant does not hold (the theme is refused before anything is written and the others are written), are the error of their outcome, and the push does not throw for it. The push judges the `_id` of a theme and the references of its JSON and not its `name`: a theme whose `name` is the empty text, which a pull never writes, is pushed as it is. When the write of a realm fails, every theme of the realm that was to be written has that failure as its outcome. The root realm of a Cloud deployment is never pushed. The themes of a sub-realm are not pushed: a sub-realm has an error for its outcome when it was asked for or the file set has a themes folder for it, and no request is sent for it. The functions that create, update, import and delete themes refuse a sub-realm too. The id of an outcome is `<realm folder>/<id of the theme>`, the path of the JSON when the folder could not be used, and the realm folder for a realm that failed as a whole.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @param {ObjectSelector} select Optional. Push only the themes that this names: the theme whose `_id` is an id (`{ id }`), the theme with a name (`{ name }`) or the themes whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every theme when it is left out. The folders are read as they are for every theme up to the JSON (the placeholders are filled and the id is checked), and the theme that a folder holds, as it holds it after the placeholders are filled, is matched. The folder of a theme that was not selected is not used: it has no outcome, nothing is sent for it, the pages that its JSON refers to are not read and its ESVs are not checked. A selected theme goes through every step that it goes through when every theme is pushed, in the same order: the pages, the check of the ESVs that it names, and the write, which is one write of the theme configuration of the realm that adds or replaces the selected themes and removes none, and the others of the realm stay as they are, except that a selected theme that is the default theme makes the others of its realm not default, as it does when every theme is pushed. Of two folders with one selected id only the selected ones count, so that a folder of another theme with that id is no reason to refuse the selected one. A folder that cannot be used (its JSON is missing or not JSON, it holds no id, it refers to a page that is not there) has its error as its outcome, as it does when every theme is pushed, unless a theme that was selected was found in another folder of its realm: then its outcome is `skipped` and has no error, because the folder is not the one that was asked for. The error of a folder that holds a selected theme is always the error of its outcome. A realm in which no folder holds the theme that an id or a name selects, and no folder failed, has one outcome with an error whose id is the realm folder; a selection by prefix that matches nothing has none. A selection that is refused (not an object, none of the three, more than one, a text that is empty, a list that is empty or has a hole or an entry that is not a text that is not empty, a member that is none of the three, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) throws before a folder is listed or read, with a message that holds nothing of what the caller gave. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too.
@@ -323,6 +328,18 @@ function themeRealmKey(realm: string): string {
       .filter((name) => name !== '')
       .pop() ?? '/'
   );
+}
+
+/**
+ * Refuse to write or delete the themes of a sub-realm: the key of its themes would be its name, which another realm can have, so
+ * the write or the delete could change the themes of that realm.
+ * @param {string} realm the realm
+ * @param {State} state the state
+ * @throws {FrodoError} for a sub-realm
+ */
+function refuseSubRealmThemes(realm: string, state: State): void {
+  const why = subRealmRefusal(realm, 'themes', state);
+  if (why !== undefined) throw new FrodoError(why);
 }
 
 /**
@@ -515,6 +532,7 @@ export async function createTheme({
   realm?: string;
   state: State;
 }): Promise<ThemeSkeleton> {
+  refuseSubRealmThemes(realm ? realm : state.getRealm(), state);
   try {
     await readTheme({ themeId, realm, state });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -556,6 +574,7 @@ export async function updateTheme({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
+    refuseSubRealmThemes(realm, state);
     const data = themeData;
     data._id = themeId;
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
@@ -619,6 +638,7 @@ export async function updateThemeByName({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
+    refuseSubRealmThemes(realm, state);
     const data = themeData;
     data.name = themeName;
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
@@ -678,6 +698,14 @@ export async function updateThemes({
   try {
     debugMessage({ message: `ThemeApi.putThemes: start`, state });
     realm = realm ? realm : state.getRealm();
+    // no themes are nothing to write, so a sub-realm that has none is no failure
+    if (
+      subRealmRefusal(realm, 'themes', state) !== undefined &&
+      Object.keys(themeMap).length === 0
+    ) {
+      return new Map() as unknown as Record<string, ThemeSkeleton>;
+    }
+    refuseSubRealmThemes(realm, state);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const allThemeIDs = Object.keys(themeMap);
     const existingThemeIDs = [];
@@ -791,6 +819,7 @@ export async function deleteTheme({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
+    refuseSubRealmThemes(realm, state);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = getRealmThemes({ themes, realm });
     const deletedThemes: ThemeSkeleton[] = [];
@@ -845,6 +874,7 @@ export async function deleteThemeByName({
 }): Promise<ThemeSkeleton> {
   try {
     realm = realm ? realm : state.getRealm();
+    refuseSubRealmThemes(realm, state);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = getRealmThemes({ themes, realm });
     const deletedThemes: ThemeSkeleton[] = [];
@@ -896,6 +926,7 @@ export async function deleteThemes({
 }): Promise<ThemeSkeleton[]> {
   try {
     realm = realm ? realm : state.getRealm();
+    refuseSubRealmThemes(realm, state);
     const themes = await getConfigEntity({ entityId: THEMEREALM_ID, state });
     const realmThemes = themes.realm[themeRealmKey(realm)];
     if (!realmThemes || realmThemes.length == 0)
@@ -1147,8 +1178,7 @@ function splitThemesOfRealms(
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -1265,10 +1295,26 @@ async function readThemeRealms({
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
+      continue;
+    }
+    const why = subRealmRefusal(visit, 'themes', state);
+    if (why !== undefined) {
+      const asked =
+        realm !== undefined && realm !== Constants.DEFAULT_REALM_KEY;
+      // a folder of themes of such a realm was made to be pushed, so it is not left out without a word
+      if (
+        asked ||
+        (await holdsFolder(reader, `realms/${realmFolder}/themes`))
+      ) {
+        results.push({
+          realm: visit,
+          realmFolder,
+          reads: [],
+          error: new FrodoError(why),
+        });
+      }
       continue;
     }
     try {
@@ -1406,10 +1452,22 @@ export async function pullThemesConfig(options: {
     };
   }
   const answers: ThemesOfRealm[] = [];
+  const unsupported: PullFinding[] = [];
+  const asked = realm !== undefined && realm !== Constants.DEFAULT_REALM_KEY;
   for (const visit of visits) {
     // a realm that is not a name is not read: the split says so
-    if (realmFolderIfName(visit) === undefined) {
+    const folder = realmFolderIfName(visit);
+    if (folder === undefined) {
       answers.push({ realm: visit, error: undefined });
+      continue;
+    }
+    const why = subRealmRefusal(visit, 'themes', state);
+    if (why !== undefined) {
+      unsupported.push({
+        kind: asked ? 'refused' : 'notice',
+        id: folder,
+        message: why,
+      });
       continue;
     }
     try {
@@ -1426,7 +1484,8 @@ export async function pullThemesConfig(options: {
       answers.push({ realm: visit, error });
     }
   }
-  return splitThemesOfRealms(answers, selector);
+  const split = splitThemesOfRealms(answers, selector);
+  return { ...split, findings: [...unsupported, ...split.findings] };
 }
 
 /**

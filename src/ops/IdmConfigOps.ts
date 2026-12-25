@@ -63,13 +63,13 @@ import {
   isCloudRootRealm,
   isSelected,
   listedRealm,
-  mayHaveSubRealms,
   mergeAndWriteList,
   mergeAndWriteSingleton,
   mergeList,
   mergeSingleton,
   nameAfterPrefix,
   narrowedToSelection,
+  noFolderWords,
   ownMemberOf,
   parseAsWritten,
   readsToUse,
@@ -84,6 +84,7 @@ import {
   splitList,
   splitSingleton,
   statusWords,
+  subRealmRefusal,
   withLeftAlone,
   withoutRequest,
   type ListRead,
@@ -3704,26 +3705,6 @@ const ORG_PRIVILEGES_SPEC: ListSpec = {
 };
 
 /**
- * Why the password policy or the organization privileges of a realm are not handled: they are handled for the root realm and for
- * the realms directly below it, whose name makes the id of the config entity. A sub-realm has a path for a name; a Cloud
- * deployment has no sub-realm.
- * @param {string} realm the realm
- * @param {string} what the type, in the words of the sentence
- * @param {State} state the state, which knows the deployment type
- * @returns {string | undefined} the sentence, or undefined for a realm that is no sub-realm
- */
-function subRealmRefusal(
-  realm: string,
-  what: string,
-  state: State
-): string | undefined {
-  return mayHaveSubRealms(state) &&
-    realm.split('/').filter((name) => name !== '').length > 1
-    ? `${what} of a sub-realm are not supported, only those of the root realm and of the realms directly below it`
-    : undefined;
-}
-
-/**
  * The id of the config entity of the organization privileges of a realm.
  * @param {string} realm the name of the realm; `/` for the root realm
  * @returns {string} `privileges` for the root realm, `<realm>OrgPrivileges` for any other
@@ -3924,22 +3905,21 @@ export async function pullOrgPrivilegesConfig(options: {
   const findings: PullFinding[] = [];
   const ids = [PRIVILEGE_ASSIGNMENTS_ID];
   for (const name of realms) {
-    // the id is made from the name of a realm: a name that is not a name of a realm reaches no request
-    if (realmFolderIfName(name) === undefined) {
-      findings.push({
-        kind: 'refused',
-        id: name,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
-      });
-      continue;
-    }
     const why = subRealmRefusal(name, 'organization privileges', state);
     if (why !== undefined) {
       findings.push({
         kind: asked ? 'refused' : 'notice',
         id: name,
         message: why,
+      });
+      continue;
+    }
+    // the id is made from the name of a realm: a name that is not a name of a realm reaches no request
+    if (realmFolderIfName(name) === undefined) {
+      findings.push({
+        kind: 'refused',
+        id: name,
+        message: noFolderWords(name),
       });
     } else {
       ids.push(orgPrivilegesIdOf(name));

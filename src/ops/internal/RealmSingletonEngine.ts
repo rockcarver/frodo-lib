@@ -21,8 +21,11 @@ import {
 } from './EsvPlaceholderPrecondition';
 import {
   fileOfObject,
+  holdsFolder,
   inRealm,
   isCloudRootRealm,
+  noFolderSentence,
+  noFolderWords,
   ownedFoldersOf,
   readFileSetJson,
   realmFolderIfName,
@@ -157,8 +160,7 @@ export function splitRealmSingletons({
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -391,18 +393,6 @@ async function objectOfRealmFile(
   return object;
 }
 
-/** Whether a file set has a folder, or something in its place that cannot be listed. */
-async function holdsFolder(
-  reader: FileSetReader,
-  folder: string
-): Promise<boolean> {
-  try {
-    return (await reader.listDirectory(folder)) !== undefined;
-  } catch {
-    return true;
-  }
-}
-
 /**
  * Merge a file set back, realm by realm: for each realm that is visited, the one file of the type, read as {@link readFileSetJson}
  * reads it and checked (see above). Pure but for what the reader reads: only the files of the realms are read.
@@ -438,9 +428,7 @@ export async function mergeRealmSingletons({
     if (realmFolder === undefined) {
       results.push({
         realm: visit,
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }

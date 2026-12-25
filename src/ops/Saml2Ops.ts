@@ -54,6 +54,7 @@ import {
   inRealm,
   isCloudRootRealm,
   listedRealm,
+  noFolderSentence,
   ownMemberOf,
   ownPlainMember,
   parseAsWritten,
@@ -2332,9 +2333,7 @@ export async function mergeSaml2ProvidersConfig({
             {
               id: visit,
               path: visit,
-              error: new FrodoError(
-                'It is not the name of a realm: a request is never sent for it.'
-              ),
+              error: new FrodoError(noFolderSentence(visit)),
             },
           ]
         : (await readProviderFiles({ reader, realmFolder, state })).map(
@@ -2463,9 +2462,7 @@ export async function pushSaml2ProvidersConfig(options: {
     if (realmFolder === undefined) {
       outcomes.push({
         id: visit,
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }

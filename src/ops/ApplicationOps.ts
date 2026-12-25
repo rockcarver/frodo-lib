@@ -111,6 +111,7 @@ import {
   isCloudRootRealm,
   listedRealm,
   mergeList,
+  noFolderSentence,
   ownMemberOf,
   ownPlainMember,
   readFileSetJson,
@@ -6417,9 +6418,7 @@ export async function pushApplicationsConfig(options: {
     if (realmFolder === undefined) {
       outcomes.push({
         id: visit,
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }
