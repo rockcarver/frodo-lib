@@ -18,15 +18,13 @@ jest.unstable_mockModule('./JoseOps', () => ({
   createSignedJwtToken: jest.fn(async () => 'made.up.jwt'),
 }));
 
-const accessToken = jest.fn(
-  async (_args?: any): Promise<any> => ({
-    access_token: 'made-up-service-account-token',
-    token_type: 'Bearer',
-    scope: 'fr:am:* fr:idm:* fr:idc:esv:*',
-    expires_in: 3600,
-    expires: Date.now() + 3_600_000,
-  })
-);
+const accessToken = jest.fn(async (_args?: any): Promise<any> => ({
+  access_token: 'made-up-service-account-token',
+  token_type: 'Bearer',
+  scope: 'fr:am:* fr:idm:* fr:idc:esv:*',
+  expires_in: 3600,
+  expires: Date.now() + 3_600_000,
+}));
 jest.unstable_mockModule('./OAuth2OidcOps', () => ({
   accessToken,
   authorize: jest.fn(async () => ({
@@ -40,13 +38,11 @@ jest.unstable_mockModule('./OAuth2OidcOps', () => ({
   getTokenInfo: jest.fn(),
 }));
 
-const step = jest.fn(
-  async (_args?: any): Promise<any> => ({
-    tokenId: 'made-up-session',
-    successUrl: '',
-    realm: '/',
-  })
-);
+const step = jest.fn(async (_args?: any): Promise<any> => ({
+  tokenId: 'made-up-session',
+  successUrl: '',
+  realm: '/',
+}));
 jest.unstable_mockModule('../api/AuthenticateApi', () => ({ step }));
 
 jest.unstable_mockModule('../api/ServerInfoApi', () => ({
