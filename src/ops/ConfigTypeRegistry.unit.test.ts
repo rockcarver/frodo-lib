@@ -745,7 +745,7 @@ describe('the registry of configuration types', () => {
       importOrder: 160,
       pull: pullOrgPrivilegesConfig,
       push: pushOrgPrivilegesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

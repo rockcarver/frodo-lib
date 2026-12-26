@@ -82,7 +82,7 @@ describe('the descriptor', () => {
       importOrder: 160,
       pull: pullOrgPrivilegesConfig,
       push: pushOrgPrivilegesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 });
