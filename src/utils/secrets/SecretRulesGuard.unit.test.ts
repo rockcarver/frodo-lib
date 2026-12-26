@@ -68,9 +68,8 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     'no-pingfederate-token': 1,
   },
   'ops/FrodoError.ts': { LOGIN_NO_STORED_PASSWORD: 1 },
-  // the kind of an offence and the reason that a key set was not written
+  // the kind of an offence
   'ops/IdmConfigOps.ts': { secret: 2 },
-  'ops/internal/AgentKeySets.ts': { secret: 1 },
   // the grant type, the response type, and the properties that an authentication type of a remote proxy needs
   'ops/AdminOps.ts': { client_credentials: 1 },
   'ops/RemoteProxyOps.ts': {

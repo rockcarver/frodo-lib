@@ -856,11 +856,13 @@ function redactJsonWebTokens(
  * names the begin line (a script that takes it off) holds none.
  * @param {string} text the text
  * @param {(value: string) => void} onSecret told the content of every key that is replaced
+ * @param {string} mask Optional. What stands in the place of a key. Default: `<redacted>`
  * @returns {string} the text with the keys replaced
  */
-function redactPrivateKeys(
+export function redactPrivateKeys(
   text: string,
-  onSecret: (value: string) => void
+  onSecret: (value: string) => void = () => {},
+  mask: string = REDACTED
 ): string {
   let written = '';
   let kept = 0;
@@ -879,11 +881,25 @@ function redactPrivateKeys(
     const end = PRIVATE_KEY_END.exec(text);
     const stop = end ? PRIVATE_KEY_END.lastIndex : text.length;
     onSecret(text.slice(at, end ? end.index : stop).trim());
-    written += text.slice(kept, begin.index) + REDACTED;
+    written += text.slice(kept, begin.index) + mask;
     kept = stop;
     PRIVATE_KEY_BEGIN.lastIndex = stop;
   }
   return written + text.slice(kept);
+}
+
+/**
+ * Whether a text holds a PEM private key: a begin line that the key follows. A
+ * text that only names the begin line holds none.
+ * @param {string} text the text
+ * @returns {boolean} true if it does
+ */
+export function holdsPemPrivateKey(text: string): boolean {
+  let found = false;
+  redactPrivateKeys(text, () => {
+    found = true;
+  });
+  return found;
 }
 
 /**

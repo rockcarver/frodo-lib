@@ -8,7 +8,11 @@
  */
 import { redactDebugMessage } from '../ErrorSerializationUtils';
 import { redactRecordedSecrets } from '../RecordingSecrets';
-import { holdsSecretKeySet } from './KeySets';
+import {
+  holdsSecretKeySet,
+  redactKeySets,
+  type RedactedKeySet,
+} from './KeySets';
 import {
   createReferenceNamer,
   replaceSecrets as replaceSecretMembers,
@@ -18,6 +22,17 @@ import { isAttributeMapKey, isLabel } from './SecretPlaces';
 import { FILE_PEM_PRIVATE_KEY } from './SecretShapes';
 
 export type { ReplacedSecret };
+
+/** A key set that was not written to a file: the property that held it and the variable that stands for it. */
+export type ReplacedKeySet = RedactedKeySet;
+
+/** An object whose key sets are safe to write to a file, and what was replaced in it. */
+export type SafeKeySets = {
+  /** a copy of the object with a placeholder in the place of every key set that holds private or secret key material */
+  data: Record<string, unknown>;
+  /** the property of each replaced key set and the variable that stands for it; never a part of a key */
+  replaced: ReplacedKeySet[];
+};
 
 /** An object that is safe to write to a file, and what was replaced in it. */
 export type SafeObject = {
@@ -60,6 +75,20 @@ export type Secrets = {
     name: string;
   }): SafeObject;
   /**
+   * An agent, a trusted JWT issuer, an OAuth2 client or a CIMD profile as a file may hold it: a key set (`jwkSet`, also in
+   * `signEncOAuth2ClientConfig`) that holds private or secret key material, or that is a text which cannot be read as a key
+   * set, gets the placeholder `${<ID>_JWKSET}` in its place; a push fills it from the variable of that name. A set of public
+   * keys, one that is not set and a placeholder stay. The object is not changed: the result holds a copy of what
+   * `JSON.stringify` reads from it.
+   * @param {{ data: Record<string, unknown>, id: string, variable?: string }} options the object, its id, which names the variable, and optionally the name of the variable for a caller with names of its own
+   * @returns {SafeKeySets} the copy and what was replaced
+   */
+  replaceKeySets(options: {
+    data: Record<string, unknown>;
+    id: string;
+    variable?: string;
+  }): SafeKeySets;
+  /**
    * Replace, in place, every secret of one entry of a HAR recording: in the headers, the cookies, the URL, the query, the
    * redirect URL and the bodies of the request and of the response. It is the rule that record mode applies, for the check of
    * committed recordings.
@@ -85,6 +114,13 @@ export default (): Secrets => ({
   },
   maskRecordingSecrets(entry: unknown): string[] {
     return maskRecordingSecrets(entry);
+  },
+  replaceKeySets(options: {
+    data: Record<string, unknown>;
+    id: string;
+    variable?: string;
+  }): SafeKeySets {
+    return replaceKeySets(options);
   },
 });
 
@@ -128,6 +164,20 @@ export function replaceSecrets({
       isAttributeMapKey(path),
   });
   return { data: copy, replaced };
+}
+
+/** See {@link Secrets.replaceKeySets}. */
+export function replaceKeySets({
+  data,
+  id,
+  variable,
+}: {
+  data: Record<string, unknown>;
+  id: string;
+  variable?: string;
+}): SafeKeySets {
+  const copy = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+  return { data: copy, replaced: redactKeySets(copy, id, variable) };
 }
 
 /** See {@link Secrets.maskRecordingSecrets}. */
