@@ -165,6 +165,11 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   // keys and addresses that give access by themselves
   'subscription_key',
   'connection_string',
+  // members of nodes that no word of `SECRET_NAME_ENDINGS` and no name above covers
+  'onfido_token',
+  'service_cert',
+  'socure_api_key',
+  'websdk_key',
 ];
 
 /** The names of {@link SECRET_MEMBER_NAMES} that hold a secret whatever their value is. */
@@ -236,9 +241,11 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Names that hold a secret in the result of an MCP tool, besides {@link SECRET_MEMBER_NAMES} and in the same form. A result is
- * read, or written back to the same object where the stored value is kept, so these unambiguous names are hidden there,
- * although no pull of a file acts on them. `signingKey` is not one: it often names a key and does not hold it.
+ * Names that hold a secret in the result of an MCP tool and in an object that a pull writes to a file, besides
+ * {@link SECRET_MEMBER_NAMES} and in the same form. A result is read, or written back to the same object where the stored value
+ * is kept, so these unambiguous names are hidden there; the file sets of the types whose rule is `replace` write a variable for
+ * them. Connectors and remote proxies do not read this list. It holds the names that the platform does not return (a schema
+ * marks them as passwords) and the members of nodes that it returns in the clear.
  */
 const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'activevalue',
@@ -258,21 +265,55 @@ const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'subscriptionkey',
   'userpassword',
   'webhooksecret',
+  // members of nodes that the platform returns in the clear
+  'basicauthnpassword',
+  'iproovapisecret',
+  'iproovoauthpassword',
+  'provepassword',
+  'signingkey',
+  // members that the schema of a node marks as a password
+  'adminpassword',
+  'apipassword',
+  'apitoken',
+  'appregistrationclientsecret',
+  'onfidotoken',
+  'servicecert',
+  'socureapikey',
+  'userbindpassword',
+  'websdkkey',
+  // members that the schema of a service marks as a password: the key stores that the device settings are encrypted with
+  ...[
+    'authenticatoroathdevicesettings',
+    'authenticatorpushdevicesettings',
+    'authenticatorwebauthndevicesettings',
+    'devicebindingsettings',
+    'deviceidsettings',
+    'deviceprofilessettings',
+    'pingonerecognizedevicesettings',
+  ].flatMap((settings) => [
+    `${settings}encryptionkeystorepassword`,
+    `${settings}encryptionkeystoreprivatekeypassword`,
+  ]),
 ]);
 
 /**
- * Whether the name of a member of a result of an MCP tool is one of {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or
- * without `_` and `-`. An object called `id_token` is what a request for claims asks of an ID token, and no token.
+ * Whether the name of a member is one of {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or without `_` and `-`. An
+ * object called `id_token` is what a request for claims asks of an ID token, and no token; a `signingKey` that holds the name
+ * of an ESV (`esv....`) names the key and does not hold it.
  * @param {string} name the name of the member
  * @param {unknown} value the value of the member
  * @returns {boolean} true if the value is a secret by that name
  */
 export function isResultSecretName(name: string, value: unknown): boolean {
   const compared = name.toLowerCase().replace(/[_-]/g, '');
-  return (
-    RESULT_SECRET_MEMBER_NAMES.has(compared) &&
-    !(compared === 'idtoken' && value !== null && typeof value === 'object')
-  );
+  if (!RESULT_SECRET_MEMBER_NAMES.has(compared)) return false;
+  if (compared === 'idtoken') {
+    return value === null || typeof value !== 'object';
+  }
+  if (compared === 'signingkey') {
+    return !(typeof value === 'string' && value.startsWith('esv.'));
+  }
+  return true;
 }
 
 /**
