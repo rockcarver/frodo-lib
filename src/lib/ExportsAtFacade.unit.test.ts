@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import { answer, restoreAdapter, seen } from '../test/utils/FileSetTestKit';
 import { type StubAnswer } from '../test/utils/StubAdapter';
 import { withSecretsAsGiven } from '../utils/secrets/ExportContext';
-import { frodo } from './FrodoLib';
 import { EXPORTS_NOT_ENCRYPTED, WRAPPED } from './ExportsAtFacade';
+import { frodo } from './FrodoLib';
 
 const CANARY = 'zion-canary-value';
 const HOST = 'https://openam-zion.example.com/am';
