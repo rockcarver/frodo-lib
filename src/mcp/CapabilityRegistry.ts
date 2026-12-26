@@ -426,8 +426,8 @@ function buildDescriptor(path: string[]): McpCapabilityDescriptor {
     ...(meta?.largeResultHint !== undefined && {
       largeResultHint: meta.largeResultHint,
     }),
-    ...(meta?.returnsNewSecret !== undefined && {
-      returnsNewSecret: meta.returnsNewSecret,
+    ...(meta?.unmaskedResult !== undefined && {
+      unmaskedResult: meta.unmaskedResult,
     }),
     requiredScopes: [],
     annotations,

@@ -1096,7 +1096,7 @@ export function createToolRuntime(
       }
       // secrets are masked before anything is measured or cut, so that no later step can see one
       const shown =
-        descriptor.returnsNewSecret === true ||
+        descriptor.unmaskedResult === true ||
         scopedFrodo?.state?.getShowSecretsInToolResults?.() === true
           ? { data: methodResult, masked: 0 }
           : maskToolResult(methodResult);
@@ -1196,8 +1196,7 @@ function assertMaskedArgumentsCanKeep(
   };
   if (!descriptor.mutating || !holdsMask(given)) return;
   const makesNew =
-    descriptor.operationType === 'create' ||
-    descriptor.returnsNewSecret === true;
+    descriptor.operationType === 'create' || descriptor.unmaskedResult === true;
   const inside = maskInsideText(given);
   if (!makesNew && !inside) return;
   const why = makesNew

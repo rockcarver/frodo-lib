@@ -242,7 +242,7 @@ describe('the capabilities that make a new secret', () => {
   test('are these and no others', () => {
     expect(
       buildCapabilityInventory(frodo, { includeUtils: true })
-        .filter((descriptor) => descriptor.returnsNewSecret)
+        .filter((descriptor) => descriptor.unmaskedResult)
         .map((descriptor) => descriptor.id)
         .sort()
     ).toEqual([

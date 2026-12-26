@@ -20,7 +20,7 @@ An agent that is connected to a tenant through MCP reads configuration, and what
 ## Decision
 
 - **A result of the MCP tool runtime shows a secret as `<frodo:masked>`.** Secrets are told by the rules of `src/utils/secrets`, with the names that a file is made safe by. `null`, an empty text, a reference that is filled in later and an encrypted value (`$crypto`) stay. A result that cannot be read is not shown.
-- **A call that makes a new secret returns it.** Such a capability says so in its own metadata entry (`returnsNewSecret`), one reviewed entry each.
+- **A call that makes a new secret returns it.** Such a capability says so in its own metadata entry (`unmaskedResult`), one reviewed entry each.
 - **Only the person who starts the server can show the secrets**, with the state option `showSecretsInToolResults`. It is off by default, is read from no environment, file or profile, and no tool sets it. This is the one place where a secret is printed in the clear on request (core 0013, secrets are never exported in the clear).
 - **A write that carries `<frodo:masked>` keeps the stored value of the same object, or nothing is sent.** The same object is the one at the address of the write, and only an update of an object that exists can keep a value. This is one step of the request layer, for every write of the library.
 - **Nothing is guessed.** A write is refused when the object has no stored value at that place, when an entry of a list cannot be matched to one stored entry, or when the mask stands inside a longer text.

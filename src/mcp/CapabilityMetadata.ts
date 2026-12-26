@@ -2956,7 +2956,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   // operationType 'special' by default even though several are plain reads. These
   // entries give the true CRUD identity explicitly instead of renaming the
   // underlying LogOps methods.
-  'cloud.log.createLogApiKey': { returnsNewSecret: true },
+  'cloud.log.createLogApiKey': { unmaskedResult: true },
   'cloud.log.getLogSources': {
     operationType: 'list',
     objectType: 'LogSource',
@@ -3177,21 +3177,21 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   // newly-reachable operations is a separate follow-up, not covered here.
 
   'admin.executeRfc7523AuthZGrantFlow': {
-    returnsNewSecret: true,
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
       'Executes a live RFC 7523 JWT-bearer authorization grant against the tenant, obtaining a real access token. Treat as credential issuance.',
   },
   'admin.generateRfc7523AuthZGrantArtefacts': {
-    returnsNewSecret: true,
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
       'Generates local JWT-bearer grant artefacts (assertions/keys). Previously documented as "no tenant call", but with options.save:true it actually calls updateOAuth2Client and updateOAuth2TrustedJwtIssuer, provisioning a real OAuth2 client scoped fr:am:*,fr:idm:*,openid — tenant-wide, admin-equivalent access. Treat as credential/trust-anchor issuance, not local-only artefact generation.',
   },
   'admin.generateRfc7523ClientAuthNArtefacts': {
-    returnsNewSecret: true,
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
@@ -3723,7 +3723,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
 
   'cloud.wsfed.generateSigningKeyPair': {
-    returnsNewSecret: true,
+    unmaskedResult: true,
     mutating: true,
     destructive: true,
     riskClass: 'high',
@@ -4056,15 +4056,15 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
 
   'oauth2oidc.endpoint.accessToken': {
     mutating: true,
-    returnsNewSecret: true,
+    unmaskedResult: true,
   },
   'oauth2oidc.endpoint.accessTokenRfc7523AuthZGrant': {
     mutating: true,
-    returnsNewSecret: true,
+    unmaskedResult: true,
   },
   'oauth2oidc.endpoint.clientCredentialsGrant': {
     mutating: true,
-    returnsNewSecret: true,
+    unmaskedResult: true,
   },
   'oauth2oidc.endpoint.getTokenInfo': { mutating: false },
   'oauth2oidc.endpoint.authorize': {
@@ -4626,10 +4626,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
-  'utils.jose.createJwks': { returnsNewSecret: true },
-  'utils.jose.createSignedJwtToken': { returnsNewSecret: true },
+  'utils.jose.createJwks': { unmaskedResult: true },
+  'utils.jose.createSignedJwtToken': { unmaskedResult: true },
   'utils.jose.createJwkRsa': {
-    returnsNewSecret: true,
+    unmaskedResult: true,
     riskClass: 'critical',
     // Generates and returns a brand-new RSA private key (the full JwkRsa,
     // including d/p/q/dp/dq/qi) — not caught by the generic sensitive-name
