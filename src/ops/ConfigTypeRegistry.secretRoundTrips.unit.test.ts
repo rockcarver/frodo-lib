@@ -18,7 +18,12 @@ import {
   type FileSetReader,
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
-import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
+import {
+  mergeAgentsConfig,
+  mergeSoftwarePublishersConfig,
+  splitAgentsConfig,
+  splitSoftwarePublishersConfig,
+} from './AgentOps';
 import {
   mergeIgaWorkflowsConfig,
   splitIgaWorkflowsConfig,
@@ -497,5 +502,19 @@ describe('oauth-issuers', () => {
       });
       return splitTrustedJwtIssuersConfig({ issuers });
     }, mergeTrustedJwtIssuersConfig);
+  });
+});
+
+describe('oauth-software-publishers', () => {
+  test('a secret of a publisher that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const publishers = golden<Record<string, Record<string, unknown>[]>>(
+        'oauth-software-publishers'
+      );
+      Object.assign(publishers.alpha[0], {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitSoftwarePublishersConfig({ publishers });
+    }, mergeSoftwarePublishersConfig);
   });
 });

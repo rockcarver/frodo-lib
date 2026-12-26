@@ -151,6 +151,9 @@ releases missed):
     object still give no file.
   - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
     other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

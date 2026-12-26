@@ -936,7 +936,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1340,
       pull: pullSoftwarePublishersConfig,
       push: pushSoftwarePublishersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
