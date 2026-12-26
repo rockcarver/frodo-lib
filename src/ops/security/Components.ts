@@ -28,6 +28,9 @@ const SOURCE_COMPONENTS: ReadonlyMap<SecuritySourceName, SecurityComponent> =
     ['journeys', 'am'],
     ['idm-access', 'idm'],
     ['env-certificates', 'cloud'],
+    ['oauth2-jwks', 'am'],
+    ['saml-entities', 'am'],
+    ['secret-mappings', 'am'],
   ]);
 
 /**

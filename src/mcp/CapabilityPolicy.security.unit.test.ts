@@ -769,6 +769,11 @@ describe('the results', () => {
 
   test('T9: the result of status is small', async () => {
     const result = await read('security.checks.status', {});
-    expect(result.metadata?.result?.payloadSizeBytes).toBeLessThan(2048);
+    // a library that is older than a check says so in one short line for each
+    // such check, which it does until the release that carries the newest ones
+    const { notLoaded } = result.data as { notLoaded: unknown[] };
+    expect(result.metadata?.result?.payloadSizeBytes).toBeLessThan(
+      2048 + 256 * notLoaded.length
+    );
   });
 });

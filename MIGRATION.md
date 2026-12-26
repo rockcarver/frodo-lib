@@ -3293,13 +3293,22 @@ releases missed):
     account has it by default; a browser or device login does not ask for it,
     so such a scan is incomplete unless `components` leaves `cloud` out. Their
     findings belong to no realm;
-  - the namespaces of the bundled check ids are reserved, and now include `idm`
-    and `env`: a customer layer whose `namespace` is one of them is refused as a
-    whole, so its checks stop running; the scan lists it in
+  - the namespaces of the bundled check ids are reserved, and now include
+    `idm`, `env`, `saml` and `secrets`: a customer layer whose `namespace` is one
+    of them is refused as a whole, so its checks stop running; the scan lists it in
     `catalogue.problems` and fails for it only with `strictCatalogue`. Rename
     the namespace of the layer and the ids of its checks;
   - `components` has a third word, `cloud`, and a report and a baseline that
     name no selection list it;
+  - eight new checks of the component `am` read more of each realm that a scan
+    covers: the keys that the OAuth 2.0 provider publishes (one request,
+    without a credential), the SAML providers (the list, and two requests for
+    each hosted entity) and the secret mappings. A source that cannot be read
+    leaves the scan incomplete, a published key endpoint that answers an error
+    included. A lookup of an id of the family `KEY` now also lists the realms
+    and reads the keys and the mappings of each;
+  - the families `FED` (federation) and `KEY` hold these checks, and a report
+    may hold `coverage.secretLabelsUnknown`;
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
     `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
     day. A finding of a dated check has `schedule`, its record `next`, a

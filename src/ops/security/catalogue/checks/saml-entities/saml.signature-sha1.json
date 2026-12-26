@@ -1,0 +1,138 @@
+{
+  "id": "saml.signature-sha1",
+  "family": "FED",
+  "title": "SAML 2.0 hosted entity \"{element._id}\" names SHA-1 for signatures or digests",
+  "name": "SAML 2.0 signatures with SHA-1",
+  "schedule": "signatures",
+  "risk": "medium",
+  "explanation": "The configuration or the metadata of a hosted SAML 2.0 entity names a signing or digest algorithm that uses SHA-1. SHA-1 is disallowed for the generation of signatures, and a partner may use any algorithm that the metadata of the entity names.",
+  "riskRationale": "A weakness that exists today, not only against a quantum computer: collisions of SHA-1 are practical.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:saml2-signing-encryption"
+  ],
+  "claims": [],
+  "read": "saml-entities",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "any": [
+        {
+          "path": "signingAlgorithms",
+          "op": "containsAny",
+          "value": "${policy.crypto.xml.weak}"
+        },
+        {
+          "path": "digestAlgorithms",
+          "op": "containsAny",
+          "value": "${policy.crypto.xml.weak}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "saml-entity",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "role",
+    "signingAlgorithms",
+    "digestAlgorithms"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Set the signing and digest algorithms of the hosted entity to SHA-256 or stronger, and give the partners the new metadata.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:saml2-signing-encryption"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "a SHA-1 signing algorithm",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [
+            "http://www.w3.org/2000/09/xmldsig#rsa-sha1"
+          ],
+          "digestAlgorithms": [],
+          "encryptionAlgorithms": [],
+          "signingKeyTypes": [],
+          "encryptionKeyTypes": []
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a SHA-1 digest algorithm",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [],
+          "digestAlgorithms": [
+            "http://www.w3.org/2000/09/xmldsig#sha1"
+          ],
+          "encryptionAlgorithms": [],
+          "signingKeyTypes": [],
+          "encryptionKeyTypes": []
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "SHA-256",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [
+            "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+          ],
+          "digestAlgorithms": [],
+          "encryptionAlgorithms": [],
+          "signingKeyTypes": [],
+          "encryptionKeyTypes": []
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "no algorithm named",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [],
+          "digestAlgorithms": [],
+          "encryptionAlgorithms": [],
+          "signingKeyTypes": [],
+          "encryptionKeyTypes": []
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

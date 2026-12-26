@@ -1,6 +1,7 @@
 import { types } from 'node:util';
 import { deriveState, type State } from '../../shared/State';
 import { readJourneys } from '../JourneyOps';
+import { readSaml2ProviderStubs } from '../Saml2Ops';
 import { canonicalSecurityRealm, securityRealmProblem } from './Baseline';
 import { securityComponentOfSource } from './Components';
 import {
@@ -23,6 +24,9 @@ import { readEnvCertificatesSecuritySource } from './Sources/EnvCertificates';
 import { readIdmAccessSecuritySource } from './Sources/IdmAccess';
 import { securityNotApplicable } from './Sources/NotApplicable';
 import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
+import { readPublishedKeysSecuritySource } from './Sources/PublishedKeys';
+import { samlSubjectsOf } from './Sources/SamlEntities';
+import { readSecretMappingsSecuritySource } from './Sources/SecretMappings';
 
 /*
  * Find the check and the subject that a finding id was made from, without a scan.
@@ -922,6 +926,12 @@ export interface SecuritySubjectReaders {
   readIdmAccess?: typeof readIdmAccessSecuritySource;
   /** The library's own read of the environment certificates when left out. */
   readEnvCertificates?: typeof readEnvCertificatesSecuritySource;
+  /** The library's own read of the published keys when left out. */
+  readPublishedKeys?: typeof readPublishedKeysSecuritySource;
+  /** The library's own read of the list of the SAML providers when left out. */
+  readSamlStubs?: typeof readSaml2ProviderStubs;
+  /** The library's own read of the secret mappings when left out. */
+  readSecretMappings?: typeof readSecretMappingsSecuritySource;
 }
 
 /**
@@ -947,12 +957,18 @@ export interface SecuritySubjectHold {
   idmAccess?: unknown[];
   /** The certificates of the Cloud Environment, which belong to no realm. */
   certificates?: unknown[];
+  /** The records of the published keys, by realm. */
+  publishedKeys?: Map<string, unknown[]>;
+  /** The records of the secret mappings, by realm. */
+  secretMappings?: Map<string, unknown[]>;
 }
 
 /** An empty hold, for {@link createSecuritySubjectListers}. */
 export const createSecuritySubjectHold = (): SecuritySubjectHold => ({
   journeys: new Map(),
   clients: new Map(),
+  publishedKeys: new Map(),
+  secretMappings: new Map(),
 });
 
 /** The most OAuth 2.0 client ids that the lister of the clients collects. */
@@ -963,7 +979,10 @@ const MAX_LISTED_CLIENTS = 100_000;
  * are the trees that the scan reads first (one request, none for a node), the
  * OAuth 2.0 clients, which are the pages that the scan reads, and the access
  * rules of Identity Management and the certificates of the Cloud Environment,
- * which have no realm (one request each). A realm is
+ * which have no realm (one request each). The published keys and the secret
+ * mappings of a realm are listed by the read that the scan makes, and the
+ * hosted SAML entities by the list of providers alone, so that no configuration
+ * of an entity is read to list it. A realm is
  * read through a view of the state, as the scan reads it, so that the
  * authenticated state is never changed. A read that the deployment refuses in
  * the root realm of Cloud is reported as not offered, as the scan reports it.
@@ -1046,6 +1065,35 @@ export function createSecuritySubjectListers(
       )({ state, now });
       if (hold) hold.certificates = certificates;
       return { ids: certificates.map((certificate) => certificate._id) };
+    },
+    'oauth2-jwks': async ({ realm }) => {
+      const keys = await (
+        readers.readPublishedKeys ?? readPublishedKeysSecuritySource
+      )({ state: viewOf(realm) });
+      if (realm !== undefined) hold?.publishedKeys?.set(realm, keys);
+      return { ids: keys.map((key) => key._id) };
+    },
+    'saml-entities': async ({ realm }) => {
+      const view = viewOf(realm);
+      let stubs: unknown;
+      try {
+        stubs = await (readers.readSamlStubs ?? readSaml2ProviderStubs)({
+          state: view,
+        });
+      } catch (error) {
+        throw (
+          securityNotApplicable(error, view) ??
+          securityReadFailure('Error reading security SAML entities', error)
+        );
+      }
+      return { ids: samlSubjectsOf(stubs) };
+    },
+    'secret-mappings': async ({ realm }) => {
+      const mappings = await (
+        readers.readSecretMappings ?? readSecretMappingsSecuritySource
+      )({ state: viewOf(realm) });
+      if (realm !== undefined) hold?.secretMappings?.set(realm, mappings);
+      return { ids: mappings.map((mapping) => mapping._id) };
     },
   };
 }

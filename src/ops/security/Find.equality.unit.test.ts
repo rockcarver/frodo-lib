@@ -111,6 +111,9 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
     'oauth2-clients': lister('oauth2-clients'),
     'idm-access': lister('idm-access'),
     'env-certificates': lister('env-certificates'),
+    'oauth2-jwks': lister('oauth2-jwks'),
+    'saml-entities': lister('saml-entities'),
+    'secret-mappings': lister('secret-mappings'),
   };
 };
 

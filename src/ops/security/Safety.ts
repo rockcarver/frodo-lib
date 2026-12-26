@@ -113,6 +113,20 @@ export const SAFE_SECURITY_PATHS: Record<
     'active',
     'live',
   ]),
+  // the use, the type and the size of a published key, never a key, a key id or a count
+  'oauth2-jwks': new Set(['use', 'kty', 'bits', 'crv']),
+  // the role of a hosted entity, the algorithms it names and the types of the keys of its certificates; never a certificate
+  'saml-entities': new Set([
+    'entityId',
+    'role',
+    'signingAlgorithms',
+    'digestAlgorithms',
+    'encryptionAlgorithms',
+    'signingKeyTypes',
+    'encryptionKeyTypes',
+  ]),
+  // the label of a mapping, its store and what the label says of the key; never an alias
+  'secret-mappings': new Set(['label', 'store', 'purpose', 'family']),
 };
 
 /**

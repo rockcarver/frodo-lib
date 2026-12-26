@@ -1,0 +1,132 @@
+{
+  "id": "oauth2.jwks-signing-key-quantum-vulnerable",
+  "family": "KEY",
+  "title": "The realm publishes a quantum-vulnerable signing key ({element._id})",
+  "name": "Quantum-vulnerable published signing key",
+  "schedule": "signatures",
+  "risk": "info",
+  "explanation": "The OAuth 2.0 provider of the realm publishes an RSA or elliptic-curve key that it signs tokens with, the keys that Ping manages included. A future quantum computer that breaks these algorithms could forge tokens that clients accept. One finding stands for all the published keys of one use, type and size, so the rotation of a key changes nothing.",
+  "riskRationale": "A token that is signed today and lives for a short time is not at risk later, so this is an inventory of what has to migrate. The dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:jwk-uri",
+    "aic:secret-labels"
+  ],
+  "claims": [],
+  "read": "oauth2-jwks",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "use",
+          "op": "in",
+          "value": [
+            "sig",
+            "unspecified"
+          ]
+        },
+        {
+          "path": "kty",
+          "op": "in",
+          "value": "${policy.crypto.keys.quantumVulnerableTypes}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "published-key",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "use",
+    "kty",
+    "bits",
+    "crv"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "When the platform offers a post-quantum signing key, map the secret label of this key to one and check that the clients read the new key from the published set; a key that Ping manages changes with the platform.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:secret-labels"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "an RSA signing key",
+      "data": [
+        {
+          "_id": "sig RSA 2048",
+          "use": "sig",
+          "kty": "RSA",
+          "bits": 2048
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "an elliptic-curve signing key",
+      "data": [
+        {
+          "_id": "sig EC P-256",
+          "use": "sig",
+          "kty": "EC",
+          "crv": "P-256"
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a key without a use",
+      "data": [
+        {
+          "_id": "unspecified OKP Ed25519",
+          "use": "unspecified",
+          "kty": "OKP",
+          "crv": "Ed25519"
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "an encryption key",
+      "data": [
+        {
+          "_id": "enc RSA 2048",
+          "use": "enc",
+          "kty": "RSA",
+          "bits": 2048
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a type that is not quantum-vulnerable",
+      "data": [
+        {
+          "_id": "sig AKP",
+          "use": "sig",
+          "kty": "AKP"
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

@@ -38,7 +38,7 @@
         "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1"
       ]
     },
-    "keys": { "quantumVulnerableTypes": ["RSA", "EC", "OKP"] },
+    "keys": { "quantumVulnerableTypes": ["RSA", "EC", "OKP", "DSA", "DH"] },
     "minRsaBits": 2048
   }
 }

@@ -285,8 +285,17 @@ describe('the profile in force', () => {
       risk: 'info',
       nist: 'medium',
     });
+    // a check whose own risk is that of the first step is lower only from the next one
+    expect(loaded.profile.lowered).toContainEqual({
+      check: 'saml.signature-sha1',
+      on: '2036-01-01',
+      risk: 'medium',
+      nist: 'high',
+    });
     expect(
-      loaded.profile.lowered.every((entry) => entry.on === '2031-01-01')
+      loaded.profile.lowered
+        .filter((entry) => entry.check !== 'saml.signature-sha1')
+        .every((entry) => entry.on === '2031-01-01')
     ).toBe(true);
   });
 
