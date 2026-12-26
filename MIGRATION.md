@@ -4373,9 +4373,12 @@ releases missed):
   the same as before. An EC key now signs with ES256, ES384 or ES512 by its
   curve, an Ed25519 key with EdDSA and an ML-DSA key (`kty` `AKP`, which takes
   Node.js 24.7 or 26) with the algorithm it names; before, such a key failed.
-  Whether a server accepts it is the server's matter: PingOne Advanced Identity
-  Cloud documents RS256 for service accounts. A key that cannot sign a token
-  fails with `Unsupported key for signing a token`.
+  Whether a server accepts it is the server's matter. For the login of a service
+  account PingOne Advanced Identity Cloud accepts RSA (RS256) and EC P-256
+  (ES256) keys. It does **not** accept ML-DSA keys (checked December 2026): it
+  creates the service account and then rejects the login, which fails with the
+  code `SIGNING_ALGORITHM_NOT_ACCEPTED`. A key that cannot sign a token fails
+  with `Unsupported key for signing a token`.
   The type of a private key is now `JwkPrivate` (`JwkRsa`, `JwkEc`, `JwkOkp` or
   `JwkAkp`), in `state.setServiceAccountJwk` and `getServiceAccountJwk`, the
   `saJwk` and `jwk` parameters and results of `frodo.admin`, `frodo.conn` and

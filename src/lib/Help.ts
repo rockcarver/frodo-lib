@@ -3208,7 +3208,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Jose",
     methodName: "createSignedJwtToken",
     signature: "createSignedJwtToken( payload: string | object, jwkJson: JwkPrivate ): Promise<any>",
-    description: "Sign a token. The algorithm follows the key: RS256 for an RSA key, ES256, ES384 or ES512 for an EC key by its curve, EdDSA for an Ed25519 key and the algorithm that an ML-DSA key names (`alg`, which takes a runtime with ML-DSA). Whether a server accepts a token depends on what it supports.",
+    description: "Sign a token. The algorithm follows the key: RS256 for an RSA key, ES256, ES384 or ES512 for an EC key by its curve, EdDSA for an Ed25519 key and the algorithm that an ML-DSA key names (`alg`, which takes a runtime with ML-DSA). Whether a server accepts a token depends on what it supports: for the login of a service account, PingOne Advanced Identity Cloud accepts RS256 and ES256, and rejects ML-DSA (checked December 2026).",
     params: [
       { name: "payload", type: "string | object", description: "the claims of the token, or a text that is signed as it is", required: true },
       { name: "jwkJson", type: "JwkPrivate", description: "the private key as a JSON Web Key", required: true },

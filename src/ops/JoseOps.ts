@@ -34,7 +34,8 @@ export type Jose = {
   /**
    * Sign a token. The algorithm follows the key: RS256 for an RSA key, ES256, ES384 or ES512 for an EC key by its
    * curve, EdDSA for an Ed25519 key and the algorithm that an ML-DSA key names (`alg`, which takes a runtime with
-   * ML-DSA). Whether a server accepts a token depends on what it supports.
+   * ML-DSA). Whether a server accepts a token depends on what it supports: for the login of a service account,
+   * PingOne Advanced Identity Cloud accepts RS256 and ES256, and rejects ML-DSA (checked December 2026).
    * @param {string | object} payload the claims of the token, or a text that is signed as it is
    * @param {JwkPrivate} jwkJson the private key as a JSON Web Key
    * @returns {Promise<string>} the signed token
@@ -148,7 +149,11 @@ export type JwkOkpPublic = JwkInterface & {
   x: string;
 };
 
-/** An ML-DSA private key (`kty` `AKP`, `alg` `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, RFC 9964) */
+/**
+ * An ML-DSA private key (`kty` `AKP`, `alg` `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, RFC 9964). The library signs with
+ * it on a runtime with ML-DSA. PingOne Advanced Identity Cloud creates a service account with the public key, but
+ * rejects the login (`SIGNING_ALGORITHM_NOT_ACCEPTED`, checked December 2026).
+ */
 export type JwkAkp = JwkInterface & {
   pub: string;
   priv: string;

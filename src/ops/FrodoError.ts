@@ -177,6 +177,12 @@ export const FRODO_ERROR_CODES = [
    * An error that wraps it does not copy the code.
    */
   'PQC_HANDSHAKE_FAILED',
+  /**
+   * The server answered a service account login with `Unknown Signing Algorithm`: it does not accept the algorithm
+   * that the key of the service account signs with (the algorithm follows from the key). PingOne Advanced Identity
+   * Cloud accepts RS256 and ES256, and did not accept ML-DSA in December 2026.
+   */
+  'SIGNING_ALGORITHM_NOT_ACCEPTED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

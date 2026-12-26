@@ -23,7 +23,10 @@ import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
 import { enforcePqcRequirement } from '../utils/PqcUtils';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
-import { getKeyObjectSigningAlgorithm } from '../utils/SigningAlgorithmUtils';
+import {
+  getJwkSigningAlgorithm,
+  getKeyObjectSigningAlgorithm,
+} from '../utils/SigningAlgorithmUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -1586,6 +1589,28 @@ export async function createAmsterAssertion({
 }
 
 /**
+ * The error of a token request of a service account, said as what it is when the server does not know the algorithm
+ * that the assertion was signed with: the algorithm follows from the key, so another key is what helps.
+ * @param {FrodoError} error the error of the request
+ * @param {JwkPrivate} saJwk the key that signed the assertion
+ * @returns {FrodoError} a `FrodoError` with the code `SIGNING_ALGORITHM_NOT_ACCEPTED` for that answer, else `error`
+ */
+function signingAlgorithmRefusalOf(
+  error: FrodoError,
+  saJwk: JwkPrivate
+): FrodoError {
+  const said = `${error.httpErrorText} ${error.httpDescription} ${error.httpMessage}`;
+  if (error.httpStatus !== 400 || !/unknown signing algorithm/i.test(said)) {
+    return error;
+  }
+  return new FrodoError(
+    `The server does not accept the signing algorithm ${getJwkSigningAlgorithm(saJwk)} of the service account key: it answered "Unknown Signing Algorithm". PingOne Advanced Identity Cloud accepts RSA keys (RS256) and EC P-256 keys (ES256); it did not accept post-quantum (ML-DSA) keys in December 2026.`,
+    error,
+    'SIGNING_ALGORITHM_NOT_ACCEPTED'
+  );
+}
+
+/**
  * Get fresh access token for service account
  * @param {State} state library state
  * @returns {Promise<AccessTokenResponseType>} response object containg token, scope, type, and expiration in seconds
@@ -1641,7 +1666,7 @@ export async function getFreshSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
@@ -1714,7 +1739,7 @@ export async function getFreshPfSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
