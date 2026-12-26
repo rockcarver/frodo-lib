@@ -2,6 +2,11 @@ import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
 import { redactRecordedSecrets } from './RecordingSecrets';
 import {
+  RECORDED_TOKEN_MEMBERS,
+  recordedCredentialHeader,
+} from './secrets/RecordedPlaceholders';
+import { FORM_ASSERTION, SCRIPT_SECRET_VARIABLE } from './secrets/SecretShapes';
+import {
   isSensitiveHeaderName,
   redactBody,
   REDACTED,
@@ -157,13 +162,15 @@ export function filterRecording(
 }
 
 function obfuscateHeader(header: { name: string; value: string }): void {
+  // a header that carries a credential has its placeholder with the rules for secrets
+  const recorded = recordedCredentialHeader(header.name, header.value);
+  if (recorded !== undefined) {
+    header.value = recorded;
+    return;
+  }
   switch (header.name.toUpperCase()) {
-    // OpenAM user-auth flow sends credentials via request headers during /authenticate.
     case 'X-OPENAM-USERNAME':
       header.value = '<username>';
-      break;
-    case 'X-OPENAM-PASSWORD':
-      header.value = '<password>';
       break;
     case 'USER-AGENT':
       header.value = '<user agent>';
@@ -182,29 +189,6 @@ function obfuscateHeader(header: { name: string; value: string }): void {
       break;
     case 'VIA':
       header.value = '<via>';
-      break;
-    case 'AUTHORIZATION':
-      if (isBase64Encoded(header.value)) {
-        header.value = encode('username:password');
-      } else {
-        header.value = header.value.replace(
-          /Bearer .+/,
-          'Bearer <bearer token>'
-        );
-      }
-      break;
-    case 'X-API-KEY':
-      header.value = '<api key>';
-      break;
-    case 'X-API-SECRET':
-      header.value = '<api secret>';
-      break;
-    case 'COOKIE':
-      header.value = header.value.replace(/=[^;]*/g, '=<cookie>');
-      break;
-    case 'SET-COOKIE':
-      // The first attribute should always be the cookie in this header, so only replace that attribute
-      header.value = header.value.replace(/=[^;]*/, '=<cookie>');
       break;
     default:
       // any other credential header on the shared list of sensitive names (the
@@ -226,7 +210,7 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
     // Form data content
   } else if (data.mimeType.startsWith('application/x-www-form-urlencoded')) {
     data.text = data.text.replace(
-      /assertion=.+?&/,
+      FORM_ASSERTION,
       'assertion=<assertion jwt token>&'
     );
   }
@@ -234,15 +218,10 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
 
 function obfuscateJsonString(json: string): string {
   try {
-    const jsonObj = JSON.parse(json, (key, value) => {
-      if (key === 'access_token') return '<access token>';
-      if (key === 'id_token') return '<id token>';
-      if (key === 'tokenId') return '<token id>';
-      // the state of an authentication flow, which refers to its session
-      if (key === 'authId') return '<auth id>';
-      if (key === 'accessKey') return '<access key>';
-      return value;
-    });
+    const jsonObj = JSON.parse(
+      json,
+      (key, value) => RECORDED_TOKEN_MEMBERS.get(key) ?? value
+    );
     if (jsonObj.result) {
       for (const obj of jsonObj.result) {
         // check for scripts
@@ -250,10 +229,7 @@ function obfuscateJsonString(json: string): string {
           try {
             const isEncoded = isBase64Encoded(obj.script);
             let script = isEncoded ? decode(obj.script) : obj.script;
-            script = script.replace(
-              /(var .*?(?:Sid|sid|Secret|secret|PhoneNumberFrom) = (?:"|'))(.*?)((?:"|'))/g,
-              '$1<secret>$3'
-            );
+            script = script.replace(SCRIPT_SECRET_VARIABLE, '$1<secret>$3');
             obj.script = isEncoded ? encode(script) : script;
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
           } catch (error) {

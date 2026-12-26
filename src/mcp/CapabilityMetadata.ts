@@ -4550,6 +4550,12 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
+  // The rules for secrets work on a value that the caller already holds: a call of an
+  // agent would send the value to get it back, so none of them is a tool.
+  'utils.secrets': {
+    excluded: true,
+  },
+
   'utils.json.cloneDeep': {
     // `JSON.parse(JSON.stringify(obj))` — called via MCP this just
     // returns the same object the caller just sent, with zero new

@@ -1042,8 +1042,8 @@ describe('the facade', () => {
   it('has none of the functions of the helper: they are internal', () => {
     const paths = facadePaths(FrodoLib()).join('\n');
 
+    // `replaceSecrets` is public as `frodo.utils.secrets.replaceSecrets` (see `utils/secrets`)
     for (const name of [
-      'replaceSecrets',
       'createReferenceNamer',
       'replaceSecretsAfterOverrides',
       'replacedSecretNotice',

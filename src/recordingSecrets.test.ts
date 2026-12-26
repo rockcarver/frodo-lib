@@ -3,13 +3,8 @@
  *
  *        npm run test:only recordingSecrets
  *
- * Fails when a committed recording holds a token, a session value or a password
- * (utils/RecordingSecrets.ts says what those are) that is not listed in
- * test/recording-secrets-known.json. The list holds the old entries that were
- * recorded before record mode hid these values: their file, their id, their
- * order, the time they were recorded at and the kinds, never a value. Do not
- * add to it: record again with this version of the library. A new recording of
- * a listed entry has another time, so an old line never covers it.
+ * Fails when a committed recording holds a secret (utils/RecordingSecrets.ts says what those are). There are no exceptions:
+ * a recording that holds one is recorded again with this version of the library.
  */
 import fs from 'fs';
 import path from 'path';
@@ -18,19 +13,15 @@ import { redactRecordedSecrets } from './utils/RecordingSecrets';
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const RECORDINGS = path.join(SRC, 'test', 'mock-recordings');
-const KNOWN = path.join(SRC, 'test', 'recording-secrets-known.json');
 
-type Known = Record<string, Record<string, string[]>>;
-
-/** One line for every value of the entries of a file that is not listed. */
-function unlisted(file: string, entries: any[], known: Known): string[] {
-  return entries.flatMap((entry) => {
-    const key = `${entry._id}_${entry._order} ${entry.startedDateTime}`;
-    const listed = known[file]?.[key] ?? [];
-    return [...new Set(redactRecordedSecrets(entry))]
-      .filter((kind) => !listed.includes(kind))
-      .map((kind) => `${file} [${key}] ${kind}`);
-  });
+/** One line for every kind of secret of an entry of a file: where it is, never a value. */
+function secretsOf(file: string, entries: any[]): string[] {
+  return entries.flatMap((entry) =>
+    [...new Set(redactRecordedSecrets(entry))].map(
+      (kind) =>
+        `${file} [${entry._id}_${entry._order} ${entry.startedDateTime}] ${kind}`
+    )
+  );
 }
 
 function recordings(folder: string): string[] {
@@ -42,40 +33,32 @@ function recordings(folder: string): string[] {
 }
 
 describe('committed recordings', () => {
-  const made = () => [
-    {
-      _id: 'made-up',
-      _order: 0,
-      startedDateTime: '2000-01-01T00:00:00.000Z',
-      request: {
-        url: 'https://openam-frodo-dev.forgeblocks.com/am/x',
-        headers: [{ name: 'authorization', value: 'Bearer made-up-value' }],
+  test('1: a value in a recording is found', () => {
+    const made = [
+      {
+        _id: 'made-up',
+        _order: 0,
+        startedDateTime: '2000-01-01T00:00:00.000Z',
+        request: {
+          url: 'https://openam-frodo-dev.forgeblocks.com/am/x',
+          headers: [{ name: 'authorization', value: 'Bearer made-up-value' }],
+        },
+        response: { headers: [], content: {} },
       },
-      response: { headers: [], content: {} },
-    },
-  ];
-  const key = 'made-up_0 2000-01-01T00:00:00.000Z';
-  const line = `a.har [${key}] request header authorization`;
+    ];
 
-  test('1: A new value is found, one that is listed for its entry is not', () => {
-    const listed = { 'a.har': { [key]: ['request header authorization'] } };
-    expect(unlisted('a.har', made(), {})).toEqual([line]);
-    expect(unlisted('a.har', made(), listed)).toEqual([]);
-    // a new recording of the same entry has another time
-    const again = made();
-    again[0].startedDateTime = '2001-01-01T00:00:00.000Z';
-    expect(unlisted('a.har', again, listed)).toHaveLength(1);
+    expect(secretsOf('a.har', made)).toEqual([
+      'a.har [made-up_0 2000-01-01T00:00:00.000Z] request header authorization',
+    ]);
   });
 
-  test('2: No recording holds a token, a session value or a password that is not listed', () => {
-    const known: Known = JSON.parse(fs.readFileSync(KNOWN, 'utf8'));
+  test('2: no recording holds a secret', () => {
     const files = recordings(RECORDINGS);
     expect(files.length).toBeGreaterThan(1000);
     const found = files.flatMap((file) =>
-      unlisted(
+      secretsOf(
         path.relative(RECORDINGS, file).split(path.sep).join('/'),
-        JSON.parse(fs.readFileSync(file, 'utf8')).log.entries,
-        known
+        JSON.parse(fs.readFileSync(file, 'utf8')).log.entries
       )
     );
     expect(found).toEqual([]);

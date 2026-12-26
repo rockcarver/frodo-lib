@@ -1,3 +1,8 @@
+import {
+  REPORT_AUTHORIZATION_VALUE,
+  REPORT_CUT_AUTHORIZATION_VALUE,
+  REPORT_WEB_TOKEN,
+} from '../../utils/secrets/SecretShapes';
 import type { SecuritySourceName } from './SecurityTypes';
 
 const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -466,7 +471,7 @@ function maskUserInfo(text: string): string {
 function maskCredentials(text: string): string {
   return text
     .replace(
-      /\b(Bearer|Basic)(\s+)([^\s"',;]+)/gi,
+      REPORT_AUTHORIZATION_VALUE,
       (whole, word: string, blank: string, chunk: string) => {
         const run = /^[A-Za-z0-9._~+/=-]*/.exec(chunk)[0];
         return run.length >= 8 && /[0-9=.+/]/.test(run)
@@ -474,7 +479,7 @@ function maskCredentials(text: string): string {
           : whole;
       }
     )
-    .replace(/\beyJ[\w.-]{8,}/g, '***');
+    .replace(REPORT_WEB_TOKEN, '***');
 }
 
 /** Mask the user info of every URL and every bearer credential in a text. */
@@ -502,7 +507,7 @@ export function boundedSecurityText(text: string): string {
   if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskSecrets(text);
   return maskSecrets(text.slice(0, SECURITY_VALUE_MAX_LENGTH))
     .replace(/(\/\/)[^/?#\s]*$/, '$1***')
-    .replace(/\b(Bearer|Basic)(\s+)[^\s"',;]*$/i, '$1$2***');
+    .replace(REPORT_CUT_AUTHORIZATION_VALUE, '$1$2***');
 }
 
 /**
