@@ -9,7 +9,7 @@ import { type AfterOverrides } from './FileSetEngine';
 /**
  * The secrets of an object that a pull turns into references, for the types whose objects are config entities that hold
  * secrets under names of their own (a connector definition, a remote proxy). A secret is never written to a file in the clear
- * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md, secrets are
+ * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md, secrets are
  * never exported in the clear), and the pull does not refuse the object for it: it writes a reference to an ESV in the place of the
  * value, so that a person puts the value into the ESV and a push writes the reference as it is. What the pull did is told, one
  * sentence for each reference that it made, and the sentence never holds a value.

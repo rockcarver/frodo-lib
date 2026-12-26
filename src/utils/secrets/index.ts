@@ -4,10 +4,21 @@
  * The rules are data beside this file: the names (`SecretNames.ts`), the shapes of values (`SecretShapes.ts`), the places where
  * a name alone says the wrong thing (`SecretPlaces.ts`) and the key sets (`KeySets.ts`). Every output and every pull of the
  * library reads them there; `SecretRulesGuard.unit.test.ts` fails on a list of secret names anywhere else. A secret is never
- * written to a file in the clear (core record 0013, secrets are never exported in the clear).
+ * written to a file in the clear (core record 0033, secrets are never exported in the clear): a pull writes a variable or a
+ * reference for it, and a classic export encrypts it (`ExportSecrets.ts`).
  */
+import { FrodoError } from '../../ops/FrodoError';
+import { State } from '../../shared/State';
+import { printMessage } from '../Console';
 import { redactDebugMessage } from '../ErrorSerializationUtils';
+import { exportOpeningKeys, exportSealer } from '../ExportKeys';
 import { redactRecordedSecrets } from '../RecordingSecrets';
+import {
+  createOpener,
+  openExportSecrets,
+  sealExportSecrets,
+} from './ExportSecrets';
+import { placeInWords } from './KeepStored';
 import {
   holdsSecretKeySet,
   redactKeySets,
@@ -96,9 +107,35 @@ export type Secrets = {
    * @returns {string[]} where something was replaced, and what kind; never a value. Empty for an entry that holds no secret
    */
   maskRecordingSecrets(entry: unknown): string[];
+  /**
+   * The data of an export with its secrets encrypted, as the `export*` functions of the library return it: every value that a
+   * pull would write a variable or a reference for, and every value that no variable can stand for, has an entry
+   * `{ "$frodoSecret": ... }` in its place. The key is the export key of the process environment when one is set, else frodo's
+   * master key, which is made when there is none. A reference, an empty value, an encrypted value of the tenant (`$crypto`) and an entry that is there
+   * already stay, so that a call on the result of an export changes nothing. What is given is not changed. Call it on data that
+   * was read and not exported, before it is written to a file.
+   * @param {T} data an export document, with its `meta`, or one object
+   * @returns {T} the data with its secrets encrypted, or the data itself when it holds none
+   */
+  encryptSecrets<T>(data: T): T;
+  /**
+   * The data of an export with every encrypted entry opened, for a caller that reads what an `export*` function of the library
+   * returned. It is opened with whichever of the export key, the master key of the environment and the master key file
+   * matches; none is made. What is given is not changed. The `import*` functions of the library do this themselves.
+   * @param {T} data the data
+   * @returns {T} the data in the clear, or the data itself when it holds no entry
+   * @throws {FrodoError} when an entry cannot be opened, or an object holds the member `$frodoSecret` and is no entry
+   */
+  decryptSecrets<T>(data: T): T;
 };
 
-export default (): Secrets => ({
+export default (state: State): Secrets => ({
+  encryptSecrets<T>(data: T): T {
+    return encryptSecrets(data, state);
+  },
+  decryptSecrets<T>(data: T): T {
+    return decryptSecrets(data, state);
+  },
   maskSecrets(value: unknown): unknown {
     return maskSecrets(value);
   },
@@ -183,4 +220,38 @@ export function replaceKeySets({
 /** See {@link Secrets.maskRecordingSecrets}. */
 export function maskRecordingSecrets(entry: unknown): string[] {
   return redactRecordedSecrets(entry);
+}
+
+/** See {@link Secrets.encryptSecrets}. */
+export function encryptSecrets<T>(data: T, state: State): T {
+  return sealExportSecrets(data, () => {
+    const { sealer, key } = exportSealer(state);
+    if (key.created) {
+      printMessage({
+        message: `A new master key file was made at ${key.path}. Back it up: without it the encrypted secrets cannot be recovered.`,
+        type: 'warn',
+        state,
+      });
+    }
+    return sealer;
+  }).data;
+}
+
+/** See {@link Secrets.decryptSecrets}. */
+export function decryptSecrets<T>(data: T, state: State): T {
+  const opened = openExportSecrets(data, () =>
+    createOpener(exportOpeningKeys(state))
+  );
+  if ('malformed' in opened) {
+    throw new FrodoError(
+      `The data holds the member "$frodoSecret" in an object that is no encrypted entry, at ${placeInWords(opened.malformed)}`
+    );
+  }
+  if (opened.unopened.length > 0) {
+    const { path, why } = opened.unopened[0];
+    throw new FrodoError(
+      `${opened.unopened.length} encrypted secrets cannot be opened, the first at ${placeInWords(path)}: ${why}`
+    );
+  }
+  return opened.data;
 }
