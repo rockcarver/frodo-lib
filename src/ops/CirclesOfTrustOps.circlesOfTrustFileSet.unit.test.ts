@@ -130,7 +130,7 @@ describe('the descriptor and the facade', () => {
       importOrder: 1385,
       pull: pullCirclesOfTrustConfig,
       push: pushCirclesOfTrustConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     expect(
       ConfigTypeRegistry.filter((type) => type === circlesOfTrustConfigType)

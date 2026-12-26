@@ -44,6 +44,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'a role with made-up values was read on a development tenant on 2026-12-26, and every value came back as set',
   },
+  'saml-circles-of-trust': {
+    rule: 'none',
+    evidence:
+      'a circle of trust with a made-up value was read on a development tenant on 2026-12-26 and it came back as set; the schema has no password property',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

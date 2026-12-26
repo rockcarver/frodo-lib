@@ -1018,7 +1018,7 @@ export const circlesOfTrustConfigType: ConfigTypeDescriptor = {
   importOrder: 1385,
   pull: pullCirclesOfTrustConfig,
   push: pushCirclesOfTrustConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /**
