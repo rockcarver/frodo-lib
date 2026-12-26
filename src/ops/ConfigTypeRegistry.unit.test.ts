@@ -609,7 +609,7 @@ describe('the registry of configuration types', () => {
       importOrder: 100,
       pull: pullEmailProviderConfig,
       push: pushEmailProviderConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

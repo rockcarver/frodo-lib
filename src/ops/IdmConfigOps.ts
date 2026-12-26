@@ -348,8 +348,8 @@ export type IdmConfig = {
    */
   pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the e-mail provider configuration (the config entity `external.email`) as a file set. The file set holds one file, `email-provider/external.email.json`, and owns the folder `email-provider`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. Unlike the other configuration types of one file, the file keeps `_rev` (the format of this type has always held it). The password of the provider stays what the tenant answers with, the encrypted object `{ "$crypto": ... }`, and nothing clear is added or taken away. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * Pull the e-mail provider configuration (the config entity `external.email`) as a file set. The file set holds one file, `email-provider/external.email.json`, and owns the folder `email-provider`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. Unlike the other configuration types of one file, the file keeps `_rev` (the format of this type has always held it). An encrypted password of the provider, the object `{ "$crypto": ... }`, stays what the tenant answers with. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none but for what is said of a secret: the type has one object
    * @throws {FrodoError} if the entity cannot be read
    */
   pullEmailProviderConfig(): Promise<PullResult>;
@@ -2219,8 +2219,8 @@ const EMAIL_PROVIDER_PATH = 'email-provider/external.email.json';
 
 /**
  * Split the e-mail provider configuration into a file set: one file, `email-provider/external.email.json`, and the folder
- * `email-provider` owned by the set. The file keeps `_rev` (the format of this type has always held it). Pure: it reads no
- * tenant and no file.
+ * `email-provider` owned by the set. The file keeps `_rev` (the format of this type has always held it). A secret is written
+ * as a variable, which `pullEmailProviderConfig` also says. Pure: it reads no tenant and no file.
  * @param {IdObjectSkeletonInterface} entity the config entity `external.email`, as the tenant has it; it is not changed
  * @returns {VirtualFileSet} the file set
  */
@@ -2317,7 +2317,7 @@ export const emailProviderConfigType: ConfigTypeDescriptor = {
   importOrder: 100,
   pull: pullEmailProviderConfig,
   push: pushEmailProviderConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };
 
 // ── The UI configuration ────────────────────────────────────────────────────────────────────────────────────────────

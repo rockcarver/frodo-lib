@@ -117,6 +117,11 @@ const DECLARED: Readonly<
     evidence:
       'the one secret of the settings is the shared secret, which the file holds as a reference or a variable (`AuthenticationSettingsOps.settingsFileSet.unit.test.ts`); the recorded answers of a tenant change no file',
   },
+  'email-provider': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a password in the clear gets a variable and an encrypted one stays (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

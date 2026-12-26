@@ -1,0 +1,105 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only -- src/ops/ConfigTypeRegistry.secretRoundTrips
+ *
+ * A pull and then a push of the types whose rule for secrets is `replace` (core record 0032): the file holds a variable where
+ * the object holds a secret, a push with the value of that variable sends what the push of the object itself would send, and
+ * a push without the value fails. One block for each type. Every value is made up, and `CANARY` is the value that must reach
+ * no file.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type State } from '../shared/State';
+import { newState, reachableTextOf } from '../test/utils/FileSetTestKit';
+import {
+  createMemoryFileSetReader,
+  type FileSetReader,
+  type VirtualFileSet,
+} from '../utils/FileSetUtils';
+import {
+  mergeEmailProviderConfig,
+  splitEmailProviderConfig,
+} from './IdmConfigOps';
+import { type PullResult } from './OpsTypes';
+
+const CANARY = 'zion-canary-value';
+
+/** The golden input of a type, as the tenant answers it. */
+const golden = <T>(type: string, file = 'entities.json'): T =>
+  JSON.parse(
+    readFileSync(
+      join(
+        fileURLToPath(new URL('../test/golden', import.meta.url)),
+        type,
+        file
+      ),
+      'utf8'
+    )
+  ) as T;
+
+const stateWith = (env: Record<string, string>): State => {
+  const state = newState();
+  for (const [name, value] of Object.entries(env)) state.setEnv(name, value);
+  return state;
+};
+
+/** A value that the rule leaves as it is at a secret place, for the files to compare with. */
+const REFERENCE = '&{esv.zion.reference}';
+
+/**
+ * Split an object that holds `CANARY` at a secret place, push the files back with the value of each variable and without any,
+ * and compare what a push reads with what it reads from the files of the same object with a reference in that place.
+ */
+async function roundTrip(
+  split: (secret: string) => PullResult | VirtualFileSet,
+  merge: (parameters: {
+    reader: FileSetReader;
+    state: State;
+  }) => Promise<unknown>
+): Promise<void> {
+  const fileSetOf = (result: PullResult | VirtualFileSet): VirtualFileSet =>
+    'fileSet' in result ? result.fileSet : result;
+  const files = fileSetOf(split(CANARY));
+  const text = files.files.map(({ content }) => content).join('');
+  const variables = [...text.matchAll(/(?<!\\)\$\{([A-Z0-9_]+)\}/g)].map(
+    ([, name]) => name
+  );
+  expect(variables.length).toBeGreaterThan(0);
+  expect(text).not.toContain(CANARY);
+
+  const filled = await merge({
+    reader: createMemoryFileSetReader(files),
+    state: stateWith(
+      Object.fromEntries(variables.map((name) => [name, CANARY]))
+    ),
+  });
+  const referenced = await merge({
+    reader: createMemoryFileSetReader(fileSetOf(split(REFERENCE))),
+    state: stateWith({}),
+  });
+  expect(JSON.stringify(filled)).toBe(
+    JSON.stringify(referenced).replaceAll(REFERENCE, CANARY)
+  );
+  expect(reachableTextOf(filled)).toContain(CANARY);
+
+  const without = await merge({
+    reader: createMemoryFileSetReader(files),
+    state: stateWith({}),
+  }).then(reachableTextOf, reachableTextOf);
+  expect(without).toContain(variables[0]);
+}
+
+describe('email-provider', () => {
+  test('a password in the clear gets a variable and a push fills it', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<Record<string, unknown>>(
+        'email-provider',
+        'entity.json'
+      );
+      entity.auth = { enable: true, username: 'zion', password: secret };
+      return splitEmailProviderConfig(entity as never);
+    }, mergeEmailProviderConfig);
+  });
+});

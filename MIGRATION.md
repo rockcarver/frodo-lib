@@ -52,6 +52,9 @@ releases missed):
     clear, or a member named like a secret, gets a variable
     (`${AUTHN_ALPHA_SECURITY_SHAREDSECRET}`), where the pull wrote no file for the
     realm. A push still takes no secret that was written into a file as it is.
+  - `email-provider`: a password, a client secret or another secret of the
+    provider that the tenant answers in the clear gets a variable; an encrypted
+    one (`$crypto`) stays as it was.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
