@@ -24,6 +24,10 @@ import {
   splitIgaWorkflowsConfig,
 } from './cloud/iga/IgaWorkflowOps';
 import {
+  mergeTelemetryConfig,
+  splitTelemetryConfig,
+} from './cloud/TelemetryOps';
+import {
   mergeConnectorDefinitionsConfig,
   splitConnectorDefinitionsConfig,
 } from './ConnectorOps';
@@ -428,5 +432,53 @@ describe('idm-authentication', () => {
       Object.assign(entity.rsFilter, { clientSecret: secret });
       return splitIdmAuthenticationConfig(entity as never);
     }, mergeIdmAuthenticationConfig);
+  });
+});
+
+describe('telemetry', () => {
+  const answer = (secret: string, header: string) => {
+    const telemetry =
+      golden<Record<string, Record<string, unknown>[]>>('telemetry');
+    Object.assign(telemetry.otlp[0], {
+      basicAuth: { username: 'zion', password: secret },
+      headers: { [header]: 'zion-header-value' },
+    });
+    return { telemetry: { otlp: [telemetry.otlp[0]], splunk: [] } };
+  };
+
+  test('the password of basic authentication gets a variable, and a header placeholder is not taken for a secret of the tenant', () => {
+    const { fileSet } = splitTelemetryConfig(answer(CANARY, 'x!api-key'));
+    const content = JSON.parse(fileSet.files[0].content) as {
+      basicAuth: { password: string };
+      headers: Record<string, string>;
+    };
+
+    expect(content.headers).toEqual({
+      'x!api-key': '${TELEMETRY_HEADER_OTLP_ZION_OTLP_X!API_KEY}',
+    });
+    expect(content.basicAuth.password).toMatch(
+      /^\$\{TELEMETRY_OTLP_ZION_OTLP_BASICAUTH_PASSWORD_[0-9A-F]{8}\}$/
+    );
+  });
+
+  test('a push fills the variable of the password and the placeholder of the header, and fails without the variable', async () => {
+    const { fileSet } = splitTelemetryConfig(answer(CANARY, 'api-key'));
+    const [, variable] = /\$\{(TELEMETRY_OTLP_[A-Z0-9_]+)\}/.exec(
+      fileSet.files[0].content as string
+    );
+    const read = (env: Record<string, string>) =>
+      mergeTelemetryConfig({
+        reader: createMemoryFileSetReader(fileSet),
+        state: stateWith({
+          TELEMETRY_HEADER_OTLP_ZION_OTLP_API_KEY: 'zion-header-value',
+          ...env,
+        }),
+      });
+
+    expect((await read({ [variable]: CANARY }))[0].object).toMatchObject({
+      basicAuth: { username: 'zion', password: CANARY },
+      headers: { 'api-key': 'zion-header-value' },
+    });
+    expect(reachableTextOf(await read({}))).toContain(variable);
   });
 });

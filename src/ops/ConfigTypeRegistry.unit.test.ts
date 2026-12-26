@@ -1185,7 +1185,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullTelemetryConfig,
       push: pushTelemetryConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(telemetryConfigType.importOrder).toBe(

@@ -142,6 +142,13 @@ releases missed):
     written as it is. A number at such a member still gives no file, and so does
     a list of the connector servers that is not a list of objects. The connector
     servers keep the stock reference of ForgeOps as it is.
+  - `telemetry`: the headers keep their placeholders
+    (`${TELEMETRY_HEADER_...}`). A `token`, a `basicAuth.password`, another
+    secret in the clear and an endpoint with a user name or a password get a
+    variable (`${TELEMETRY_...}`) and a `notice` finding, where the exporter got
+    no file and a `refused` finding before. A boolean at a member called like a
+    secret is written as it is; a number there and a `basicAuth` that is not an
+    object still give no file.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

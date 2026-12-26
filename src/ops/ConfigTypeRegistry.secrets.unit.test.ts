@@ -197,6 +197,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers change no file: the stock reference of ForgeOps stays; a secret gets a variable (`IdmConfigOps.clearSecrets.unit.test.ts`)',
   },
+  telemetry: {
+    rule: 'replace',
+    evidence:
+      'the value of every header has a placeholder of its own; a token, a password or an endpoint with a user name gets a variable and the recorded answers change no file (`cloud/TelemetryOps.telemetryFileSet.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

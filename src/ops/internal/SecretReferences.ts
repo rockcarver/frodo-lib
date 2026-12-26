@@ -23,7 +23,6 @@ import { type AfterOverrides } from './FileSetEngine';
 export {
   checksumOf,
   createReferenceNamer,
-  createSecretMemberTest,
   ENCRYPTION_TYPE,
   entryPlacesOf,
   ESV_NAME_LIMIT,

@@ -11,7 +11,8 @@
  *   it was written. The golden folder is what a pull must write for two sample exporters, byte for byte; its files were written
  *   by hand. The bytes of the exporters that the command line has recorded are the bytes that it writes today.
  * - A secret is never written: a `token`, a `basicAuth.password` or another member whose name holds a secret that is in the
- *   clear, and an endpoint with a user name or a password, refuse the exporter. A header value is never read.
+ *   clear, and an endpoint with a user name or a password, get a variable and a notice. A number at such a member and a
+ *   `basicAuth` that is not an object refuse the exporter. A header value is never read.
  * - What the tenant answers is read as the data of its own members only. An entry that cannot be written is a finding and never
  *   a file name and never a request.
  * - The push reads the `.json` files of the two categories, writes each exporter with one PUT in the order of the category and
@@ -475,16 +476,36 @@ describe('splitTelemetryConfig', () => {
   );
 
   it.each([
-    ['a text', { refreshToken: 'canary-clear-telemetry' }],
-    ['a text in a list', { credentials: ['canary-clear-telemetry'] }],
-    ['a number', { jwtKey: 40291377 }],
-    ['a number in an object', { credentials: { pin: 40291377 } }],
+    ['a text', { refreshToken: 'canary-clear-telemetry' }, 'refreshToken'],
     [
-      'a secret of the first names below it',
-      { credentials: { password: false } },
+      'a text in a list',
+      { credentials: ['canary-clear-telemetry'] },
+      'credentials[0]',
     ],
   ])(
-    'refuses an exporter that holds %s at such a name, and writes no value',
+    'writes a variable for %s at such a name, and writes no value',
+    (_what, members, place) => {
+      const result = splitOtlp(otlp('zion-no', members));
+
+      expect(result.findings).toEqual([
+        {
+          kind: 'notice',
+          id: 'otlp/zion-no',
+          message: expect.stringContaining(
+            `The value of ${place} is not written`
+          ),
+        },
+      ]);
+      expect(pathsOf(result)).toEqual(['telemetry/otlp/zion-no.json']);
+      expect(JSON.stringify(result)).not.toContain('canary-clear-telemetry');
+    }
+  );
+
+  it.each([
+    ['a number', { jwtKey: 40291377 }],
+    ['a number in an object', { credentials: { pin: 40291377 } }],
+  ])(
+    'refuses an exporter that holds %s at such a name, which no variable can stand for',
     (_what, members) => {
       const result = splitOtlp(otlp('zion-no', members));
 
@@ -492,9 +513,18 @@ describe('splitTelemetryConfig', () => {
         ['refused', 'otlp/zion-no'],
       ]);
       expect(pathsOf(result)).toEqual([]);
-      expect(JSON.stringify(result)).not.toContain('canary-clear-telemetry');
+      expect(JSON.stringify(result)).not.toContain('40291377');
     }
   );
+
+  it('writes a flag below a secret as it is', () => {
+    const result = splitOtlp(
+      otlp('zion-ok', { credentials: { password: false } })
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(pathsOf(result)).toEqual(['telemetry/otlp/zion-ok.json']);
+  });
 
   it('refuses an id with `${` also for an exporter without headers, where no placeholder name is made of the id', () => {
     const result = splitTelemetryConfig({
@@ -685,25 +715,60 @@ describe('splitTelemetryConfig', () => {
   });
 
   describe('a secret in the clear', () => {
-    it.each<[string, () => Record<string, unknown>]>([
-      ['a token', () => ({ token: CLEAR })],
-      ['a password of basicAuth', () => ({ basicAuth: { password: CLEAR } })],
-      ['a token of blanks only', () => ({ token: '   ' })],
-      ['a token that is a number', () => ({ token: 1234 })],
-      ['a token that is an object', () => ({ token: { v: CLEAR } })],
-      ['a reference with a default', () => ({ token: `&{a.b|${CLEAR}}` })],
-      ['a placeholder of the tenant', () => ({ token: '${A}' })],
-      ['a basicAuth that is a text', () => ({ basicAuth: `user:${CLEAR}` })],
-      ['an api key', () => ({ apiKey: CLEAR })],
-      ['a secret below another member', () => ({ tls: [{ key: CLEAR }] })],
+    it.each<[string, () => Record<string, unknown>, string]>([
+      ['a token', () => ({ token: CLEAR }), 'token'],
+      [
+        'a password of basicAuth',
+        () => ({ basicAuth: { password: CLEAR } }),
+        'basicAuth.password',
+      ],
+      ['a token of blanks only', () => ({ token: '   ' }), 'token'],
+      ['a token that is an object', () => ({ token: { v: CLEAR } }), 'token.v'],
+      [
+        'a reference with a default',
+        () => ({ token: `&{a.b|${CLEAR}}` }),
+        'token',
+      ],
+      ['an api key', () => ({ apiKey: CLEAR }), 'apiKey'],
+      [
+        'a secret below another member',
+        () => ({ tls: [{ key: CLEAR }] }),
+        'tls[0].key',
+      ],
       [
         'a user name and a password in the endpoint',
         () => ({ endpoint: `https://zion:${CLEAR}@siem.zion.example.com` }),
+        'endpoint',
       ],
       [
         'a user name in an endpoint without a scheme',
         () => ({ endpoint: `${CLEAR}@siem.zion.example.com:4317` }),
+        'endpoint',
       ],
+    ])(
+      'writes a variable for %s, with a notice that holds no part of it',
+      (_name, more, place) => {
+        const result = splitTelemetryConfig({
+          telemetry: { otlp: [], splunk: [splunk('matrix', more())] },
+        });
+
+        expect(findingsOf(result.findings)).toEqual([
+          ['notice', 'splunk/matrix'],
+        ]);
+        expect(result.findings[0].message).toMatch(
+          new RegExp(
+            `^The value of ${place.replace(/[.[\]]/g, '\\$&')} is not written: the file has \\$\\{TELEMETRY_SPLUNK_MATRIX_[A-Z0-9_]+\\} in its place`
+          )
+        );
+        expect(pathsOf(result)).toEqual(['telemetry/splunk/matrix.json']);
+        expect(result.fileSet.ownedFolders).toEqual(BOTH);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+      }
+    );
+
+    it.each<[string, () => Record<string, unknown>]>([
+      ['a token that is a number', () => ({ token: 1234 })],
+      ['a basicAuth that is a text', () => ({ basicAuth: `user:${CLEAR}` })],
     ])(
       'refuses an exporter that holds %s, with a finding that holds no part of it',
       (_name, more) => {
@@ -720,6 +785,17 @@ describe('splitTelemetryConfig', () => {
         expect(JSON.stringify(result)).not.toContain('1234');
       }
     );
+
+    it('pushes the variable of an endpoint with a user name, filled with the value of its name', () => {
+      const endpoint = `${CLEAR}@siem.zion.example.com:4317`;
+      const { fileSet } = splitTelemetryConfig({
+        telemetry: { otlp: [], splunk: [splunk('matrix', { endpoint })] },
+      });
+
+      expect(JSON.parse(fileSet.files[0].content).endpoint).toBe(
+        '${TELEMETRY_SPLUNK_MATRIX_ENDPOINT}'
+      );
+    });
 
     it.each<[string, Record<string, unknown>]>([
       ['an empty token and password', { token: '', basicAuth: {} }],
@@ -743,6 +819,15 @@ describe('splitTelemetryConfig', () => {
       expect(result.findings).toEqual([]);
       const written = contentOf(result, 'telemetry/splunk/matrix.json');
       expect(written).toEqual({ ...splunk('matrix'), ...more });
+    });
+
+    it('writes a `${NAME}` that the tenant holds, escaped, and says nothing: a push sends it as that text', () => {
+      const result = splitTelemetryConfig({
+        telemetry: { otlp: [], splunk: [splunk('matrix', { token: '${A}' })] },
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(JSON.parse(result.fileSet.files[0].content).token).toBe('\\${A}');
     });
 
     it('writes a header that is named like a secret as a placeholder, not as a secret', () => {
