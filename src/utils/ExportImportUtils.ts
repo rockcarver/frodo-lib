@@ -28,6 +28,10 @@ import {
   verboseMessage,
 } from './Console';
 import {
+  isCredentialEnvironmentVariable,
+  readProcessEnvironment,
+} from './CredentialVariables';
+import {
   buildExportEnvelope,
   escapePlaceholders,
   fillHeldNames,
@@ -50,6 +54,7 @@ import {
   findFailedRequest,
   isOperationNotAvailable,
 } from './OperationNotAvailableUtils';
+import { holdsSecretContent } from './SecretContent';
 import { removeUserInfo } from './SensitiveDataUtils';
 
 export { findFailedRequest };
@@ -113,7 +118,7 @@ export type ExportImport = {
     keepModifiedProperties?: boolean
   ): void;
   /**
-   * Save text data to file
+   * Save text data to file. A file whose text holds private key material or a secret value is made readable by its owner only (mode 0600), also when it was there before; the same is true of `saveJsonToFile` and `saveToFile`, which write through it.
    * @param data text data
    * @param filename file name
    * @returns {void}
@@ -770,7 +775,30 @@ export function secureExistingFileSync(filename: string): void {
 }
 
 /**
- * Save text data to file
+ * Open a file for writing, make it readable by its owner only and write to it. The mode is set before the data is
+ * written, also on a file that was there before. A file system that knows no modes keeps the file as it is.
+ * @param {string} filename file name
+ * @param {'w' | 'a'} flag `w` to replace what the file holds, `a` to append to it
+ * @param {string} data the text
+ */
+function writeForOwnerOnly(filename: string, flag: 'w' | 'a', data: string) {
+  const descriptor = fs.openSync(filename, flag, 0o600);
+  try {
+    try {
+      fs.fchmodSync(descriptor, 0o600);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    } catch (error) {
+      // best effort
+    }
+    fs.writeFileSync(descriptor, data);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+/**
+ * Save text data to file. A file whose text holds private key material or a secret value (see `holdsSecretContent`)
+ * is made readable by its owner only; the mode of its directory is not changed, because it is a directory of the user.
  * @param data text data
  * @param filename file name
  * @returns {void}
@@ -788,19 +816,23 @@ export function saveTextToFile({
     // create the directory portion of the path if it doesn't exist so bare
     // library consumers don't fail with ENOENT when they never called init*
     ensureDirectoryForFile(filename);
-    fs.writeFileSync(filename, withTrailingNewline(data));
+    const text = withTrailingNewline(data);
+    if (holdsSecretContent(text)) writeForOwnerOnly(filename, 'w', text);
+    else fs.writeFileSync(filename, text);
   } catch (error) {
     throw new FrodoError(`Error saving ${filename}`, error);
   }
 }
 
 /**
- * Append text data to file
+ * Append text data to file. When the appended text holds private key material or a secret value, the file is made
+ * readable by its owner only.
  * @param {string} data text data
  * @param {string} filename file name
  */
 export function appendTextToFile(data: string, filename: string) {
-  fs.appendFileSync(filename, data);
+  if (holdsSecretContent(data)) writeForOwnerOnly(filename, 'a', data);
+  else fs.appendFileSync(filename, data);
 }
 
 /**
@@ -965,9 +997,8 @@ export function readJsonFile({
 /**
  * The value for the name of a placeholder: the value that the state holds for the name (`setEnv`, `setEnvs`) and,
  * only when the state holds none and the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the
- * variable of that name in the environment of the process. The process environment is an object that inherits from
- * `Object.prototype`, so only the variables the process itself has count: a name such as `constructor` is no variable.
- * The value of a variable is never put into a message.
+ * variable of that name in the environment of the process (`readProcessEnvironment`, which never gives one of Frodo's
+ * own credential variables). The value of a variable is never put into a message.
  * @param {string} name the name of the placeholder, without `${` and `}`
  * @param {State} state the state that holds the values (and the switch)
  * @returns {string | undefined} the value (an empty string is a value), or undefined if there is none
@@ -981,9 +1012,22 @@ function placeholderValue(name: string, state: State): string | undefined {
   if (!state.getUseProcessEnvironmentForPlaceholders?.()) {
     return undefined;
   }
-  return Object.prototype.hasOwnProperty.call(process.env, name)
-    ? process.env[name]
-    : undefined;
+  return readProcessEnvironment(name);
+}
+
+/**
+ * What the error for a placeholder without a value says. A name of one of Frodo's own credential variables is told
+ * apart, because the variable may well be set in the process.
+ * @param {string} name the name of the placeholder
+ * @param {State} state the state that holds the values (and the switch)
+ * @returns {string} the message
+ */
+function noValueFor(name: string, state: State): string {
+  const message = `No value found for placeholder "${name}"`;
+  return state.getUseProcessEnvironmentForPlaceholders?.() &&
+    isCredentialEnvironmentVariable(name)
+    ? `${message}: it is one of Frodo's own credential variables, which are never read from the environment of the process to fill a placeholder`
+    : message;
 }
 
 /**
@@ -1013,7 +1057,7 @@ export function replaceEnvSpecificValues({
     lookup: (name) => {
       const value = placeholderValue(name, state);
       if (value === undefined) {
-        throw new FrodoError(`No value found for placeholder "${name}"`);
+        throw new FrodoError(noValueFor(name, state));
       }
       return value;
     },

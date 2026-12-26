@@ -99,3 +99,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0035 | [A security baseline records the unguarded ways of a journey and what the check read, and only a new way or a higher risk reopens](0035-a-security-baseline-records-the-unguarded-ways-of-a-journey-and-what-the-check-read-and-only-a-new-way-or-a-higher-risk-reopens.md) | proposed |
 | 0036 | [A push of a file set takes a placeholder for any value and never for the name of a member](0036-a-push-of-a-file-set-takes-a-placeholder-for-any-value-and-never-for-the-name-of-a-member.md) | proposed |
 | 0037 | [A proxy setting names a proxy server, and no proxy auto-config script is run](0037-a-proxy-setting-names-a-proxy-server-and-no-proxy-auto-config-script-is-run.md) | proposed |
+| 0038 | [Access checks share one set of rules, and a chosen sign-in is never exchanged](0038-a-chosen-sign-in-is-never-exchanged-for-another-credential.md) | proposed |

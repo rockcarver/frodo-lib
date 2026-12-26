@@ -44,7 +44,7 @@ exports[`IdmSystemOps createSystemObject() 1: Create system object 1`] = `
     "frodo1",
   ],
   "userPassword": [
-    "e1NTSEE1MTJ9WXNnUGI2MkYybEQxME45VHY3WUhZWEJXU0VpYzNTRmhDUCtvbXI5Tk10ZG5vd1NQd1lVUmxXSEczSzBsOHZUUmVRb0hkcmVXRThqbno3c0dGb3ZpV0R5VnY5MDV5RDlB",
+    "<redacted>",
   ],
 }
 `;
@@ -87,7 +87,7 @@ exports[`IdmSystemOps deleteSystemObject() 1: Delete system object 1`] = `
     "frodo2",
   ],
   "userPassword": [
-    "e1NTSEE1MTJ9UFpJZUtoQUljejIwei9odXl2Uys0UkVVV01hV28ydmVacENIR3B2RjM5WmNkdlNWZHZwd2xlalNLUnk2aWxtbW5icVVqbGxnMFU2V2luRlVuMDFMVXlxVStKUEVtNTA2",
+    "<redacted>",
   ],
 }
 `;
@@ -3182,7 +3182,7 @@ exports[`IdmSystemOps querySystemObjects() 2: Query system objects (default fiel
         "frodo1",
       ],
       "userPassword": [
-        "e1NTSEE1MTJ9Z0FzY01idGRyRC9LQm9YWFhwOGxpODdpN1dVZU00MElmTVJDM3JtcnBHWUtVWEZpbVZsQVM4d1RuWU43UjgwM1VmL0ZicEI2WWJQSGdrdUsyK3h2aVorZHF2YzN5RDI3",
+        "<redacted>",
       ],
     },
   ],
@@ -3234,7 +3234,7 @@ exports[`IdmSystemOps querySystemObjects() 2: Query system objects (default fiel
         "frodo2",
       ],
       "userPassword": [
-        "e1NTSEE1MTJ9eVZGOVZxSmc0enNyNS9ZTzNNVGJZSGoydklOUG0rZmlQTVpkNnR3YWVDcUM1bXh5bW1QMEFlVmxYaUFRb2syUENWODFMOEZYREY5NVA0bkRLVEs0THpvTU8wdWllSUxF",
+        "<redacted>",
       ],
     },
   ],
@@ -3286,7 +3286,7 @@ exports[`IdmSystemOps querySystemObjects() 2: Query system objects (default fiel
         "frodo3",
       ],
       "userPassword": [
-        "e1NTSEE1MTJ9elZtb1FoWlZFVHd1R2tBS1VTbmZHWTBJWHBKbUpsSkJxRThJcjZWS0tvMkt0eWc0a0IxaGs0d1Z0WWViWTNEV053WVJWcXpqdVdreFVvUEdhWlZWMGlRMDNGdkdsTEdN",
+        "<redacted>",
       ],
     },
   ],
@@ -3436,7 +3436,7 @@ exports[`IdmSystemOps readSystemObject() 1: Read system object (all fields) 1`] 
     "frodo1",
   ],
   "userPassword": [
-    "e1NTSEE1MTJ9Z0FzY01idGRyRC9LQm9YWFhwOGxpODdpN1dVZU00MElmTVJDM3JtcnBHWUtVWEZpbVZsQVM4d1RuWU43UjgwM1VmL0ZicEI2WWJQSGdrdUsyK3h2aVorZHF2YzN5RDI3",
+    "<redacted>",
   ],
 }
 `;
@@ -3712,7 +3712,7 @@ exports[`IdmSystemOps updateSystemObject() 1: Update system object 1`] = `
     "frodo3",
   ],
   "userPassword": [
-    "e1NTSEE1MTJ9QXVPb2VDd3R3WUF1OTdMQUZhNnhMcFQybUwyWm92Z3VDYTNXckhLWlVUVkNMQk13TDdJV3p5OXFrMGFUOURDcHdnOTJFM1diZFRWdTU2S1VRY2Fmay9ad0hnR2l2eEhK",
+    "<redacted>",
   ],
 }
 `;
@@ -3757,7 +3757,7 @@ exports[`IdmSystemOps updateSystemObjectProperties() 1: Update system object pro
     "frodo5",
   ],
   "userPassword": [
-    "e1NTSEE1MTJ9YnExMkJTYXJhVWVNUW10RGVEVHlsS1lBNUhqVFdSTjMwVXJ6ZWZUUEhib2Rmc0N6T3FCd1psQldVY3I0TmYrN3dKS3pLbm8vNng5SmZ4TkpXME50aDI4ckdMeWFGdlFT",
+    "<redacted>",
   ],
 }
 `;
