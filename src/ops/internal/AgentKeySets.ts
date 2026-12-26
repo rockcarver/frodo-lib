@@ -15,15 +15,16 @@
  * text of a key set that looks public is looked at as well, for a private or symmetric member name or the block of a PEM private
  * key, because the parser keeps the last of a member that is written twice and does not read a text in a member that is not a key.
  *
- * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
+ * A push fills the variable of a key set as it fills every value (`replaceWithValues` of the file-set engine): the key set as
+ * JSON text and a key set that was escaped by hand both arrive as the key set, so a key set needs no step of its own.
+ *
+ * Pure: no file, no output, no state.
  */
-import { type State } from '../../shared/State';
-import { readProcessEnvironment } from '../../utils/CredentialVariables';
 import {
   redactKeySets,
   type RedactedKeySet,
 } from '../../utils/secrets/KeySets';
-import { type AfterOverrides, type FillValuesOf } from './FileSetEngine';
+import { type AfterOverrides } from './FileSetEngine';
 
 // the key set check and the replacement are part of the rules for secrets; the pulls and pushes of the agent types read them here
 export {
@@ -79,66 +80,3 @@ export function redactKeySetsAfterOverrides(): AfterOverrides {
       return notices;
     });
 }
-
-/** A key set in a file that is only a placeholder: `"jwkSet": "${NAME}"`. */
-const KEY_SET_PLACEHOLDER = /"jwkSet"\s*:\s*"\$\{([A-Za-z0-9_]+)\}"/g;
-
-/** Whether a variable holds a key set as JSON text: an object, not text that merely parses. */
-function isJsonObject(value: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return typeof parsed === 'object' && parsed !== null;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The value of a placeholder as a fill takes it: the value that the state holds and, only when the state's switch is on, the
- * variable of the process of that name (`readProcessEnvironment`: an own variable, and never a credential variable of Frodo).
- * @param {string} name the name of the placeholder
- * @param {State} state the state
- * @returns {string | undefined} the value, if there is one
- */
-function valueOfName(name: string, state: State): string | undefined {
-  const fromState = state.getEnv(name);
-  if (fromState !== undefined) return fromState;
-  if (!state.getUseProcessEnvironmentForPlaceholders?.()) return undefined;
-  return readProcessEnvironment(name);
-}
-
-/**
- * Whether a value is a key set that a person escaped by hand: the content of a JSON string that reads as a JSON object. Such a
- * value cannot close the string that it is put into.
- */
-function isEscapedJsonObject(value: string): boolean {
-  try {
-    const read: unknown = JSON.parse(`"${value}"`);
-    return typeof read === 'string' && isJsonObject(read);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The step of a push before the placeholders of a file are filled. A value is put into a string of the file as the content of
- * that string, so a key set (JSON text, with quotes) in a variable is held as it is, as the pull asks. For the names that stand
- * for a whole `jwkSet`, and only for them, the value to fill is given here, in the form that the text needs: the content of a
- * string for a key set, and a key set that was already escaped by hand as it is, so that it is not escaped a second time. A value
- * that is neither, or a name that has no value, is left to the fill: it is put in as the content of the string like any other, or
- * the fill fails and names the variable.
- * @param {string} text the text of the file, as it is written
- * @param {State} state the state, which holds the values of the placeholders
- * @returns {Record<string, string>} the value to put into the file for each name that stands for a whole key set and whose value is one
- */
-export const keySetFillValues: FillValuesOf = ({ text, state }) => {
-  // a name such as `__proto__` is a key like any other
-  const values: Record<string, string> = Object.create(null);
-  for (const [, name] of text.matchAll(KEY_SET_PLACEHOLDER)) {
-    const value = valueOfName(name, state);
-    if (value === undefined) continue;
-    if (isJsonObject(value)) values[name] = JSON.stringify(value).slice(1, -1);
-    else if (isEscapedJsonObject(value)) values[name] = value;
-  }
-  return values;
-};

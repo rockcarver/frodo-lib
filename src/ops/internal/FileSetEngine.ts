@@ -2,12 +2,12 @@ import Constants from '../../shared/Constants';
 import { type State } from '../../shared/State';
 import { answerBodyOf } from '../../utils/ErrorSerializationUtils';
 import {
-  asJsonStringContent,
   escapePlaceholders,
   isOneJsonValue,
   NOT_ONE_JSON_VALUE,
   parseExportJson,
   placeholderRefusal,
+  readValue,
   serializeExportJson,
   wholeValuePlaceholdersAsNull,
 } from '../../utils/ExportFileFormatUtils';
@@ -383,14 +383,12 @@ function textOfContent(content: unknown, path: string): string {
 
 /**
  * Fill the placeholders of a text from the state. A value whose placeholder stands inside a string of the JSON text is put in as
- * the content of that string, character for character; a value that stands for a whole value (no quotes around it) is put in as
- * it is. The names in `fillValues` have the values that it gives for the fill of this one text, in the place of the values of the
- * state, and they are already in the form that the text needs, so they are put in as they are: the state holds its own values
- * again as soon as the fill is done, whatever happens, and a value of `fillValues` is never kept. This is the one fill of the
- * file-set pushes; `frodo.utils.fillFileSetPlaceholders` is it for a consumer.
+ * the content of that string, by the one rule of the imports and the exports (`readValue`): a value that is the content of a
+ * JSON string is read as escaped, and every other value is taken as it is. A value that stands for a whole value (no quotes
+ * around it) is put in as it is. This is the one fill of the file-set pushes; `frodo.utils.fillFileSetPlaceholders` is it for a
+ * consumer.
  * @param {string} content the text
  * @param {State} state the state, which holds the values of the placeholders
- * @param {Record<string, string>} fillValues Optional. The values for the names that the text of this file needs in a form of their own
  * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. What a value becomes that stands for a whole value. Default: none, and it is put in as it is
  * @returns {string} the text with the placeholders filled
  * @throws {FrodoError} if a placeholder has no value
@@ -398,28 +396,14 @@ function textOfContent(content: unknown, path: string): string {
 export function replaceWithValues(
   content: string,
   state: State,
-  fillValues?: Record<string, string>,
   formatOutsideString?: (value: string, placeholder: string) => string
 ): string {
-  const names = fillValues === undefined ? [] : Object.keys(fillValues);
-  const asGiven = new Set(names.map((name) => `\${${name}}`));
-  const formatInString = (value: string, placeholder: string): string =>
-    asGiven.has(placeholder) ? value : asJsonStringContent(value);
-  const fill = () =>
-    replaceEnvSpecificValues({
-      content,
-      state,
-      formatInString,
-      formatOutsideString,
-    });
-  if (fillValues === undefined || names.length === 0) return fill();
-  const before = { ...state.getEnvs() };
-  try {
-    for (const name of names) state.setEnv(name, fillValues[name]);
-    return fill();
-  } finally {
-    state.setEnvs(before, true);
-  }
+  return replaceEnvSpecificValues({
+    content,
+    state,
+    formatInString: (value) => readValue(value).content,
+    formatOutsideString,
+  });
 }
 
 /**
@@ -542,24 +526,13 @@ function oneJsonValueIn(path: string): (value: string) => string {
  * @param {string} content the text of the file
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
- * @param {Record<string, string>} fillValues Optional. The values for the names that the text of this file needs in a form of their own (see {@link replaceWithValues})
  * @returns {object} the data of the file, with the placeholders filled
  * @throws {FrodoError} if a placeholder has no value, a value without quotes is not one JSON value, the text is not JSON ("Error parsing JSON from", with the position as its cause when there is one), a placeholder without quotes does not stand where a value stands, a member name holds a placeholder, or a member name is written twice in one object
  */
-function parseFileSetText(
-  content: string,
-  path: string,
-  state: State,
-  fillValues?: Record<string, string>
-): object {
+function parseFileSetText(content: string, path: string, state: State): object {
   // the check of the ESVs that the object names is told which placeholders the file wrote before they are filled
   noteEsvNamesWrittenInFile({ text: content, state });
-  const resolved = replaceWithValues(
-    content,
-    state,
-    fillValues,
-    oneJsonValueIn(path)
-  );
+  const resolved = replaceWithValues(content, state, oneJsonValueIn(path));
   let data: object;
   try {
     data = parseExportJson(resolved);
@@ -573,8 +546,9 @@ function parseFileSetText(
 /**
  * Read a JSON file of a file set and fill its placeholders: the values that the state holds (and, only when the state's
  * switch is on, the variables of the process) and `BASE64:` values, and the escaped `\\${` stays as it was written. A
- * placeholder that stands inside a string of the file is filled with the value as the content of that string, so a quote, a
- * backslash, a newline or JSON text in a value arrive as they are and cannot add a member to the file; a placeholder that
+ * placeholder that stands inside a string of the file is filled with the value as the content of that string (see
+ * {@link replaceWithValues}: a value that is escaped as JSON writes it is read as escaped, every other value arrives as it
+ * is, quotes, backslashes, newlines and JSON text included), so it cannot add a member to the file; a placeholder that
  * stands for a whole value, written without quotes, is replaced by the value, which is one JSON value (a text in quotes, a
  * number, an object) and stands where a value stands. No member name holds a placeholder, and once filled no object writes a
  * member name twice, so that in what this reads a value can never add, remove or replace a member of the file, name one or
@@ -654,19 +628,6 @@ export type AfterOverrides = (parameters: {
   realm?: string;
   group?: string;
 }) => string[];
-
-/**
- * A step of a push that gives the values for placeholders of a file before they are filled, for the names whose value is already
- * in the form that the text needs and must not be made into the content of a string again (a key set that a person escaped by
- * hand). Each value is put in as it is. The values are used for the fill of this one text and never kept.
- * @param {string} text the text of the file, as it is written, with its placeholders
- * @param {State} state the state, which holds the values that the placeholders are filled from
- * @returns {Record<string, string>} the value to fill for each name, none for a name that takes the value of the state
- */
-export type FillValuesOf = (parameters: {
-  text: string;
-  state: State;
-}) => Record<string, string>;
 
 /**
  * {@link fileOfObject}, with the step after the overrides: the file, and what the step said.
@@ -2464,7 +2425,6 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before anything is listed or read
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
- * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects: for each object that was read, `readTexts` of the type reads the files that its JSON refers to and puts their text into the object. When it throws, the file that holds the object is a file that cannot be used, and its error is kept as a copy without the request that failed. Default: none
  * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. Every file is read, its placeholders are filled and its id is checked as they are for the whole folder, and then its object is matched: a file whose object the selection does not name has no result, is not looked at for a duplicate id, and its texts are not read. The error of a file that fails after its object was matched has `selected` set, as it is about the selected object. With rules of selection (see {@link SelectionRules}), a file that could not be read as an object has `unreadable` set when the type leaves such a file alone, and every selected file that holds an id that another selected file holds fails when the type says so. Default: none, and every file has its result
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
@@ -2474,12 +2434,10 @@ export async function mergeList(
   options: ListSpec & {
     reader: FileSetReader;
     state: State;
-    fillValuesOf?: FillValuesOf;
     select?: ObjectSelector;
   }
 ): Promise<ListRead[]> {
-  const { folder, idPrefix, type, reader, state, fillValuesOf, companions } =
-    options;
+  const { folder, idPrefix, type, reader, state, companions } = options;
   const { anyCaseJsonEnding } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
@@ -2554,12 +2512,7 @@ export async function mergeList(
       const text = textOfContent(content, path);
       let parsed: unknown;
       try {
-        parsed = parseFileSetText(
-          text,
-          path,
-          state,
-          fillValuesOf?.({ text, state })
-        );
+        parsed = parseFileSetText(text, path, state);
       } catch (error) {
         // a type that leaves a file that cannot be read alone does not match it by what it holds as it is written
         const written =
@@ -2666,7 +2619,6 @@ function refuseEveryDuplicate(
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @param {(object: Record<string, unknown>, id: string) => Promise<R>} write writes one object to the tenant; what it gives back is not kept
- * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write, and none is checked when it says `esvCheckedByWriteOnly`
  * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it, for a type with rules of selection (see {@link SelectionRules}): only the files of the selected objects are used (see {@link mergeList}), and when none holds the object that an id or a name selects there is one outcome more, with an error, whose id is that id or name
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
@@ -2676,7 +2628,6 @@ export async function mergeAndWriteList<R>(
   options: ListSpec & {
     reader: FileSetReader;
     state: State;
-    fillValuesOf?: FillValuesOf;
     select?: ObjectSelector;
     write: (object: Record<string, unknown>, id: string) => Promise<R>;
   }
@@ -2690,7 +2641,6 @@ export async function mergeAndWriteList<R>(
     reader,
     state,
     write,
-    fillValuesOf,
     companions,
     anyCaseJsonEnding,
   } = options;
@@ -2704,7 +2654,6 @@ export async function mergeAndWriteList<R>(
     type,
     reader,
     state,
-    fillValuesOf,
     companions,
     anyCaseJsonEnding,
     selection: rules,
@@ -3618,7 +3567,6 @@ export type RealmFiles = {
  * @property {string} realm Optional. The one realm to read; none, or the default key, means every realm that the file set has a folder for
  * @property {RealmSpecOf} specOf tells the engine the folder of a list in a realm
  * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The groups of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
- * @property {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @property {ObjectSelector} select Optional. A selection of the objects to push (see {@link mergeRealmList}). It is checked before the realms are listed or a file is read. Default: none, and every file is used
  * @property {State} state the state
  */
@@ -3630,7 +3578,6 @@ export type RealmFolders = {
     realmFolder: string;
     reader: FileSetReader;
   }) => Promise<string[]>;
-  fillValuesOf?: FillValuesOf;
   select?: ObjectSelector;
   state: State;
 };
@@ -3859,7 +3806,7 @@ function refuseIdsOfOneCase(reads: ListRead[], selecting = false): ListRead[] {
 export async function mergeRealmList(
   options: RealmFolders
 ): Promise<RealmFiles[]> {
-  const { reader, realm, specOf, groupsOf, fillValuesOf, state } = options;
+  const { reader, realm, specOf, groupsOf, state } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
   const selector = select === undefined ? undefined : selectorOrThrow(select);
@@ -3895,7 +3842,6 @@ export async function mergeRealmList(
               ...spec,
               reader,
               state,
-              fillValuesOf,
               select: selector,
             }),
             selector !== undefined
