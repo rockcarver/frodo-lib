@@ -70,6 +70,9 @@ releases missed):
   - `schedules`: a secret in the configuration of a schedule (the globals or the
     context of its script) gets a variable; a schedule whose script holds a
     private key or an address with a password gets no file.
+  - `endpoints`: a secret in the configuration of a custom endpoint gets a
+    variable; an endpoint whose script holds a private key or an address with a
+    password gets no file.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

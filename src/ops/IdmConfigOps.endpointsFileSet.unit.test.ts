@@ -863,7 +863,7 @@ describe('the descriptor of the type', () => {
       importOrder: 120,
       pull: pullEndpointsConfig,
       push: pushEndpointsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(Object.keys(endpointsConfigType)).not.toContain('volume');
   });

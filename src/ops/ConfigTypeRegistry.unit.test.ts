@@ -1021,7 +1021,7 @@ describe('the registry of configuration types', () => {
       importOrder: 120,
       pull: pullEndpointsConfig,
       push: pushEndpointsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

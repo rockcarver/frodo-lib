@@ -22,9 +22,11 @@ import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
 import {
   mergeAuditConfig,
   mergeEmailProviderConfig,
+  mergeEndpointsConfig,
   mergeSchedulesConfig,
   splitAuditConfig,
   splitEmailProviderConfig,
+  splitEndpointsConfig,
   splitSchedulesConfig,
 } from './IdmConfigOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
@@ -166,5 +168,15 @@ describe('schedules', () => {
       schedules[0].invokeContext.script.globals = { apiKey: secret };
       return splitSchedulesConfig(schedules);
     }, mergeSchedulesConfig);
+  });
+});
+
+describe('endpoints', () => {
+  test('a secret in the configuration of an endpoint gets a variable', async () => {
+    await roundTrip((secret) => {
+      const endpoints = golden<Record<string, unknown>[]>('endpoints');
+      endpoints[0].apiKey = secret;
+      return splitEndpointsConfig(endpoints);
+    }, mergeEndpointsConfig);
   });
 });
