@@ -128,6 +128,9 @@ import {
   inRealm,
   isCloudRootRealm,
   isSelected,
+  listedRealm,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   ownPlainMember,
@@ -1357,6 +1360,24 @@ async function settleWithoutMissingNodes<T>(reads: Promise<T>[]): Promise<T[]> {
 }
 
 /**
+ * Waits for the reads of the nodes of a journey, all of them, and fails when one or more of them failed: with the error of
+ * the one read, or with an error that holds all of them, in the order of the reads. What the error says does not depend on
+ * which answer arrived first.
+ * @param {Promise<unknown>[]} reads the node reads
+ * @param {string} title what the error is called when more than one read failed
+ */
+async function failWithEveryUnreadNode(
+  reads: Promise<unknown>[],
+  title: string
+): Promise<void> {
+  const failures: Error[] = (await Promise.allSettled(reads)).flatMap(
+    (result) => (result.status === 'rejected' ? [result.reason] : [])
+  );
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new FrodoError(title, failures);
+}
+
+/**
  * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is.
  * @param {string} journeyId journey id/name
  * @param {TreeExportOptions} options export options
@@ -1459,6 +1480,12 @@ async function exportSingleJourney({
     }
     if (verbose && nodePromises.length > 0)
       printMessage({ message: '\n  - Nodes:', newline: false, state });
+    if (!tolerateMissingNodes) {
+      await failWithEveryUnreadNode(
+        nodePromises,
+        `Error reading ${getCurrentRealmName(state) + ' realm'} nodes`
+      );
+    }
     const nodeObjects = tolerateMissingNodes
       ? await settleWithoutMissingNodes(nodePromises)
       : await Promise.all(nodePromises);
@@ -5893,8 +5920,7 @@ function splitJourneysOfRealms(
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -6479,7 +6505,8 @@ export async function pullJourneys(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -7150,7 +7177,7 @@ export async function mergeJourneys(options: {
   const results: JourneyRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -7158,9 +7185,7 @@ export async function mergeJourneys(options: {
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }

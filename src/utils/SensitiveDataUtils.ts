@@ -1168,6 +1168,27 @@ const URL_PASSWORD =
 const PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
 
 /**
+ * Replaces the password of every URL that stands in a text
+ * (`https://user:<redacted>@host`).
+ * @param {string} text the text
+ * @param {(value: string) => void} onSecret told every password that is replaced
+ * @returns {string} the text with these passwords replaced
+ */
+export function redactUrlPasswords(
+  text: string,
+  onSecret: (value: string) => void = () => {}
+): string {
+  return text.replace(
+    URL_PASSWORD,
+    (match, start: string, password: string) => {
+      if (PLACEHOLDER.test(password)) return match;
+      onSecret(password);
+      return `${start}${REDACTED}@`;
+    }
+  );
+}
+
+/**
  * Replaces what is a credential by its shape alone, whatever it is called and
  * wherever it stands: a PEM private key, a JSON web token, a `Basic` login and
  * the password of a URL. A text that holds none of these is returned as it is,
@@ -1181,21 +1202,21 @@ export function redactByShape(
   onSecret: (value: string) => void = () => {}
 ): string {
   return redactJsonWebTokens(
-    redactPrivateKeys(text, onSecret)
-      .replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
-        const written = replaceBasicValue(match, scheme, encoded);
-        if (written !== match) {
-          const login = Buffer.from(encoded, 'base64').toString('utf8');
-          onSecret(encoded);
-          onSecret(login.slice(login.indexOf(':') + 1));
+    redactUrlPasswords(
+      redactPrivateKeys(text, onSecret).replace(
+        BASIC_VALUE,
+        (match, scheme: string, encoded: string) => {
+          const written = replaceBasicValue(match, scheme, encoded);
+          if (written !== match) {
+            const login = Buffer.from(encoded, 'base64').toString('utf8');
+            onSecret(encoded);
+            onSecret(login.slice(login.indexOf(':') + 1));
+          }
+          return written;
         }
-        return written;
-      })
-      .replace(URL_PASSWORD, (match, start: string, password: string) => {
-        if (PLACEHOLDER.test(password)) return match;
-        onSecret(password);
-        return `${start}${REDACTED}@`;
-      }),
+      ),
+      onSecret
+    ),
     onSecret
   );
 }

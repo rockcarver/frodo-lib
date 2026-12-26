@@ -847,7 +847,7 @@ async function probeDeploymentType({
   state: State;
 }): Promise<DeploymentTypeProbe> {
   debugMessage({
-    message: `AuthenticateOps.probeDeploymentType: start [host=${host}]`,
+    message: `AuthenticateOps.probeDeploymentType: start [host=${removeUserInfo(host)}]`,
     state,
   });
   const redirectUri = new URL(redirectUrlTemplate, host).toString();
@@ -1012,11 +1012,7 @@ async function getFreshUserSessionToken({
           Date.parse(maxSessionExpirationTime)
         );
         debugMessage({
-          message: `AuthenticateOps.getFreshUserSessionToken: end [tokenId=${response.tokenId}]`,
-          state,
-        });
-        debugMessage({
-          message: response,
+          message: `AuthenticateOps.getFreshUserSessionToken: end`,
           state,
         });
         return {
@@ -2509,6 +2505,10 @@ async function authenticateUser(
   }
 }
 
+/** What the error of a call says when a chosen sign-in left another credential that is held unused. */
+const WITHHELD =
+  'The sign-in was chosen, so no other credential was used in its place.';
+
 /**
  * Builds the closure installed via `state.setPrivilegeEscalationHandler()`
  * at the end of a successful `getTokens()` call — see item 1+21's
@@ -2518,6 +2518,10 @@ async function authenticateUser(
  * tracked via `tried` below — escalating "to" a fresh interactive login
  * would mean popping a browser mid-command, exactly what an automation
  * tool must never do).
+ *
+ * A sign-in that the caller or the connection profile chose (`chosen`) is the
+ * only one: the handler takes no other credential, so the call fails with its
+ * own error, which also says that a credential that is held was not used.
  *
  * @remarks
  * Lazy in a second, more important sense than just "no classification
@@ -2536,16 +2540,18 @@ async function authenticateUser(
  * regression, not just a missed optimization.
  */
 function buildPrivilegeEscalationHandler({
+  chosen,
   usingConnectionProfile,
   types,
   callbackHandler,
   state,
 }: {
+  chosen: boolean;
   usingConnectionProfile: boolean;
   types: string[];
   callbackHandler: CallbackHandler;
   state: State;
-}): () => Promise<boolean> {
+}): (error?: Error) => Promise<boolean> {
   const tried = new Set<CredentialSource>();
   const initial = state.getActiveCredentialSource();
   // Amster (classic-only) is never a candidate on this cloud-only ladder —
@@ -2555,7 +2561,7 @@ function buildPrivilegeEscalationHandler({
   if (initial && initial !== 'amster') {
     tried.add(initial);
   }
-  return async function escalatePrivilege(): Promise<boolean> {
+  return async function escalatePrivilege(error?: Error): Promise<boolean> {
     const untriedSources: CredentialSource[] = [];
     if (
       !tried.has('svcacct') &&
@@ -2566,6 +2572,12 @@ function buildPrivilegeEscalationHandler({
     }
     if (!tried.has('user') && state.getUsername() && state.getPassword()) {
       untriedSources.push('user');
+    }
+    if (chosen) {
+      if (error && untriedSources.length && !error.message.includes(WITHHELD)) {
+        error.message = `${error.message} ${WITHHELD}`;
+      }
+      return false;
     }
     let next: EscalationCandidate | undefined;
     if (untriedSources.length === 1) {
@@ -2759,6 +2771,14 @@ export async function getTokens({
     };
   }
   let usingConnectionProfile: boolean = false;
+  // A sign-in that the caller or the connection profile said (a forced user
+  // login, an override, a preference, the browser) is the only one: see
+  // `buildPrivilegeEscalationHandler()`. Read after a profile is loaded.
+  const signInWasChosen = () =>
+    forceLoginAsUser ||
+    !!credentialOverride ||
+    !!state.getPreferredCredential() ||
+    state.getAuthMode() === 'interactive';
   // Browser login — either explicitly requested by the caller (`state`
   // already carries `authMode: 'interactive'` before `getTokens()` was even
   // called, e.g. a CLI's `--browser`/`--device` flag) or discovered from a
@@ -2778,6 +2798,7 @@ export async function getTokens({
     function withEscalation(tokens: Tokens): Tokens {
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -2917,6 +2938,35 @@ export async function getTokens({
       throw new FrodoError(`No host specified`);
     }
 
+    // The service account of the environment does not take the place of the
+    // sign-in that the saved profile of the host prefers: the profile is
+    // loaded first. A user that the command line or the environment names
+    // stays, and such a login is not written back into the profile.
+    if (
+      !credentialOverride &&
+      !forceLoginAsUser &&
+      prefersSavedSignInOverEnvironment(state)
+    ) {
+      const username = state.getUsername();
+      const password = state.getPassword();
+      await loadConnectionProfile({ state });
+      const savedUsername = state.getUsername();
+      if (username) state.setUsername(username);
+      if (password) state.setPassword(password);
+      else if (username && username !== savedUsername) {
+        // never the password of another user
+        state.setPassword(undefined);
+      }
+      if (
+        state.getDeploymentType() &&
+        !types.includes(state.getDeploymentType())
+      ) {
+        throw new FrodoError(
+          `Unsupported deployment type '${state.getDeploymentType()}'`
+        );
+      }
+    }
+
     // Explicitly requested browser login bypasses all password/connection-
     // profile credential resolution below entirely — a brand-new host with
     // no saved profile yet is the common case (e.g. `frodo login --browser`
@@ -2968,12 +3018,12 @@ export async function getTokens({
         state.setPassword(conn.password);
         usingConnectionProfile = true;
         debugMessage({
-          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${state.getHost()}'.`,
+          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${removeUserInfo(state.getHost())}'.`,
           state,
         });
       } else {
         throw new FrodoError(
-          `No stored password found for username '${state.getUsername()}' in the connection profile for '${state.getHost()}'.`,
+          `No stored password found for username '${state.getUsername()}' in the connection profile for '${removeUserInfo(state.getHost())}'.`,
           null,
           'LOGIN_NO_STORED_PASSWORD'
         );
@@ -3223,8 +3273,10 @@ export async function getTokens({
       state.setTokenRefreshHandler(
         autoRefresh
           ? async () => {
+              // a refresh logs in with what the login was asked for
               await getTokens({
                 forceLoginAsUser,
+                credentialOverride,
                 autoRefresh,
                 types,
                 callbackHandler,
@@ -3251,6 +3303,7 @@ export async function getTokens({
       // usingConnectionProfile from this exact call's own closure.
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -3718,6 +3771,26 @@ function buildBrowserTokenRefreshHandler({
 }
 
 /**
+ * Whether the saved profile of the host prefers a sign-in that the service
+ * account of the environment would take the place of. A service account or a
+ * preference that the caller put into the state comes first.
+ * @param {State} state library state
+ * @returns {boolean} true if the profile has to be loaded for its preference
+ */
+function prefersSavedSignInOverEnvironment(state: State): boolean {
+  if (!process.env.FRODO_SA_ID && !process.env.FRODO_SA_JWK) return false;
+  // what the getters would fill from the environment, the snapshot does not
+  const own = state.getState();
+  if (own.serviceAccountId || own.serviceAccountJwk) return false;
+  if (state.getPreferredCredential()) return false;
+  const saved = findSavedConnectionTarget({ host: state.getHost(), state });
+  const preferred =
+    saved?.defaultCredential ??
+    (saved?.authMode === 'interactive' ? 'browser' : undefined);
+  return !!preferred && preferred !== 'svcacct';
+}
+
+/**
  * Whether the state already carries a credential of its own (a username or
  * password, a service account or an Amster key), whether the command line,
  * the environment or a loaded connection profile gave it.
@@ -3852,7 +3925,7 @@ async function resolveBrowserLoginTarget({
   }
   if (!resolved) {
     throw new FrodoError(
-      `Browser login could not determine the deployment type of ${state.getHost()}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
+      `Browser login could not determine the deployment type of ${removeUserInfo(state.getHost())}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
       null,
       'BROWSER_LOGIN_DEPLOYMENT_TYPE_UNKNOWN'
     );
@@ -4352,6 +4425,8 @@ export async function getTokensInteractive({
     // still surfaces correctly in that case.
     state.setPrivilegeEscalationHandler(
       buildPrivilegeEscalationHandler({
+        // this entry point is the browser login that the caller asked for
+        chosen: true,
         usingConnectionProfile: false,
         types: Constants.DEPLOYMENT_TYPES,
         callbackHandler: () => {

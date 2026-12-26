@@ -48,6 +48,7 @@ import {
 import { keepExactMatches } from './internal/ExactMatch';
 import {
   httpStatusBelow,
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   readAndSplitRealmList,
@@ -4642,7 +4643,8 @@ export async function pullSoftwarePublishersConfig({
   return readAndSplitRealmList({
     realm,
     selectedRealms: select === undefined ? undefined : Object.keys(select),
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) =>
       readSoftwarePublishersOfRealm({ realm: visit, select, state }),
     specOf: softwarePublishersSpecOf,
@@ -4679,7 +4681,8 @@ export async function pullAgentsConfig({
   return readAndSplitRealmList({
     realm,
     selectedRealms: select === undefined ? undefined : Object.keys(select),
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) => readAgentsOfRealm({ realm: visit, select, state }),
     specOf: agentsSpecOf,
     keepRev: false,
@@ -6091,7 +6094,8 @@ export async function pullAiAgentsConfig({
   return readAndSplitRealmList({
     realm,
     selectedRealms: select === undefined ? undefined : Object.keys(select),
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: async (visit) => {
       const named = selectedIds(select, visit);
       // nothing is asked for in this realm: nothing is requested

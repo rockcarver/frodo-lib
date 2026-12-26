@@ -10,6 +10,7 @@ import {
   REDACTED,
   redactHeaderValue,
   redactUrl,
+  removeUserInfo,
   SECRET_NAME_ENDINGS,
 } from './SensitiveDataUtils';
 
@@ -825,6 +826,37 @@ const VIEW_RULES: StructureRules = {
   text: (value) => value,
 };
 
+/** A value that is only the name of a value that is filled in later, with or without the scheme of a header. */
+const HEADER_REFERENCE = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
+
+/** Whether a value is a map of header names to values. */
+function isHeaderMap(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && !Array.isArray(value);
+}
+
+/**
+ * The headers of an exporter as they may be written: every name stays, and every
+ * value is replaced but an empty one and the name of a value that is filled in later.
+ */
+function hideHeaderValues(
+  headers: Record<string, unknown>,
+  rules: StructureRules
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    setOwn(
+      result,
+      name,
+      isSomething(value) &&
+        value !== '' &&
+        !(typeof value === 'string' && HEADER_REFERENCE.test(value))
+        ? rules.replace(value)
+        : value
+    );
+  }
+  return result;
+}
+
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
@@ -832,7 +864,9 @@ const VIEW_RULES: StructureRules = {
  * key material (see `holdsSecretKeySet`), and the value that stands beside a name
  * that is a sensitive name (`{"name":"x-api-key","value":"..."}`, the member of a
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
- * name of the input of a callback that is a key included).
+ * name of the input of a callback that is a key included), and every header of an
+ * object that has an `endpoint` beside its `headers`, such as a log exporter: the
+ * receiver chooses the names of those headers, so no list knows them.
  * @param {unknown} value a value read from JSON
  * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
@@ -874,10 +908,13 @@ export function redactStructure(
         NAME_KEYS.has(normalizeName(key)) && isNameOfSecret(redacted[key])
     ) ||
       rules.alsoNamed(redacted));
+  const sendsTo = typeof redacted.endpoint === 'string';
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
-    if (
+    if (sendsTo && normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      setOwn(result, key, hideHeaderValues(item, rules));
+    } else if (
       isSomething(item) &&
       (isSensitiveKey(key) || rules.alsoSensitive?.(key))
     ) {
@@ -912,6 +949,81 @@ export function redactStructure(
     }
   }
   return result;
+}
+
+/** A value that only says that something is there, or that it was replaced already: it holds nothing. */
+const MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
+
+/**
+ * How a debug message is read as structure: like the view of an error, but a
+ * marker that stands at a sensitive name stays, and every other string is read
+ * as a text for the names of credentials.
+ */
+const DEBUG_RULES: StructureRules = {
+  ...VIEW_RULES,
+  prepare: (value) => value,
+  replace: (value) =>
+    typeof value === 'string' && MARKER.test(value) ? value : REDACTED,
+  text: redactCredentials,
+};
+
+/** A value without its credentials, and whether it held none. */
+function redactDebugValue(plain: unknown): { value: unknown; same: boolean } {
+  const written = redactStructure(plain, DEBUG_RULES);
+  return {
+    value: written,
+    same: JSON.stringify(written) === JSON.stringify(plain),
+  };
+}
+
+/**
+ * A line that ends in a JSON object has that object read as structure, so that
+ * it stays JSON and keeps what holds nothing (`null`, a marker); any other line
+ * is read as a text.
+ */
+function redactDebugText(text: string): string {
+  const at = text.indexOf('{');
+  if (at !== -1) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.slice(at));
+    } catch {
+      return redactCredentials(text);
+    }
+    const written = redactDebugValue(parsed);
+    return (
+      redactCredentials(text.slice(0, at)) +
+      (written.same
+        ? text.slice(at)
+        : JSON.stringify(
+            written.value,
+            null,
+            text.includes('\n', at) ? 2 : undefined
+          ))
+    );
+  }
+  return redactCredentials(text);
+}
+
+/**
+ * A debug message as it may be written: the values of sensitive names and what
+ * is a credential by its shape are replaced, in a text as in an object, and an
+ * error is written as its view (see {@link describeError}). A message that
+ * holds no credential is handed on as it is, the same text or object.
+ * @param {string | object} message the message
+ * @returns {string | object} what may be written; {@link REDACTED} when it cannot be read
+ */
+export function redactDebugMessage(message: string | object): string | object {
+  try {
+    if (typeof message === 'string') return redactDebugText(message);
+    if (message === null || typeof message !== 'object') return message;
+    if (message instanceof Error) return describeError(message) as object;
+    const written = redactDebugValue(JSON.parse(JSON.stringify(message)));
+    return written.same ? message : (written.value as object);
+  } catch {
+    // what cannot be read, a text too large or an object that holds itself, is not written
+    return REDACTED;
+  }
 }
 
 /**
@@ -1070,6 +1182,9 @@ export function describeResponseHeaders(
   return result;
 }
 
+/** A URL whose user info `redactUrl` reads: behind two slashes, with or without a scheme. */
+const USER_INFO_BEHIND_SLASHES = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*@/i;
+
 function describeUrl(config: unknown): string | undefined {
   const url = read(config, 'url');
   const base = read(config, 'baseURL');
@@ -1077,8 +1192,12 @@ function describeUrl(config: unknown): string | undefined {
   const target = typeof url === 'string' ? url : '';
   // a URL that starts with `//` is absolute as well: the client takes its host from it
   const absolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(target);
+  const text =
+    absolute || typeof base !== 'string' ? target : `${base}${target}`;
+  // `redactUrl` reads the user info behind two slashes and replaces its password; a typed host can
+  // hold it behind one slash or none, which a URL parser reads all the same, and there it goes whole
   return cutAfterRedaction(
-    absolute || typeof base !== 'string' ? target : `${base}${target}`,
+    USER_INFO_BEHIND_SLASHES.test(text) ? text : removeUserInfo(text),
     redactUrl
   );
 }

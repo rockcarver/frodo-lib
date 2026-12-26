@@ -45,7 +45,10 @@ import {
   isCloudRootRealm,
   isSelected,
   isSelectedEntry,
+  listedRealm,
   mergeSingleton,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   readFileSetJson,
@@ -1672,8 +1675,7 @@ function splitServicesOfRealms(
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -2020,7 +2022,7 @@ async function readServiceRealms({
   const results: ServiceRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader, order),
+    realmNames: () => realmsOfTree(reader, order, state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -2028,9 +2030,7 @@ async function readServiceRealms({
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }
@@ -2153,7 +2153,8 @@ export async function pullServicesConfig(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
