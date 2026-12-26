@@ -3733,7 +3733,7 @@ export const termsAndConditionsConfigType: ConfigTypeDescriptor = {
   importOrder: 210,
   pull: pullTermsAndConditionsConfig,
   push: pushTermsAndConditionsConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 // ── The organization privileges ─────────────────────────────────────────────────────────────────────────────────────

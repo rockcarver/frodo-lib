@@ -711,7 +711,7 @@ describe('the registry of configuration types', () => {
       importOrder: 210,
       pull: pullTermsAndConditionsConfig,
       push: pushTermsAndConditionsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 
