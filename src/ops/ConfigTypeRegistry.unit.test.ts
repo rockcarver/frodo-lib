@@ -1235,7 +1235,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullIgaWorkflowsConfig,
       push: pushIgaWorkflowsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(ConfigTypeRegistry.at(-1)).toBe(igaWorkflowsConfigType);
     // no export and no import of its own: the workflows are exported with their dependencies by their own module

@@ -20,6 +20,10 @@ import {
 } from '../utils/FileSetUtils';
 import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
 import {
+  mergeIgaWorkflowsConfig,
+  splitIgaWorkflowsConfig,
+} from './cloud/iga/IgaWorkflowOps';
+import {
   mergeAuditConfig,
   mergeEmailProviderConfig,
   mergeEndpointsConfig,
@@ -178,5 +182,20 @@ describe('endpoints', () => {
       endpoints[0].apiKey = secret;
       return splitEndpointsConfig(endpoints);
     }, mergeEndpointsConfig);
+  });
+});
+
+describe('iga-workflows', () => {
+  test('a header of a step gets a variable', async () => {
+    await roundTrip((secret) => {
+      const workflows =
+        golden<{ steps: Record<string, unknown>[] }[]>('iga-workflows');
+      for (const workflow of workflows) {
+        for (const step of workflow.steps) {
+          step.headers = { Authorization: secret };
+        }
+      }
+      return splitIgaWorkflowsConfig({ workflows });
+    }, mergeIgaWorkflowsConfig);
   });
 });
