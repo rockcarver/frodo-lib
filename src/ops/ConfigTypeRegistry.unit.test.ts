@@ -592,7 +592,7 @@ describe('the registry of configuration types', () => {
       importOrder: 80,
       pull: pullCspConfig,
       push: pushCspConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

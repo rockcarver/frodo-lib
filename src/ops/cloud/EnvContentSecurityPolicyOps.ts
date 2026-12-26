@@ -502,5 +502,5 @@ export const cspConfigType: ConfigTypeDescriptor = {
   importOrder: 80,
   pull: pullCspConfig,
   push: pushCspConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
