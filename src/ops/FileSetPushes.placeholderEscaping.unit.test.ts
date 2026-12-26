@@ -589,6 +589,72 @@ describe('the paths that are not file set pushes', () => {
 
   it.each([
     [
+      'a value without quotes that would add a member',
+      '{"a": ${NAME}}',
+      '1, "b": 2',
+      'holds a placeholder without quotes whose value is not one JSON value.',
+    ],
+    [
+      'a value without quotes that is a text without its quotes',
+      '{"a": ${NAME}}',
+      'zz-secret-word',
+      'holds a placeholder without quotes whose value is not one JSON value.',
+    ],
+    [
+      'a placeholder without quotes that follows a value',
+      '{"a": 1${NAME}}',
+      '0',
+      'holds a placeholder without quotes that does not stand where a value stands.',
+    ],
+    [
+      'a placeholder in the name of a member',
+      '{"${NAME}": 1}',
+      'zz-secret-word',
+      'holds a placeholder in the name of a member.',
+    ],
+    [
+      'a placeholder in the name of a member, written with an escape',
+      '{"\\u0024{NAME}": 1}',
+      'zz-secret-word',
+      'holds a placeholder in the name of a member.',
+    ],
+  ])(
+    '`readJsonFile` refuses %s, and names no value',
+    (_what, text, value, refusal) => {
+      const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
+      try {
+        const filePath = join(folder, 'a.json');
+        writeFileSync(filePath, text);
+        const state = newState();
+        state.setEnv('NAME', value);
+
+        expect(() => readJsonFile({ filePath, state })).toThrow(
+          new FrodoError(`The file ${filePath} ${refusal}`)
+        );
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('`readJsonFile` takes a whole object for a value without quotes, and an escaped placeholder in a name', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
+    try {
+      const filePath = join(folder, 'a.json');
+      writeFileSync(filePath, '{"\\\\${NAME}": ${NAME}}');
+      const state = newState();
+      state.setEnv('NAME', '{"b": 2}');
+
+      expect(readJsonFile({ filePath, state })).toEqual({
+        '${NAME}': { b: 2 },
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
       'a JSON text: the content of the string, and a whole value as it is',
       '{"a": "x ${NAME}", "b": ${NUMBER}, "c": "${OTHER}"}',
       '{"a": "x say \\"hi\\" ${NUMBER}", "b": 5, "c": "${OTHER}"}',

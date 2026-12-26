@@ -22,6 +22,7 @@ import {
 } from '../utils/Console';
 import {
   fillHeldNames,
+  nameValuesInStrings,
   withTrailingNewline,
 } from '../utils/ExportFileFormatUtils';
 import {
@@ -1773,8 +1774,9 @@ export async function removeSubConfigEntity({
 
 /**
  * On export, replace the values that the state holds (`setEnv`, `setEnvs`) in a configuration object with their
- * `${KEY}` placeholder. Only the values of the state count: the environment of the process is never read in this
- * direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
+ * `${KEY}` placeholder. A value is looked for in the strings and member names of the object, so one with a quote, a
+ * backslash or a line break is found, and a number or a boolean stays what it is. Only the values of the state count: the
+ * environment of the process is never read in this direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
  * @param {IdObjectSkeletonInterface} entity the configuration object
  * @param {State} state the state that holds the values
  * @returns {IdObjectSkeletonInterface} the object with the placeholders
@@ -1787,13 +1789,9 @@ function substituteEntityWithEnv(
   if (!entity || envReplaceParams.length === 0) {
     return entity;
   }
-  let configEntityString = stringify(entity);
-  envReplaceParams.forEach(([key, value]) => {
-    // replaceall(value, `${key}`, configEntityString) semantics: on export,
-    // the env VALUE is replaced by its `${KEY}` placeholder.
-    configEntityString = configEntityString.replaceAll(value, `\${${key}}`);
-  });
-  return JSON.parse(configEntityString);
+  return JSON.parse(
+    nameValuesInStrings(stringify(entity), Object.fromEntries(envReplaceParams))
+  );
 }
 
 /**

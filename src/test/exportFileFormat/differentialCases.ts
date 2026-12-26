@@ -137,6 +137,22 @@ export type FrozenOutputs = {
 };
 
 /**
+ * A row whose `readJsonFile` refuses a value without quotes that is not one JSON value; what the fill alone gives is as it was.
+ * @param {string} resolved what `replaceEnvSpecificValues` gives, as it did when the table was frozen
+ */
+function refusedAsNotOneJsonValue(resolved: string) {
+  return {
+    why: 'a value without quotes that is not one JSON value is refused at the fill, not by the parser',
+    resolve: { result: resolved, error: null },
+    read: {
+      result: null,
+      error:
+        'The file <file> holds a placeholder without quotes whose value is not one JSON value.',
+    },
+  };
+}
+
+/**
  * The rows of the frozen table of the placeholder cases whose output is not what was frozen any more, and why. The frozen file is
  * the evidence of what the functions gave before they were split and is never edited; a row that changed on purpose is listed here
  * with the reason, so that the change is one visible line of a test and not a quiet edit of a golden file. Keyed by the index of
@@ -195,6 +211,13 @@ export const CHANGED_SINCE_FREEZE: Record<
     resolve: { result: '{"value":"frodo ${ONE}"}', error: null },
     read: { result: { value: 'frodo ${ONE}' }, error: null },
   },
+  // lib#1413: `readJsonFile` takes a value without quotes only when it is one JSON value, as a push of a file set does, and
+  // says so where the parser said before that the text is not JSON
+  4: refusedAsNotOneJsonValue('frodosam'),
+  5: refusedAsNotOneJsonValue('frodo and frodo again'),
+  44: refusedAsNotOneJsonValue('frodo\nsam\n'),
+  45: refusedAsNotOneJsonValue('multi\nline\nfrodo'),
+  47: refusedAsNotOneJsonValue('frodo}sam'),
   // lib#1156: the value of a placeholder is read from the state only when the state holds it under that exact name
   17: {
     why: 'a name that every object has as a member (`toString`) read the inherited function: `[object Undefined]`',

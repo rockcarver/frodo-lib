@@ -4110,9 +4110,24 @@ releases missed):
   as it was, so a quote, a backslash or a line break failed the import, changed
   the value or added a member. Give the value as it is: one that you escaped by
   hand now arrives with its backslashes (a key set escaped by hand for a whole
-  `"jwkSet": "${NAME}"` is still put in as it is). A placeholder without quotes
-  takes the value as it is, as before. `unSubstituteEnvParams` and the two
-  imports also no longer read a filled value again for another name.
+  `"jwkSet": "${NAME}"` is still put in as it is). `unSubstituteEnvParams` and
+  the two imports also no longer read a filled value again for another name.
+
+- **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
+  does.** A placeholder without quotes takes a value that is one JSON value,
+  where a value stands, and a member name cannot hold a placeholder: the file is
+  refused. Before, `${NAME}` with the value `1, "b": 2` added a member, and a
+  value could name one. To migrate, put the quotes around the placeholder, or
+  give one JSON value.
+
+- **An export names a value of the state also where JSON writes it otherwise.**
+  `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
+  `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
+  put `${NAME}` in the place of a value with a quote, a backslash or a line
+  break too. Before, the value stayed in the export. Give the value as it is: one
+  that you escaped by hand is no longer found. The exports of configuration
+  entities look at strings and member names only, so a number or a boolean that
+  equals a value stays (before, the export failed for it).
 
 - **A remote SAML2 provider whose metadata names another entity id is
   refused.** The server creates the provider of the metadata, so

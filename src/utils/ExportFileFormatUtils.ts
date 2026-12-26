@@ -285,6 +285,65 @@ export function wholeValuePlaceholdersAsNull(content: string): string {
   return written + content.slice(from);
 }
 
+/** A placeholder opener that no backslash stands before: the escaped `\\${` of a pull is text and not an opener. */
+const BARE_PLACEHOLDER_OPENER = /(?<!\\)\$\{/;
+
+/**
+ * Whether a member name of a JSON text holds a placeholder. The name is looked at twice, so that neither way of writing hides
+ * one: as the text writes it, which is what the fill reads (in `"\\u005c${X}"` the backslash is written as an escape, and the fill
+ * fills `${X}`), and decoded, whatever it is written with (`"\\u0024{X}"`). An escaped `\\${` is text in both.
+ * @param {string} json the text, which is JSON
+ * @returns {boolean} true if a member name holds a placeholder
+ */
+function hasPlaceholderInAName(json: string): boolean {
+  // every string, with the colon that makes it a name, as the text writes it
+  return [...json.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?/g)].some(
+    ([token, colon]) =>
+      colon !== undefined &&
+      (BARE_PLACEHOLDER_OPENER.test(token) ||
+        BARE_PLACEHOLDER_OPENER.test(JSON.parse(token.slice(0, -colon.length))))
+  );
+}
+
+/** What a refusal says of a file, after its path, for a value without quotes that is not one JSON value. */
+export const NOT_ONE_JSON_VALUE =
+  'holds a placeholder without quotes whose value is not one JSON value.';
+
+/**
+ * Whether a value is one JSON value and nothing else: what a placeholder without quotes may take, so that the value can
+ * neither add a member nor follow a value.
+ * @param {string} value the value
+ * @returns {boolean} true if it is one JSON value
+ */
+export function isOneJsonValue(value: string): boolean {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    // the error of the parser holds a part of the value, so it is not kept
+    return false;
+  }
+}
+
+/**
+ * Why the placeholders of a JSON file, as it is written, may not be filled: a placeholder without quotes has to stand where
+ * a value stands (the text is JSON with each of them read as `null`, so none names a member or follows a value), and no
+ * member name may hold a placeholder, however the name is written. No value is looked at.
+ * @param {string} text the text of the file, as it is written
+ * @returns {string | undefined} what a refusal says of the file, after its path, or undefined if it may be filled
+ */
+export function placeholderRefusal(text: string): string | undefined {
+  const written = wholeValuePlaceholdersAsNull(text);
+  try {
+    JSON.parse(written);
+  } catch {
+    return 'holds a placeholder without quotes that does not stand where a value stands.';
+  }
+  return hasPlaceholderInAName(written)
+    ? 'holds a placeholder in the name of a member.'
+    : undefined;
+}
+
 /**
  * Fill the placeholders of a text. A placeholder is `${NAME}`: it is replaced by the value that the lookup gives for NAME. For
  * `${BASE64:NAME}` the lookup is asked for NAME and the value it gives is decoded from Base64 (UTF-8) before it is used. A
@@ -392,6 +451,70 @@ export function fillHeldNames(
     from = found.index + found[0].length;
   }
   return filled + text.slice(from);
+}
+
+/** A string of a JSON text, quotes included. */
+const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
+
+/**
+ * Put `${NAME}` in the place of the values in a piece of text, one name after the other. An empty value names nothing.
+ * @param {string} text the text
+ * @param {Record<string, string>} values the values by name
+ * @returns {string} the text with the names
+ */
+function namedIn(text: string, values: Record<string, string>): string {
+  return Object.entries(values).reduce(
+    (named, [name, value]) =>
+      String(value) === ''
+        ? named
+        : named.replaceAll(String(value), () => `\${${name}}`),
+    text
+  );
+}
+
+/**
+ * Put `${NAME}` in the place of the values in the strings and member names of a JSON text. A value is looked for in what a
+ * string holds, so a value with a quote, a backslash or a line break is found although JSON writes it otherwise. Nothing
+ * outside a string is replaced: a placeholder there would not be JSON.
+ * @param {string} json the text, which is JSON
+ * @param {Record<string, string>} values the values by name
+ * @returns {string} the text with the names; a string that holds no value stays as it is written
+ */
+export function nameValuesInStrings(
+  json: string,
+  values: Record<string, string>
+): string {
+  return json.replace(JSON_STRING, (token) => {
+    const held = JSON.parse(token) as string;
+    const named = namedIn(held, values);
+    return named === held ? token : JSON.stringify(named);
+  });
+}
+
+/**
+ * The reverse of `fillHeldNames`: put `${NAME}` in the place of the values in a text. In a JSON text a value inside a string
+ * is looked for as `nameValuesInStrings` does, and a value outside a string, a number for example, as it is written; in a
+ * text that is not JSON every value is looked for as it is.
+ * @param {string} text the text
+ * @param {Record<string, string>} values the values by name
+ * @returns {string} the text with the names
+ */
+export function nameHeldValues(
+  text: string,
+  values: Record<string, string>
+): string {
+  try {
+    JSON.parse(text);
+  } catch {
+    return namedIn(text, values);
+  }
+  return text
+    .split(new RegExp(`(${JSON_STRING.source})`))
+    .map((piece, at) =>
+      // the pieces at the odd places are the strings
+      at % 2 === 1 ? nameValuesInStrings(piece, values) : namedIn(piece, values)
+    )
+    .join('');
 }
 
 /**

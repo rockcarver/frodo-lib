@@ -4,7 +4,10 @@ import { answerBodyOf } from '../../utils/ErrorSerializationUtils';
 import {
   asJsonStringContent,
   escapePlaceholders,
+  isOneJsonValue,
+  NOT_ONE_JSON_VALUE,
   parseExportJson,
+  placeholderRefusal,
   serializeExportJson,
   wholeValuePlaceholdersAsNull,
 } from '../../utils/ExportFileFormatUtils';
@@ -452,9 +455,6 @@ export function parseAsWritten(text: string): unknown {
   return parseExportJson(wholeValuePlaceholdersAsNull(text));
 }
 
-/** A placeholder opener that no backslash stands before: the escaped `\\${` of a pull is text and not an opener. */
-const BARE_PLACEHOLDER_OPENER = /(?<!\\)\$\{/;
-
 /**
  * The names of the members of every object of a text that is JSON, decoded: one list for each object, at any depth, with each
  * name as often as the object writes it. A parser keeps the last of a name that is written twice, without a word.
@@ -482,28 +482,10 @@ function memberNamesOf(json: string): string[][] {
 }
 
 /**
- * Whether a member name of a JSON text holds a placeholder. The name is looked at twice, so that neither way of writing hides
- * one: as the text writes it, which is what the fill reads (in `"\\u005c${X}"` the backslash is written as an escape, and the fill
- * fills `${X}`), and decoded, whatever it is written with (`"\\u0024{X}"`). An escaped `\\${` is text in both.
- * @param {string} json the text, which is JSON
- * @returns {boolean} true if a member name holds a placeholder
- */
-function hasPlaceholderInAName(json: string): boolean {
-  // every string, with the colon that makes it a name, as the text writes it
-  return [...json.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?/g)].some(
-    ([token, colon]) =>
-      colon !== undefined &&
-      (BARE_PLACEHOLDER_OPENER.test(token) ||
-        BARE_PLACEHOLDER_OPENER.test(JSON.parse(token.slice(0, -colon.length))))
-  );
-}
-
-/**
  * Check a file of a file set as it is read, so that no value of the state adds, removes, replaces or names a member of it:
- * - as the file is written, every placeholder that stands for a whole value stands where a value stands (the text is JSON with
- *   each of them read as `null`, so none names a member or follows a value), and no member name holds a placeholder, whatever
- *   the name is written with (see {@link hasPlaceholderInAName}; an escaped `\\${` is text and may stand in a name). No value of
- *   the state reaches this check;
+ * - as the file is written, every placeholder that stands for a whole value stands where a value stands, and no member name
+ *   holds a placeholder (see {@link placeholderRefusal}; an escaped `\\${` is text and may stand in a name). No value of the
+ *   state reaches this check;
  * - once filled, no object writes a member name twice, at any depth: a parser would keep the last one without a word.
  * @param {string} text the text of the file, whose filled form was read
  * @param {string} resolved the filled text, which is JSON
@@ -515,18 +497,9 @@ function assertPlaceholdersAddNoMember(
   resolved: string,
   path: string
 ): void {
-  const written = wholeValuePlaceholdersAsNull(text);
-  try {
-    parseExportJson(written);
-  } catch {
-    throw new FrodoError(
-      `The file ${path} holds a placeholder without quotes that does not stand where a value stands.`
-    );
-  }
-  if (hasPlaceholderInAName(written)) {
-    throw new FrodoError(
-      `The file ${path} holds a placeholder in the name of a member.`
-    );
+  const refusal = placeholderRefusal(text);
+  if (refusal !== undefined) {
+    throw new FrodoError(`The file ${path} ${refusal}`);
   }
   if (
     memberNamesOf(resolved).some((names) => new Set(names).size < names.length)
@@ -545,13 +518,8 @@ function assertPlaceholdersAddNoMember(
  */
 function oneJsonValueIn(path: string): (value: string) => string {
   return (value) => {
-    try {
-      JSON.parse(value);
-    } catch {
-      // the error of the parser holds a part of the value
-      throw new FrodoError(
-        `The file ${path} holds a placeholder without quotes whose value is not one JSON value.`
-      );
+    if (!isOneJsonValue(value)) {
+      throw new FrodoError(`The file ${path} ${NOT_ONE_JSON_VALUE}`);
     }
     return value;
   };
