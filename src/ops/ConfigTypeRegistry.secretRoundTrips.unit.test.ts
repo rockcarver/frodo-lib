@@ -24,6 +24,7 @@ import {
   splitAuditConfig,
   splitEmailProviderConfig,
 } from './IdmConfigOps';
+import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import { type PullResult } from './OpsTypes';
 
 const CANARY = 'zion-canary-value';
@@ -119,5 +120,20 @@ describe('audit', () => {
       });
       return splitAuditConfig(entity as never);
     }, mergeAuditConfig);
+  });
+});
+
+describe('custom-nodes', () => {
+  test('the default of a secret property gets a variable, and the definitions stay', async () => {
+    await roundTrip((secret) => {
+      const nodes =
+        golden<{ properties: Record<string, object> }[]>('custom-nodes');
+      nodes[0].properties = {
+        ...nodes[0].properties,
+        apiKey: { type: 'STRING', title: 'Key', defaultValue: secret },
+        password: { type: 'STRING', title: 'Password' },
+      };
+      return splitCustomNodesConfig(nodes);
+    }, mergeCustomNodesConfig);
   });
 });

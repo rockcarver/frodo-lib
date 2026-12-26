@@ -987,7 +987,7 @@ describe('the registry of configuration types', () => {
       importOrder: 90,
       pull: pullCustomNodesConfig,
       push: pushCustomNodesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

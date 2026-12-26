@@ -57,6 +57,9 @@ releases missed):
     one (`$crypto`) stays as it was.
   - `audit`: a password or a token of an event handler (`password`,
     `authzToken`) that the tenant answers in the clear gets a variable.
+  - `custom-nodes`: the default value of a property that is named like a secret
+    gets a variable; a node type whose script holds a private key or an address
+    with a password gets no file.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

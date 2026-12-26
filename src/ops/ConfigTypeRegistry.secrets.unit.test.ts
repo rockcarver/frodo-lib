@@ -127,6 +127,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; a token or a password of an event handler gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  'custom-nodes': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; the definitions of properties stay and a default of a secret one gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
