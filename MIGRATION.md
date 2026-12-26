@@ -3240,6 +3240,33 @@ releases missed):
   `baseline.compare` itself, without the `subjects` of the run, gets no
   comparison of ways and no verdict on a record that holds `read`.
 
+- **A security scan runs under a profile, reads the Identity Management access
+  rules, and checks its policy strictly.** This changes the security scan
+  (`frodo.security`, experimental). What a caller of the library changes:
+  - a new bundled check, `idm.access-policy-wildcard` (critical), reads the
+    access rules of Identity Management, so a scan that covers `idm` (the
+    default) now makes that request; a credential without the scope of Identity
+    Management leaves the scan incomplete, and `components: ['am']` leaves the
+    component out. Its finding belongs to no realm, so a scan of several realms
+    reports it in each unless only one of them covers `idm`;
+  - `components` has a third word, `cloud`, and a report and a baseline that
+    name no selection list it;
+  - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
+    `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
+    day. A finding of a dated check has `schedule`, its record `next`, a
+    reopened one `dated`;
+  - the policy refuses a key that its defaults do not have, in a section of the
+    library and at the top unless it is the namespace of a layer of the call;
+    a layer whose `schema` is not `1` is a problem and is not loaded;
+  - `baseline.accept` refuses a record whose `next` day has passed: compare the
+    baseline with a scan first.
+
+  The catalogue version is `2026-12-26`. A baseline made before stays usable:
+  its findings are matched as before, and the first scan writes the profile and
+  the new policy digest. What the new checks find is new to it: the access
+  rules finding is critical, so a scan that fails from high risk fails until the
+  baseline holds it or the rule is narrowed.
+
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
   catalog, and it is now called a capability in every tool name, argument,
