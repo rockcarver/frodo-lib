@@ -558,7 +558,7 @@ describe('the registry of configuration types', () => {
       importOrder: 10,
       pull: pullAccessConfig,
       push: pushAccessConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

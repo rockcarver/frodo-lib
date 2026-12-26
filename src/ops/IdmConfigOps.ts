@@ -2536,7 +2536,7 @@ export const accessConfigType: ConfigTypeDescriptor = {
   importOrder: 10,
   pull: pullAccessConfig,
   push: pushAccessConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 // ── The UI locales ──────────────────────────────────────────────────────────────────────────────────────────────────
