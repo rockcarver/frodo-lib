@@ -846,7 +846,12 @@ export async function exportFullConfiguration({
       service: (
         await exportWithErrorHandling(
           exportServices,
-          globalStateObj,
+          // with a callback each service that cannot be read is reported by name and
+          // the others are kept; without one the section fails
+          {
+            ...globalStateObj,
+            resultCallback: resultCallback ? errorCallback : undefined,
+          },
           'Services',
           resultCallback,
           includeStatic
@@ -1163,7 +1168,10 @@ export async function exportFullConfiguration({
           service: (
             await exportWithErrorHandling(
               exportServices,
-              realmStateObj,
+              {
+                ...realmStateObj,
+                resultCallback: resultCallback ? errorCallback : undefined,
+              },
               'Services',
               resultCallback,
               requestable && includeStatic
