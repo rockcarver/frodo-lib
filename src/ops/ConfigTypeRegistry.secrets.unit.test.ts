@@ -202,6 +202,11 @@ const DECLARED: Readonly<
     evidence:
       'the value of every header has a placeholder of its own; a token, a password or an endpoint with a user name gets a variable and the recorded answers change no file (`cloud/TelemetryOps.telemetryFileSet.unit.test.ts`)',
   },
+  'oauth-issuers': {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

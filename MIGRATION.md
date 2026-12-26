@@ -149,6 +149,8 @@ releases missed):
     no file and a `refused` finding before. A boolean at a member called like a
     secret is written as it is; a number there and a `basicAuth` that is not an
     object still give no file.
+  - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
+    other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

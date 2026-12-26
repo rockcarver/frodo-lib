@@ -919,7 +919,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1330,
       pull: pullTrustedJwtIssuersConfig,
       push: pushTrustedJwtIssuersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

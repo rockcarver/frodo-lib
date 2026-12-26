@@ -59,6 +59,10 @@ import {
   splitConnectorMappingsConfig,
 } from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
+import {
+  mergeTrustedJwtIssuersConfig,
+  splitTrustedJwtIssuersConfig,
+} from './OAuth2TrustedJwtIssuerOps';
 import { type PullResult } from './OpsTypes';
 import {
   mergeRemoteProxiesConfig,
@@ -480,5 +484,18 @@ describe('telemetry', () => {
       headers: { 'api-key': 'zion-header-value' },
     });
     expect(reachableTextOf(await read({}))).toContain(variable);
+  });
+});
+
+describe('oauth-issuers', () => {
+  test('a secret of an issuer that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const issuers =
+        golden<Record<string, Record<string, unknown>[]>>('oauth-issuers');
+      Object.assign(issuers.alpha[0], {
+        password: { inherited: false, value: secret },
+      });
+      return splitTrustedJwtIssuersConfig({ issuers });
+    }, mergeTrustedJwtIssuersConfig);
   });
 });
