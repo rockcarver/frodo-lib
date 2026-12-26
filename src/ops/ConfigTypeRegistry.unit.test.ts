@@ -575,7 +575,7 @@ describe('the registry of configuration types', () => {
       importOrder: 20,
       pull: pullAuditConfig,
       push: pushAuditConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -609,7 +609,7 @@ describe('the registry of configuration types', () => {
       importOrder: 100,
       pull: pullEmailProviderConfig,
       push: pushEmailProviderConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -781,7 +781,7 @@ describe('the registry of configuration types', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -833,7 +833,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -851,7 +851,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullJourneys,
       push: pushJourneys,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -868,7 +868,7 @@ describe('the registry of configuration types', () => {
       importOrder: 270,
       pull: pullServicesConfig,
       push: pushServicesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -953,7 +953,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -987,7 +987,7 @@ describe('the registry of configuration types', () => {
       importOrder: 90,
       pull: pullCustomNodesConfig,
       push: pushCustomNodesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1021,7 +1021,7 @@ describe('the registry of configuration types', () => {
       importOrder: 120,
       pull: pullEndpointsConfig,
       push: pushEndpointsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1038,7 +1038,7 @@ describe('the registry of configuration types', () => {
       importOrder: 200,
       pull: pullSchedulesConfig,
       push: pushSchedulesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1076,7 +1076,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullScriptsConfig,
       push: pushScriptsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1235,7 +1235,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullIgaWorkflowsConfig,
       push: pushIgaWorkflowsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(ConfigTypeRegistry.at(-1)).toBe(igaWorkflowsConfigType);
     // no export and no import of its own: the workflows are exported with their dependencies by their own module
@@ -1299,7 +1299,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(connectorMappingsConfigType.importOrder).toBeGreaterThan(
       connectorDefinitionsConfigType.importOrder

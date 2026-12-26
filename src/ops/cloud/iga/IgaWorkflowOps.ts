@@ -51,6 +51,8 @@ import {
 } from '../../../utils/FileSetUtils';
 import { mergeDeep } from '../../../utils/JsonUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
+import { createVariableNames } from '../../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../../utils/secrets/ReplaceSecrets';
 import {
   EmailTemplateSkeleton,
   importEmailTemplates,
@@ -244,7 +246,7 @@ export type Workflow = {
     resultCallback?: ResultCallback<WorkflowSkeleton>
   ): Promise<WorkflowSkeleton[]>;
   /**
-   * Pull the IGA workflows as a file set (Cloud with IGA only): for each workflow a folder `iga/workflows/<workflow name>` with the file of the same name, which holds the workflow without its steps, and for each step a folder `steps/<display name> - <step name>` with the JSON of the step and, for a script task with a script, the script in a `.js` file of the same name, to which the JSON refers with `{ "file": "<name>.js" }`. The folders are named after the names, never after the id, with the characters that a file name cannot hold written as `%XX` and a name that is too long shortened with a checksum of the whole name. The JSON files keep `_rev`, leave out the modified properties, have their keys in order and every `${` escaped, so that a push reads it as text; a script is written as it is. The pull sends one request, the list of the workflows that `readWorkflows` reads, and no other one. A workflow can have a draft and a published version: the published one is written, and the draft that is left out is a `notice` finding. A workflow that cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`); an id that is not one name that a request path can hold, a name that is not a text that a folder can have, a step that has no name or cannot have a folder of its own, a script that is not a text (`refused`); two workflows whose folders are one on a file system that ignores case, or a version that the answer holds twice (`collision`: the id that sorts first keeps the folder). The file set owns the folder `iga/workflows` when nothing but notices was found, also when the read only workflows are left out, so a caller that cleans an owned folder removes their folders too (a push never writes them). A tenant that has no IGA gives an empty file set, one `notice` finding and no request. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the IGA workflows as a file set (Cloud with IGA only): for each workflow a folder `iga/workflows/<workflow name>` with the file of the same name, which holds the workflow without its steps, and for each step a folder `steps/<display name> - <step name>` with the JSON of the step and, for a script task with a script, the script in a `.js` file of the same name, to which the JSON refers with `{ "file": "<name>.js" }`. The folders are named after the names, never after the id, with the characters that a file name cannot hold written as `%XX` and a name that is too long shortened with a checksum of the whole name. The JSON files keep `_rev`, leave out the modified properties, have their keys in order and every `${` escaped, so that a push reads it as text; a script is written as it is. The pull sends one request, the list of the workflows that `readWorkflows` reads, and no other one. A workflow can have a draft and a published version: the published one is written, and the draft that is left out is a `notice` finding. A workflow that cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`); an id that is not one name that a request path can hold, a name that is not a text that a folder can have, a step that has no name or cannot have a folder of its own, a script that is not a text (`refused`); two workflows whose folders are one on a file system that ignores case, or a version that the answer holds twice (`collision`: the id that sorts first keeps the folder). The file set owns the folder `iga/workflows` when nothing but notices was found, also when the read only workflows are left out, so a caller that cleans an owned folder removes their folders too (a push never writes them). A tenant that has no IGA gives an empty file set, one `notice` finding and no request. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
    * @param {boolean} includeReadOnly Optional. Also write the read only (not mutable) workflows. Default: false
    * @param {ObjectSelector} select Optional. Pull only the workflow that this names, by its `id` (`{ id }`) or by its name (`{ name }`), compared with the version that would be written (the published one when there is a draft too); every workflow when it is left out. A selection by prefix is refused. The pull sends the same one request and splits the whole list, so that the files and the findings are those that the pull of every workflow gives for that workflow (of two workflows with one folder name the id that sorts first keeps it, also when only the other one is selected), and keeps only the files and the findings of the selected one. A list that holds no such workflow is one `unreadable` finding, which holds the id or the name that was asked for. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id` or `name`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and no request is sent. Only the members that the selection holds itself count, and the selection is read once and copied.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -1550,14 +1552,28 @@ function notFoundFinding(selector: ObjectSelector): PullFinding {
   };
 }
 
+/** What the rule for secrets needs to know of the files of one workflow: the namer of the pull and where its notices go. */
+type WorkflowSecrets = {
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
+};
+
 /** The JSON file of a workflow or of a step: `_rev` is kept, the modified properties are not, and every `${` is escaped. */
-const jsonFileOf = (path: string, object: object): VirtualFile =>
+const jsonFileOf = (
+  path: string,
+  object: object,
+  name: string,
+  { names, tell }: WorkflowSecrets
+): VirtualFile =>
   fileOfObject({
     path,
     object,
     keepRev: true,
     keepModifiedProperties: false,
     type: igaWorkflowsConfigType,
+    name,
+    names,
+    tell,
   });
 
 /**
@@ -1567,12 +1583,14 @@ const jsonFileOf = (path: string, object: object): VirtualFile =>
  */
 function filesOfWorkflow(
   workflow: Record<string, unknown>,
-  folderName: string
+  folderName: string,
+  id: string,
+  secrets: WorkflowSecrets
 ): VirtualFile[] {
   const folder = `${IGA_WORKFLOWS_FOLDER}/${folderName}`;
   const rest = { ...workflow };
   delete rest.steps;
-  const files = [jsonFileOf(`${folder}/${folderName}.json`, rest)];
+  const files = [jsonFileOf(`${folder}/${folderName}.json`, rest, id, secrets)];
   const steps = ownPlainMember(workflow, 'steps');
   if (steps !== undefined) {
     const list = entriesOfList(steps?.value);
@@ -1581,7 +1599,9 @@ function filesOfWorkflow(
     }
     const taken = new Set<string>();
     for (const step of list.entries) {
-      files.push(...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken));
+      files.push(
+        ...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken, id, secrets)
+      );
     }
   }
   return files;
@@ -1591,7 +1611,9 @@ function filesOfWorkflow(
 function filesOfStep(
   step: unknown,
   stepsFolder: string,
-  taken: Set<string>
+  taken: Set<string>,
+  id: string,
+  secrets: WorkflowSecrets
 ): VirtualFile[] {
   if (!isJsonObject(step)) {
     throw new ObjectFolderRefusal('one of its steps is not an object');
@@ -1643,7 +1665,9 @@ function filesOfStep(
       });
     }
   }
-  files.push(jsonFileOf(`${folder}/${stepName}.json`, data));
+  files.push(
+    jsonFileOf(`${folder}/${stepName}.json`, data, `${id}.${name}`, secrets)
+  );
   return files;
 }
 
@@ -1777,16 +1801,24 @@ export function splitIgaWorkflowsConfig(options: {
   }
 
   const files: VirtualFile[] = [];
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const [id, folderName] of names) {
     // the folder names are made as for the whole list; only the selected workflows are written
     if (selector !== undefined && !selected.has(id)) continue;
+    const told: string[] = [];
     try {
       files.push(
         ...filesOfWorkflow(
           (chosen.get(id) as WorkflowVersion).entry,
-          folderName
+          folderName,
+          id,
+          { names: variables, tell: (message) => told.push(message) }
         )
       );
+      for (const message of told) {
+        others.push({ kind: 'notice', id, message });
+      }
     } catch (error) {
       others.push({
         kind: 'refused',
@@ -2182,5 +2214,5 @@ export const igaWorkflowsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullIgaWorkflowsConfig,
   push: pushIgaWorkflowsConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };

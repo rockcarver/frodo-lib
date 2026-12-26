@@ -65,6 +65,7 @@ import { SecretRefusal, type TypeSecrets } from './SecretRuleStep';
  * @property {boolean} ownsFolder true if the set owns the folder of the file of each realm that was read (the folder holds nothing but this type, so a consumer that cleans owned folders may remove what the tenant no longer has); false if the folder also holds the files of other types
  * @property {(parameters: { data: Record<string, unknown>; id: string }) => Record<string, unknown>} unwrap Optional. Takes the object out of a file that holds it inside a wrapper (`{ "idm": { "<id>": { ... } } }`), before the id is checked: a push accepts both forms. It is given the data of the file with its placeholders filled, and the id of the object; it gives what is to be checked, and gives the data back unchanged for a file that is not wrapped
  * @property {(realm: string, state: State) => string | undefined} unsupported Optional. Says why the type is not handled in a realm: a sentence, or `undefined` for a realm that it is handled in. No request is sent for such a realm. A pull says the sentence in a finding, of the kind `refused` when the realm was asked for and `notice` in a pull of every realm. A push gives it as the error of the realm when the realm was asked for or the file set has the folder of the type for it
+ * @property {(object: Record<string, unknown>) => string | undefined} refuseAsWritten Optional. Says what in the object of a file keeps it out of a tenant, as the file holds it, before its placeholders are filled (a placeholder that stands for a whole value is read as `null`): a sentence that names the place and never shows a value, or `undefined`. It is the way for a type to take a secret only from a variable, and never one that a person wrote into the file
  * @property {(object: Record<string, unknown>) => string | undefined} refuse Optional. Says what in an object keeps it out of a file set and out of a tenant: a sentence that names the place and never shows a value, or `undefined` for an object that is fit. A pull writes no file for an object that it refuses (a finding of the kind `refused` that holds the sentence), and a push sends no request for a file that it refuses (the error of the outcome holds the sentence). It is the way for a type to keep a rule about a secret on both sides, so that no pull writes what a push would refuse. It is given the object as the tenant answered it, and the object of a file with its placeholders filled and taken out of its wrapper (what a push would send)
  */
 export type RealmSingletonSpec = {
@@ -79,6 +80,7 @@ export type RealmSingletonSpec = {
     id: string;
   }) => Record<string, unknown>;
   refuse?: (object: Record<string, unknown>) => string | undefined;
+  refuseAsWritten?: (object: Record<string, unknown>) => string | undefined;
   unsupported?: (realm: string, state: State) => string | undefined;
 };
 
@@ -391,7 +393,15 @@ async function objectOfRealmFile(
   spec: RealmSingletonSpec,
   state: State
 ): Promise<Record<string, unknown> | undefined> {
-  const read = await readFileSetJson({ reader, path, state });
+  let written: unknown;
+  const read = await readFileSetJson({
+    reader,
+    path,
+    state,
+    asWritten: (data) => {
+      written = data;
+    },
+  });
   if (read === undefined) return undefined;
   if (!isJsonObject(read)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
@@ -410,7 +420,9 @@ async function objectOfRealmFile(
       );
     }
   }
-  const refusal = spec.refuse?.(object);
+  const refusal =
+    spec.refuse?.(object) ??
+    (isJsonObject(written) ? spec.refuseAsWritten?.(written) : undefined);
   if (refusal !== undefined) {
     throw new FrodoError(`The file ${path} is refused: ${refusal}`);
   }

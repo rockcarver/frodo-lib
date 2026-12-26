@@ -152,13 +152,14 @@ describe('the step of a pull for secrets - a list of objects', () => {
     expect(kinds(result.findings)).toEqual(['notice ball']);
   });
 
-  test('two secrets never share a variable, and a selection gets the names of the whole list', () => {
+  test('two secrets never share a variable, and a name does not depend on the other objects of the pull', () => {
     const objects = [
       { _id: 'a', b: { password: CANARY } },
       { _id: 'a-b', password: CANARY },
     ];
     const whole = split(objects);
     const selected = split(objects, { select: { id: 'a-b' } });
+    const alone = split([objects[1]]);
 
     expect(fileAt(whole.fileSet, 'toys/a.json')).toContain(
       '"${TOYS_A_B_PASSWORD}"'
@@ -167,6 +168,9 @@ describe('the step of a pull for secrets - a list of objects', () => {
       /"\$\{TOYS_A_B_PASSWORD_[0-9A-F]{8}\}"/
     );
     expect(fileAt(selected.fileSet, 'toys/a-b.json')).toBe(
+      fileAt(whole.fileSet, 'toys/a-b.json')
+    );
+    expect(fileAt(alone.fileSet, 'toys/a-b.json')).toBe(
       fileAt(whole.fileSet, 'toys/a-b.json')
     );
     expect(kinds(selected.findings)).toEqual(['notice a-b']);
@@ -306,8 +310,8 @@ describe('the step of a pull for secrets - types by realm and types with one obj
       keepModifiedProperties: false,
     });
 
-    expect(fileAt(result.fileSet, 'realms/bravo/toys/web/ball.json')).toContain(
-      '"${TOYS_BRAVO_WEB_BALL_PASSWORD}"'
+    expect(fileAt(result.fileSet, 'realms/bravo/toys/web/ball.json')).toMatch(
+      /"\$\{TOYS_BRAVO_WEB_BALL_PASSWORD_[0-9A-F]{8}\}"/
     );
     expect(result.findings).toHaveLength(4);
     expect(everything(result)).not.toContain(CANARY);

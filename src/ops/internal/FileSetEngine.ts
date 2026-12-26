@@ -584,6 +584,7 @@ function parseFileSetText(
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {(data: unknown) => void} asWritten Optional. Told the data of the file as it is written, before its placeholders are filled (see {@link parseAsWritten}), once the filled file was read
  * @returns {Promise<object | undefined>} the data of the file, or undefined when the file does not exist
  * @throws {FrodoError} if the file cannot be read ("Error reading file"), the reader gives something that is not text ("The reader did not return text for"), or its text cannot be used (see {@link parseFileSetText}: a placeholder has no value, a value without quotes is not one JSON value, the text is not JSON once the placeholders are filled, a member name holds a placeholder or is written twice); no message holds a value
  */
@@ -591,14 +592,19 @@ export async function readFileSetJson({
   reader,
   path,
   state,
+  asWritten,
 }: {
   reader: FileSetReader;
   path: string;
   state: State;
+  asWritten?: (data: unknown) => void;
 }): Promise<object | undefined> {
   const content = await readFileSetContent(reader, path);
   if (content === undefined) return undefined;
-  return parseFileSetText(textOfContent(content, path), path, state);
+  const text = textOfContent(content, path);
+  const data = parseFileSetText(text, path, state);
+  asWritten?.(parseAsWritten(text));
+  return data;
 }
 
 /**
@@ -2228,12 +2234,10 @@ export function splitList(
     }
     // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
     const left = select !== undefined && !keptSelectedIds.has(entry.id);
-    // a step after the overrides, and the rule for secrets, can give names that depend on the objects before (the references and
-    // the variables of the secrets), so they are run for every object, and the file of a selected one is the file that the split
-    // of the whole list makes
-    if (left && afterOverrides === undefined && type.secrets !== 'replace') {
-      return [];
-    }
+    // a step after the overrides can give names that depend on the objects before (the references of the secrets), so it is run
+    // for every object, and the file of a selected one is the file that the split of the whole list makes. The variables of the
+    // rule for secrets depend on their own object alone
+    if (left && afterOverrides === undefined) return [];
     const told: string[] = [];
     let made: { file: VirtualFile; notices: string[] };
     try {

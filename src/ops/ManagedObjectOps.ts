@@ -35,6 +35,7 @@ import {
 } from '../utils/FileSetUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { isPlainId } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
 import { FrodoError } from './FrodoError';
 import {
   fileOfObject,
@@ -63,6 +64,7 @@ import {
   createSecretMemberTest,
   describePlace,
 } from './internal/SecretReferences';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
   type PullFinding,
@@ -1609,6 +1611,8 @@ export function splitServiceObjectsConfig({
   const claimed = new Map<string, string>();
   // the objects that have a file, by their type and their `_id`, with the search that found them
   const objects = new Map<string, string>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const read of reads) {
     const { type, searchValue } = read;
     const id =
@@ -1646,14 +1650,25 @@ export function splitServiceObjectsConfig({
     }
     const folder = `${SERVICE_OBJECTS_FOLDER}/${typeFolder}`;
     const path = `${folder}/${name}.json`;
-    const file = fileOfObject({
-      path,
-      object: found.object,
-      overrides: read.overrides,
-      keepRev: true,
-      keepModifiedProperties: false,
-      type: serviceObjectsConfigType,
-    });
+    const told: string[] = [];
+    let file: VirtualFile;
+    try {
+      file = fileOfObject({
+        path,
+        object: found.object,
+        overrides: read.overrides,
+        keepRev: true,
+        keepModifiedProperties: false,
+        type: serviceObjectsConfigType,
+        name: `${type}.${searchValue}`,
+        names: variables,
+        tell: (message) => told.push(message),
+      });
+    } catch (error) {
+      if (!(error instanceof SecretRefusal)) throw error;
+      find('refused', error.message);
+      continue;
+    }
     // what the file holds is what is looked at: the object with its overrides merged in, as it is written
     const data = JSON.parse(file.content) as Record<string, unknown>;
     const refusal = refusalOfData(data);
@@ -1680,6 +1695,7 @@ export function splitServiceObjectsConfig({
     claimed.set(sameOnAnyFileSystem(path), id);
     objects.set(object, id);
     files.push(file);
+    for (const message of told) find('notice', message);
   }
   return { fileSet: buildFileSet({ files, ownedFolders: [] }), findings };
 }

@@ -16,9 +16,12 @@ import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 
 /**
  * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
- * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked.
+ * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked,
+ * and a `replace` without one could change a file that a push needs.
  */
-const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
+const DECLARED: Readonly<
+  Record<string, { rule: 'none' | 'replace'; evidence: string }>
+> = {
   secrets: {
     rule: 'none',
     evidence:
@@ -108,6 +111,71 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     rule: 'none',
     evidence:
       'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  authn: {
+    rule: 'replace',
+    evidence:
+      'the one secret of the settings is the shared secret, which the file holds as a reference or a variable (`AuthenticationSettingsOps.settingsFileSet.unit.test.ts`); the recorded answers of a tenant change no file',
+  },
+  'email-provider': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a password in the clear gets a variable and an encrypted one stays (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  audit: {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a token or a password of an event handler gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'custom-nodes': {
+    rule: 'replace',
+    evidence:
+      'the definitions of properties stay and a default of a secret one gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`); in the recorded answers that is the default of a `signingkey` property, and nothing else changes',
+  },
+  scripts: {
+    rule: 'replace',
+    evidence:
+      'a script holds no member for a secret; one whose text holds a private key or an address with a password gets no file, and no script of the recorded answers or the test exports does (`ConfigTypeRegistry.secretSteps.unit.test.ts`)',
+  },
+  agents: {
+    rule: 'replace',
+    evidence:
+      'the password of an agent is `userpassword`, which the recorded answers hold as `null`; a value in the clear gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`), and a private key set keeps its variable of its own',
+  },
+  schedules: {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a secret in the globals of a schedule gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  endpoints: {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a secret member of an endpoint gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'iga-workflows': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a header or a secret of a step gets a variable, and a secret in a script refuses the workflow (`ConfigTypeRegistry.secretSteps.unit.test.ts`)',
+  },
+  'managed-objects': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers, the test exports and the schemas of a tenant in them change no file: the definitions of password properties and the key of an encryption stay (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'connector-mappings': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; the default of a password that a mapping gives gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  journeys: {
+    rule: 'replace',
+    evidence:
+      'the node schemas of a development tenant were read on 2026-12-26 and made-up values set on nodes: the members that come back in the clear and those marked as passwords are in the lists, and the labels and purposes of secrets are not (`utils/secrets/NodeAndServiceSecrets.unit.test.ts`)',
+  },
+  services: {
+    rule: 'replace',
+    evidence:
+      'the schemas of the services of a development tenant were read on 2026-12-26 and every property that is marked as a password is in the lists (`utils/secrets/NodeAndServiceSecrets.unit.test.ts`); the schemas of six service types could not be read',
   },
 };
 

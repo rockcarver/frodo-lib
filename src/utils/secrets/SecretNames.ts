@@ -165,6 +165,11 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   // keys and addresses that give access by themselves
   'subscription_key',
   'connection_string',
+  // members of nodes that no word of `SECRET_NAME_ENDINGS` and no name above covers
+  'onfido_token',
+  'service_cert',
+  'socure_api_key',
+  'websdk_key',
 ];
 
 /** The names of {@link SECRET_MEMBER_NAMES} that hold a secret whatever their value is. */
@@ -236,9 +241,11 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Names that hold a secret in the result of an MCP tool, besides {@link SECRET_MEMBER_NAMES} and in the same form. A result is
- * read, or written back to the same object where the stored value is kept, so these unambiguous names are hidden there,
- * although no pull of a file acts on them. `signingKey` is not one: it often names a key and does not hold it.
+ * Names that hold a secret in the result of an MCP tool and in an object that a pull writes to a file, besides
+ * {@link SECRET_MEMBER_NAMES} and in the same form. A result is read, or written back to the same object where the stored value
+ * is kept, so these unambiguous names are hidden there; the file sets of the types whose rule is `replace` write a variable for
+ * them. Connectors and remote proxies do not read this list. It holds the names that the platform does not return (a schema
+ * marks them as passwords) and the members of nodes that it returns in the clear.
  */
 const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'activevalue',
@@ -258,21 +265,102 @@ const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'subscriptionkey',
   'userpassword',
   'webhooksecret',
+  'hmackey',
+  // members of nodes that the platform returns in the clear
+  'basicauthnpassword',
+  'iproovapisecret',
+  'iproovoauthpassword',
+  'provepassword',
+  'signingkey',
+  // members that the schema of a node marks as a password
+  'adminpassword',
+  'apipassword',
+  'apitoken',
+  'appregistrationclientsecret',
+  'onfidotoken',
+  'servicecert',
+  'socureapikey',
+  'userbindpassword',
+  'websdkkey',
+  // members that the schema of a service marks as a password: the key stores that the device settings are encrypted with
+  ...[
+    'authenticatoroathdevicesettings',
+    'authenticatorpushdevicesettings',
+    'authenticatorwebauthndevicesettings',
+    'devicebindingsettings',
+    'deviceidsettings',
+    'deviceprofilessettings',
+    'pingonerecognizedevicesettings',
+  ].flatMap((settings) => [
+    `${settings}encryptionkeystorepassword`,
+    `${settings}encryptionkeystoreprivatekeypassword`,
+  ]),
 ]);
 
 /**
- * Whether the name of a member of a result of an MCP tool is one of {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or
- * without `_` and `-`. An object called `id_token` is what a request for claims asks of an ID token, and no token.
+ * The ends of compound names of a key that is a secret, beside {@link SECRET_NAME_ENDINGS}, in the form that
+ * {@link normalizeName} writes: `dvAPIKey`, `signingPrivateKey`, `awsSecretKey`, `awsSecretAccessKey`. The end `key` alone says
+ * nothing.
+ */
+const KEY_ENDINGS: readonly string[] = [
+  'apikey',
+  'privatekey',
+  'secretkey',
+  'secretaccesskey',
+];
+
+/** A text that is a flag, as some settings are written. */
+const FLAG_TEXT = /^(true|false)$/i;
+
+/**
+ * Whether a value is one that a compound name of a secret can hold: a text that is no flag, a list of such texts, or the wrapper
+ * that AM puts around one (`{ inherited, value }`). A number, a flag or an object under such a name is a setting.
+ */
+function holdsTexts(value: unknown): boolean {
+  if (typeof value === 'string') return !FLAG_TEXT.test(value);
+  if (Array.isArray(value)) {
+    return value.every((entry) => typeof entry === 'string');
+  }
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.hasOwn(value, 'value') &&
+    Object.keys(value).every(
+      (name) => name === 'inherited' || name === 'value'
+    ) &&
+    holdsTexts((value as { value: unknown }).value)
+  );
+}
+
+/**
+ * Whether the name of a member says that it holds a secret, besides the names of {@link SECRET_MEMBER_NAMES}: it is one of
+ * {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or without `_` and `-`, or it ends in one of the words of
+ * {@link SECRET_NAME_ENDINGS}, also numbered (`dbPassword`, `ssl.keystore.password`, `signingSecret`, `password2`), or in the
+ * name of a key that is a secret (`dvAPIKey`, `signingPrivateKey`), and holds a text (see `holdsTexts`). An object called `id_token` is what a request for claims asks of an ID token, and no token; a
+ * `signingKey` that holds the name of an ESV (`esv....`) names the key and does not hold it.
  * @param {string} name the name of the member
- * @param {unknown} value the value of the member
+ * @param {unknown} value the value of the member; an empty text to ask about the name alone
  * @returns {boolean} true if the value is a secret by that name
  */
 export function isResultSecretName(name: string, value: unknown): boolean {
   const compared = name.toLowerCase().replace(/[_-]/g, '');
-  return (
-    RESULT_SECRET_MEMBER_NAMES.has(compared) &&
-    !(compared === 'idtoken' && value !== null && typeof value === 'object')
-  );
+  if (!RESULT_SECRET_MEMBER_NAMES.has(compared)) {
+    const word = normalizeName(name);
+    return (
+      ([...SECRET_NAME_ENDINGS, ...KEY_ENDINGS].some((ending) =>
+        word.endsWith(ending)
+      ) ||
+        NUMBERED_SECRET_NAME.test(word)) &&
+      holdsTexts(value)
+    );
+  }
+  if (compared === 'idtoken') {
+    return value === null || typeof value !== 'object';
+  }
+  if (compared === 'signingkey') {
+    return !(typeof value === 'string' && value.startsWith('esv.'));
+  }
+  return true;
 }
 
 /**
@@ -380,6 +468,20 @@ export function endsInPassword(name: string): boolean {
 /** A header of a setting whose name says that it holds a credential. */
 export const SECRET_HEADER_WORD =
   /token|secret|key|auth|password|cookie|credential/i;
+
+/**
+ * Whether the name of a header of a setting says that its value is a credential, by the words that the views of errors and the
+ * recorder hide ({@link SECRET_HEADER_WORD}), but for the headers that the library sets itself and that hold none. It is the
+ * test for the headers that an object keeps by their names: there a word such as `key` or `token` says a credential.
+ * @param {string} name the name of the header
+ * @returns {boolean} true if it does
+ */
+export function isSettingSecretHeader(name: string): boolean {
+  return (
+    SECRET_HEADER_WORD.test(name) &&
+    !PLAIN_REQUEST_HEADERS.has(normalizeName(name))
+  );
+}
 
 /** Headers, as {@link normalizeName} writes their names, whose value is a token or a password. */
 export const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set([

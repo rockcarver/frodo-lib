@@ -74,7 +74,7 @@ describe('the descriptor', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

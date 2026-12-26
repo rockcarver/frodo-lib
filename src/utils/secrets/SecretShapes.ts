@@ -29,6 +29,13 @@ export const BRACED_PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
 export const HEADER_PLACEHOLDER =
   /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
 
+/**
+ * A value of a header that is filled in later, with its scheme: `Bearer ${token}`, `Basic &{esv.name}`. It holds no secret. A
+ * reference with a default is none, because the default is a value in the clear.
+ */
+export const SCHEME_AND_REFERENCE =
+  /^(?:bearer|basic|digest|token) +[&$]\{[A-Za-z0-9._-]+\}$/i;
+
 /** A value that only says that something is there, or that it was replaced already: it holds nothing. */
 export const PRESENCE_MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
 
@@ -254,8 +261,9 @@ export const PEM_BEGIN = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/g;
 
 export const PEM_END = '-----END ';
 
-// a PEM file in base64
-export const PEM_IN_BASE64 = /LS0tLS1CRUdJTi[A-Za-z0-9+/]{40,}={0,2}/g;
+// a PEM file in base64 (a count and then a `*`: `{40,}` runs the engine out of stack on a run of some megabytes)
+export const PEM_IN_BASE64 =
+  /LS0tLS1CRUdJTi[A-Za-z0-9+/]{40}[A-Za-z0-9+/]*={0,2}/g;
 
 export const EMPTY_PEM_KEY =
   /^\s*-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^A-Za-z0-9+/]*-----END [A-Z ]{0,30}PRIVATE KEY-----\s*$/;

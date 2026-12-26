@@ -13,6 +13,7 @@ import {
   mergeAndWriteSingleton,
   mergeSingleton,
   splitSingleton,
+  splitSingletonWithFindings,
   withoutRequest,
 } from '../internal/FileSetEngine';
 import {
@@ -160,9 +161,9 @@ export async function mergeCookieDomainsConfig({
 
 /**
  * Pull the cookie domains: read them with `readCookieDomains`, one request, as the tenant has them, and split them. The
- * findings are empty: the type has one object.
+ * type has one object: there are no findings but what the rule for secrets says.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set, and the findings (none but what the rule for secrets says)
  * @throws {FrodoError} if the cookie domains cannot be read
  */
 export async function pullCookieDomainsConfig({
@@ -170,10 +171,12 @@ export async function pullCookieDomainsConfig({
 }: {
   state: State;
 }): Promise<PullResult> {
-  return {
-    fileSet: splitCookieDomainsConfig(await readCookieDomains({ state })),
-    findings: [],
-  };
+  return splitSingletonWithFindings({
+    id: COOKIE_DOMAINS_ID,
+    object: await readCookieDomains({ state }),
+    path: COOKIE_DOMAINS_PATH,
+    type: cookieDomainsConfigType,
+  });
 }
 
 /**

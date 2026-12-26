@@ -321,10 +321,9 @@ export function splitObjectFolders(options: {
   const variables = createVariableNames();
   for (const [key, folderName] of names) {
     const { id, entry, plan, isMine } = planned[Number(key)];
-    // the names of every object are made as for the whole list; only the folders of the selected ones are made. The variables of
-    // secrets depend on the objects before, so the files of every object are made for a type that writes them
-    const left = select !== undefined && !isMine;
-    if (left && spec.type.secrets !== 'replace') continue;
+    // the names of every object are made as for the whole list; only the folders of the selected ones are made (the variables of
+    // the rule for secrets depend on their own object alone)
+    if (select !== undefined && !isMine) continue;
     try {
       const made = filesOfObject({
         spec,
@@ -334,7 +333,6 @@ export function splitObjectFolders(options: {
         names: variables,
         tell: (message) => others.push({ kind: 'notice', id, message }),
       });
-      if (left) continue;
       files.push(...made);
       writtenFolders.push(`${spec.folder}/${folderName}`);
     } catch (error) {

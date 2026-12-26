@@ -15,10 +15,11 @@ import {
 } from '../SensitiveDataUtils';
 import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
 import { isSecretMemberName } from './ReplaceSecrets';
-import { isResultSecretName } from './SecretNames';
+import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
   isAttributeMapKey,
   isEntryName,
+  isHeaderMapName,
   isLabel,
   isPropertyDefinition,
   isSharedSecretPlace,
@@ -31,6 +32,7 @@ import {
   FILE_PRIVATE_KEY_MEMBER,
   PRESENCE_MARKER,
   REFERENCE_USER_INFO,
+  SCHEME_AND_REFERENCE,
   URL_WITH_USER_INFO,
   WHOLE_REFERENCE,
 } from './SecretShapes';
@@ -107,6 +109,7 @@ function holdsNothing(text: string): boolean {
     text === '' ||
     text === MASKED_VALUE ||
     WHOLE_REFERENCE.test(text) ||
+    SCHEME_AND_REFERENCE.test(text) ||
     PRESENCE_MARKER.test(text) ||
     STOCK_REFERENCES.includes(text)
   );
@@ -165,16 +168,19 @@ function namesSecret(name: string, value: unknown): boolean {
  * @param {string} parent the name of the member that holds the object
  * @returns {string | undefined} the name of that member, if the object is such a pair
  */
-function headerPairName(
+export function headerPairName(
   object: Record<string, unknown>,
   parent: string
 ): string | undefined {
   if (!Object.hasOwn(object, 'value')) return undefined;
+  // the headers of a list of headers are told by the words of a setting too
+  const listed = isHeaderMapName(parent);
   return ['name', 'key', 'header'].find((member) => {
-    const header = object[member];
+    const header = Object.hasOwn(object, member) ? object[member] : undefined;
     return (
       typeof header === 'string' &&
-      isSensitiveHeaderName(header) &&
+      (isSensitiveHeaderName(header) ||
+        (listed && isSettingSecretHeader(header))) &&
       !isLabel(object, parent, header)
     );
   });
@@ -225,7 +231,7 @@ function maskObject(
   const defines =
     schema === 'properties' &&
     typeof property === 'string' &&
-    namesSecret(property, object) &&
+    namesSecret(property, '') &&
     isPropertyDefinition(schema, object);
   const parent = place.path.findLast((step) => typeof step === 'string') ?? '';
   const pair = headerPairName(object, String(parent));
@@ -245,7 +251,8 @@ function maskObject(
           (isExporter && name === 'headers') ||
           (defines && SCHEMA_VALUE_MEMBERS.has(name)) ||
           // a header that carries a credential, in a map of headers or beside its name
-          (parent === 'headers' && isSensitiveHeaderName(name)) ||
+          (isHeaderMapName(String(parent)) &&
+            (isSensitiveHeaderName(name) || isSettingSecretHeader(name))) ||
           (pair !== undefined && name === 'value') ||
           // the name of the header of such a pair is no secret, although it is called `key`
           (name !== pair && isSecretMember(object, path, value, provider));

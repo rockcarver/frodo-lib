@@ -30,6 +30,90 @@ releases missed):
 
 **Behavior changes**:
 
+- **A pull to a file set writes a variable in place of a secret.** For the types
+  below, a pull no longer writes a secret as the tenant answers it. Where an
+  object holds one (see how a secret is told, below), the file holds
+  `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
+  finding that names the place and the variable, never the value. A push fills the
+  variable with the value of that name, and fails for that object, with nothing
+  sent for it, when there is none. A reference (`&{...}`, `${...}`, also behind
+  `Bearer` or `Basic`), an empty value, a boolean and an encrypted value
+  (`$crypto`) stay as they are. A secret
+  that no variable can stand for (a number, or a private key or an address with a
+  password inside a script) gives the object no file and a `refused` finding. The
+  variable is named after the object and the place alone; a realm or an object
+  name that is not lower-case letters and digits ends it with a checksum. An
+  entry of a list is named by its `_id`, `id`, `name`, `kid`, `config.name`,
+  `target`, `header` or `key`, and else by a checksum of what it holds besides
+  its secrets, never by where it stands, so that a value kept for a variable
+  does not go to another entry; an object with two secrets in entries that
+  nothing tells apart gets no file. An entry that is a text is named by where it
+  stands. What counts as a secret is in `frodo.utils.secrets`
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear).
+
+  How a secret is told. The name of a member is compared whole, in any case,
+  with or without `_` and `-`, with a list of names (`password`, `secret`,
+  `clientSecret`, `apiKey`, `privateKey`, `userpassword` and the others in
+  `src/utils/secrets/SecretNames.ts`); a member whose name ends in `password`,
+  `passwd`, `pwd`, `secret`, `passphrase`, `credentials`, `apiKey`,
+  `privateKey`, `secretKey` or `secretAccessKey`, also numbered (`dbPassword`,
+  `ssl.keystore.password`, `dvAPIKey`), is one when it holds a text that is not
+  `true` or `false`. A name that only contains such a word (`passwordAttribute`,
+  `secretLabelIdentifier`) is not. Below a member whose name ends in `headers`
+  or `headersMap` a header is a credential when its name holds `token`, `secret`, `key`, `auth`, `password`,
+  `cookie` or `credential`. Whatever its name, a value that is a private key or
+  an address with a password is a secret. Not seen, and so written as before: a
+  secret under any other name, inside a text that is JSON or lines of
+  `name=value`, or written into the code of a script. A member called `key` or
+  `token` in a list of free settings gets a variable although it may hold none.
+
+  The types:
+  - `authn` (the authentication settings of a realm): a shared secret in the
+    clear, or a member named like a secret, gets a variable
+    (`${AUTHN_ALPHA_SECURITY_SHAREDSECRET}`), where the pull wrote no file for the
+    realm. A push still takes no secret that was written into a file as it is.
+  - `email-provider`: a password, a client secret or another secret of the
+    provider that the tenant answers in the clear gets a variable; an encrypted
+    one (`$crypto`) stays as it was.
+  - `audit`: a password or a token of an event handler (`password`,
+    `authzToken`) that the tenant answers in the clear gets a variable.
+  - `custom-nodes`: the default value of a property that is named like a secret
+    gets a variable; a node type whose script holds a private key or an address
+    with a password gets no file.
+  - `scripts`: a script whose text holds a private key or an address with a
+    password gets no file and a `refused` finding (no variable can stand inside a
+    script). This also applies to the scripts that the journeys and the
+    applications pull.
+  - `agents`: the password of an agent (`userpassword`) that the tenant answers
+    in the clear gets a variable. A private key set keeps the variable that it had
+    (`${<ID>_JWKSET}`).
+  - `schedules`: a secret in the configuration of a schedule (the globals or the
+    context of its script) gets a variable; a schedule whose script holds a
+    private key or an address with a password gets no file.
+  - `endpoints`: a secret in the configuration of a custom endpoint gets a
+    variable; an endpoint whose script holds a private key or an address with a
+    password gets no file.
+  - `iga-workflows`: a secret of a workflow or of a step (a header such as
+    `Authorization`, a password) gets a variable; a workflow with a script that
+    holds a private key or an address with a password gets no file.
+  - `managed-objects`: the default value of a property that is named like a
+    secret gets a variable; the definitions of password properties and the key of
+    an encryption stay. A type whose script holds a private key or an address
+    with a password gets no file.
+  - `connector-mappings`: the `default` of a property of a mapping whose target
+    is a password gets a variable; a mapping whose script holds a private key or
+    an address with a password gets no file. The mappings of an application
+    (`pullApplicationsConfig`) follow the same rule.
+  - `journeys`: a secret of a node that the tenant answers in the clear (an API
+    key, a client secret, a private or a signing key, and the like, as many
+    partner nodes answer them) gets a variable. A member that the platform marks
+    as a password is answered as `null` and stays. A journey with a node that
+    holds a secret that no variable can stand for gets no file.
+  - `services`: a secret of a service or of one of its next descendents that the
+    tenant answers in the clear gets a variable. A member that the platform marks
+    as a password is not answered, or as `null`, and stays.
+
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
   (`ui/themerealm`), and a sub-realm can have the name of another realm. So
@@ -1775,18 +1859,19 @@ releases missed):
   now a `notice` finding, where the command counted the realm as a failure and
   ended with an error unless failures were allowed: a command line that moves to
   the function skips such a realm with a message and exits with 0. A secret is
-  never written to a file or taken from one in the clear
+  never written to a file in the clear and none is taken from one that a person
+  wrote into it
   (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
-  secrets are never exported in the clear): the shared secret of the realm
-  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
-  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
-  realm whose settings hold anything else writes no file for that realm and gives
-  a `refused` finding that names the place and never the value, and a push of a
-  file that holds anything else (after its placeholders are filled) sends no
-  request for it and fails with an error that names the place, where the command
-  wrote and sent whatever the tenant or the file held (the answers of the
-  recordings of the command hold `null` or the reference, so their files are
-  unchanged). A push does not read the list of realms, it pushes the realm folders
+  secrets are never exported in the clear): where the shared secret of the realm
+  (`security.sharedSecret`) or of the defaults (`defaults.security.sharedSecret`)
+  is not absent, `null`, `&{name}` or `{ "$string": "&{name}" }`, a pull writes
+  the placeholder of a variable in its place and says so (a number gives the realm
+  no file and a `refused` finding), and a push of a file that holds a value in the
+  clear at one of the two places sends no request for it and fails with an error
+  that names the place, where the command wrote and sent whatever the tenant or
+  the file held (the answers of the recordings of the command hold `null` or the
+  reference, so their files are unchanged). A push does not read the list of
+  realms, it pushes the realm folders
   that the file set holds, in the order of the folders, and a file set without a
   `realms` folder gives no outcome and says nothing, where the command printed an
   error and ended with 1 (a named realm without its file still fails, as it did); a

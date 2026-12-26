@@ -32,6 +32,8 @@ import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { listedIdOf, ownValueOf } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { importConfigEntities, readConfigEntity } from './IdmConfigOps';
 import {
@@ -65,6 +67,7 @@ import {
   settleSelectionOfRealm,
   skippedOf,
   splitSingleton,
+  splitSingletonWithFindings,
   statusWords,
   withoutRequest,
   type RealmOrder,
@@ -197,7 +200,7 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the service that this names: the service whose `_type._id` is an id (`{ id }`); every service when it is left out. The services take an id only, so a selection by name or by prefix is refused. The pull reads the list of realms when no realm was asked for and the list of the services of each realm, as the pull of every service does, and then, in each realm, only the service that the selection names (one read of the service and one of its descendents): the list holds the id of every service, which is the id that a service is read by. The files and the findings are those that the pull of every service gives for that service. Only the selected service is read, so the pull does not see that its file name is, on a file system that ignores case, the file name of another service: that finding is made by the pull of every service. No finding has a `name`: a service is named by its id. A realm that was read and lists no service with the selected id is one `unreadable` finding, `<realm folder>/<id>`; a realm that does not offer services is the `notice` of the pull of every service. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every service.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -1361,7 +1364,7 @@ export const servicesConfigType: ConfigTypeDescriptor = {
   importOrder: 270,
   pull: pullServicesConfig,
   push: pushServicesConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };
 
 /** The services that a pull never writes: the tenant keeps what they hold in the realm itself. */
@@ -1445,10 +1448,12 @@ function splitServicesOfRealm({
   realmFolder,
   services,
   failed,
+  names: variables,
 }: {
   realmFolder: string;
   services: unknown[];
   failed: ServiceFailure[];
+  names: ReferenceNamer;
 }): ServicesSplit {
   const folder = `realms/${realmFolder}/services`;
   const files: VirtualFile[] = [];
@@ -1517,6 +1522,35 @@ function splitServicesOfRealm({
       message: 'its id does not give a name that a file can have',
     });
   }
+  // a file of a service or of a next descendent, with the notices of the rule for secrets about it
+  const serviceFile = ({
+    path,
+    object,
+    id,
+    name,
+  }: {
+    path: string;
+    object: object;
+    id: string;
+    name: string;
+  }): VirtualFile => {
+    const told: string[] = [];
+    const file = fileOfObject({
+      path,
+      object,
+      keepRev: true,
+      keepModifiedProperties: false,
+      type: servicesConfigType,
+      realm: realmFolder,
+      name,
+      names: variables,
+      tell: (message) => told.push(message),
+    });
+    for (const message of told) {
+      findings.push({ kind: 'notice', id, message });
+    }
+    return file;
+  };
   // the file of one service and the folder of the descendents of another are one path on a file system that ignores case
   const fileKeys = new Map<string, string>();
   const folderKeys = new Map<string, string>();
@@ -1546,12 +1580,11 @@ function splitServicesOfRealm({
     delete object.location;
     try {
       files.push(
-        fileOfObject({
+        serviceFile({
           path: `${folder}/${name}.json`,
           object,
-          keepRev: true,
-          keepModifiedProperties: false,
-          type: servicesConfigType,
+          id: `${realmFolder}/${id}`,
+          name: id,
         })
       );
     } catch (error) {
@@ -1632,12 +1665,11 @@ function splitServicesOfRealm({
       if (descendentName === undefined) continue;
       try {
         files.push(
-          fileOfObject({
+          serviceFile({
             path: `${folder}/${name}/${descendentName}.json`,
             object: descendent,
-            keepRev: true,
-            keepModifiedProperties: false,
-            type: servicesConfigType,
+            id: `${realmFolder}/${id}/${descendentId}`,
+            name: `${id}.${descendentId}`,
           })
         );
       } catch (error) {
@@ -1680,6 +1712,8 @@ function splitServicesOfRealms(
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -1723,6 +1757,7 @@ function splitServicesOfRealms(
       realmFolder,
       services: answer.services,
       failed: answer.failed ?? [],
+      names: variables,
     });
     files.push(...result.files);
     if (result.complete && select === undefined) {
@@ -2471,6 +2506,30 @@ export function splitCorsConfig({
   corsServices: Record<string, unknown>[];
   idmCorsConfig: Record<string, unknown>;
 }): VirtualFileSet {
+  return splitSingleton({
+    object: corsObjectOf({ corsServiceGlobal, corsServices, idmCorsConfig }),
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
+}
+
+/**
+ * The object of the file of the CORS configuration: the entry of the service, its configurations and the IDM configuration.
+ * @param {object} parts what the tenant answered
+ * @returns {Record<string, unknown>} the object
+ * @throws {FrodoError} if a part holds what a push would refuse
+ */
+function corsObjectOf({
+  corsServiceGlobal,
+  corsServices,
+  idmCorsConfig,
+}: {
+  corsServiceGlobal: Record<string, unknown>;
+  corsServices: Record<string, unknown>[];
+  idmCorsConfig: Record<string, unknown>;
+}): Record<string, unknown> {
   const { entry, configurations } = corsServiceChecked(
     corsServiceGlobal,
     corsServices,
@@ -2485,17 +2544,11 @@ export function splitCorsConfig({
   const own: Record<string, unknown> = { ...entry };
   delete own.nextDescendents;
   delete own.location;
-  return splitSingleton({
-    object: {
-      corsServiceGlobal: own,
-      corsServices: configurations,
-      idmCorsConfig,
-    },
-    path: CORS_PATH,
-    keepRev: true,
-    keepModifiedProperties: false,
-    type: corsConfigType,
-  });
+  return {
+    corsServiceGlobal: own,
+    corsServices: configurations,
+    idmCorsConfig,
+  };
 }
 
 /**
@@ -2528,9 +2581,9 @@ export async function mergeCorsConfig({
  * Pull the global CORS configuration: read the service `CorsService` (the entry and its next descendents, two requests), then,
  * unless the deployment is a classic one, the IDM configuration `servletfilter/cors` (one request), and split them (see the
  * facade method `pullCorsConfig`). A part that cannot be read ends the pull: a file set with one part of two would be written over a
- * file that holds both. The findings are empty: the type has one file.
+ * file that holds both. The type has one file: there are no findings but what the rule for secrets says.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set, and the findings
  * @throws {FrodoError} if a part cannot be read or holds what a push would refuse; the error names the part and holds no request
  */
 export async function pullCorsConfig({
@@ -2572,14 +2625,18 @@ export async function pullCorsConfig({
     }
   }
   const { nextDescendents, ...entry } = service;
-  return {
-    fileSet: splitCorsConfig({
+  return splitSingletonWithFindings({
+    id: CORS_SERVICE_ID,
+    object: corsObjectOf({
       corsServiceGlobal: entry,
       corsServices: nextDescendents as Record<string, unknown>[],
       idmCorsConfig,
     }),
-    findings: [],
-  };
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
 }
 
 /**
