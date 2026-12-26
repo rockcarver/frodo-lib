@@ -30,6 +30,142 @@ releases missed):
 
 **Behavior changes**:
 
+- **A pull to a file set writes a variable in place of a secret.** For the types
+  below, a pull no longer writes a secret as the tenant answers it. Where an
+  object holds one (see how a secret is told, below), the file holds
+  `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
+  finding that names the place and the variable, never the value. A push fills the
+  variable with the value of that name, and fails for that object, with nothing
+  sent for it, when there is none. A reference (`&{...}`, `${...}`, also behind
+  `Bearer` or `Basic`), an empty value, a boolean and an encrypted value
+  (`$crypto`) stay as they are. A secret
+  that no variable can stand for (a number, or a private key or an address with a
+  password inside a script) gives the object no file and a `refused` finding. The
+  variable is named after the object and the place alone; a realm or an object
+  name that is not lower-case letters and digits ends it with a checksum. An
+  entry of a list is named by its `_id`, `id`, `name`, `kid`, `config.name`,
+  `target`, `header` or `key`, and else by a checksum of what it holds besides
+  its secrets, never by where it stands, so that a value kept for a variable
+  does not go to another entry; an object with two secrets in entries that
+  nothing tells apart gets no file. An entry that is a text is named by where it
+  stands. What counts as a secret is in `frodo.utils.secrets`
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear).
+
+  How a secret is told. The name of a member is compared whole, in any case,
+  with or without `_` and `-`, with a list of names (`password`, `secret`,
+  `clientSecret`, `apiKey`, `privateKey`, `userpassword` and the others in
+  `src/utils/secrets/SecretNames.ts`); a member whose name ends in `password`,
+  `passwd`, `pwd`, `secret`, `passphrase`, `credentials`, `apiKey`,
+  `privateKey`, `secretKey` or `secretAccessKey`, also numbered (`dbPassword`,
+  `ssl.keystore.password`, `dvAPIKey`), is one when it holds a text that is not
+  `true` or `false`. A name that only contains such a word (`passwordAttribute`,
+  `secretLabelIdentifier`) is not. Below a member whose name ends in `headers`
+  or `headersMap` a header is a credential when its name holds `token`, `secret`, `key`, `auth`, `password`,
+  `cookie` or `credential`. Whatever its name, a value that is a private key or
+  an address with a password is a secret. Not seen, and so written as before: a
+  secret under any other name, inside a text that is JSON or lines of
+  `name=value`, or written into the code of a script. A member called `key` or
+  `token` in a list of free settings gets a variable although it may hold none.
+
+  The types:
+  - `authn` (the authentication settings of a realm): a shared secret in the
+    clear, or a member named like a secret, gets a variable
+    (`${AUTHN_ALPHA_SECURITY_SHAREDSECRET}`), where the pull wrote no file for the
+    realm. A push still takes no secret that was written into a file as it is.
+  - `email-provider`: a password, a client secret or another secret of the
+    provider that the tenant answers in the clear gets a variable; an encrypted
+    one (`$crypto`) stays as it was.
+  - `audit`: a password or a token of an event handler (`password`,
+    `authzToken`) that the tenant answers in the clear gets a variable.
+  - `custom-nodes`: the default value of a property that is named like a secret
+    gets a variable; a node type whose script holds a private key or an address
+    with a password gets no file.
+  - `scripts`: a script whose text holds a private key or an address with a
+    password gets no file and a `refused` finding (no variable can stand inside a
+    script). This also applies to the scripts that the journeys and the
+    applications pull.
+  - `agents`: the password of an agent (`userpassword`) that the tenant answers
+    in the clear gets a variable. A private key set keeps the variable that it had
+    (`${<ID>_JWKSET}`).
+  - `schedules`: a secret in the configuration of a schedule (the globals or the
+    context of its script) gets a variable; a schedule whose script holds a
+    private key or an address with a password gets no file.
+  - `endpoints`: a secret in the configuration of a custom endpoint gets a
+    variable; an endpoint whose script holds a private key or an address with a
+    password gets no file.
+  - `iga-workflows`: a secret of a workflow or of a step (a header such as
+    `Authorization`, a password) gets a variable; a workflow with a script that
+    holds a private key or an address with a password gets no file.
+  - `managed-objects`: the default value of a property that is named like a
+    secret gets a variable; the definitions of password properties and the key of
+    an encryption stay. A type whose script holds a private key or an address
+    with a password gets no file.
+  - `connector-mappings`: the `default` of a property of a mapping whose target
+    is a password gets a variable; a mapping whose script holds a private key or
+    an address with a password gets no file. The mappings of an application
+    (`pullApplicationsConfig`) follow the same rule.
+  - `journeys`: a secret of a node that the tenant answers in the clear (an API
+    key, a client secret, a private or a signing key, and the like, as many
+    partner nodes answer them) gets a variable. A member that the platform marks
+    as a password is answered as `null` and stays. A journey with a node that
+    holds a secret that no variable can stand for gets no file.
+  - `services`: a secret of a service or of one of its next descendents that the
+    tenant answers in the clear gets a variable. A member that the platform marks
+    as a password is not answered, or as `null`, and stays.
+  - `connector-definitions`: the references `&{esv.connector...}` that the pull
+    writes for the secrets of a connector stay as they were, with the same names.
+    A secret that no reference stands for, such as a member `dbPassword` or
+    `adminPassword` of the properties of a connector, or an address with a
+    password, gets a variable (`${CONNECTOR_DEFINITIONS_...}`). The connectors
+    of an application (`pullApplicationsConfig`) follow the same rule.
+  - `remote-proxies`: the references `&{esv.remote.proxy...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `adminPassword` or an address with a password, gets a variable
+    (`${REMOTE_PROXIES_...}`).
+  - `saml-providers`: the references `&{esv.saml.provider...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `basicAuthPassword` or an address with a password, gets a variable
+    (`${SAML_PROVIDERS_...}`). The providers of an application follow the same
+    rule.
+  - `service-objects`: a secret of a found object gets a variable
+    (`${SERVICE_OBJECTS_...}`) and a `notice` finding, where the object got no
+    file and a `refused` finding before. So does an override that holds a value
+    in the clear. A boolean at such a property is written as it is. An encrypted
+    value of the tenant (`$crypto`) and a number at such a property still give no
+    file.
+  - `connector-servers` and `idm-authentication`: a secret in the clear, such as
+    the `key` of a remote connector server or `rsFilter.clientSecret`, gets a
+    variable (`${CONNECTOR_SERVERS_...}`, `${IDM_AUTHENTICATION_...}`) and a
+    `notice` finding, where the pull wrote no file and a `refused` finding
+    before. So does a reference with a default. A boolean at such a member is
+    written as it is. A number at such a member still gives no file, and so does
+    a list of the connector servers that is not a list of objects. The connector
+    servers keep the stock reference of ForgeOps as it is.
+  - `telemetry`: the headers keep their placeholders
+    (`${TELEMETRY_HEADER_...}`). A `token`, a `basicAuth.password`, another
+    secret in the clear and an endpoint with a user name or a password get a
+    variable (`${TELEMETRY_...}`) and a `notice` finding, where the exporter got
+    no file and a `refused` finding before. A boolean at a member called like a
+    secret is written as it is; a number there and a `basicAuth` that is not an
+    object still give no file.
+  - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
+    other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
+  - `oauth-cimd-profiles`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_CIMD_PROFILES_...}`).
+  - `aiagents`: a private key set keeps its variable. A `userpassword` or another
+    secret in the clear gets a variable (`${AIAGENTS_...}`).
+  - `applications`: the variables of the client secret and of the key set
+    (`${APP_...}`) keep their names. Another secret of the record or of the
+    client, such as a `password`, gets a variable (`${APPLICATIONS_...}`). The
+    `key` of the single sign-on of a SAML application (`ssoEntities.key`) is an
+    id and stays as it is. The settings of the user interface of an application
+    (`uiConfig`) that are about a property called like a secret are not a secret.
+
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
   (`ui/themerealm`), and a sub-realm can have the name of another realm. So
@@ -148,6 +284,39 @@ releases missed):
   numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
   shows the curl output unmasked. The digests of a security baseline do not
   change.
+- **The results of MCP tools show secrets as `<frodo:masked>`.** The MCP tool
+  runtime (`frodo.mcp.createService`) replaces in every result the value of a
+  member whose name says that it is a secret, the headers of a log exporter and
+  the values of headers that carry a credential, private keys, addresses that
+  hold user information, and the same inside a JSON text such as the content of
+  a file of a file set. The results of the calls that answer with a secret as a
+  whole (reading a secret value, decrypting, the tokens of a login) are masked
+  entirely. `null`, a reference (`&{esv.name}`, `${NAME}`) and an encrypted
+  value (`$crypto`) stay, and the calls that make a new secret (a log API key, a
+  token grant, a private key) return it. What to change: a client that needs the
+  values starts the server with `state.setShowSecretsInToolResults(true)`. No
+  tool can set it. The functions of the library outside the MCP tool runtime
+  answer as before.
+- **A write that carries `<frodo:masked>` keeps the stored value, or nothing is
+  sent.** Every `PUT` of the library that holds it reads the object at the same
+  address and sends the stored value in its place. A stored value is kept only
+  for the same object at the same destination: a write that keeps one and
+  changes or adds a member that names a host, URL, URI, endpoint, server,
+  address, port, domain, issuer or proxy, or a value that is an absolute URL, is
+  not sent; give the secret itself then. A destination that the write leaves out
+  is no change, and a new list entry that brings its own secret, beside entries
+  that keep theirs, is fine. Nothing is sent either for a request that creates an
+  object, a `POST` or a `PATCH`, an object with no stored value at that place, an
+  entry of a list that cannot be matched to one stored entry, and a
+  `<frodo:masked>` inside a longer text. The write is refused with the new error
+  code `MASKED_VALUE_NOT_KEPT`, which the errors that wrap it carry too. This
+  holds for every caller, so the text `<frodo:masked>` itself can no longer be
+  stored in a tenant.
+- **The text of a security report masks more.** Besides the user information of
+  an address and bearer tokens, a report now writes `***` for PEM private keys
+  and for the value of `name=value` or `"name":"value"` when the name is that of
+  a secret. A mitigation is not journaled, and so not applied, when a value that
+  it would keep holds one of these.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -1742,18 +1911,19 @@ releases missed):
   now a `notice` finding, where the command counted the realm as a failure and
   ended with an error unless failures were allowed: a command line that moves to
   the function skips such a realm with a message and exits with 0. A secret is
-  never written to a file or taken from one in the clear
+  never written to a file in the clear and none is taken from one that a person
+  wrote into it
   (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
-  secrets are never exported in the clear): the shared secret of the realm
-  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
-  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
-  realm whose settings hold anything else writes no file for that realm and gives
-  a `refused` finding that names the place and never the value, and a push of a
-  file that holds anything else (after its placeholders are filled) sends no
-  request for it and fails with an error that names the place, where the command
-  wrote and sent whatever the tenant or the file held (the answers of the
-  recordings of the command hold `null` or the reference, so their files are
-  unchanged). A push does not read the list of realms, it pushes the realm folders
+  secrets are never exported in the clear): where the shared secret of the realm
+  (`security.sharedSecret`) or of the defaults (`defaults.security.sharedSecret`)
+  is not absent, `null`, `&{name}` or `{ "$string": "&{name}" }`, a pull writes
+  the placeholder of a variable in its place and says so (a number gives the realm
+  no file and a `refused` finding), and a push of a file that holds a value in the
+  clear at one of the two places sends no request for it and fails with an error
+  that names the place, where the command wrote and sent whatever the tenant or
+  the file held (the answers of the recordings of the command hold `null` or the
+  reference, so their files are unchanged). A push does not read the list of
+  realms, it pushes the realm folders
   that the file set holds, in the order of the folders, and a file set without a
   `realms` folder gives no outcome and says nothing, where the command printed an
   error and ended with 1 (a named realm without its file still fails, as it did); a
@@ -2761,7 +2931,8 @@ releases missed):
   a replacement pattern of `String.prototype.replaceAll`, so the characters `$$`,
   `$&`, `` $` ``, `$'` and `$1` in a value changed it: a password `pa$$word` was
   read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
-  the value in as it is. In the functions that read files (`readJsonFile` and the
+  the value in as it is (how a value inside a JSON string is read is in the next
+  entries). In the functions that read files (`readJsonFile` and the
   pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
   and a value that holds `\\${` is no longer unescaped. A value that ends in two
   backslashes was also joined with what follows it: when the text went on with a `${`
@@ -2773,42 +2944,44 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
-- **Breaking change: a push of a file set takes a value inside a string
-  literally.** A placeholder `${NAME}` that stands inside a JSON string of a file
-  is now filled with the value as the content of that string, by every
-  `push…Config` function of the facade. Quotes, backslashes, newlines, control
-  characters and JSON text arrive as they are, and a value can no longer add a
-  member to the file or change its shape. Up to 5.0.0-83 the value was put into
-  the text as it is, so such a value failed the file with `not valid JSON`, was
-  pushed changed with no error (a typed `\n` became a line break), or added a
-  member. The commands of the command line that push file sets behave this way
-  from its next release
+- **Breaking change: a push of a file set fills a value inside a string by the
+  rule of the imports.** A placeholder `${NAME}` that stands inside a JSON string
+  of a file is now filled with the value as the content of that string, by every
+  `push…Config` function of the facade, so a value can no longer add a member to
+  the file or change its shape. A value that is the content of a JSON string
+  (escaped by hand, as an env file holds it: `ab\"cd`, `line1\nline2`,
+  `^\\d+$`, a key set with its quotes escaped) is read as escaped, as the old
+  insertion read it. Every other value is taken as it is (`ab"cd`, a line break,
+  `C:\zion`). Up to 5.0.0-83 every value was put into the text as it is, so such
+  a value failed the file with `not valid JSON`, was pushed changed with no
+  error, or added a member. The commands of the command line that push file sets
+  behave this way from its next release
   ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
-  - **What breaks:** a value that somebody escaped by hand to make the old
-    insertion work (a backslash before a quote or before a backslash, a typed
-    `\n`) now arrives with its backslashes, and nothing reports it. Give such a
-    value as the text itself (a key set, `jwkSet`, that was escaped by hand is
-    still read as before). Look for these in particular:
-    - a certificate or a PEM key that is kept on one line with a typed `\n`
-      between its lines: it now arrives as one line that holds `\n`;
-    - a password or a secret whose backslash was doubled by hand: it now arrives
-      with both backslashes.
+  - **What to look at:** a value that holds a backslash is read as escaped when
+    all of it can be read that way, so `C:\temp` is `C:`, a tab and `emp`. Where
+    a backslash is to stay one, write it twice (`C:\\temp`).
+  - **Coming from 5.0.0-84 to 5.0.0-96:** those releases took every value of a
+    push literally, also the text that `${BASE64:NAME}` decodes to, apart from a
+    key set that was escaped by hand. A value that holds an escape and is to
+    arrive with its backslash needs the backslash written twice now.
+  - A value for a secret or a variable that a pull wrote as a placeholder can
+    always be given as JSON writes it (`ab\"cd`, `line1\nline2`,
+    `C:\\temp`), so that a pull and a push give the tenant what it held. It can
+    also be given as it is when it does not read as escaped.
   - Only the JSON of the file itself is protected. JSON text or a script that a
     string of the file holds is the content of that string, so a value can still
     change that inner text, for example the `X` of
     `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
+  - A script or text file that lies beside the JSON of a file set is no JSON: a
+    value is put into it as it is written, escaped or not.
   - A placeholder that stands for a whole value, written without quotes
     (`"count": ${COUNT}`), has rules of its own: see the next entry.
-  - Not changed: `frodo.utils.readJsonFile` and
-    `frodo.idm.config.importConfigEntities`, which the command line uses today,
-    and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
-    as it is (a known limit).
   - New: `frodo.utils.fillFileSetPlaceholders` fills the text of a file as these
     pushes fill it, and pushes nothing. A consumer that reads a file itself, to
     decide what a push of a file set will write or delete, uses it: a copy of the
-    old fill, and `readJsonFile`, can read another file than the push reads. For a
-    file of agents, CIMD profiles or trusted JWT issuers it takes
-    `{ keySets: true }`, as the pushes of those types treat a `jwkSet`.
+    old fill can read another file than the push reads. Its option `keySets`,
+    which 5.0.0-84 to 5.0.0-96 needed for a key set that was escaped by hand,
+    changes nothing any more.
 - **Breaking change: every push of a file set takes a placeholder without quotes,
   as one JSON value.** A placeholder can stand without quotes for a whole value
   (`"count": ${COUNT}`, `"enabled": ${FLAG}`, `"list": ${LIST}`) in a file of
@@ -3456,10 +3629,10 @@ releases missed):
   - Of two files that hold one `_id` the first in the order of the paths is
     written and the later one fails (the command wrote the later one without a
     word).
-  - A value that stands inside a string is taken literally, quotes, newlines and
-    JSON text included, where the command filled it into the JSON text of the file without
-    escaping: a breaking change for a value that was escaped by hand (see the
-    entry about values inside a string above).
+  - A value that stands inside a string is read by the rule of the imports (see
+    the entry about values inside a string above), where the command filled it
+    into the JSON text of the file without escaping, so it can no longer add or
+    replace a member of a variable.
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
@@ -3494,11 +3667,10 @@ releases missed):
     `realmOrder` `folder-name` visits them in the order of their folders.
   - A pull takes an optional `select`, the ids of the circles of trust of each
     realm: it reads each named circle by its id and lists none.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a circle (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a circle.
 
 - New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
   `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
@@ -3558,11 +3730,11 @@ releases missed):
     id in it, not by the name.
   - A pull gives an id that does not fit in a file name a shortened file name that
     ends with a checksum of the whole id.
-  - The value of a placeholder inside a string of a file, such as that of a header,
-    is taken literally, where the command filled it into the JSON text of the file
-    without escaping, so such a value can no longer add or replace a member of an
-    exporter, such as `endpoint` (a breaking change for a value that was escaped by
-    hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file, such as that of a
+    header, is read by the rule of the imports (see the entry about values
+    inside a string above), where the command filled it into the JSON text of
+    the file without escaping, so it can no longer add or replace a member of an
+    exporter, such as `endpoint`.
 
 - New in 5.x: `frodo.saml2.entityProvider.pullSaml2ProvidersConfig` and
   `pushSaml2ProvidersConfig` (the SAML2 entity providers, every realm, every
@@ -3634,12 +3806,12 @@ releases missed):
   - The read of the entity ids of the providers of a realm, which the push and
     the import of circles of trust use, now fails for a list with an entry that
     holds no entity id of its own.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a provider (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above). The XML of `metadata` is the content of a
-    string, so a value that is put into it can still change the XML.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a provider. The XML of `metadata` is
+    the content of a string, so a value that is put into it can still change the
+    XML.
 
 - New in 5.x: `frodo.authz.policySet.pullPolicySetsConfig` and
   `pushPolicySetsConfig` (the authorization policies: the policy sets of every
@@ -3708,11 +3880,11 @@ releases missed):
     reads the realms in the order of their folder names and the sets of a realm in
     the order of their names, each once (the command followed its file and read a
     repeated name twice).
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a member of an object, such as
-    the `actionValues` of a policy (a breaking change for a value that was escaped
-    by hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of an object, such as the `actionValues`
+    of a policy.
 
 - New in 5.x: `frodo.cloud.iga.workflow.pullIgaWorkflowsConfig` and
   `pushIgaWorkflowsConfig` (the IGA workflows, Cloud with IGA only). They carry
@@ -3770,11 +3942,10 @@ releases missed):
     would write, so a name that only a left out draft holds finds nothing (the
     command matched any version). A push that was given one writes the folder of
     the selected workflow only.
-  - The value of a placeholder inside a string of a file is taken literally, where
-    the command filled it into the JSON text of the file without escaping, so such
-    a value can no longer add or replace a member of a workflow, such as a step
-    (a breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of a workflow, such as a step.
 
 - New in 5.x: `frodo.idm.managed.pullServiceObjectsConfig` and
   `pushServiceObjectsConfig` (service objects: single managed objects, such as
@@ -3843,11 +4014,10 @@ releases missed):
   - A push refuses an object that names an ESV that the tenant does not hold
     (`&{esv.<name>}` with no default), as every other push of a file set does,
     unless the state option that allows unresolved ESV placeholders is on.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping, so
-    such a value can no longer add or replace a property of an object (a breaking
-    change for a value that was escaped by hand, see the entry about values inside
-    a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of an object.
   - A push gives one `PushOutcome` for each file, `<managed object type>/<_id>`,
     or the path of a file that could not be used. A file set without the folder
     `service-objects` is one outcome with an error (the command failed too), and a
@@ -3961,9 +4131,10 @@ releases missed):
     names, as every push of a file set checks an object. Its values are not
     checked. The state option that allows unresolved ESV placeholders lifts the
     refusal.
-  - The value of a placeholder inside a string of a file is taken literally (see
-    the entry about values inside a string above), so a multi-line value works and
-    a value that was escaped by hand arrives with its backslashes.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), so a
+    multi-line value works, given with its line breaks or as JSON writes it
+    (`line1\nline2`).
   - A push gives one `SecretsPushOutcome` for each file, with `created`,
     `versions` (the number of each new version and whether it was the newest one
     already) and `changed`, so that a caller can say what was done. A failed write
@@ -4181,15 +4352,16 @@ releases missed):
   as the tenant holds it, not a `${NAME}`.
 
 - **The value of a placeholder inside a JSON string follows one rule on every
-  import path.** `frodo.utils.readJsonFile`, `frodo.utils.unSubstituteEnvParams`
-  (on a JSON text), `frodo.idm.config.importConfigEntities` and
-  `importSubConfigEntity`: a value that is the content of a JSON string is read
-  as escaped, as before (`ab\"cd` or `line1\nline2` from an env file). Every
-  other value is now taken as it is (`ab"cd`, a line break, `C:\zion`): before,
-  it failed the import, changed the value or added a member. A backslash that is
-  to stay one has to be written twice where the value reads as escaped
-  (`C:\\temp`). `unSubstituteEnvParams` and the two imports also no longer
-  read a filled value again for another name.
+  import path and in every push.** `frodo.utils.readJsonFile`,
+  `frodo.utils.unSubstituteEnvParams` (on a JSON text),
+  `frodo.idm.config.importConfigEntities`, `importSubConfigEntity` and the
+  pushes of file sets (see above): a value that is the content of a JSON
+  string is read as escaped, as before (`ab\"cd` or `line1\nline2` from an env
+  file). Every other value is now taken as it is (`ab"cd`, a line break,
+  `C:\zion`): before, it failed the import, changed the value or added a
+  member. A backslash that is to stay one has to be written twice where the
+  value reads as escaped (`C:\\temp`). `unSubstituteEnvParams` and the two
+  imports also no longer read a filled value again for another name.
 
 - **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
   does.** A placeholder without quotes takes a value that is one JSON value,
