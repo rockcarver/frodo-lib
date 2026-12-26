@@ -96,11 +96,7 @@ import {
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { toPlainShape } from './internal/AgentFileShape';
-import {
-  keySetFillValues,
-  redactedKeySetNotice,
-  redactKeySets,
-} from './internal/AgentKeySets';
+import { redactedKeySetNotice, redactKeySets } from './internal/AgentKeySets';
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   noteEsvNamesWrittenInFile,
@@ -6196,7 +6192,6 @@ async function applicationToPush({
         type: applicationsConfigType,
         reader: readerOfTexts(new Map([[path, text]])),
         state,
-        fillValuesOf: keySetFillValues,
       });
       if (client.error) throw client.error;
       if (client.id !== checked.oidcId) {
