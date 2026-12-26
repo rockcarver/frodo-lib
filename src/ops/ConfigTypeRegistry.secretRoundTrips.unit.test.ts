@@ -33,6 +33,10 @@ import {
   splitEndpointsConfig,
   splitSchedulesConfig,
 } from './IdmConfigOps';
+import {
+  mergeManagedObjectsConfig,
+  splitManagedObjectsConfig,
+} from './ManagedObjectSchemaOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import { type PullResult } from './OpsTypes';
 
@@ -197,5 +201,26 @@ describe('iga-workflows', () => {
       }
       return splitIgaWorkflowsConfig({ workflows });
     }, mergeIgaWorkflowsConfig);
+  });
+});
+
+describe('managed-objects', () => {
+  test('the default of a password property gets a variable, and the definitions stay', async () => {
+    await roundTrip((secret) => {
+      const objects =
+        golden<{ schema: { properties: Record<string, object> } }[]>(
+          'managed-objects'
+        );
+      objects[0].schema.properties = {
+        ...objects[0].schema.properties,
+        password: {
+          type: 'string',
+          title: 'Password',
+          encryption: { key: 'openidm-sym-default' },
+        },
+        apiKey: { type: 'string', title: 'Key', default: secret },
+      };
+      return splitManagedObjectsConfig(objects);
+    }, mergeManagedObjectsConfig);
   });
 });

@@ -157,6 +157,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; a header or a secret of a step gets a variable, and a secret in a script refuses the workflow (`ConfigTypeRegistry.secretSteps.unit.test.ts`)',
   },
+  'managed-objects': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers, the test exports and the schemas of a tenant in them change no file: the definitions of password properties and the key of an encryption stay (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

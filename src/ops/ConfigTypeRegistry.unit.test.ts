@@ -833,7 +833,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
