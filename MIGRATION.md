@@ -30,6 +30,39 @@ releases missed):
 
 **Behavior changes**:
 
+- **The themes of a sub-realm are not supported.** The
+  themes of a realm are under its name in the theme document of the tenant
+  (`ui/themerealm`), and a sub-realm can have the name of another realm. So
+  `createTheme`, `updateTheme`, `updateThemeByName`, `updateThemes`,
+  `importThemes`, `deleteTheme`, `deleteThemeByName` and `deleteThemes` of
+  `frodo.theme` refuse a sub-realm, a journey import and a full import report
+  themes that they cannot write there, `pullThemesConfig` leaves a sub-realm
+  out with a finding, and `pushThemesConfig` fails a sub-realm that the file
+  set holds themes for. Before, these wrote and deleted under the name of the
+  sub-realm, or under its whole path. The password policy and the organization
+  privileges of a sub-realm are refused in the same way.
+  Identity Cloud has no sub-realms: there too the writes, the deletes and the
+  push of themes refuse a realm written as a path of more than one name
+  (`alpha/x`), which would be the key of the realm `x`. Slashes before and
+  after a name are no path: `/alpha` is `alpha`.
+- **The theme functions take the last name of a realm as its key.** A realm
+  written `/alpha` or `alpha/` is the key `alpha`. Before, `readTheme`,
+  `readThemeByName`, `updateTheme`, `updateThemeByName`, `deleteTheme`,
+  `deleteThemeByName`, `deleteThemes` and the file-set pull and push took the
+  text as it was, so themes could be written under a key `/alpha` or
+  `parent/child`. Such a key stays in the theme document and is no longer read:
+  remove it, or write its themes again under the realm.
+- **Sub-realms are addressed by their path (ForgeOps and classic).** A pull of
+  every realm asks for `parent/child`, where it asked for `child`, which is a
+  realm directly below the root realm. A push of every realm now also pushes
+  `realms/parent/child`: a folder below a realm folder that holds a folder of
+  a type. Before, it was left alone. A sub-realm whose name is that of such a
+  folder (`themes`, `journeys`, ...) has no folder of its own and is refused.
+- **`pullOrgPrivilegesConfig` of every realm no longer reads the organization
+  privileges of a sub-realm** (`<child>OrgPrivileges`), and with no other
+  finding its file set owns the folder `org-privileges`. A caller that removes
+  what an owned folder holds and the set does not removes a file of that name
+  that an earlier pull wrote.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,

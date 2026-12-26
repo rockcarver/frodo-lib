@@ -128,6 +128,9 @@ import {
   inRealm,
   isCloudRootRealm,
   isSelected,
+  listedRealm,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   ownPlainMember,
@@ -5917,8 +5920,7 @@ function splitJourneysOfRealms(
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -6503,7 +6505,8 @@ export async function pullJourneys(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -7174,7 +7177,7 @@ export async function mergeJourneys(options: {
   const results: JourneyRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -7182,9 +7185,7 @@ export async function mergeJourneys(options: {
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }

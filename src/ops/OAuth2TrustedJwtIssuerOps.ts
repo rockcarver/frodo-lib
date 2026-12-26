@@ -34,6 +34,7 @@ import {
 } from './internal/AgentKeySets';
 import { routeAgentSection } from './internal/AgentSectionRouting';
 import {
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   readAndSplitRealmList,
@@ -1177,7 +1178,8 @@ export async function pullTrustedJwtIssuersConfig({
   return readAndSplitRealmList({
     realm,
     selectedRealms: select === undefined ? undefined : Object.keys(select),
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) =>
       readTrustedJwtIssuersOfRealm({ realm: visit, select, state }),
     specOf: trustedJwtIssuersSpecOf,
