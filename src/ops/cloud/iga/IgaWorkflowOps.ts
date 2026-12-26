@@ -51,6 +51,8 @@ import {
 } from '../../../utils/FileSetUtils';
 import { mergeDeep } from '../../../utils/JsonUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
+import { createVariableNames } from '../../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../../utils/secrets/ReplaceSecrets';
 import {
   EmailTemplateSkeleton,
   importEmailTemplates,
@@ -1550,14 +1552,28 @@ function notFoundFinding(selector: ObjectSelector): PullFinding {
   };
 }
 
+/** What the rule for secrets needs to know of the files of one workflow: the namer of the pull and where its notices go. */
+type WorkflowSecrets = {
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
+};
+
 /** The JSON file of a workflow or of a step: `_rev` is kept, the modified properties are not, and every `${` is escaped. */
-const jsonFileOf = (path: string, object: object): VirtualFile =>
+const jsonFileOf = (
+  path: string,
+  object: object,
+  name: string,
+  { names, tell }: WorkflowSecrets
+): VirtualFile =>
   fileOfObject({
     path,
     object,
     keepRev: true,
     keepModifiedProperties: false,
     type: igaWorkflowsConfigType,
+    name,
+    names,
+    tell,
   });
 
 /**
@@ -1567,12 +1583,14 @@ const jsonFileOf = (path: string, object: object): VirtualFile =>
  */
 function filesOfWorkflow(
   workflow: Record<string, unknown>,
-  folderName: string
+  folderName: string,
+  id: string,
+  secrets: WorkflowSecrets
 ): VirtualFile[] {
   const folder = `${IGA_WORKFLOWS_FOLDER}/${folderName}`;
   const rest = { ...workflow };
   delete rest.steps;
-  const files = [jsonFileOf(`${folder}/${folderName}.json`, rest)];
+  const files = [jsonFileOf(`${folder}/${folderName}.json`, rest, id, secrets)];
   const steps = ownPlainMember(workflow, 'steps');
   if (steps !== undefined) {
     const list = entriesOfList(steps?.value);
@@ -1581,7 +1599,9 @@ function filesOfWorkflow(
     }
     const taken = new Set<string>();
     for (const step of list.entries) {
-      files.push(...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken));
+      files.push(
+        ...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken, id, secrets)
+      );
     }
   }
   return files;
@@ -1591,7 +1611,9 @@ function filesOfWorkflow(
 function filesOfStep(
   step: unknown,
   stepsFolder: string,
-  taken: Set<string>
+  taken: Set<string>,
+  id: string,
+  secrets: WorkflowSecrets
 ): VirtualFile[] {
   if (!isJsonObject(step)) {
     throw new ObjectFolderRefusal('one of its steps is not an object');
@@ -1643,7 +1665,9 @@ function filesOfStep(
       });
     }
   }
-  files.push(jsonFileOf(`${folder}/${stepName}.json`, data));
+  files.push(
+    jsonFileOf(`${folder}/${stepName}.json`, data, `${id}.${name}`, secrets)
+  );
   return files;
 }
 
@@ -1777,16 +1801,24 @@ export function splitIgaWorkflowsConfig(options: {
   }
 
   const files: VirtualFile[] = [];
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const [id, folderName] of names) {
     // the folder names are made as for the whole list; only the selected workflows are written
     if (selector !== undefined && !selected.has(id)) continue;
+    const told: string[] = [];
     try {
       files.push(
         ...filesOfWorkflow(
           (chosen.get(id) as WorkflowVersion).entry,
-          folderName
+          folderName,
+          id,
+          { names: variables, tell: (message) => told.push(message) }
         )
       );
+      for (const message of told) {
+        others.push({ kind: 'notice', id, message });
+      }
     } catch (error) {
       others.push({
         kind: 'refused',

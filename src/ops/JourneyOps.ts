@@ -102,6 +102,8 @@ import {
   isAddressableTarget,
   listedIdOf,
 } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -5588,12 +5590,21 @@ function journeyNodeTypeOf(node: unknown, id: string): string {
  * @returns {VirtualFile[]} the files
  * @throws {JourneyRefused} if the export cannot be turned into files; the message never holds an id
  */
-function filesOfJourney(
-  realmFolder: string,
-  id: string,
-  name: string,
-  journey: unknown
-): VirtualFile[] {
+function filesOfJourney({
+  realmFolder,
+  id,
+  name,
+  journey,
+  names,
+  tell,
+}: {
+  realmFolder: string;
+  id: string;
+  name: string;
+  journey: unknown;
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
+}): VirtualFile[] {
   if (!isJsonObject(journey)) {
     throw new JourneyRefused('its export is not an object');
   }
@@ -5614,15 +5625,24 @@ function filesOfJourney(
     }
   }
   const folder = `realms/${realmFolder}/journeys/${name}`;
-  const fileOf = (path: string, object: object): VirtualFile =>
+  // the variables of the secrets are named after the tree or the node of the file, which is the same in every journey
+  const fileOf = (
+    path: string,
+    object: object,
+    objectName: string
+  ): VirtualFile =>
     fileOfObject({
       path,
       object,
       keepRev: true,
       keepModifiedProperties: true,
       type: journeysConfigType,
+      realm: realmFolder,
+      name: objectName,
+      names,
+      tell,
     });
-  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree)];
+  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree, id)];
   for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
     compareOrdinal(a, b)
   )) {
@@ -5633,7 +5653,9 @@ function filesOfJourney(
         journeyTextOf(treeNodes.get(nodeId), 'displayName')
       )
     );
-    files.push(fileOf(`${folder}/nodes/${nodeName}.json`, node as object));
+    files.push(
+      fileOf(`${folder}/nodes/${nodeName}.json`, node as object, nodeId)
+    );
     if (!JOURNEY_CONTAINER_NODE_TYPES.includes(type)) continue;
     const references = journeyMemberOf(node, 'nodes');
     if (!Array.isArray(references)) {
@@ -5661,7 +5683,11 @@ function filesOfJourney(
         journeyNodeStem(innerId, journeyTextOf(reference, 'displayName'))
       );
       files.push(
-        fileOf(`${folder}/nodes/${nodeName}/${innerName}.json`, inner as object)
+        fileOf(
+          `${folder}/nodes/${nodeName}/${innerName}.json`,
+          inner as object,
+          innerId
+        )
       );
     }
   }
@@ -5813,10 +5839,12 @@ function splitJourneysOfRealm({
   realmFolder,
   trees,
   failed,
+  names: variables,
 }: {
   realmFolder: string;
   trees: unknown;
   failed: JourneyFailure[];
+  names: ReferenceNamer;
 }): JourneysSplit {
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = failed.map((failure) =>
@@ -5882,8 +5910,18 @@ function splitJourneysOfRealm({
       complete = false;
       continue;
     }
+    const told: string[] = [];
     try {
-      files.push(...filesOfJourney(realmFolder, id, name, journey));
+      files.push(
+        ...filesOfJourney({
+          realmFolder,
+          id,
+          name,
+          journey,
+          names: variables,
+          tell: (message) => told.push(message),
+        })
+      );
     } catch (error) {
       findings.push({
         kind: 'refused',
@@ -5895,6 +5933,9 @@ function splitJourneysOfRealm({
       });
       complete = false;
       continue;
+    }
+    for (const message of told) {
+      findings.push({ kind: 'notice', id: `${realmFolder}/${id}`, message });
     }
     const notice = validationNoticeOfJourney(realmFolder, id, journey);
     if (notice) findings.push(notice);
@@ -5923,6 +5964,8 @@ function splitJourneysOfRealms(
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
   const scriptsOfRealms = new Map<string, unknown[]>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -5964,6 +6007,7 @@ function splitJourneysOfRealms(
       realmFolder,
       trees: read.trees,
       failed: Array.isArray(failed) ? failed : [],
+      names: variables,
     });
     files.push(...result.files);
     // a pull that was given a selection owns no folder: the journeys that it left out are still there

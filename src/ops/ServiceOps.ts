@@ -32,6 +32,8 @@ import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { listedIdOf, ownValueOf } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { importConfigEntities, readConfigEntity } from './IdmConfigOps';
 import {
@@ -65,6 +67,7 @@ import {
   settleSelectionOfRealm,
   skippedOf,
   splitSingleton,
+  splitSingletonWithFindings,
   statusWords,
   withoutRequest,
   type RealmOrder,
@@ -1445,10 +1448,12 @@ function splitServicesOfRealm({
   realmFolder,
   services,
   failed,
+  names: variables,
 }: {
   realmFolder: string;
   services: unknown[];
   failed: ServiceFailure[];
+  names: ReferenceNamer;
 }): ServicesSplit {
   const folder = `realms/${realmFolder}/services`;
   const files: VirtualFile[] = [];
@@ -1517,6 +1522,35 @@ function splitServicesOfRealm({
       message: 'its id does not give a name that a file can have',
     });
   }
+  // a file of a service or of a next descendent, with the notices of the rule for secrets about it
+  const serviceFile = ({
+    path,
+    object,
+    id,
+    name,
+  }: {
+    path: string;
+    object: object;
+    id: string;
+    name: string;
+  }): VirtualFile => {
+    const told: string[] = [];
+    const file = fileOfObject({
+      path,
+      object,
+      keepRev: true,
+      keepModifiedProperties: false,
+      type: servicesConfigType,
+      realm: realmFolder,
+      name,
+      names: variables,
+      tell: (message) => told.push(message),
+    });
+    for (const message of told) {
+      findings.push({ kind: 'notice', id, message });
+    }
+    return file;
+  };
   // the file of one service and the folder of the descendents of another are one path on a file system that ignores case
   const fileKeys = new Map<string, string>();
   const folderKeys = new Map<string, string>();
@@ -1546,12 +1580,11 @@ function splitServicesOfRealm({
     delete object.location;
     try {
       files.push(
-        fileOfObject({
+        serviceFile({
           path: `${folder}/${name}.json`,
           object,
-          keepRev: true,
-          keepModifiedProperties: false,
-          type: servicesConfigType,
+          id: `${realmFolder}/${id}`,
+          name: id,
         })
       );
     } catch (error) {
@@ -1632,12 +1665,11 @@ function splitServicesOfRealm({
       if (descendentName === undefined) continue;
       try {
         files.push(
-          fileOfObject({
+          serviceFile({
             path: `${folder}/${name}/${descendentName}.json`,
             object: descendent,
-            keepRev: true,
-            keepModifiedProperties: false,
-            type: servicesConfigType,
+            id: `${realmFolder}/${id}/${descendentId}`,
+            name: `${id}.${descendentId}`,
           })
         );
       } catch (error) {
@@ -1680,6 +1712,8 @@ function splitServicesOfRealms(
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -1723,6 +1757,7 @@ function splitServicesOfRealms(
       realmFolder,
       services: answer.services,
       failed: answer.failed ?? [],
+      names: variables,
     });
     files.push(...result.files);
     if (result.complete && select === undefined) {
@@ -2471,6 +2506,30 @@ export function splitCorsConfig({
   corsServices: Record<string, unknown>[];
   idmCorsConfig: Record<string, unknown>;
 }): VirtualFileSet {
+  return splitSingleton({
+    object: corsObjectOf({ corsServiceGlobal, corsServices, idmCorsConfig }),
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
+}
+
+/**
+ * The object of the file of the CORS configuration: the entry of the service, its configurations and the IDM configuration.
+ * @param {object} parts what the tenant answered
+ * @returns {Record<string, unknown>} the object
+ * @throws {FrodoError} if a part holds what a push would refuse
+ */
+function corsObjectOf({
+  corsServiceGlobal,
+  corsServices,
+  idmCorsConfig,
+}: {
+  corsServiceGlobal: Record<string, unknown>;
+  corsServices: Record<string, unknown>[];
+  idmCorsConfig: Record<string, unknown>;
+}): Record<string, unknown> {
   const { entry, configurations } = corsServiceChecked(
     corsServiceGlobal,
     corsServices,
@@ -2485,17 +2544,11 @@ export function splitCorsConfig({
   const own: Record<string, unknown> = { ...entry };
   delete own.nextDescendents;
   delete own.location;
-  return splitSingleton({
-    object: {
-      corsServiceGlobal: own,
-      corsServices: configurations,
-      idmCorsConfig,
-    },
-    path: CORS_PATH,
-    keepRev: true,
-    keepModifiedProperties: false,
-    type: corsConfigType,
-  });
+  return {
+    corsServiceGlobal: own,
+    corsServices: configurations,
+    idmCorsConfig,
+  };
 }
 
 /**
@@ -2528,9 +2581,9 @@ export async function mergeCorsConfig({
  * Pull the global CORS configuration: read the service `CorsService` (the entry and its next descendents, two requests), then,
  * unless the deployment is a classic one, the IDM configuration `servletfilter/cors` (one request), and split them (see the
  * facade method `pullCorsConfig`). A part that cannot be read ends the pull: a file set with one part of two would be written over a
- * file that holds both. The findings are empty: the type has one file.
+ * file that holds both. The type has one file: there are no findings but what the rule for secrets says.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set, and the findings
  * @throws {FrodoError} if a part cannot be read or holds what a push would refuse; the error names the part and holds no request
  */
 export async function pullCorsConfig({
@@ -2572,14 +2625,18 @@ export async function pullCorsConfig({
     }
   }
   const { nextDescendents, ...entry } = service;
-  return {
-    fileSet: splitCorsConfig({
+  return splitSingletonWithFindings({
+    id: CORS_SERVICE_ID,
+    object: corsObjectOf({
       corsServiceGlobal: entry,
       corsServices: nextDescendents as Record<string, unknown>[],
       idmCorsConfig,
     }),
-    findings: [],
-  };
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
 }
 
 /**
