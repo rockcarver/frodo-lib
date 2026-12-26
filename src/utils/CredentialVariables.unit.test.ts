@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { importSecret, importSecrets } from '../ops/cloud/SecretsOps';
-import { keySetFillValues } from '../ops/internal/AgentKeySets';
+import { replaceWithValues } from '../ops/internal/FileSetEngine';
 import State from '../shared/State';
 import {
   answer,
@@ -149,14 +149,11 @@ describe('a placeholder that names a credential variable', () => {
     ).toBe('"made-up-given-value"');
   });
 
-  test('gives no value for a key set either', () => {
+  test('is not filled into a key set of a file of a file set either', () => {
     process.env.FRODO_SA_JWK = '{"kty":"oct","k":"made-up"}';
-    expect({
-      ...keySetFillValues({
-        text: '{"jwkSet":"${FRODO_SA_JWK}"}',
-        state: pushingState(),
-      }),
-    }).toEqual({});
+    expect(() =>
+      replaceWithValues('{"jwkSet":"${FRODO_SA_JWK}"}', pushingState())
+    ).toThrow('No value found for placeholder "FRODO_SA_JWK"');
   });
 });
 

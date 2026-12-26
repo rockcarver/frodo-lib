@@ -208,10 +208,10 @@ export function asJsonStringContent(value: string): string {
 }
 
 /**
- * What a value of a placeholder stands for, by the one rule of the imports and the exports: a value that is the content of a
- * JSON string is read as escaped, as an env file often holds it (`ab\\"cd`, `line1\\nline2`, a key set with its quotes
- * escaped), and every other value is taken as it is (`ab"cd`, a line break, `C:\\zion`). An import puts in what stands for
- * it, and an export looks for it, so what was exported comes back as it was.
+ * What a value of a placeholder stands for, by the one rule of the imports, the pushes and the exports: a value that is the
+ * content of a JSON string is read as escaped, as an env file often holds it (`ab\\"cd`, `line1\\nline2`, a key set with its
+ * quotes escaped), and every other value is taken as it is (`ab"cd`, a line break, `C:\\zion`). An import and a push put in
+ * what stands for it, and an export looks for it, so what was exported comes back as it was.
  * @param {string} value the value
  * @returns {{ meant: string; content: string }} the text that the value stands for, and the content of a JSON string that
  * reads as that text

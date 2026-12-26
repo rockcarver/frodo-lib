@@ -28,10 +28,7 @@ import {
   selectedIds,
   withoutOperationalAttributes,
 } from './internal/AgentFileShape';
-import {
-  keySetFillValues,
-  redactKeySetsAfterOverrides,
-} from './internal/AgentKeySets';
+import { redactKeySetsAfterOverrides } from './internal/AgentKeySets';
 import { routeAgentSection } from './internal/AgentSectionRouting';
 import {
   listedRealm,
@@ -1087,7 +1084,6 @@ export async function mergeTrustedJwtIssuersConfig({
     reader,
     realm,
     specOf: trustedJwtIssuersSpecOf,
-    fillValuesOf: keySetFillValues,
     state,
   })) {
     merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
@@ -1231,7 +1227,6 @@ export async function pushTrustedJwtIssuersConfig({
     reader,
     realm,
     specOf: trustedJwtIssuersSpecOf,
-    fillValuesOf: keySetFillValues,
     // a realm that the deployment does not offer trusted jwt issuers in receives none: one outcome for the realm says so, and it is no
     // failure. Any other failure of the question is left to the write of each file, which reports it as it always did
     isOffered: async () => {
