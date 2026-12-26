@@ -65,6 +65,10 @@ import {
 } from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import {
+  mergeCimdProfilesConfig,
+  splitCimdProfilesConfig,
+} from './OAuth2CIMDProfileOps';
+import {
   mergeTrustedJwtIssuersConfig,
   splitTrustedJwtIssuersConfig,
 } from './OAuth2TrustedJwtIssuerOps';
@@ -516,5 +520,19 @@ describe('oauth-software-publishers', () => {
       });
       return splitSoftwarePublishersConfig({ publishers });
     }, mergeSoftwarePublishersConfig);
+  });
+});
+
+describe('oauth-cimd-profiles', () => {
+  test('a secret of a CIMD profile that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const profiles = golden<Record<string, Record<string, unknown>[]>>(
+        'oauth-cimd-profiles'
+      );
+      Object.assign(profiles.alpha[0].coreOAuth2ClientConfig as object, {
+        userpassword: secret,
+      });
+      return splitCimdProfilesConfig({ profiles });
+    }, mergeCimdProfilesConfig);
   });
 });

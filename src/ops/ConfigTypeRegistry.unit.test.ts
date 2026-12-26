@@ -902,7 +902,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1320,
       pull: pullCimdProfilesConfig,
       push: pushCimdProfilesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

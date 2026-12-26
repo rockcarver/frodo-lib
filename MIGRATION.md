@@ -154,6 +154,9 @@ releases missed):
   - `oauth-software-publishers`: a private key set keeps its variable. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
+  - `oauth-cimd-profiles`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_CIMD_PROFILES_...}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
