@@ -19,7 +19,9 @@ import {
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
 import {
+  mergeAuditConfig,
   mergeEmailProviderConfig,
+  splitAuditConfig,
   splitEmailProviderConfig,
 } from './IdmConfigOps';
 import { type PullResult } from './OpsTypes';
@@ -101,5 +103,21 @@ describe('email-provider', () => {
       entity.auth = { enable: true, username: 'zion', password: secret };
       return splitEmailProviderConfig(entity as never);
     }, mergeEmailProviderConfig);
+  });
+});
+
+describe('audit', () => {
+  test('the token and the password of an event handler get variables', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ eventHandlers: { config: object }[] }>(
+        'audit',
+        'entity.json'
+      );
+      Object.assign(entity.eventHandlers[0].config, {
+        authzToken: secret,
+        password: secret,
+      });
+      return splitAuditConfig(entity as never);
+    }, mergeAuditConfig);
   });
 });

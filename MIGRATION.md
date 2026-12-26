@@ -55,6 +55,8 @@ releases missed):
   - `email-provider`: a password, a client secret or another secret of the
     provider that the tenant answers in the clear gets a variable; an encrypted
     one (`$crypto`) stays as it was.
+  - `audit`: a password or a token of an event handler (`password`,
+    `authzToken`) that the tenant answers in the clear gets a variable.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

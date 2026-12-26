@@ -122,6 +122,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; a password in the clear gets a variable and an encrypted one stays (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  audit: {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a token or a password of an event handler gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

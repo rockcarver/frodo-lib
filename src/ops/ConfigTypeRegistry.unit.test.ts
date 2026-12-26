@@ -575,7 +575,7 @@ describe('the registry of configuration types', () => {
       importOrder: 20,
       pull: pullAuditConfig,
       push: pushAuditConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
