@@ -7,7 +7,7 @@
  * no recordings, made-up values only. The master key of these tests is a file below the temporary home of the test, or a
  * made-up variable.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { answer, restoreAdapter, seen } from '../test/utils/FileSetTestKit';
@@ -115,7 +115,10 @@ describe('an export', () => {
         password: { $frodoSecret: { version: 1 } },
       },
     });
-    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    // Windows has no such mode: the permissions test of the credential files looks at its own
+    if (process.platform !== 'win32') {
+      expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    }
     expect(warnings).toEqual([
       `Encrypted 1 secret of the export (1 in idm) with the frodo key of this machine (${keyFile}).`,
       expect.stringContaining('Back it up'),
@@ -172,7 +175,9 @@ describe('an export', () => {
   test('that cannot get a key fails, and nothing is in the clear', async () => {
     const { instance } = connection();
     // a folder that cannot be made: a part of the path is a file
-    instance.state.setMasterKeyPath('/dev/null/zion/masterkey.key');
+    const file = join(homedir(), 'zion-is-a-file');
+    writeFileSync(file, 'zion');
+    instance.state.setMasterKeyPath(join(file, 'masterkey.key'));
     tenant({ data: provider() });
     await expect(
       instance.idm.config.exportConfigEntity('external.email')
