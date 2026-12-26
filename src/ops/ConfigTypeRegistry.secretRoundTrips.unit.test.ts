@@ -39,6 +39,10 @@ import {
 } from './IdmConfigOps';
 import { mergeJourneys, splitJourneys } from './JourneyOps';
 import {
+  mergeServiceObjectsConfig,
+  splitServiceObjectsConfig,
+} from './ManagedObjectOps';
+import {
   mergeManagedObjectsConfig,
   splitManagedObjectsConfig,
 } from './ManagedObjectSchemaOps';
@@ -372,6 +376,27 @@ describe('saml-providers', () => {
     expect(text).toMatch(/"password": "&\{esv\.saml\.provider\.alpha\./);
     expect(text).toMatch(
       /"basicAuthPassword": "\$\{SAML_PROVIDERS_[A-Z0-9_]+\}"/
+    );
+  });
+});
+
+describe('service-objects', () => {
+  test('a secret of an object that a search found gets a variable', async () => {
+    await roundTrip(
+      (secret) =>
+        splitServiceObjectsConfig({
+          reads: [
+            {
+              type: 'alpha_user',
+              searchValue: 'zion',
+              answer: {
+                result: [{ _id: 'zion-1', password: secret }],
+                pagedResultsCookie: null,
+              },
+            },
+          ],
+        }),
+      mergeServiceObjectsConfig
     );
   });
 });

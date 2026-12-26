@@ -60,10 +60,7 @@ import {
   replaceRelationshipImpl,
   type RelationshipTarget,
 } from './internal/RelationshipHelpers';
-import {
-  createSecretMemberTest,
-  describePlace,
-} from './internal/SecretReferences';
+import { describePlace } from './internal/SecretReferences';
 import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
@@ -330,7 +327,7 @@ export type ManagedObject = {
    */
   resolveIdentity(idOrDn: string, realm?: string): Promise<ResolvedIdentity>;
   /**
-   * Pull service objects as a file set. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration, and not the "service object" of the Access Management services. The selection says, for each managed object type (`alpha_user`), which objects: a `searchField`, the `searchValue` it has, the `fields` to ask for (every field, `*`, when left out) and `overrides` to merge into the object (see `ServiceObjectsSelection`). Each search is one query of the type (`queryManagedObjects`, one page), in the order of the selection, and has to find exactly one object: none, or more than one (also when the answer says that more results remain), is an `unreadable` finding and no file. The value is escaped in the query filter, so a quote or a backslash in it is text of the value and cannot change the filter. A file is `service-objects/<managed object type>/<searchValue>.json` (a value that is not one name of a file is written with `%XX` for the characters of a path, and a name that does not fit is shortened and ends with a checksum of the whole value) and holds the object as the tenant answered it: `_id` and `_rev` are kept, the modified properties are left out, every `${` is escaped and the overrides are merged in after that, so that a `${NAME}` in them stays a placeholder for a push to fill. Apart from that, a property that was asked for is written as the tenant answered it. The keys are in order and the text ends with a newline. A secret is never written in the clear: after the overrides are merged in, a property whose name holds a secret (`password`, `secret`, `clientSecret`, `apiKey`, `token` and the other names of the shared rule, in any case and with or without `_` and `-`), at any depth, has to be absent, `null`, empty or exactly one placeholder `${NAME}` (which an override gives); at a name after the first twelve of the shared rule (a confidential property of a connector, such as `credentials`) a boolean and a list or an object that holds no text and no number are written too, as at any other property; and no property can hold an encrypted value (`$crypto`); an object for which this does not hold is a `refused` finding that names the place and never the value, and has no file. An object whose `_id`, as the file holds it, a push would refuse (it is not one name, or holds `${`) is `refused` too. What cannot be done is a finding and not an error, so that one bad search does not stop the others: `refused`, with no request sent, is a selection that is not an object of lists of searches, a managed object type that is not one name of a folder (a `;` is no part of one) or is a managed system object type, a `searchField` or a field that is not a name of a property, a `searchValue` that is empty or leaves no file name, fields or overrides that are not what they should be; `collision` is a second search of a type that has the same file name (a file system that ignores case takes `User` and `user` for one), or a later search that found an object that an earlier search of its type found; `unreadable` is a search that failed, with the status of the answer. The id of a finding is `<managed object type>/<searchValue>`, or the type, and no message holds it. The file set owns no folder, because it holds the objects that were asked for and not all that the tenant has. Nothing is written: the caller writes the file set where it wants it.
+   * Pull service objects as a file set. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration, and not the "service object" of the Access Management services. The selection says, for each managed object type (`alpha_user`), which objects: a `searchField`, the `searchValue` it has, the `fields` to ask for (every field, `*`, when left out) and `overrides` to merge into the object (see `ServiceObjectsSelection`). Each search is one query of the type (`queryManagedObjects`, one page), in the order of the selection, and has to find exactly one object: none, or more than one (also when the answer says that more results remain), is an `unreadable` finding and no file. The value is escaped in the query filter, so a quote or a backslash in it is text of the value and cannot change the filter. A file is `service-objects/<managed object type>/<searchValue>.json` (a value that is not one name of a file is written with `%XX` for the characters of a path, and a name that does not fit is shortened and ends with a checksum of the whole value) and holds the object as the tenant answered it: `_id` and `_rev` are kept, the modified properties are left out, every `${` is escaped and the overrides are merged in after that, so that a `${NAME}` in them stays a placeholder for a push to fill. Apart from that, a property that was asked for is written as the tenant answered it. The keys are in order and the text ends with a newline. A secret is never written in the clear: after the overrides are merged in, the rule of the pull for secrets (`frodo.utils.secrets`, core record 0032) writes a variable `${SERVICE_OBJECTS_<TYPE AND SEARCH VALUE>_<PLACE>_<CHECKSUM>}` where an object holds one in the clear (a property such as `password`, `secret`, `token` or `dbPassword`, at any depth, or a private key or an address with a password), with a `notice` finding that names the place and the variable and never the value, and a push fills it from the value of that name; `null`, an empty text, a boolean, a reference and the placeholders that an override gives stay as they are. A secret that no variable can stand for, such as a number at such a property, and an encrypted value of the tenant (`$crypto`), wherever it stands, give a `refused` finding and no file. An object whose `_id`, as the file holds it, a push would refuse (it is not one name, or holds `${`) is `refused` too. What cannot be done is a finding and not an error, so that one bad search does not stop the others: `refused`, with no request sent, is a selection that is not an object of lists of searches, a managed object type that is not one name of a folder (a `;` is no part of one) or is a managed system object type, a `searchField` or a field that is not a name of a property, a `searchValue` that is empty or leaves no file name, fields or overrides that are not what they should be; `collision` is a second search of a type that has the same file name (a file system that ignores case takes `User` and `user` for one), or a later search that found an object that an earlier search of its type found; `unreadable` is a search that failed, with the status of the answer. The id of a finding is `<managed object type>/<searchValue>`, or the type, and no message holds it but in the name of a variable. The file set owns no folder, because it holds the objects that were asked for and not all that the tenant has. Nothing is written: the caller writes the file set where it wants it.
    * @param {ServiceObjectsSelection} select the searches for each managed object type. A selection that is not given is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and what was found that is not in it
    */
@@ -1324,9 +1321,6 @@ const SEARCH_FIELD = /^\/?[\w.-]+(\/[\w.-]+)*$/;
 /** What the name of a property that a pull asks for may be made of: it goes into the path of the request; `*` names all. */
 const FIELD = /^\/?[\w.*-]+(\/[\w.*-]+)*$/;
 
-/** A text that is one placeholder and nothing else, `${NAME}` or `${BASE64:NAME}`: a push fills it with a value that the caller supplies. */
-const WHOLE_PLACEHOLDER = /^\$\{(?:BASE64:)?[A-Za-z0-9_.-]+\}$/;
-
 /** How deep the overrides of a search may be. */
 const MAX_OVERRIDES_DEPTH = 32;
 
@@ -1527,17 +1521,13 @@ function objectOfAnswer(
 }
 
 /**
- * The place of the first secret that the data of a file holds in the clear, as the reason that no file is written, or undefined
- * when it holds none. A property that is looked at as a secret (see `createSecretMemberTest`) has to be `null`, empty or one
- * placeholder, and nothing below it is looked at; an object that holds `$crypto` is an encrypted value of the tenant, wherever
- * it stands. The walk keeps a list of what is left to look at and does not call itself, so no depth makes it fail.
+ * The place of the first encrypted value of the tenant in the data of a file, as the reason that no file is written, or undefined
+ * when it holds none: an object that holds `$crypto`, wherever it stands, is one. The walk keeps a list of what is left to look at
+ * and does not call itself, so no depth makes it fail.
  * @param {unknown} data the data of the file, as it is written
  * @returns {string | undefined} the reason, which names the place and never a value
  */
-function clearSecretOf(data: unknown): string | undefined {
-  const isSecret = createSecretMemberTest(
-    (text) => text !== '' && !WHOLE_PLACEHOLDER.test(text)
-  );
+function encryptedValueOf(data: unknown): string | undefined {
   const left: { value: unknown; path: (string | number)[] }[] = [
     { value: data, path: [] },
   ];
@@ -1551,17 +1541,7 @@ function clearSecretOf(data: unknown): string | undefined {
       ? value.map((member, index) => [index, member])
       : Object.entries(value);
     for (const [name, member] of members) {
-      if (typeof name === 'string' && isSecret(name, member)) {
-        if (
-          member !== null &&
-          member !== '' &&
-          !(typeof member === 'string' && WHOLE_PLACEHOLDER.test(member))
-        ) {
-          return `it holds a secret at ${describePlace([...path, name])}: a property with that name can hold only a placeholder \${NAME}, so that no secret is written to a file`;
-        }
-      } else {
-        left.push({ value: member, path: [...path, name] });
-      }
+      left.push({ value: member, path: [...path, name] });
     }
   }
   return undefined;
@@ -1569,8 +1549,8 @@ function clearSecretOf(data: unknown): string | undefined {
 
 /**
  * Why no file is written for the data of an object, or undefined when it can be written: its `_id` is one that a push takes (the
- * rule of the lists of objects, so that a pull never writes a file that a push would refuse), and it holds no secret in the
- * clear.
+ * rule of the lists of objects, so that a pull never writes a file that a push would refuse), and it holds no encrypted value of
+ * the tenant. The secrets in the clear have a variable in their place by then (the rule of the type, `secrets`).
  * @param {Record<string, unknown>} data the data of the file, as it is written
  * @returns {{ kind: PullFinding['kind']; message: string } | undefined} the finding, without its id
  */
@@ -1585,10 +1565,10 @@ function refusalOfData(
   if (notAnId !== undefined) {
     return { kind: notAnId.kind, message: notAnId.message };
   }
-  const secret = clearSecretOf(data);
-  return secret === undefined
+  const encrypted = encryptedValueOf(data);
+  return encrypted === undefined
     ? undefined
-    : { kind: 'refused', message: secret };
+    : { kind: 'refused', message: encrypted };
 }
 
 /**
@@ -1957,5 +1937,5 @@ export const serviceObjectsConfigType: ConfigTypeDescriptor = {
   needsInput: true,
   pull: pullServiceObjectsConfig,
   push: pushServiceObjectsConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };

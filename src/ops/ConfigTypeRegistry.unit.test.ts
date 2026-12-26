@@ -1163,7 +1163,7 @@ describe('the registry of configuration types', () => {
       needsInput: true,
       pull: pullServiceObjectsConfig,
       push: pushServiceObjectsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(serviceObjectsConfigType.importOrder).toBe(

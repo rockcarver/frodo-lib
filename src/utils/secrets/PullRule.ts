@@ -38,6 +38,7 @@ import {
   FILE_KEY_TYPE,
   FILE_PRIVATE_KEY_MEMBER,
   KEY_CONTENT,
+  OWN_PLACEHOLDER,
   PEM_IN_BASE64,
   PRIVATE_KEY_BEGIN,
   SCHEME_AND_REFERENCE,
@@ -344,7 +345,8 @@ function stepsOf(holder: object, above: Step): Step[] {
  * refuses the object.
  * @param {unknown} data the object; it is not changed
  * @param {boolean} options.escaped Optional. True when every `${` of the object was escaped for a file (`\${`), so that a reference that
- * the tenant holds is read as the reference it is. Default: false
+ * the tenant holds is read as the reference it is, and a placeholder that is not escaped is one that the pull or an override put
+ * there, which stays. Default: false
  * @returns {PulledSecrets} the places of the values that get a variable, in the order of the walk (the members of an object by
  * name, the entries of a list by place), or why the object cannot be written
  */
@@ -374,6 +376,8 @@ export function findPulledSecrets(
       refused: { path: pathOf(step), reason },
     });
     if (typeof value === 'string') {
+      // what is not escaped in the data of a file is what the pull or an override put there, for a push to fill
+      if (escaped && OWN_PLACEHOLDER.test(value)) continue;
       // as the tenant holds it: the `${` of a file are escaped
       const text = escaped ? value.replaceAll('\\${', '${') : value;
       if (holdsNothing(text)) continue;

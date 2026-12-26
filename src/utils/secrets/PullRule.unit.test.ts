@@ -84,6 +84,28 @@ describe('PullRule - at a name of a secret', () => {
     expect(placesOf({ password: '\\${ZION}' }, false)).toEqual(['password']);
   });
 
+  test('in the data of a file, a placeholder that the pull or an override put there stays, whatever its name', () => {
+    const data = {
+      password: '${ZION PASSWORD}',
+      secret: '${BASE64:ZION}',
+      headers: { 'x!api-key': '${TELEMETRY_HEADER_OTLP_ZION_X!API_KEY}' },
+    };
+
+    expect(placesOf(data, true)).toEqual([]);
+    // the same text as a tenant holds it, which a file escapes, is a value in the clear
+    expect(placesOf({ password: '\\${ZION PASSWORD}' }, true)).toEqual([
+      'password',
+    ]);
+    expect(placesOf({ password: '${ZION PASSWORD}' })).toEqual(['password']);
+    // more than one placeholder, or text beside one, is not a placeholder
+    expect(
+      placesOf(
+        { password: '${ZION}${ZION}', secret: 'x${ZION PASSWORD}' },
+        true
+      )
+    ).toEqual(['password', 'secret']);
+  });
+
   test('every text below such a member gets a variable', () => {
     expect(
       placesOf({ credentials: { user: 'zion', list: ['zion-canary', ''] } })

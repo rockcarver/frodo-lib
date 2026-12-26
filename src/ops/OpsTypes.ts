@@ -152,8 +152,8 @@ export type ObjectSelector =
  * - `fields`: the properties of the object that the pull asks for, each a name of a property, which can hold `*` (`authzRoles`,
  *   `manager/*`, `*_ref`). Default: every property (`*`).
  * - `overrides`: values that are merged into the object after the pull, as they are written, so that a `${NAME}` in them is a
- *   placeholder that a push fills. A property whose name holds a secret (`password`, for example) is written only as one whole
- *   placeholder, so an override is how such a property gets one. Default: none.
+ *   placeholder that a push fills. A property that holds a secret in the clear (`password`, for example) gets a variable that the
+ *   pull names; an override that is one whole placeholder names it instead. Default: none.
  */
 export type ServiceObjectSearch = {
   searchField: string;

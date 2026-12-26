@@ -128,6 +128,12 @@ releases missed):
     `basicAuthPassword` or an address with a password, gets a variable
     (`${SAML_PROVIDERS_...}`). The providers of an application follow the same
     rule.
+  - `service-objects`: a secret of a found object gets a variable
+    (`${SERVICE_OBJECTS_...}`) and a `notice` finding, where the object got no
+    file and a `refused` finding before. So does an override that holds a value
+    in the clear. A boolean at such a property is written as it is. An encrypted
+    value of the tenant (`$crypto`) and a number at such a property still give no
+    file.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

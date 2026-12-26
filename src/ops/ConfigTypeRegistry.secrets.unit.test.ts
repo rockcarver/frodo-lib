@@ -182,6 +182,11 @@ const DECLARED: Readonly<
     evidence:
       'the references of the provider pull stay as they were; the rule finds nothing else in the recorded answers and the test exports, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  'service-objects': {
+    rule: 'replace',
+    evidence:
+      'data of the tenant: a secret of an object gets a variable and an encrypted value refuses it (`ManagedObjectOps.serviceObjectsFileSet.unit.test.ts`); the recorded answers change no file',
+  },
   journeys: {
     rule: 'replace',
     evidence:
