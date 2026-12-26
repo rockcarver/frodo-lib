@@ -1810,6 +1810,21 @@ async function importEverything({
       );
       response.push(
         await importWithErrorHandling(
+          importSaml2Providers,
+          {
+            importData: importData.realm[realm],
+            options: { deps: false },
+            state,
+          },
+          indicatorId,
+          'Saml2 Providers',
+          resultCallback,
+          includeDynamic && !!importData.realm[realm].saml
+        )
+      );
+      // after the providers: a circle takes only members that the realm holds
+      response.push(
+        await importWithErrorHandling(
           importCirclesOfTrust,
           {
             importData: importData.realm[realm],
@@ -1821,20 +1836,6 @@ async function importEverything({
           includeDynamic &&
             !!importData.realm[realm].saml &&
             !!importData.realm[realm].saml.cot
-        )
-      );
-      response.push(
-        await importWithErrorHandling(
-          importSaml2Providers,
-          {
-            importData: importData.realm[realm],
-            options: { deps: false },
-            state,
-          },
-          indicatorId,
-          'Saml2 Providers',
-          resultCallback,
-          includeDynamic && !!importData.realm[realm].saml
         )
       );
       response.push(

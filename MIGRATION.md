@@ -4088,6 +4088,11 @@ releases missed):
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 
+- **A full import writes the SAML2 providers before the circles of trust.**
+  `frodo.config.importFullConfiguration` imported the circles first and left
+  every member out that the realm did not hold yet, so a realm without the
+  providers got circles without members.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
