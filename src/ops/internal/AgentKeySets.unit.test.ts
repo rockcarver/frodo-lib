@@ -5,19 +5,14 @@
  *
  * Private and secret key material in agent files (a decision record of the command line applies the core record on secrets to
  * key sets): a pull replaces a key set that holds a private or symmetric key by the placeholder of a variable, and a push fills
- * the variable from the key set as it is. This is the port of the tests of the module that the command line keeps for the
- * applications, with the read of a file replaced by the step that a push runs on the text of a file. Hermetic: made-up key sets
- * and a state with made-up values, no tenant, no file.
+ * the variable as it fills every value. This is the port of the tests of the module that the command line keeps for the
+ * applications. The fill of a key set is tested with the pushes of file sets (`FileSetPushes.placeholderEscaping`,
+ * `FileSetPushes.envValues`). Hermetic: made-up key sets, no tenant, no file.
  */
-import { jest } from '@jest/globals';
-import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
 import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
-import { FILL_SECRET } from '../../test/utils/FileSetTestKit';
-import { replaceEnvSpecificValues } from '../../utils/ExportImportUtils';
 import {
   holdsSecretKeyMaterial,
-  keySetFillValues,
   keySetState,
   keySetStructure,
   keySetVariable,
@@ -1118,173 +1113,9 @@ describe('the sentence for a key set that was not written', () => {
   });
 });
 
-describe('keySetFillValues: the values for the names that stand for a whole key set', () => {
-  const FILE =
-    '{ "_id": "zion-issuer", "jwkSet": "${ZION_ISSUER_JWKSET}", "other": "${OTHER}" }';
-  const stateWith = (env: Record<string, string>): State => {
-    const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
-    state.setEnvs(env);
-    return state;
-  };
-
-  it('gives the key set as the text of a JSON string: the quotes and the backslashes are escaped', () => {
-    const keySet = jwks({
-      kty: 'RSA',
-      n: 'x',
-      e: 'AQAB',
-      d: 'private-"part"\\n',
-    });
-    const state = stateWith({ ZION_ISSUER_JWKSET: keySet, OTHER: 'plain' });
-
-    const values = keySetFillValues({ text: FILE, state });
-
-    expect({ ...values }).toEqual({
-      ZION_ISSUER_JWKSET: JSON.stringify(keySet).slice(1, -1),
-    });
-    // put into the string of the file, it is the key set again
-    expect(JSON.parse(`"${values.ZION_ISSUER_JWKSET}"`)).toBe(keySet);
-  });
-
-  it('gives a key set that somebody already escaped by hand as it is, so that it is not escaped a second time', () => {
-    const state = stateWith({ ZION_ISSUER_JWKSET: '{\\"keys\\":[]}' });
-
-    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({
-      ZION_ISSUER_JWKSET: '{\\"keys\\":[]}',
-    });
-  });
-
-  it.each([
-    ['text that is no JSON', 'not a key set'],
-    ['a key set with a member added after it', '{"keys":[]}", "x": "y'],
-    ['an escaped text that is no object', 'a\\"b'],
-    ['an escaped key set with a line break of its own', '{\\"keys\\":[]}\n'],
-  ])(
-    'gives nothing for %s, which is put into the string like any other value',
-    (_what, value) => {
-      const state = stateWith({ ZION_ISSUER_JWKSET: value });
-
-      expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-    }
-  );
-
-  it('gives nothing for a name that has no value, so that the fill fails and names the variable', () => {
-    const state = stateWith({ OTHER: 'plain' });
-
-    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-  });
-
-  it('takes the value from the environment of the process only when the state says so', () => {
-    process.env.ZION_ISSUER_JWKSET = jwks(publicRsa);
-    try {
-      const state = stateWith({ OTHER: 'plain' });
-      expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-
-      state.setUseProcessEnvironmentForPlaceholders(true);
-      expect(Object.keys(keySetFillValues({ text: FILE, state }))).toEqual([
-        'ZION_ISSUER_JWKSET',
-      ]);
-    } finally {
-      delete process.env.ZION_ISSUER_JWKSET;
-    }
-  });
-
-  it('is asked about a placeholder that stands for the whole key set only: a placeholder inside a longer text, an unset key set and no key set give nothing, and the state is not asked', () => {
-    const state = stateWith({ ZION_ISSUER_JWKSET: jwks(publicRsa) });
-    const asked = jest.spyOn(state, 'getEnv');
-
-    for (const text of [
-      '{ "jwkSet": "keys-${ZION_ISSUER_JWKSET}" }',
-      '{ "jwkSet": null, "other": "${ZION_ISSUER_JWKSET}" }',
-      '{ "other": "${ZION_ISSUER_JWKSET}" }',
-    ]) {
-      expect({ ...keySetFillValues({ text, state }) }).toEqual({});
-    }
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  it('finds the key set of the signing and encryption group too', () => {
-    const state = stateWith({ ZION_CLIENT_JWKSET: jwks(publicRsa) });
-    const text =
-      '{ "signEncOAuth2ClientConfig": { "jwkSet": "${ZION_CLIENT_JWKSET}" } }';
-
-    expect(Object.keys(keySetFillValues({ text, state }))).toEqual([
-      'ZION_CLIENT_JWKSET',
-    ]);
-  });
-
-  it('does not show a value of the state in anything it gives for another name', () => {
-    const state = stateWith({
-      ZION_ISSUER_JWKSET: jwks(publicRsa),
-      OTHER: FILL_SECRET,
-    });
-
-    expect(
-      JSON.stringify(keySetFillValues({ text: FILE, state }))
-    ).not.toContain(FILL_SECRET);
-  });
-});
-
-describe('the value of a name, as the fill of a file takes it', () => {
-  // the fill of a key set takes its value by the rule of the fill of the import (`replaceEnvSpecificValues`): the same value for the
-  // same state, so a push never fills a key set from a variable that the other fill does not see, and the other way round. Not a
-  // case: a name such as `constructor`, for which `state.getEnv` answers the inherited function in both fills; a function is no key set
-  const KEY_SET = JSON.stringify({ keys: [{ kty: 'oct', k: 'x' }] });
-  const cases: [string, string, Record<string, string>, boolean][] = [
-    ['a value of the state', 'KEYS', { KEYS: KEY_SET }, false],
-    ['no value anywhere', 'KEYS', {}, false],
-    [
-      'a name that the process environment holds, the switch off',
-      'ZZ_AGT_ENV',
-      {},
-      false,
-    ],
-    [
-      'a name that the process environment holds, the switch on',
-      'ZZ_AGT_ENV',
-      {},
-      true,
-    ],
-    [
-      'a name that the state and the process both hold',
-      'ZZ_AGT_ENV',
-      { ZZ_AGT_ENV: KEY_SET },
-      true,
-    ],
-  ];
-
-  beforeEach(() => {
-    process.env.ZZ_AGT_ENV = KEY_SET;
-  });
-  afterEach(() => {
-    delete process.env.ZZ_AGT_ENV;
-  });
-
-  it.each(cases)('is the same for %s', (_what, name, env, useProcess) => {
-    const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
-    state.setEnvs(env);
-    state.setUseProcessEnvironmentForPlaceholders(useProcess);
-    const text = `{ "jwkSet": "\${${name}}" }`;
-
-    let filled: string | undefined;
-    try {
-      filled = replaceEnvSpecificValues({ content: `\${${name}}`, state });
-    } catch {
-      filled = undefined;
-    }
-    const values = keySetFillValues({ text, state });
-
-    expect(name in values).toBe(filled !== undefined);
-    if (filled !== undefined) {
-      expect(values[name]).toBe(JSON.stringify(filled).slice(1, -1));
-    }
-  });
-});
-
 describe('the module stays pure', () => {
-  it('imports nothing but the state, the credential variables, the rules for secrets and the types of the engine: no file system, no output', () => {
+  it('imports nothing but the rules for secrets and the types of the engine: no state, no file system, no output', () => {
     expect(importSpecifiersOf('src/ops/internal/AgentKeySets.ts')).toEqual([
-      '../../shared/State',
-      '../../utils/CredentialVariables',
       '../../utils/secrets/KeySets',
       './FileSetEngine',
       '../../utils/secrets/KeySets',

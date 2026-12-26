@@ -37,10 +37,7 @@ import {
   selectedIds,
   withoutOperationalAttributes,
 } from './internal/AgentFileShape';
-import {
-  keySetFillValues,
-  redactKeySetsAfterOverrides,
-} from './internal/AgentKeySets';
+import { redactKeySetsAfterOverrides } from './internal/AgentKeySets';
 import {
   isAgentTypeOffered,
   readAgentTypeItems,
@@ -4296,7 +4293,6 @@ export async function mergeSoftwarePublishersConfig({
     reader,
     realm,
     specOf: softwarePublishersSpecOf,
-    fillValuesOf: keySetFillValues,
     state,
   })) {
     merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
@@ -4331,7 +4327,6 @@ export async function mergeAgentsConfig({
     realm,
     specOf: agentsFolderSpecOf,
     groupsOf: agentTypesOfFolders,
-    fillValuesOf: keySetFillValues,
     state,
   })) {
     merged.push([
@@ -4737,7 +4732,6 @@ export async function pushSoftwarePublishersConfig({
     reader,
     realm,
     specOf: softwarePublishersSpecOf,
-    fillValuesOf: keySetFillValues,
     isOffered: () =>
       isAgentTypeOffered({ agentType: SOFTWARE_PUBLISHER_AGENT_TYPE, state }),
     state,
@@ -4807,7 +4801,6 @@ export async function pushAgentsConfig({
     realm,
     specOf: agentsFolderSpecOf,
     groupsOf: agentTypesOfFolders,
-    fillValuesOf: keySetFillValues,
     state,
     write: async ({ group, id, object }) => {
       const agentType = group as string;
@@ -6067,7 +6060,6 @@ export async function mergeAiAgentsConfig({
     reader,
     realm,
     specOf: aiAgentsSpecOf,
-    fillValuesOf: keySetFillValues,
     state,
   })) {
     merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
@@ -6171,7 +6163,6 @@ export async function pushAiAgentsConfig({
     reader,
     realm,
     specOf: aiAgentsSpecOf,
-    fillValuesOf: keySetFillValues,
     isOffered: async () => {
       const typeState = await readAiAgentTypeState({ state });
       if (typeState === 'closed') {
