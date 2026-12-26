@@ -8,6 +8,7 @@ import {
   securityLayerContext,
 } from './Catalogue';
 import policyDefaultsJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { securityReadTime } from './Days';
 import { deepMergeSecurityPolicy, securityPolicyProblems } from './Evaluate';
 import {
   resolveSecurityProfile,
@@ -216,5 +217,6 @@ export function prepareSecurity(
     loaded,
     evaluatedOn,
     preview,
+    readAt: securityReadTime(evaluatedOn, today),
   };
 }

@@ -538,7 +538,7 @@ export interface LoadSecurityCatalogueOptions {
   profile?: SecurityProfileInput;
   /** The day that dated risks are read at, `YYYY-MM-DD`, today or later: a preview. Today when left out. */
   asOf?: string;
-  /** What today is; the current time when left out. */
+  /** What today is, the current time when left out: for tests and replays; `asOf` previews a later day. */
   now?: Date;
 }
 

@@ -245,6 +245,12 @@ export interface ScanSecurityOptions {
   pruneBaseline?: boolean;
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
+  /**
+   * What today is, the current time when left out: for tests and replays. A
+   * past time gives the risks of that day with a baseline that would be
+   * written, so a command or a pipeline does not pass it; `asOf` previews a
+   * later day.
+   */
   now?: Date;
   readSource?: SecuritySourceReader;
 }
@@ -448,6 +454,7 @@ export async function scanSecurity({
     loaded,
     evaluatedOn,
     preview,
+    readAt,
   } = prepareSecurity({
     realm,
     policy: policyOverride,
@@ -459,10 +466,6 @@ export async function scanSecurity({
     now,
     state,
   });
-  // a preview reads the acceptances at its day
-  const comparisonTime = preview
-    ? new Date(`${evaluatedOn}T00:00:00.000Z`)
-    : now;
   const selectedChecks = loaded.checks.filter(
     (check) =>
       (!checkIds || checkIds.includes(check.id)) &&
@@ -504,7 +507,7 @@ export async function scanSecurity({
     createSecuritySourceReader({
       realm: scanRealm,
       state,
-      now: comparisonTime,
+      now: readAt,
       onUnknownSecretLabels: (count) => {
         secretLabelsUnknown = count;
       },
@@ -541,7 +544,7 @@ export async function scanSecurity({
       realm: scanRealm,
       components: selected,
       baseline,
-      now: comparisonTime,
+      now: readAt,
       failOn,
       prune: pruneBaseline,
       metadata: {

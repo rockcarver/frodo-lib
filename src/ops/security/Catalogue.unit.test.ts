@@ -816,7 +816,7 @@ describe('customer layers cannot silently weaken the catalogue', () => {
     expect(validation.overridden).toHaveLength(1);
   });
 
-  it.each(['authn', 'session', 'oauth2', 'password'])(
+  it.each(['authn', 'session', 'oauth2', 'password', 'saml', 'secrets'])(
     'refuses the bundled namespace %s for a customer layer',
     (namespace) => {
       const check = clientCheck({ id: `${namespace}.mine` });

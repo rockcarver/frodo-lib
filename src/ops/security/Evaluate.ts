@@ -292,8 +292,9 @@ export function securityPolicyProblems(
   for (const key of Object.keys(policy)) {
     if (Object.hasOwn(defaults, key)) continue;
     if (prefix === '' && namespaces.has(key)) continue;
+    // the key is text of the caller: cut and masked like every such text
     problems.push(
-      `${nameKeys ? `policy ${prefix}${key}` : 'a key of the policy'} is not a key of the policy; a key of your own stands under the namespace of your layer`
+      `${nameKeys ? `policy ${prefix}${boundedSecurityText(key).slice(0, 100)}` : 'a key of the policy'} is not a key of the policy; a key of your own stands under the namespace of your layer`
     );
   }
   for (const [key, expected] of Object.entries(defaults)) {

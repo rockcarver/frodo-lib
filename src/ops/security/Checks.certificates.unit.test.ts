@@ -179,6 +179,7 @@ describe('a scan that reads the certificates of a tenant', () => {
   let server: http.Server;
   let host: string;
   let status = 200;
+  let served: unknown = answer;
   const requests: string[] = [];
 
   beforeAll(async () => {
@@ -186,7 +187,7 @@ describe('a scan that reads the certificates of a tenant', () => {
       requests.push(`${request.method} ${request.url}`);
       request.resume();
       response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(status === 200 ? answer : { code: status }));
+      response.end(JSON.stringify(status === 200 ? served : { code: status }));
     });
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', () => resolve())
@@ -195,6 +196,7 @@ describe('a scan that reads the certificates of a tenant', () => {
   });
   beforeEach(() => {
     status = 200;
+    served = answer;
     requests.length = 0;
   });
   afterAll(async () => {
@@ -252,6 +254,25 @@ describe('a scan that reads the certificates of a tenant', () => {
       [EXPIRED, 'soon'],
     ]);
     expect(report.nextBaseline).toBeUndefined();
+  });
+
+  it('judges a preview of today at the time of the run, as the scan of today does', async () => {
+    served = [certificate('today', '2026-12-26T06:00:00Z')];
+    const plain = await scan();
+    const preview = await scan({ asOf: '2026-12-26' });
+    expect(preview.preview).toBe(true);
+    for (const report of [plain, preview])
+      expect(report.findings.map((finding) => finding.check)).toEqual([
+        EXPIRED,
+      ]);
+    const found = await findSecurityFinding({
+      id: plain.findings[0].id,
+      versions,
+      now: NOW,
+      asOf: '2026-12-26',
+      state: tenant().state,
+    });
+    expect(found.status).toBe('found');
   });
 
   it('is incomplete when the certificates cannot be read, and for a credential without their scope', async () => {

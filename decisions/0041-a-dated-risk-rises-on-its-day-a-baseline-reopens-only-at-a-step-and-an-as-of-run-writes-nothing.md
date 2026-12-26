@@ -23,7 +23,7 @@ A requirement with a date makes a finding matter more when the date passes, with
 - **A record holds `next`, the day and risk of the next rise.** The evaluation day is never written, so a baseline changes only at a step, a change of the profile or a change of the tenant. Fingerprints hold configuration values only.
 - **An acceptance ends when a step raises its risk.** A record whose step has passed is not accepted until it is compared again.
 - **An as-of run previews a day that is today or later and writes nothing:** its report says `preview`, has no next baseline, and reads risks, acceptance expiry and exit code at that day. A past day is refused.
-- **MCP takes no day** and reports today.
+- **The command line and MCP set no clock:** the `now` option of the library, which says what today is, is for tests and replays. MCP takes no day and reports today.
 
 ## Consequences
 

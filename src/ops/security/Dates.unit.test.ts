@@ -8,9 +8,12 @@
  * and an as-of run previews a day and writes nothing. Hermetic: no tenant, no
  * recording, the clock is the `now` of each call.
  */
+import { execFileSync } from 'node:child_process';
+import { isolatedChildEnv } from '../../../test/support/runWorkers';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import { validateSecurityBaseline } from './Baseline';
+import { securityDayOf } from './Days';
 import { findSecurityFinding } from './Find';
 import {
   acceptBaseline,
@@ -196,6 +199,26 @@ describe('a dated finding', () => {
   });
 });
 
+describe('a day', () => {
+  // the machines of the pipeline run in UTC, so a far zone is set for a process of its own
+  it.each([
+    ['Pacific/Kiritimati', '2030-12-31T12:00:00Z', '2030-12-31', 1],
+    ['Pacific/Pago_Pago', '2031-01-01T05:00:00Z', '2031-01-01', 31],
+  ])(
+    'is the UTC day in %s, where the local date is another',
+    (zone, instant, expected, localDate) => {
+      const script = `const day = ${securityDayOf.toString()};
+        const at = new Date(${JSON.stringify(instant)});
+        process.stdout.write(day(at) + ' ' + at.getDate());`;
+      const output = execFileSync(process.execPath, ['-e', script], {
+        env: { ...isolatedChildEnv(), TZ: zone },
+        encoding: 'utf8',
+      });
+      expect(output).toBe(`${expected} ${localDate}`);
+    }
+  );
+});
+
 describe('an as-of run', () => {
   it('reports the risks of that day and its exit code, and makes no next baseline', async () => {
     const report = await scan('2026-12-26', { asOf: '2036-01-01' });
@@ -273,6 +296,21 @@ describe('a finding that is found by its id', () => {
     });
   });
 
+  it('reads the expiry of an acceptance at the day that it previews', async () => {
+    const accepted = acceptBaseline({
+      state,
+      baseline: (await scan('2026-12-26')).nextBaseline,
+      check: CHECK,
+      reason: 'planned',
+      owner: 'owner',
+      now: day('2026-12-26'),
+    });
+    const today = await find({ baseline: accepted });
+    expect(today.findings[0].status).toBe('acknowledged');
+    const later = await find({ baseline: accepted, asOf: '2027-06-01' });
+    expect(later.findings[0].status).toBe('reopened');
+  });
+
   it('can be previewed and read under another profile', async () => {
     const preview = await find({ asOf: '2031-01-01' });
     expect(preview).toMatchObject({
@@ -344,6 +382,53 @@ describe('dates of a customer layer and of a profile', () => {
       id: 'acme.early',
       sha256: report.profile.sha256,
     });
+  });
+
+  it('judges no journey record when a profile leaves out one of the journey checks', async () => {
+    const baseline: SecurityBaseline = {
+      schema: 1,
+      findings: {
+        old: {
+          component: 'am',
+          realm: '/alpha',
+          check: 'journey.session-not-gated',
+          subject: { type: 'journey', id: 'login' },
+          risk: 'critical',
+          fingerprint: '0123456789ab',
+          status: 'open',
+          firstSeen: '2026-12-01',
+          lastSeen: '2026-12-01',
+        },
+      },
+    };
+    const run = (profile?: SecurityProfile) =>
+      scanSecurity({
+        state,
+        realm: 'alpha',
+        versions,
+        now: day('2026-12-26'),
+        families: ['JRN'],
+        baseline,
+        profile,
+        // the realm has no journey any more
+        readSource: () => [],
+      });
+    // every journey check ran, so the record of the journey that is gone is resolved
+    expect((await run()).gone.map((record) => record.gone.outcome)).toEqual([
+      'resolved',
+    ]);
+    // the check that is left out could be the one that reports the journey now
+    const narrowed = await run({
+      kind: 'profile',
+      schema: 1,
+      profile: 'acme.journeys',
+      title: 'Without the email link check',
+      requires: { lib: NEWEST_VERSION },
+      select: { exclude: ['journey.email-link-not-bound'] },
+    });
+    expect(narrowed.profile.notRun).toEqual(['journey.email-link-not-bound']);
+    expect(narrowed.gone).toEqual([]);
+    expect(narrowed.nextBaseline.findings.old).toEqual(baseline.findings.old);
   });
 
   it('keeps the records of checks that a profile leaves out, and judges no journey record without them all', async () => {

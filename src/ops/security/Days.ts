@@ -15,6 +15,20 @@ export function securityDayOf(date: Date): string {
 }
 
 /**
+ * The time that a run reads dates at: the time of the run when the day is
+ * today, so that a preview of today judges as the run of today does, and the
+ * start of a later day.
+ *
+ * @internal
+ * @param day - The evaluation day.
+ * @param now - The time of the run.
+ * @returns The time.
+ */
+export function securityReadTime(day: string, now: Date): Date {
+  return securityDayOf(now) === day ? now : new Date(`${day}T00:00:00.000Z`);
+}
+
+/**
  * Whether a value is a day: text of the form `YYYY-MM-DD` that names a day of
  * the calendar.
  *
