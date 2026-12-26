@@ -103,7 +103,7 @@ export type Mapping = {
     mappingData: MappingSkeleton
   ): Promise<MappingSkeleton>;
   /**
-   * Update or create mapping
+   * Update or create mapping. A legacy mapping is put in the place of the entry of the `sync` configuration that has its name, or added at the end: the data is written as it is passed, and every other entry and every other property of the configuration as they were read (no `_id` and no `syncAfter` is derived for them).
    * @param {string} mappingId id of the mapping (new: 'mapping/\<name>', legacy: 'sync/\<name>')
    * @param {MappingSkeleton} mappingData mapping object
    * @returns {Promise<MappingSkeleton>} a promise that resolves to an mapping object
@@ -113,13 +113,13 @@ export type Mapping = {
     mappingData: MappingSkeleton
   ): Promise<MappingSkeleton>;
   /**
-   * Update or create mappings in sync.json (legacy). The array is written as the `mappings` of the `sync` configuration object with an update (PUT) request, which replaces that object: a mapping that the array leaves out is not kept.
+   * Update or create mappings in sync.json (legacy). The array is written as the `mappings` of the `sync` configuration object with an update (PUT) request: a mapping that the array leaves out is not kept. The configuration is read first, and its other properties are written as they were read.
    * @param {MappingSkeleton[]} mappings array of mapping objects
    * @returns {Promise<MappingSkeleton[]>} a promise that resolves to an array of mapping objects
    */
   updateSyncMappings(mappings: MappingSkeleton[]): Promise<MappingSkeleton[]>;
   /**
-   * Delete all mappings, or only the mappings of a connector and/or a managed object type. With both, only the mappings that belong to both are deleted. Every selected mapping is tried: a mapping that cannot be deleted does not stop the others. Mappings that are not selected are left alone.
+   * Delete all mappings, or only the mappings of a connector and/or a managed object type. With both, only the mappings that belong to both are deleted. Every selected mapping is tried: a mapping that cannot be deleted does not stop the others. Mappings that are not selected are left alone: the entries of the `sync` configuration that stay, null entries and entries without a name included, and its other properties are written as they were read.
    * @param {string} connectorId limit mappings to connector
    * @param {string} moType limit mappings to managed object type
    * @param {ResultCallback<MappingSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the mapping) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every mapping was tried. Failing to read the mappings always throws.
@@ -753,30 +753,21 @@ export async function updateMapping({
 }): Promise<MappingSkeleton> {
   if (isLegacyMapping(mappingId)) {
     try {
-      let mappings = await readSyncMappings({ state });
-      mappings = mappings.map((mapping) => {
-        if (mappingId === mapping._id) {
-          // update existing mapping with incoming
-          return mappingData;
-        }
-        return mapping;
-      });
-      if (mappings.findIndex((mapping) => mapping._id === mappingId) === -1) {
-        // incoming mapping does not exist, add it as new in the array
-        mappings.push(mappingData);
-      }
-      const sync = await putConfigEntity({
-        entityId: 'sync',
-        entityData: { mappings },
+      // the stored configuration, as it is: only the entry of this mapping changes
+      const { sync, mappings } = await readStoredSync({ state });
+      const written = await writeSyncMappings({
+        sync,
+        mappings: withMapping(
+          mappings,
+          (entry) => `${SYNC_MAPPING_PREFIX}${entry.name}` === mappingId,
+          mappingData
+        ),
         state,
       });
-      for (const mapping of (sync.mappings as MappingSkeleton[])
-        .filter((it) => !!it)
-        .map((it: MappingSkeleton) => {
-          it._id = `sync/${it.name}`;
-          return it;
-        })) {
-        if (mapping._id === mappingId) return mapping;
+      // the entry as the server answers it, with the `_id` of its name
+      for (const entry of written.filter((it) => !!it)) {
+        const id = `${SYNC_MAPPING_PREFIX}${entry.name}`;
+        if (id === mappingId) return { ...entry, _id: id };
       }
     } catch (error) {
       throw new FrodoError(`Error updating sync mapping ${mappingId}`, error);
@@ -811,15 +802,42 @@ export async function updateLegacyMappings({
   state: State;
 }): Promise<MappingSkeleton[]> {
   try {
-    const sync = await putConfigEntity({
-      entityId: 'sync',
-      entityData: { mappings },
-      state,
-    });
-    return sync.mappings as MappingSkeleton[];
+    // every other key of the stored configuration is written as it was read
+    const sync = await readSyncDocument(state);
+    return await writeSyncMappings({ sync, mappings, state });
   } catch (error) {
     throw new FrodoError(`Error updating legacy mappings`, error);
   }
+}
+
+/**
+ * Write the `sync` configuration with a list of mappings: every other key is the one that was read. The `_id` is not part
+ * of the body: the request names the configuration.
+ * @param {unknown} sync the stored configuration, undefined when the tenant has none
+ * @param {unknown[]} mappings the entries to write
+ * @param {State} state the state
+ * @returns {Promise<MappingSkeleton[]>} the entries as the server answers them
+ */
+async function writeSyncMappings({
+  sync,
+  mappings,
+  state,
+}: {
+  sync: unknown;
+  mappings: unknown[];
+  state: State;
+}): Promise<MappingSkeleton[]> {
+  const others: Record<string, unknown> = isJsonObject(sync) ? { ...sync } : {};
+  delete others._id;
+  const written = await putConfigEntity({
+    entityId: 'sync',
+    entityData: {
+      ...others,
+      mappings,
+    } as unknown as IdObjectSkeletonInterface,
+    state,
+  });
+  return written.mappings as MappingSkeleton[];
 }
 
 /**
@@ -844,7 +862,25 @@ export async function deleteMappings({
   const errors: FrodoError[] = [];
   try {
     debugMessage({ message: `MappingOps.deleteMappings: start`, state });
-    const mappings = await readMappings({ state });
+    // the mappings as `readMappings` gives them, and the `sync` configuration as it is stored: what is written back is the
+    // stored entries, never the copies with their derived `_id` and `syncAfter`
+    let sync: Record<string, unknown> | undefined;
+    let storedMappings: unknown[];
+    let mappings: MappingSkeleton[];
+    // the derived copy of each stored entry, to tell which stored entries were selected
+    let copies: Map<unknown, MappingSkeleton>;
+    try {
+      ({ sync, mappings: storedMappings } = await readStoredSync({ state }));
+      const legacy = deriveSyncMappings({
+        rawMappings: storedMappings as MappingSkeleton[],
+        state,
+      });
+      const entries = storedMappings.filter((entry) => !!entry);
+      copies = new Map(entries.map((entry, at) => [entry, legacy[at]]));
+      mappings = sortMappings(legacy.concat(await readNewMappings({ state })));
+    } catch (error) {
+      throw new FrodoError(`Error reading mappings`, error);
+    }
     const deletedMappings: MappingSkeleton[] = [];
     // a deleted mapping goes to the result and to the callback
     const succeed = (mapping: MappingSkeleton) => {
@@ -873,15 +909,15 @@ export async function deleteMappings({
     };
     // delete all mappings
     if (!connectorId && !moType) {
-      // delete all mappings in sync.json (one update: if it fails, that is one error)
+      // delete all mappings in sync.json (one update: if it fails, that is one error). A tenant with no `sync`
+      // configuration has none, and none is made
       let failure: FrodoError;
-      try {
-        await updateLegacyMappings({
-          mappings: [],
-          state,
-        });
-      } catch (error) {
-        failure = error;
+      if (sync) {
+        try {
+          await writeSyncMappings({ sync, mappings: [], state });
+        } catch (error) {
+          failure = new FrodoError(`Error updating legacy mappings`, error);
+        }
       }
       if (failure) fail(failure);
       else {
@@ -929,49 +965,54 @@ export async function deleteMappings({
         } mappings: ${mappingsToDelete.map((it) => it._id).join(', ')}`,
         state,
       });
-      // the legacy mappings that stay in sync.json: the legacy mappings that were not selected
-      // (the new-style mappings are not part of sync.json and must never be written to it)
-      const updatedLegacyMappings = mappings.filter(
-        (mapping) =>
-          isLegacyMapping(mapping._id) &&
-          !legacyMappingIdsToDelete.includes(mapping._id)
+      // what stays in sync.json: every stored entry that was not selected, as it was read (null entries and entries without
+      // a name too). The new-style mappings are not part of sync.json and are never written to it
+      const selected = new Set(legacyMappingsToDelete);
+      const remaining = storedMappings.filter(
+        (entry) => !entry || !selected.has(copies.get(entry))
+      );
+      // the name is what an entry of the answer is known by: it may come back with no `_id`
+      const idOfEntry = (entry: unknown) =>
+        `${SYNC_MAPPING_PREFIX}${(entry as MappingSkeleton).name}`;
+      const remainingIds = new Set(
+        remaining.filter((entry) => !!entry).map(idOfEntry)
       );
       debugMessage({
         message: `MappingOps.deleteMappings: ${
-          updatedLegacyMappings.length
-        } remaining legacy mappings: ${updatedLegacyMappings
-          .map((mapping) => mapping._id)
-          .join(', ')}`,
+          remainingIds.size
+        } remaining legacy mappings: ${[...remainingIds].join(', ')}`,
         state,
       });
       // update sync.json only if a legacy mapping was selected (one update: if it fails, that is one error)
-      let undeletedMappings: MappingSkeleton[] = [];
+      let undeletedIds: string[] = [];
       if (legacyMappingsToDelete.length > 0) {
         let finalMappings: MappingSkeleton[];
         let failure: FrodoError;
         try {
-          finalMappings = await updateLegacyMappings({
-            mappings: updatedLegacyMappings,
+          finalMappings = await writeSyncMappings({
+            sync,
+            mappings: remaining,
             state,
           });
         } catch (error) {
-          failure = error;
+          failure = new FrodoError(`Error updating legacy mappings`, error);
         }
         if (failure) fail(failure);
         else {
+          const finalIds = finalMappings
+            .filter((entry) => !!entry)
+            .map(idOfEntry);
           debugMessage({
             message: `MappingOps.deleteMappings: ${
               finalMappings.length
-            } mappings after update: ${finalMappings
-              .map((mapping) => mapping._id)
-              .join(', ')}`,
+            } mappings after update: ${finalIds.join(', ')}`,
             state,
           });
           // are there any mappings that were not deleted?
-          undeletedMappings = finalMappings.filter((mapping) =>
-            legacyMappingIdsToDelete.includes(mapping._id)
+          undeletedIds = finalIds.filter(
+            (id) =>
+              legacyMappingIdsToDelete.includes(id) && !remainingIds.has(id)
           );
-          const undeletedIds = undeletedMappings.map((it) => it._id);
           for (const mapping of legacyMappingsToDelete.filter(
             (it) => !undeletedIds.includes(it._id)
           )) {
@@ -982,12 +1023,10 @@ export async function deleteMappings({
       // delete the selected new mappings
       await deleteNewMappings(newMappingsToDelete);
       // if there were undeleted mappings, that is an error too
-      if (undeletedMappings.length > 0) {
+      if (undeletedIds.length > 0) {
         const message = `${
-          undeletedMappings.length
-        } mappings were not deleted from sync.json: ${undeletedMappings
-          .map((mapping) => mapping._id)
-          .join(', ')}`;
+          undeletedIds.length
+        } mappings were not deleted from sync.json: ${undeletedIds.join(', ')}`;
         debugMessage({
           message,
           state,
@@ -2109,6 +2148,21 @@ export async function mergeConnectorMappingsConfig({
 }
 
 /**
+ * The `sync` configuration as the tenant answers it.
+ * @param {State} state the state
+ * @returns {Promise<unknown>} the configuration, undefined when the deployment has none
+ * @throws {FrodoError} if it cannot be read
+ */
+async function readSyncDocument(state: State): Promise<unknown> {
+  try {
+    return await readConfigEntity({ entityId: 'sync', state });
+  } catch (error) {
+    if (noLegacySyncMappings(error)) return undefined;
+    throw new FrodoError('Error reading sync mappings', error);
+  }
+}
+
+/**
  * The `sync` configuration as it is stored, and its list of mappings: no `_id` and no `syncAfter` that were not stored, null
  * entries included (they are findings of the split). A tenant with no `sync` configuration has none, and no mapping.
  * @param {State} state the state
@@ -2119,14 +2173,9 @@ async function readStoredSync({ state }: { state: State }): Promise<{
   sync: Record<string, unknown> | undefined;
   mappings: unknown[];
 }> {
-  let sync: unknown;
-  try {
-    sync = await readConfigEntity({ entityId: 'sync', state });
-  } catch (error) {
-    // a deployment without the legacy sync configuration holds no legacy mapping
-    if (noLegacySyncMappings(error)) return { sync: undefined, mappings: [] };
-    throw new FrodoError('Error reading sync mappings', error);
-  }
+  const sync = await readSyncDocument(state);
+  // a deployment without the legacy sync configuration holds no legacy mapping
+  if (sync === undefined) return { sync: undefined, mappings: [] };
   const mappings = isJsonObject(sync) ? sync.mappings : undefined;
   if (!isJsonObject(sync) || !Array.isArray(mappings)) {
     throw new FrodoError(
@@ -2151,6 +2200,24 @@ async function readStoredSyncMappings({
 }
 
 /**
+ * The entries of the `sync` configuration with one mapping put in the place of the first entry that matches, or added at the
+ * end; every other entry stays as it is.
+ */
+function withMapping(
+  mappings: unknown[],
+  matches: (entry: Record<string, unknown>) => boolean,
+  mapping: unknown
+): unknown[] {
+  const place = mappings.findIndex(
+    (entry) => isJsonObject(entry) && matches(entry)
+  );
+  const written = [...mappings];
+  if (place === -1) written.push(mapping);
+  else written[place] = mapping;
+  return written;
+}
+
+/**
  * Write one legacy mapping into the `sync` configuration without touching anything else of it: read the configuration as it is
  * stored (`GET config/sync`), put the mapping in the place of the entry that has its name, or add it at the end, and write the
  * configuration back (`PUT config/sync`) with every other entry and every other property as they were read. The derived `_id` and
@@ -2171,12 +2238,11 @@ async function writeLegacyMapping({
   state: State;
 }): Promise<void> {
   const { sync, mappings } = await readStoredSync({ state });
-  const place = mappings.findIndex(
-    (entry) => isJsonObject(entry) && entry.name === name
+  const written = withMapping(
+    mappings,
+    (entry) => entry.name === name,
+    mapping
   );
-  const written = [...mappings];
-  if (place === -1) written.push(mapping);
-  else written[place] = mapping;
   try {
     await putConfigEntity({
       entityId: 'sync',

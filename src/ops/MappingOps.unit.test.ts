@@ -52,6 +52,8 @@ const {
   deleteMapping,
   deleteMappings,
   readMappings,
+  updateLegacyMappings,
+  updateMapping,
 } = await import('./MappingOps');
 const { FrodoError } = await import('./FrodoError');
 
@@ -231,7 +233,7 @@ const writtenToSyncJson = () =>
   putConfigEntity.mock.calls.length === 0
     ? undefined
     : putConfigEntity.mock.calls[0][0].entityData.mappings.map(
-        (it: any) => it._id ?? it.name
+        (it: any) => `sync/${it.name}`
       );
 
 describe('readMappings, selection by connector and managed object type', () => {
@@ -623,5 +625,106 @@ describe('deleteMapping, a legacy mapping that is still in sync.json after the u
     expect(rootCause(error).message).toBe(
       'Mapping sync/legacyLdapUser was not deleted from sync.json after successful update.'
     );
+  });
+});
+
+/**
+ * The writers of the `sync` configuration change only the entries that the call is about and write every other entry and every
+ * other key as they were read (https://github.com/rockcarver/frodo-lib/issues/1185): the `_id` and the `syncAfter` that the
+ * library derives are never written for an entry that was stored without them.
+ */
+describe('the writers of the sync configuration', () => {
+  // entries out of the order of their names, a null entry, an entry without a name and one with a `syncAfter` of its own
+  const nameless = { source: 'system/csv/group', target: 'managed/group' };
+  const zeta = mappingOf('zeta', 'ldap', 'user');
+  const ordered = {
+    ...mappingOf('alpha', 'csv', 'role'),
+    syncAfter: ['beta'],
+  };
+  const beta = mappingOf('beta', 'csv', 'user');
+  const stored = () => ({
+    _id: 'sync',
+    other: { kept: true },
+    mappings: structuredClone([zeta, null, nameless, ordered, beta]),
+  });
+
+  beforeEach(() => {
+    readConfigEntity.mockReset();
+    readConfigEntity.mockImplementation(async () => stored());
+    readConfigEntitiesByType.mockReset();
+    readConfigEntitiesByType.mockImplementation(async () => []);
+  });
+
+  const written = () =>
+    putConfigEntity.mock.calls.map(([args]: any) => args.entityData);
+
+  /** The JSON of the one written configuration: the order of the keys and of the entries is part of it. */
+  const writtenText = () => written().map((data) => JSON.stringify(data));
+
+  // the `_id` is not part of a body: the request names the configuration
+  const expected = (mappings: unknown[]) => [
+    JSON.stringify({ other: { kept: true }, mappings }),
+  ];
+
+  test('deleteMappings of a connector takes out its entries and writes the rest as it was read', async () => {
+    const result = await deleteMappings({ connectorId: 'ldap', state });
+
+    expect(names(result)).toEqual(['zeta']);
+    expect(writtenText()).toEqual(expected([null, nameless, ordered, beta]));
+  });
+
+  test('deleteMappings of every mapping empties the list and keeps the other keys', async () => {
+    await deleteMappings({ state });
+
+    expect(writtenText()).toEqual(expected([]));
+  });
+
+  test('deleteMappings of every mapping writes nothing where the tenant has no sync configuration', async () => {
+    readConfigEntity.mockRejectedValue(
+      Object.assign(new Error('HTTP 404'), {
+        config: { url: 'https://am.example.com/openidm/config/sync' },
+        response: { status: 404 },
+      })
+    );
+
+    const result = await deleteMappings({ state });
+
+    expect(result).toEqual([]);
+    expect(putConfigEntity).not.toHaveBeenCalled();
+  });
+
+  test('updateMapping puts the mapping in the place of its entry and returns it', async () => {
+    const changed = { ...beta, consentRequired: true };
+
+    const result = await updateMapping({
+      mappingId: 'sync/beta',
+      mappingData: changed as any,
+      state,
+    });
+
+    expect(writtenText()).toEqual(
+      expected([zeta, null, nameless, ordered, changed])
+    );
+    expect(result).toEqual({ ...changed, _id: 'sync/beta' });
+  });
+
+  test('updateMapping adds a mapping that is not there at the end', async () => {
+    const added = mappingOf('gamma', 'csv', 'user');
+
+    await updateMapping({
+      mappingId: 'sync/gamma',
+      mappingData: added as any,
+      state,
+    });
+
+    expect(writtenText()).toEqual(
+      expected([zeta, null, nameless, ordered, beta, added])
+    );
+  });
+
+  test('updateLegacyMappings writes the list that is given and keeps the other keys', async () => {
+    await updateLegacyMappings({ mappings: [beta, zeta] as any, state });
+
+    expect(writtenText()).toEqual(expected([beta, zeta]));
   });
 });

@@ -4166,7 +4166,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Mapping",
     methodName: "updateMapping",
     signature: "updateMapping( mappingId: string, mappingData: MappingSkeleton ): Promise<MappingSkeleton>",
-    description: "Update or create mapping",
+    description: "Update or create mapping. A legacy mapping is put in the place of the entry of the `sync` configuration that has its name, or added at the end: the data is written as it is passed, and every other entry and every other property of the configuration as they were read (no `_id` and no `syncAfter` is derived for them).",
     params: [
       { name: "mappingId", type: "string", description: "id of the mapping (new: 'mapping/\\<name>', legacy: 'sync/\\<name>')", required: true },
       { name: "mappingData", type: "MappingSkeleton", description: "mapping object", required: true },
@@ -4177,7 +4177,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Mapping",
     methodName: "updateSyncMappings",
     signature: "updateSyncMappings(mappings: MappingSkeleton[]): Promise<MappingSkeleton[]>",
-    description: "Update or create mappings in sync.json (legacy). The array is written as the `mappings` of the `sync` configuration object with an update (PUT) request, which replaces that object: a mapping that the array leaves out is not kept.",
+    description: "Update or create mappings in sync.json (legacy). The array is written as the `mappings` of the `sync` configuration object with an update (PUT) request: a mapping that the array leaves out is not kept. The configuration is read first, and its other properties are written as they were read.",
     params: [
       { name: "mappings", type: "MappingSkeleton[]", description: "array of mapping objects", required: true },
     ],
@@ -4187,7 +4187,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Mapping",
     methodName: "deleteMappings",
     signature: "deleteMappings( connectorId?: string, moType?: string, resultCallback?: ResultCallback<MappingSkeleton> ): Promise<MappingSkeleton[]>",
-    description: "Delete all mappings, or only the mappings of a connector and/or a managed object type. With both, only the mappings that belong to both are deleted. Every selected mapping is tried: a mapping that cannot be deleted does not stop the others. Mappings that are not selected are left alone.",
+    description: "Delete all mappings, or only the mappings of a connector and/or a managed object type. With both, only the mappings that belong to both are deleted. Every selected mapping is tried: a mapping that cannot be deleted does not stop the others. Mappings that are not selected are left alone: the entries of the `sync` configuration that stay, null entries and entries without a name included, and its other properties are written as they were read.",
     params: [
       { name: "connectorId", type: "string", description: "limit mappings to connector", required: false },
       { name: "moType", type: "string", description: "limit mappings to managed object type", required: false },

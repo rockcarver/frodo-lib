@@ -4128,6 +4128,15 @@ releases missed):
   included. As for `require('x')`, a reference to a library script that the
   tenant does not hold fails the export that needs it.
 
+- **Legacy mapping writes keep what the tenant stores.** `updateMapping`,
+  `createMapping`, the mapping imports, `updateSyncMappings` and
+  `deleteMappings` of `frodo.idm.mapping` write every entry of the `sync`
+  configuration that the call is not about as it was read, in its place, and
+  keep its other properties. Before, every entry was written with a derived
+  `_id` and `syncAfter` (which replaced a stored `syncAfter`), and a delete
+  dropped null entries. `deleteMappings` of every mapping writes nothing where
+  there is no `sync` configuration.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
