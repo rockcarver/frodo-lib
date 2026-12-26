@@ -211,7 +211,8 @@ export type Volume = 'bounded' | 'unbounded';
  * What the pull of a configuration type does about the secrets of its objects (core record 0032: every pull of a type says it).
  * - `none`: no file of the type can hold a secret. A type is declared so only with evidence: its pull writes a fixed set of
  *   members and variables for the values, or objects of the type with made-up secrets set on them were read on a tenant.
- * - `pending`: not decided yet. A pull writes the objects as the tenant has them.
+ * - `pending`: not decided yet. A pull writes the objects as the tenant has them. No type of the registry says it
+ *   (`ConfigTypeRegistry.secrets.unit.test.ts` fails on one).
  * - `replace`: a pull writes a variable `${TYPE_REALM_OBJECT_MEMBER}` where an object holds a secret and says so, and writes no
  *   file for an object that holds a secret that no variable can stand for (`utils/secrets/PullRule.ts`).
  */

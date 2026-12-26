@@ -3,8 +3,9 @@
  *
  *        npm run test:only -- src/ops/ConfigTypeRegistry.secrets
  *
- * What the pull of each configuration type does about secrets (core record 0032): every descriptor says it, a type is declared
- * to hold none only with evidence, and every pull makes its files through the step of the engine that applies the rule. The last
+ * What the pull of each configuration type does about secrets (core record 0032): every descriptor says it, none leaves it
+ * open (`pending`), a type is declared to hold none only with evidence, and every pull makes its files through the step of the
+ * engine that applies the rule. The last
  * two tests read the sources of `src/ops`: they are tripwires for the ordinary ways to write a pull that skips the step, not a
  * proof. They cannot see a file whose content is made in a module outside `src/ops`, or put together under other names.
  */
@@ -15,9 +16,9 @@ import ts from 'typescript';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 
 /**
- * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
- * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked,
- * and a `replace` without one could change a file that a push needs.
+ * The rule of each type, and the evidence that it was declared with. A type is added here in the commit that declares it, with
+ * what was checked: a `none` without a check would let a pull write a secret without anyone having looked, and a `replace`
+ * without one could change a file that a push needs.
  */
 const DECLARED: Readonly<
   Record<string, { rule: 'none' | 'replace'; evidence: string }>
@@ -394,15 +395,18 @@ function contentSitesOf(source: ts.SourceFile): number {
 }
 
 describe('the secrets of the configuration types', () => {
-  test('every type says what its pull does about secrets, and each that is declared is listed with its evidence', () => {
-    for (const type of ConfigTypeRegistry) {
-      expect(['none', 'pending', 'replace']).toContain(type.secrets);
-    }
+  test('no type leaves open what its pull does about secrets', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type.secrets === 'pending').map(
+        (type) => type.key
+      )
+    ).toEqual([]);
+  });
+
+  test('every type says what its pull does about secrets, and each is listed with its evidence', () => {
     expect(
       Object.fromEntries(
-        ConfigTypeRegistry.filter((type) => type.secrets !== 'pending').map(
-          (type) => [type.key, type.secrets]
-        )
+        ConfigTypeRegistry.map((type) => [type.key, type.secrets])
       )
     ).toEqual(
       Object.fromEntries(
