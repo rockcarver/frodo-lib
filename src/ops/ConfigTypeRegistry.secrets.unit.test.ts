@@ -226,7 +226,7 @@ const DECLARED: Readonly<
   applications: {
     rule: 'replace',
     evidence:
-      'the client has variables of its own for its secret and its key set; the recorded answers and the test exports change only the `key` of the single sign-on of SAML applications, and a secret of the record or of the client gets a variable (`ApplicationOps.applicationsPush.unit.test.ts`)',
+      'the client has variables of its own for its secret and its key set; the recorded answers and the test exports change no file (the `key` of the single sign-on of a SAML application is an id), and a secret of the record or of the client gets a variable (`ApplicationOps.applicationsPush.unit.test.ts`)',
   },
   journeys: {
     rule: 'replace',
