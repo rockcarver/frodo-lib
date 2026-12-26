@@ -2151,7 +2151,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "FileSetPlaceholders",
     methodName: "fillFileSetPlaceholders",
     signature: "fillFileSetPlaceholders( content: string, options?: { keySets?: boolean } ): string",
-    description: "Fill the placeholders of the text of a file as a push of a file set fills them, without pushing it, for a consumer that decides on what a push will read. `${NAME}` takes the value that the state holds for the name (`setEnv`, `setEnvs`) and, only when the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the variable of the process; `${BASE64:NAME}` is decoded from Base64; an escaped `\\\\${NAME}` is written as `${NAME}` and not filled. A value whose placeholder stands inside a JSON string is put in as the content of that string, character for character; a value for a whole value, written without quotes, is put in as it is. A push reads more strictly than this fills: it takes a value without quotes only when it is one JSON value where a value stands, and refuses a placeholder in a member name and a member name that is written twice. The pushes of the types with key sets do one thing more: a key set that was escaped by hand for a whole `jwkSet` (`\"jwkSet\": \"${NAME}\"`) is not escaped a second time. Set `keySets` for a file of such a type, and for no other: agents (`pushAgentsConfig`, `pushAiAgentsConfig`, `pushSoftwarePublishersConfig`), CIMD profiles (`pushCimdProfilesConfig`) and trusted JWT issuers (`pushTrustedJwtIssuersConfig`). The text is not parsed, so it need not be JSON. No request is made. `readJsonFile` keeps another rule: it puts every value in as it is.",
+    description: "Fill the placeholders of the text of a file as a push of a file set fills them, without pushing it, for a consumer that decides on what a push will read. `${NAME}` takes the value that the state holds for the name (`setEnv`, `setEnvs`) and, only when the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the variable of the process; `${BASE64:NAME}` is decoded from Base64; an escaped `\\\\${NAME}` is written as `${NAME}` and not filled. A value whose placeholder stands inside a JSON string is put in as the content of that string, character for character; a value for a whole value, written without quotes, is put in as it is. A push reads more strictly than this fills: it takes a value without quotes only when it is one JSON value where a value stands, and refuses a placeholder in a member name and a member name that is written twice. The pushes of the types with key sets do one thing more: a key set that was escaped by hand for a whole `jwkSet` (`\"jwkSet\": \"${NAME}\"`) is not escaped a second time. Set `keySets` for a file of such a type, and for no other: agents (`pushAgentsConfig`, `pushAiAgentsConfig`, `pushSoftwarePublishersConfig`), CIMD profiles (`pushCimdProfilesConfig`) and trusted JWT issuers (`pushTrustedJwtIssuersConfig`). The text is not parsed, so it need not be JSON. No request is made. `readJsonFile` puts a value inside a string in as the content of that string too, and its key sets as `keySets` does; it does not check the rest of what a push checks.",
     params: [
       { name: "content", type: "string", description: "the text of the file, as it is written", required: true },
       { name: "options", type: "object", description: "Optional. `keySets`: true for a file of a type with key sets. Default: false, the fill of every other push of a file set", required: false },
@@ -10588,9 +10588,12 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ExportImport",
     methodName: "unSubstituteEnvParams",
     signature: "unSubstituteEnvParams(input: string, reader: Reader): string",
-    description: "",
-    params: [],
-    returns: "",
+    description: "Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string, character for character, and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.",
+    params: [
+      { name: "input", type: "string", description: "the text", required: true },
+      { name: "reader", type: "Reader", description: "the values by key", required: true },
+    ],
+    returns: "{string} the filled text",
   },
   {
     typeName: "ExportImport",

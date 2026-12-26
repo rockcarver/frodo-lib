@@ -4102,6 +4102,18 @@ releases missed):
   `true` or a number made the call fail. `removeSubConfigEntity` takes the name
   as the tenant holds it, not a `${NAME}`.
 
+- **A placeholder value inside a JSON string is put in as that text on every
+  import path.** `frodo.utils.readJsonFile`, `frodo.utils.unSubstituteEnvParams`
+  (on a JSON text), `frodo.idm.config.importConfigEntities` and
+  `importSubConfigEntity` put such a value in as the content of the string,
+  character for character, as the pushes of file sets do. Before, it was put in
+  as it was, so a quote, a backslash or a line break failed the import, changed
+  the value or added a member. Give the value as it is: one that you escaped by
+  hand now arrives with its backslashes (a key set escaped by hand for a whole
+  `"jwkSet": "${NAME}"` is still put in as it is). A placeholder without quotes
+  takes the value as it is, as before. `unSubstituteEnvParams` and the two
+  imports also no longer read a filled value again for another name.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

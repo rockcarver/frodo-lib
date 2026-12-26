@@ -20,7 +20,10 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import { withTrailingNewline } from '../utils/ExportFileFormatUtils';
+import {
+  fillHeldNames,
+  withTrailingNewline,
+} from '../utils/ExportFileFormatUtils';
 import {
   findFailedRequest,
   getErrorCallback,
@@ -1811,19 +1814,14 @@ function unSubstituteEntityWithEnv(
   if (!entity || envReplaceParams.length === 0) {
     return entity;
   }
-  let configEntityString = stringify(entity);
-  envReplaceParams.forEach(([key, value]) => {
-    // replaceall(`${key}`, value, configEntityString) semantics: on import,
-    // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
-    // function gives the replacement, so that `$$`, `$&` and `$1` of a value
-    // are not patterns.
-    configEntityString = configEntityString.replaceAll(
-      `\${${key}}`,
-      () => value
-    );
-  });
+  // the `${KEY}` of the object stand in its strings and member names, so each value is put in as the content of a string: it
+  // cannot end the string or add a member
+  const filled = fillHeldNames(
+    stringify(entity),
+    Object.fromEntries(envReplaceParams)
+  );
   try {
-    return JSON.parse(configEntityString);
+    return JSON.parse(filled);
   } catch (error) {
     // the text holds the values that the placeholders were filled with, and the error of the parser quotes a window of it
     throw new FrodoError(

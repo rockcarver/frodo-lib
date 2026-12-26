@@ -162,6 +162,29 @@ export const CHANGED_SINCE_FREEZE: Record<
     resolve: { result: '{"value":"a$1b$$c"}', error: null },
     read: { result: { value: 'a$1b$$c' }, error: null },
   },
+  // lib#1413: `readJsonFile` puts a value inside a string in as the content of that string (`replaceEnvSpecificValues`, which
+  // is asked without a format, gives what it gave)
+  9: {
+    why: 'a value with a line break made the text no JSON',
+    resolve: { result: '{"value":"line1\nline2"}', error: null },
+    read: { result: { value: 'line1\nline2' }, error: null },
+  },
+  10: {
+    why: 'a value with a quote made the text no JSON',
+    resolve: { result: '{"value":"say "hi""}', error: null },
+    read: { result: { value: 'say "hi"' }, error: null },
+  },
+  13: {
+    why: 'a decoded value with control characters made the text no JSON',
+    resolve: {
+      result: `{"value":"${Buffer.from('frodo', 'base64').toString('utf-8')}"}`,
+      error: null,
+    },
+    read: {
+      result: { value: Buffer.from('frodo', 'base64').toString('utf-8') },
+      error: null,
+    },
+  },
   34: {
     why: 'an escaped placeholder and a placeholder of the same name in one text: the escaped one was filled too and kept one backslash',
     resolve: { result: '{"value":"${ONE} frodo"}', error: null },

@@ -30,12 +30,14 @@ import {
 import {
   buildExportEnvelope,
   escapePlaceholders,
+  fillHeldNames,
   getTypedFilename,
   joinWorkingDirectory,
   normalizeFilePath,
   parseExportJson,
   resolvePlaceholders as resolvePlaceholdersInText,
   serializeExportJson,
+  stringContentOfValues,
   unescapePlaceholders,
   withTrailingNewline,
 } from './ExportFileFormatUtils';
@@ -143,6 +145,12 @@ export type ExportImport = {
 
   substituteEnvParams(input: string, reader: Reader): string;
 
+  /**
+   * Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string, character for character, and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.
+   * @param {string} input the text
+   * @param {Reader} reader the values by key
+   * @returns {string} the filled text
+   */
   unSubstituteEnvParams(input: string, reader: Reader): string;
   /*
    * Parse a URL into its components and make them easily accessible by name
@@ -887,7 +895,10 @@ export function notJson(error: unknown): FrodoError {
 }
 
 /**
- * Reads a JSON file and resolves any environment placeholders.
+ * Reads a JSON file and resolves any environment placeholders. A value whose placeholder stands inside a string is put in as
+ * the content of that string, character for character, so give the value as it is, not escaped (a key set that was escaped by
+ * hand for a whole `"jwkSet": "${NAME}"` is put in as it is). A value for a placeholder that stands for a whole value,
+ * written without quotes, is put in as it is.
  * @param {string | number} filePath path or file descriptor to the JSON file
  * @param {boolean} resolvePlaceholders optional boolen to ignore placeholders
  * @returns {object} the parsed JSON with placeholders resolved
@@ -909,7 +920,11 @@ export function readJsonFile({
     throw new FrodoError(`Error reading file ${filePath}`, error);
   }
   if (resolvePlaceholders) {
-    content = replaceEnvSpecificValues({ content, state });
+    content = replaceEnvSpecificValues({
+      content,
+      state,
+      formatInString: stringContentOfValues(content),
+    });
   }
   try {
     return parseExportJson(content);
@@ -991,13 +1006,13 @@ export function substituteEnvParams(input: string, reader: Reader): string {
 }
 
 export function unSubstituteEnvParams(input: string, reader: Reader): string {
-  Object.entries(reader).forEach(([key, value]) => {
-    // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
-    // placeholder is replaced by the env VALUE, as it is: a function gives the
-    // replacement, so that `$$`, `$&` and `$1` of a value are not patterns.
-    input = input.replaceAll(`\${${key}}`, () => value);
-  });
-  return input;
+  // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
+  // placeholder is replaced by the env VALUE, once, and in a JSON text as the
+  // content of the string that it stands in (see `fillHeldNames`)
+  return fillHeldNames(
+    input,
+    Object.fromEntries(Object.entries(reader)) as Record<string, string>
+  );
 }
 
 /*

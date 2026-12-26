@@ -207,6 +207,39 @@ export function asJsonStringContent(value: string): string {
   return JSON.stringify(String(value)).slice(1, -1);
 }
 
+/** A `jwkSet` of a JSON text whose whole string is one placeholder: `"jwkSet": "${NAME}"`. */
+const KEY_SET_PLACEHOLDER = /"jwkSet"\s*:\s*"(\$\{[A-Za-z0-9_]+\})"/g;
+
+/** Whether a value is the content of a JSON string that reads as a JSON object: a key set that was escaped by hand. */
+function isEscapedJsonObject(value: string): boolean {
+  try {
+    const read: unknown = JSON.parse(`"${value}"`);
+    const data: unknown = typeof read === 'string' ? JSON.parse(read) : null;
+    return typeof data === 'object' && data !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What a value becomes where its placeholder stands inside a string of a JSON text: the content of that string, character for
+ * character (`asJsonStringContent`). One exception, the one that the pushes of the file sets make too: for the placeholder of
+ * a whole `jwkSet`, a key set that was escaped by hand is put in as it is, so that it is not escaped a second time.
+ * @param {string} content the text, as it is written
+ * @returns {(value: string, placeholder: string) => string} what a value becomes, told the placeholder as it is written
+ */
+export function stringContentOfValues(
+  content: string
+): (value: string, placeholder: string) => string {
+  const keySets = new Set(
+    [...content.matchAll(KEY_SET_PLACEHOLDER)].map(([, found]) => found)
+  );
+  return (value, placeholder) =>
+    keySets.has(placeholder) && isEscapedJsonObject(value)
+      ? value
+      : asJsonStringContent(value);
+}
+
 /**
  * Whether a JSON text is inside a string after a piece of it: a `"` opens or closes a string, and inside a string a backslash
  * takes the character behind it with it. Nothing else is checked, so the piece need not be JSON.
@@ -315,6 +348,50 @@ export function resolvePlaceholders({
     from = found.index + placeholder.length;
   }
   return resolved + unescapePlaceholders(content.slice(from));
+}
+
+/**
+ * Fill the `${NAME}` of the names that are held into a text, once. Every other `${...}` stays as it is, and so do the
+ * backslashes of the text. A value is not read again: a value that holds `${OTHER}` stays that text. In a JSON text (also one
+ * with a placeholder for a whole value) a value inside a string is put in as the content of that string
+ * (`stringContentOfValues`), so that it can neither end the string nor add a member, and a value for a whole value is put in
+ * as it is. In a text that is not JSON every value is put in as it is.
+ * @param {string} text the text
+ * @param {Record<string, string>} values the values by name
+ * @returns {string} the text with the values filled
+ */
+export function fillHeldNames(
+  text: string,
+  values: Record<string, string>
+): string {
+  // the longest name first, so that a name that holds a `}` is not cut there
+  const names = Object.keys(values).sort((a, b) => b.length - a.length);
+  if (names.length === 0) return text;
+  const held = new RegExp(
+    `\\$\\{(${names
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|')})\\}`,
+    'g'
+  );
+  let isJson = true;
+  try {
+    JSON.parse(wholeValuePlaceholdersAsNull(text));
+  } catch {
+    isJson = false;
+  }
+  const inString = stringContentOfValues(text);
+  let filled = '';
+  let from = 0;
+  let inside = false;
+  for (const found of text.matchAll(held)) {
+    const before = text.slice(from, found.index);
+    inside = isInStringAfter(before, inside);
+    const value = String(values[found[1]]);
+    filled += before + (isJson && inside ? inString(value, found[0]) : value);
+    inside = isInStringAfter(found[0], inside);
+    from = found.index + found[0].length;
+  }
+  return filled + text.slice(from);
 }
 
 /**
