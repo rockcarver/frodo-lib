@@ -34,6 +34,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'a template with made-up values in its members was read on a development tenant on 2026-12-26, and every value came back as set',
   },
+  locales: {
+    rule: 'none',
+    evidence:
+      'a translation with made-up values was read on a development tenant on 2026-12-26 and every value came back as set; the one secret-like name is the label `login.overrides.Password`',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

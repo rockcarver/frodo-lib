@@ -2571,7 +2571,7 @@ export const localesConfigType: ConfigTypeDescriptor = {
   importOrder: 140,
   pull: pullLocalesConfig,
   push: pushLocalesConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /**

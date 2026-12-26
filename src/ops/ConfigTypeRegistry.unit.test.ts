@@ -660,7 +660,7 @@ describe('the registry of configuration types', () => {
       importOrder: 140,
       pull: pullLocalesConfig,
       push: pushLocalesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 
