@@ -20,8 +20,10 @@ import {
 } from '../utils/FileSetUtils';
 import {
   mergeAgentsConfig,
+  mergeAiAgentsConfig,
   mergeSoftwarePublishersConfig,
   splitAgentsConfig,
+  splitAiAgentsConfig,
   splitSoftwarePublishersConfig,
 } from './AgentOps';
 import {
@@ -534,5 +536,20 @@ describe('oauth-cimd-profiles', () => {
       });
       return splitCimdProfilesConfig({ profiles });
     }, mergeCimdProfilesConfig);
+  });
+});
+
+describe('aiagents', () => {
+  test('a secret of an AI agent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const { agents } =
+        golden<Record<string, { agents: Record<string, object>[] }>>(
+          'aiagents'
+        ).alpha;
+      Object.assign(agents[0].coreOAuth2ClientConfig, {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitAiAgentsConfig({ agents: { alpha: agents } });
+    }, mergeAiAgentsConfig);
   });
 });

@@ -157,6 +157,8 @@ releases missed):
   - `oauth-cimd-profiles`: a private key set keeps its variable. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_CIMD_PROFILES_...}`).
+  - `aiagents`: a private key set keeps its variable. A `userpassword` or another
+    secret in the clear gets a variable (`${AIAGENTS_...}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

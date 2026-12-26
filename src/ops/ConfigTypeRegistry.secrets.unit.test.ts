@@ -217,6 +217,11 @@ const DECLARED: Readonly<
     evidence:
       'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  aiagents: {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

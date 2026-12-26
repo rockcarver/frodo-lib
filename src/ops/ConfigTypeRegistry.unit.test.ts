@@ -970,7 +970,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1395,
       pull: pullAiAgentsConfig,
       push: pushAiAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
