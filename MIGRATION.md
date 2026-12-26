@@ -166,6 +166,11 @@ releases missed):
   text are refused with the new error code `MASKED_VALUE_NOT_KEPT` before
   anything is written. This holds for every caller, so the text `<frodo:masked>`
   itself can no longer be stored in a tenant.
+- **The text of a security report masks more.** Besides the user information of
+  an address and bearer tokens, a report now writes `***` for PEM private keys
+  and for the value of `name=value` or `"name":"value"` when the name is that of
+  a secret. A mitigation is not journaled, and so not applied, when a value that
+  it would keep holds one of these.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

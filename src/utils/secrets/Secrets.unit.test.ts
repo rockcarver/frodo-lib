@@ -160,3 +160,53 @@ describe('the rules for secrets are no capability', () => {
     expect(ids.some((id) => id.startsWith('utils.'))).toBe(true);
   });
 });
+
+describe('replaceKeySets', () => {
+  const PRIVATE = { keys: [{ kty: 'RSA', n: 'n', e: 'AQAB', d: SECRET }] };
+
+  test('1: a key set with private key material gets the placeholder of its variable, the object is unchanged', () => {
+    const data = {
+      _id: 'zz-client',
+      jwkSet: JSON.stringify(PRIVATE),
+      signEncOAuth2ClientConfig: { jwkSet: PRIVATE },
+    };
+
+    const safe = secrets().replaceKeySets({ data, id: 'zz-client' });
+
+    expect(safe.data).toEqual({
+      _id: 'zz-client',
+      jwkSet: '${ZZ_CLIENT_JWKSET}',
+      signEncOAuth2ClientConfig: { jwkSet: '${ZZ_CLIENT_JWKSET_2}' },
+    });
+    expect(safe.replaced).toEqual([
+      { field: 'jwkSet', variable: 'ZZ_CLIENT_JWKSET', reason: 'secret' },
+      {
+        field: 'signEncOAuth2ClientConfig.jwkSet',
+        variable: 'ZZ_CLIENT_JWKSET_2',
+        reason: 'secret',
+      },
+    ]);
+    expect(data.signEncOAuth2ClientConfig.jwkSet).toBe(PRIVATE);
+    expect(JSON.stringify(safe)).not.toContain(SECRET);
+  });
+
+  test('2: a text that is no key set is not written, a public one stays, and the variable may be given', () => {
+    expect(
+      secrets().replaceKeySets({
+        data: { jwkSet: PEM },
+        id: 'a',
+        variable: 'OWN_NAME',
+      })
+    ).toEqual({
+      data: { jwkSet: '${OWN_NAME}' },
+      replaced: [
+        { field: 'jwkSet', variable: 'OWN_NAME', reason: 'unreadable' },
+      ],
+    });
+    const data = { jwkSet: { keys: [{ kty: 'RSA', n: 'n', e: 'AQAB' }] } };
+    expect(secrets().replaceKeySets({ data, id: 'a' })).toEqual({
+      data,
+      replaced: [],
+    });
+  });
+});
