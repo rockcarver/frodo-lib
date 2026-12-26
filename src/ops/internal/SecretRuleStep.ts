@@ -46,12 +46,14 @@ export class SecretRefusal extends FrodoError {
 
 /** The places of a rule that refused nothing; a refusal is thrown. */
 function placesOrRefusal(found: PulledSecrets): SecretPath[] {
-  if ('refused' in found) {
+  // own members only: a changed `Object.prototype` refuses nothing and names no place
+  if (!Object.hasOwn(found, 'places')) {
+    const { refused } = found as Extract<PulledSecrets, { refused: unknown }>;
     throw new SecretRefusal(
-      `the value of ${describePlace(found.refused.path)} ${found.refused.reason}`
+      `the value of ${describePlace(refused.path)} ${refused.reason}`
     );
   }
-  return found.places;
+  return (found as Extract<PulledSecrets, { places: unknown }>).places;
 }
 
 /** The object or list that holds the value of a place. */
@@ -116,7 +118,7 @@ export function assertSecretsStayInObject({
   const places = placesOrRefusal(findPulledSecrets(before));
   for (const text of texts) {
     const found = findPulledSecrets({ text });
-    if ('refused' in found || found.places.length > 0) {
+    if (!Object.hasOwn(found, 'places') || placesOrRefusal(found).length > 0) {
       throw new SecretRefusal(
         'a text that is written to a file of its own holds a secret (a private key, or an address with a password), which no variable can stand for there'
       );

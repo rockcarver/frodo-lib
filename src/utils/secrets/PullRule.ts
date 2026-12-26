@@ -265,7 +265,9 @@ const isPlainKeyValue = (value: unknown): boolean =>
 function holdsKeysToSplit(value: unknown): boolean {
   const keys = Array.isArray(value)
     ? value
-    : isObject(value) && Array.isArray(value.keys)
+    : isObject(value) &&
+        Object.hasOwn(value, 'keys') &&
+        Array.isArray(value.keys)
       ? Object.keys(value).length === 1
         ? value.keys
         : undefined
@@ -304,7 +306,7 @@ function stepsOf(holder: object, above: Step): Step[] {
     ['identityProvider', 'serviceProvider'].some(
       (role) => Object.hasOwn(object, role) && isObject(object[role])
     );
-  const isJwk = typeof object.kty === 'string';
+  const isJwk = Object.hasOwn(object, 'kty') && typeof object.kty === 'string';
   return Object.keys(holder)
     .sort()
     .map((name) => {
@@ -339,20 +341,30 @@ function stepsOf(holder: object, above: Step): Step[] {
  * inside a script), or for a key set of objects whose private material cannot be replaced member by member: the first of these
  * refuses the object.
  * @param {unknown} data the object; it is not changed
- * @param {boolean} escaped Optional. True when every `${` of the object was escaped for a file (`\${`), so that a reference that
+ * @param {boolean} options.escaped Optional. True when every `${` of the object was escaped for a file (`\${`), so that a reference that
  * the tenant holds is read as the reference it is. Default: false
  * @returns {PulledSecrets} the places of the values that get a variable, in the order of the walk (the members of an object by
  * name, the entries of a list by place), or why the object cannot be written
  */
 export function findPulledSecrets(
   data: unknown,
-  { escaped = false }: { escaped?: boolean } = {}
+  options: { escaped?: boolean } = {}
 ): PulledSecrets {
+  const escaped = Object.hasOwn(options, 'escaped') && options.escaped === true;
   const places: SecretPath[] = [];
   // the objects that were walked, and whether each was walked below a name of a secret: one that is reached that way after it
   // was reached another way is walked again, so that the way it was first reached does not decide
   const seen = new Map<object, boolean>();
-  const stack: Step[] = [{ value: data, secret: false, provider: false }];
+  // the root holds each member of a step itself, so that nothing on `Object.prototype` is read for one
+  const stack: Step[] = [
+    {
+      value: data,
+      name: undefined,
+      above: undefined,
+      secret: false,
+      provider: false,
+    },
+  ];
   for (let step = stack.pop(); step; step = stack.pop()) {
     const { value, name } = step;
     let { secret } = step;

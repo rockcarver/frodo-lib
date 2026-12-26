@@ -179,7 +179,7 @@ export const SECRET_READ_SCRIPT =
 export function isLabel(holder: object, parent: string, name: string): boolean {
   if (parent === 'treeMapping' || name === 'headerPassword') return true;
   if (name === 'storePassword' || name === 'keyEntryPassword') {
-    return 'storetype' in holder || 'file' in holder;
+    return Object.hasOwn(holder, 'storetype') || Object.hasOwn(holder, 'file');
   }
   return parent === 'overrides' && /^[A-Z]/.test(name);
 }

@@ -174,7 +174,7 @@ export function headerPairName(
 ): string | undefined {
   if (!Object.hasOwn(object, 'value')) return undefined;
   return ['name', 'key', 'header'].find((member) => {
-    const header = object[member];
+    const header = Object.hasOwn(object, member) ? object[member] : undefined;
     return (
       typeof header === 'string' &&
       isSensitiveHeaderName(header) &&

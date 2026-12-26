@@ -292,6 +292,44 @@ describe('PullRule - by the shape of a value', () => {
     expect(placesOf({ note: `LS0tLS1CRUdJTi${large}` })).toEqual([]);
   });
 
+  test.each([
+    'above',
+    'escaped',
+    'file',
+    'header',
+    'keys',
+    'kty',
+    'name',
+    'provider',
+    'secret',
+    'storetype',
+    'target',
+    'value',
+  ])(
+    'a changed Object.prototype that holds `%s` changes nothing that is found',
+    (name) => {
+      const data = () => ({
+        password: 'zion-canary',
+        storePassword: 'zion-canary',
+        d: 'zion',
+        list: [{ default: 'zion' }],
+        note: '\\${ZION}',
+      });
+      const expected = findPulledSecrets(data());
+      Object.defineProperty(Object.prototype, name, {
+        value: 'Authorization',
+        configurable: true,
+        enumerable: false,
+        writable: true,
+      });
+      try {
+        expect(findPulledSecrets(data())).toEqual(expected);
+      } finally {
+        delete (Object.prototype as unknown as Record<string, unknown>)[name];
+      }
+    }
+  );
+
   test('a value that holds itself ends the walk', () => {
     const data: Record<string, unknown> = { password: 'zion-canary' };
     data.self = data;
