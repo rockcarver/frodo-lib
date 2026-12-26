@@ -162,6 +162,34 @@ export const FRODO_ERROR_CODES = [
    * was sent. The message names the place and never a value. A `FrodoError` that wraps this one carries the code too.
    */
   'ENCRYPTED_SECRET_NOT_KEPT',
+  /**
+   * Post-quantum TLS is required (`state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC`) and this runtime has no
+   * X25519MLKEM768: it takes OpenSSL 3.5 (Node.js 22.20, 24.5 or 26). Nothing was sent.
+   */
+  'PQC_RUNTIME_UNSUPPORTED',
+  /**
+   * Post-quantum TLS is required and the connection checks no certificate: it allows an insecure connection, or
+   * `NODE_TLS_REJECT_UNAUTHORIZED` is `0`. Nothing was sent.
+   */
+  'PQC_INSECURE_REFUSED',
+  /**
+   * Post-quantum TLS is required and the request goes over plain HTTP to another computer, or over plain HTTP
+   * through a proxy. Nothing was sent.
+   */
+  'PQC_PLAIN_HTTP_REFUSED',
+  /**
+   * Post-quantum TLS is required and the TLS handshake of a request failed because the two sides have no version or
+   * key exchange group in common: the server, or a proxy that ends TLS on the way, may not support TLS 1.3 with
+   * X25519MLKEM768. It is the error that the request ends with; the failure of the request is in its `originalErrors`.
+   * An error that wraps it does not copy the code.
+   */
+  'PQC_HANDSHAKE_FAILED',
+  /**
+   * The server answered a service account login with `Unknown Signing Algorithm`: it does not accept the algorithm
+   * that the key of the service account signs with (the algorithm follows from the key). PingOne Advanced Identity
+   * Cloud accepts RS256 and ES256, and did not accept ML-DSA in December 2026.
+   */
+  'SIGNING_ALGORITHM_NOT_ACCEPTED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

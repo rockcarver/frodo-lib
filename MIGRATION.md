@@ -4489,6 +4489,51 @@ releases missed):
   both. Before, the files were left out without a word. Rename the folder. The
   first folder of a path cannot be looked up through a reader.
 
+- **A token is signed with the algorithm of its key, and the key types are
+  wider.** The service account login, the Amster login and
+  `frodo.utils.jose.createSignedJwtToken` signed with RS256 whatever the key.
+  An RSA key still does, also one that names another `alg`, and its tokens are
+  the same as before. An EC key now signs with ES256, ES384 or ES512 by its
+  curve, an Ed25519 key with EdDSA and an ML-DSA key (`kty` `AKP`, which takes
+  Node.js 24.7 or 26) with the algorithm it names; before, such a key failed.
+  Whether a server accepts it is the server's matter. For the login of a service
+  account PingOne Advanced Identity Cloud accepts RSA (RS256) and EC P-256
+  (ES256) keys. It does **not** accept ML-DSA keys (checked December 2026): it
+  creates the service account and then rejects the login, which fails with the
+  code `SIGNING_ALGORITHM_NOT_ACCEPTED`. A key that cannot sign a token fails
+  with `Unsupported key for signing a token`.
+  The type of a private key is now `JwkPrivate` (`JwkRsa`, `JwkEc`, `JwkOkp` or
+  `JwkAkp`), in `state.setServiceAccountJwk` and `getServiceAccountJwk`, the
+  `serviceAccountJwk` of `StateInterface` (which `state.getState()` returns), the
+  `saJwk` and `jwk` parameters and results of `frodo.admin`, `frodo.conn` and
+  `frodo.cloud.serviceAccount`, and `createSignedJwtToken`;
+  `verifySignedJwtToken` takes a `JwkPublic`. A TypeScript program that reads a
+  member of an RSA key (`n`, `e`) from such a value narrows it first
+  (`state.getServiceAccountJwk() as JwkRsa`). `getJwkRsaPublic` keeps its name,
+  takes every private key and returns a `JwkPublic` (for an RSA key the same
+  members as before; `as JwkRsaPublic` to read them). `createJwkRsa` still
+  creates RSA keys.
+
+- **Post-quantum TLS can be required; nothing changes unless it is.**
+  `state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC` makes the connections of
+  the process offer TLS 1.3 with the key exchange group X25519MLKEM768 only, and
+  refuses a connection that checks no certificate, plain HTTP to another
+  computer or through a proxy, and a runtime without the group. Every request of
+  the library is held to it. A connection that the library does not make is held
+  to it when it is new and made on the same thread: one that was opened before
+  and is kept open, a worker thread and a child process are not reached, so set
+  it before the first connection (for another process: the environment variable
+  where it loads the library, else an `OPENSSL_CONF` file). An `http:` proxy
+  can still be used; its own user name and password go to it unencrypted.
+  `frodo.info.getTlsInfo()` says what a connection negotiates. The `engines` of
+  the package stay at Node.js 22.12: the requirement takes OpenSSL 3.5, which is
+  Node.js 22.20 or later, 24.5 or later, or 26. An older runtime offers no
+  post-quantum group at all, with or without the requirement; with it, every
+  connection fails with `PQC_RUNTIME_UNSUPPORTED`.
+  A TypeScript program that implements the exported types itself adds the new
+  members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
+  `frodo.info`.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

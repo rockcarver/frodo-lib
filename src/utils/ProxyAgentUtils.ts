@@ -306,6 +306,12 @@ export type ProxyAgentOptions = HttpProxyAgentOptions<''> &
       url: string,
       req: ClientRequest
     ) => string | Promise<string>;
+    /**
+     * Refuses a request, by throwing, before its connection is made. It is
+     * called for every request with its URL and the proxy chosen for it, also
+     * for the request that follows a redirect.
+     */
+    checkRequest?: (url: string, proxy: string | undefined) => void;
   };
 
 /**
@@ -331,6 +337,7 @@ export class ProxyAgent extends Agent {
     const decide = options?.getProxyForUrl || getProxyForUrlFromEnvironment;
     this.getProxyForUrl = async (url, req) => {
       const proxy = assertSupportedProxy(await decide.call(this, url, req));
+      options?.checkRequest?.(url, proxy || undefined);
       noteProxyDecision(
         req,
         url,

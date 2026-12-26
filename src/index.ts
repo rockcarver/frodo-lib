@@ -265,7 +265,21 @@ export type { SocialIdentityProviderImportOptions } from './ops/IdpOps';
 
 export type { InternalRoleExportInterface } from './ops/InternalRoleOps';
 
-export type { JwkRsa, JwksInterface } from './ops/JoseOps';
+export type { TlsInfo } from './ops/InfoOps';
+
+export type {
+  JwkAkp,
+  JwkAkpPublic,
+  JwkEc,
+  JwkEcPublic,
+  JwkOkp,
+  JwkOkpPublic,
+  JwkPrivate,
+  JwkPublic,
+  JwkRsa,
+  JwkRsaPublic,
+  JwksInterface,
+} from './ops/JoseOps';
 
 export type {
   DeleteJourneysStatus,
