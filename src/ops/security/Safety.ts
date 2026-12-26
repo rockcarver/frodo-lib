@@ -49,12 +49,27 @@ export const SAFE_SECURITY_PATHS: Record<
     'security.keyAlias',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
-  'oauth2-provider': new Set(['advancedOAuth2Config.codeVerifierEnforced']),
+  'oauth2-provider': new Set([
+    'advancedOAuth2Config.codeVerifierEnforced',
+    'advancedOAuth2Config.tokenSigningAlgorithm',
+    'coreOAuth2Config.statelessTokensEnabled',
+  ]),
+  // algorithm names, their switches and the address of a client's keys; never a key
   'oauth2-clients': new Set([
     'advancedOAuth2ClientConfig.grantTypes',
     'coreOAuth2ClientConfig.redirectionUris',
     'coreOAuth2ClientConfig.scopes',
+    'signEncOAuth2ClientConfig.authorizationResponseEncryptionAlgorithm',
+    'signEncOAuth2ClientConfig.idTokenEncryptionAlgorithm',
     'signEncOAuth2ClientConfig.idTokenEncryptionEnabled',
+    'signEncOAuth2ClientConfig.idTokenSignedResponseAlg',
+    'signEncOAuth2ClientConfig.jwksUri',
+    'signEncOAuth2ClientConfig.publicKeyLocation',
+    'signEncOAuth2ClientConfig.requestParameterEncryptedAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat',
+    'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.userinfoResponseFormat',
   ]),
   'password-policy': new Set([
     'minPasswordLength',
@@ -89,6 +104,29 @@ export const SAFE_SECURITY_PATHS: Record<
     'actions',
     'hasCustomAuthz',
   ]),
+  // the metadata of a certificate of the environment; the platform never answers the certificate
+  'env-certificates': new Set([
+    'subject',
+    'issuer',
+    'expireTime',
+    'validity',
+    'active',
+    'live',
+  ]),
+  // the use, the type and the size of a published key, never a key, a key id or a count
+  'oauth2-jwks': new Set(['use', 'kty', 'bits', 'crv']),
+  // the role of a hosted entity, the algorithms it names and the types of the keys of its certificates; never a certificate
+  'saml-entities': new Set([
+    'entityId',
+    'role',
+    'signingAlgorithms',
+    'digestAlgorithms',
+    'encryptionAlgorithms',
+    'signingKeyTypes',
+    'encryptionKeyTypes',
+  ]),
+  // the label of a mapping, its store and what the label says of the key; never an alias
+  'secret-mappings': new Set(['label', 'store', 'purpose', 'family']),
 };
 
 /**

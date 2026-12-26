@@ -68,8 +68,6 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     'no-pingfederate-token': 1,
   },
   'ops/FrodoError.ts': { LOGIN_NO_STORED_PASSWORD: 1 },
-  // the kind of an offence
-  'ops/IdmConfigOps.ts': { secret: 2 },
   // the grant type, the response type, and the properties that an authentication type of a remote proxy needs
   'ops/AdminOps.ts': { client_credentials: 1 },
   'ops/RemoteProxyOps.ts': {
@@ -81,6 +79,17 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   // the name of a folder of a file set, and the members of an entry of the journal
   'ops/internal/FileSetEngine.ts': { authorization: 1 },
   'ops/security/Journal.ts': { 'credential,revertedCredential': 1 },
+  // the name of a source of a security scan, and forms of the labels of secret mappings, which say what a key
+  // is used for and never whether a value is a secret
+  'ops/security/Components.ts': { 'oauth2-jwks': 1 },
+  'ops/security/Evaluate.ts': { 'oauth2-jwks': 1 },
+  'ops/security/Find.ts': { 'oauth2-jwks': 1 },
+  'ops/security/Sources/index.ts': { 'oauth2-jwks': 1 },
+  'ops/security/Sources/SecretLabels.ts': {
+    '/^am\\.authentication\\.nodes\\.persistentcookie\\..+\\.signing$/': 1,
+    '/^am\\.applications\\.oauth2\\.client\\..+\\.id\\.token\\.enc\\.public\\.key$/': 1,
+    '/\\.(?:secret|clientsecret|password|credential|secretapikey|mobileapikey|client\\.key)$/': 1,
+  },
   // the attributes of a CIMD profile, the grant types, and the attributes that the server refuses
   'ops/OAuth2ClientOps.ts': { userpassword: 1 },
   'utils/CIMDProfileValidationUtils.ts': {

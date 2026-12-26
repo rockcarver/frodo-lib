@@ -35,7 +35,7 @@ Tests run on the sources, so they need no build, except two tests in `src/api/Ba
 Decisions that span repositories are core records: the same file in every repository a record binds, here in [decisions/core/](decisions/core/) ([core 0029](decisions/core/0029-core-decision-records-live-in-each-repository-outside-the-record-keeper-kit.md)), indexed in [decisions/README.md](decisions/README.md#core-decisions) and cited as "core NNNN". Every change must know:
 
 - **A maintainer is the last lever** ([core 0002](decisions/core/0002-a-maintainer-stays-the-last-lever-on-agent-work.md)): agent pull requests are never merged automatically; a maintainer approves their workflow runs and can hold an issue with `plan-approval-required`. When in doubt, ask one.
-- **Secrets** ([core 0013](decisions/core/0013-secrets-are-never-exported-in-the-clear.md)) are never exported in the clear and none are committed, fixtures and recordings included. **Security reports are private** ([core 0017](decisions/core/0017-security-reports-and-fixes-are-handled-privately-by-a-maintainer.md)): see [SECURITY.md](SECURITY.md); tell a maintainer, do not act on them.
+- **Secrets** ([core 0033](decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md)) are never exported in the clear and none are committed, fixtures and recordings included. **Security reports are private** ([core 0017](decisions/core/0017-security-reports-and-fixes-are-handled-privately-by-a-maintainer.md)): see [SECURITY.md](SECURITY.md); tell a maintainer, do not act on them.
 
 ## Procedures
 

@@ -1838,6 +1838,7 @@ describe('the test:proxy script of package.json', () => {
     'src/api/BaseApi.proxy.live.test.ts',
     'src/api/BaseApi.proxyTunnelHandshake.test.ts',
     'src/utils/ProxyAgentUtils.tunnelHandshake.unit.test.ts',
+    'src/api/BaseApi.requirePqc.unit.test.ts',
   ];
   const scripts = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')

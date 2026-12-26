@@ -15,6 +15,16 @@ import {
   securityMitigationListProblems,
 } from './Levels';
 import {
+  BUILTIN_SECURITY_PROFILES,
+  resolveSecurityProfile,
+  SECURITY_SCHEDULE_NAMES,
+  securityEvaluationDay,
+  securityLoweredChecks,
+  securityProfileRisk,
+  securityProfileSelects,
+  type ResolvedSecurityProfile,
+} from './Profiles';
+import {
   safeSecurityPathProblem,
   securityHasOwn,
   securityOwnMember,
@@ -34,8 +44,10 @@ import type {
   SecurityNotLoaded,
   SecurityOverriddenCheck,
   SecurityPredicate,
+  SecurityProfileInput,
   SecurityRequirement,
   SecurityRisk,
+  SecurityScheduleName,
   SecurityScriptStep,
   SecurityVersions,
 } from './SecurityTypes';
@@ -137,6 +149,12 @@ export function validateSecurityCheck(
   if (!custom && !check.riskRationale?.trim()) at('riskRationale is required');
   if (!RISKS.includes(check.risk))
     at(`risk must be one of ${RISKS.join(', ')}`);
+  const schedule = securityOwnMember(check, 'schedule');
+  if (
+    schedule !== undefined &&
+    !SECURITY_SCHEDULE_NAMES.includes(schedule as SecurityScheduleName)
+  )
+    at(`schedule must be one of ${SECURITY_SCHEDULE_NAMES.join(', ')}`);
   if (
     !Array.isArray(check.applies?.deployments) ||
     !check.applies.deployments.length ||
@@ -513,6 +531,15 @@ export interface LoadSecurityCatalogueOptions {
   versions?: SecurityVersions;
   mode?: 'runtime' | 'author';
   allowCustomAutomatic?: boolean;
+  /**
+   * The profile in force: the id of a bundled profile or a profile document;
+   * `nist` when left out. A profile that cannot be used refuses the load.
+   */
+  profile?: SecurityProfileInput;
+  /** The day that dated risks are read at, `YYYY-MM-DD`, today or later: a preview. Today when left out. */
+  asOf?: string;
+  /** What today is, the current time when left out: for tests and replays; `asOf` previews a later day. */
+  now?: Date;
 }
 
 /**
@@ -664,26 +691,91 @@ function plainSecurityLayer(
 export function declaredSecurityChecks(
   layers: SecurityCatalogueInput[] = []
 ): SecurityCheck[] {
+  return checksOfLayers(plainSecurityLayers(layers));
+}
+
+/**
+ * What a profile and a policy are checked against, read from one plain copy of
+ * each layer: the checks that the bundled catalogue and the layers declare, and
+ * the namespaces of the layers, under which the policy may hold keys of its own.
+ *
+ * @internal
+ * @param layers - The customer layers.
+ * @returns The declared checks and the namespaces.
+ */
+export function securityLayerContext(layers: SecurityCatalogueInput[] = []): {
+  checks: SecurityCheck[];
+  namespaces: Set<string>;
+} {
+  const entries = plainSecurityLayers(layers);
+  return {
+    checks: checksOfLayers(entries),
+    namespaces: namespacesOfLayers(entries),
+  };
+}
+
+type PlainLayer = ReturnType<typeof plainSecurityLayer>;
+
+/** The bundled catalogue and a plain copy of each customer layer. */
+function plainSecurityLayers(layers: SecurityCatalogueInput[]): PlainLayer[] {
   return [
-    BUILTIN_SECURITY_CATALOGUE,
+    { document: BUILTIN_SECURITY_CATALOGUE },
     ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
-  ].flatMap((entry) => {
-    const document = securityHasOwn(entry, 'document') ? entry.document : entry;
-    const checks = (document as SecurityCatalogueDocument | undefined)?.checks;
-    return Array.isArray(checks) ? checks : [];
+  ];
+}
+
+/** Every check that the layers declare. */
+function checksOfLayers(entries: PlainLayer[]): SecurityCheck[] {
+  return entries.flatMap((entry) => {
+    const checks = securityHasOwn(entry, 'document')
+      ? (entry.document as SecurityCatalogueDocument | undefined)?.checks
+      : undefined;
+    return Array.isArray(checks) ? checks.filter(Boolean) : [];
   });
 }
 
+/** The namespaces of the customer layers. */
+function namespacesOfLayers(entries: PlainLayer[]): Set<string> {
+  return new Set(
+    entries.slice(1).flatMap((entry) => {
+      const namespace = securityHasOwn(entry, 'document')
+        ? securityOwnMember(entry.document, 'namespace')
+        : undefined;
+      return typeof namespace === 'string' && namespace ? [namespace] : [];
+    })
+  );
+}
+
 /** Load bundled and custom data layers, applying version and safety gates. */
-export function loadSecurityCatalogue({
-  layers = [],
-  policy,
-  versions: suppliedVersions,
-  mode = 'runtime',
-  allowCustomAutomatic = false,
-}: LoadSecurityCatalogueOptions = {}): SecurityLoadedCatalogue {
+export function loadSecurityCatalogue(
+  options: LoadSecurityCatalogueOptions = {}
+): SecurityLoadedCatalogue {
+  const {
+    layers = [],
+    policy,
+    versions: suppliedVersions,
+    mode = 'runtime',
+    allowCustomAutomatic = false,
+  } = options;
+  // read as own members: a prototype names no profile and no day
+  const profileInput = securityOwnMember(options, 'profile');
+  const asOf = securityOwnMember(options, 'asOf') as string | undefined;
+  const now = securityOwnMember(options, 'now') as Date | undefined;
   const versions = resolveSecurityVersions(suppliedVersions);
+  const { day } = securityEvaluationDay(asOf, now ?? new Date());
   const problems: string[] = [];
+  // copied once: what the profile is checked against is what is loaded
+  const entries = plainSecurityLayers(layers);
+  const profile: ResolvedSecurityProfile = resolveSecurityProfile(
+    profileInput,
+    {
+      checks: checksOfLayers(entries),
+      namespaces: namespacesOfLayers(entries),
+      versions,
+    }
+  );
+  /** The risk of each check before any date, as its definition holds it. */
+  const floors = new Map<string, SecurityCheck>();
   const loadedLayers: SecurityCatalogueLayer[] = [];
   const notLoaded: SecurityNotLoaded[] = [];
   const disabled: SecurityDisabledCheck[] = [];
@@ -697,10 +789,7 @@ export function loadSecurityCatalogue({
     BUILTIN_SECURITY_CATALOGUE.checks.map((check) => check.id.split('.')[0])
   );
 
-  for (const [index, entry] of [
-    { document: BUILTIN_SECURITY_CATALOGUE },
-    ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
-  ].entries()) {
+  for (const [index, entry] of entries.entries()) {
     if (securityHasOwn(entry, 'failure')) {
       problems.push(entry.failure);
       continue;
@@ -714,6 +803,10 @@ export function loadSecurityCatalogue({
       typeof document.catalogue === 'string' && document.catalogue
         ? document.catalogue
         : `layer ${index}`;
+    if (document.schema !== undefined && document.schema !== 1) {
+      problems.push(`${layerName}: the schema of a layer must be 1`);
+      continue;
+    }
     if (!Array.isArray(document.checks)) {
       problems.push(`${layerName}: checks must be an array`);
       continue;
@@ -878,6 +971,12 @@ export function loadSecurityCatalogue({
           };
         });
         check = { ...check, mitigation };
+        floors.set(check.id, check);
+        // the date is applied here: the evaluator has no clock
+        const dated = securityProfileRisk(profile, check, day);
+        check = { ...check, risk: dated.risk };
+        if (dated.riskDates) check.riskDates = dated.riskDates;
+        else delete check.riskDates;
         loaded.push(check);
       } catch (error) {
         const reason = `malformed definition: ${failureText(error)}`;
@@ -936,15 +1035,24 @@ export function loadSecurityCatalogue({
         if (override.risk) {
           if (!RISKS.includes(override.risk))
             problems.push(`${layerName}: override has invalid risk`);
-          else if (override.risk !== target.risk) {
+          // an override ends the dates of its check, also when it gives the
+          // risk that the check has today
+          else if (
+            override.risk !== target.risk ||
+            securityOwnMember(target, 'riskDates')
+          ) {
             overridden.push({
               id,
               layer: layerName,
               oldRisk: target.risk,
               newRisk: override.risk,
+              ...(securityOwnMember(target, 'riskDates')
+                ? { endsSchedule: target.schedule }
+                : {}),
             });
             target.risk = override.risk;
             target.riskOverriddenBy = layerName;
+            delete target.riskDates;
           }
         }
       }
@@ -957,12 +1065,35 @@ export function loadSecurityCatalogue({
       sha256,
     });
   }
+  const selected = checks.filter((check) =>
+    securityProfileSelects(profile, check)
+  );
+  const overriddenIds = new Set(overridden.map((entry) => entry.id));
   return {
-    checks,
+    checks: selected,
     layers: loadedLayers,
     problems,
     notLoaded,
     disabled,
     overridden,
+    evaluatedOn: day,
+    profile: {
+      id: profile.id,
+      origin: profile.origin,
+      sha256: profile.sha256,
+      title: profile.title,
+      ...(profile.basis === undefined ? {} : { basis: profile.basis }),
+      lowered: securityLoweredChecks(
+        profile,
+        selected
+          .filter((check) => !overriddenIds.has(check.id))
+          .map((check) => floors.get(check.id) as SecurityCheck),
+        day
+      ),
+      notRun: checks
+        .filter((check) => !securityProfileSelects(profile, check))
+        .map((check) => check.id),
+    },
+    profiles: structuredClone([...BUILTIN_SECURITY_PROFILES]),
   };
 }

@@ -174,7 +174,7 @@ function holdsValue(value: unknown, depth = 0): boolean {
 
 /** The members of a key that are no secret: the type of the key, what it is for, and its public parts. */
 const PUBLIC_KEY_MEMBERS: ReadonlySet<string> = new Set(
-  'kty use key_ops alg kid crv n e x y x5c x5t x5t#S256 x5u'.split(' ')
+  'kty use key_ops alg kid crv n e x y pub x5c x5t x5t#S256 x5u'.split(' ')
 );
 
 /** Adds every text and number of a value that is replaced, without what stands at a name of `skip`. */

@@ -4,9 +4,10 @@
  *        npm run test:only -- src/ops/FileSetPushes.placeholderEscaping
  *
  * What the pushes of file sets do with the value of a placeholder: a value whose placeholder stands inside a JSON string of a
- * file is the content of that string, character for character, and a placeholder that stands for a whole value (written
- * without quotes) is replaced as before. A file set push that goes through the import of an IDM config object does not fill
- * what it read a second time. The import that is not a file set push, and `readJsonFile`, keep the same rule.
+ * file is the content of that string, and a placeholder that stands for a whole value (written without quotes) is replaced as
+ * it is. A file set push that goes through the import of an IDM config object does not fill what it read a second time. The
+ * import that is not a file set push, and `readJsonFile`, keep the same rule. Here the values arrive character for character;
+ * a value that is escaped as JSON writes it is read as escaped (`FileSetPushes.envValues`).
  *
  * Hermetic: made-up data, a tenant that is an axios adapter, a reader over memory.
  */
@@ -32,7 +33,6 @@ import {
 } from './cloud/VariablesOps';
 import { FrodoError } from './FrodoError';
 import { importConfigEntities, pushEndpointsConfig } from './IdmConfigOps';
-import { keySetFillValues } from './internal/AgentKeySets';
 import { mergeList, readFileSetJson } from './internal/FileSetEngine';
 import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushCorsConfig } from './ServiceOps';
@@ -42,11 +42,10 @@ afterEach(restoreAdapter);
 /** A value that a hostile holder of a variable could use to add a member to the object that holds it. */
 const INJECTION = 'x", "description": "injected';
 
-/** Values that have to arrive as they are. */
+/** Values that are not the content of a JSON string, so they have to arrive as they are. */
 const VALUES: [string, string][] = [
   ['a quote', 'say "hello"'],
   ['a backslash', 'C:\\zion\\nebuchadnezzar'],
-  ['a backslash and an n, typed', 'one\\ntwo'],
   ['a newline and a tab', 'one\ntwo\tthree'],
   ['a brace and a comma', '}, "x": 1'],
   ['control characters', 'a\u0000b\u0007c\u001bd\u001fe'],
@@ -235,7 +234,6 @@ describe('mergeList: what a value can do to the id of a file', () => {
       type: { key: 'zion', volume: 'bounded', secrets: 'none' as const },
       reader: readerOf({ 'things/a.json': text }),
       state,
-      fillValuesOf: keySetFillValues,
     });
   };
 
@@ -267,13 +265,13 @@ describe('mergeList: what a value can do to the id of a file', () => {
 
   it.each([
     ['as it is', '{"keys":[]}', '{"keys":[]}'],
-    ['escaped by hand, as before', '{\\"keys\\":[]}', '{"keys":[]}'],
+    ['escaped by hand', '{\\"keys\\":[]}', '{"keys":[]}'],
     [
       'a text that is no key set, literally',
       'x", "injected": "y',
       'x", "injected": "y',
     ],
-    ['an escaped text that is no key set, literally', 'a\\"b', 'a\\"b'],
+    ['an escaped text that is no key set, as escaped', 'a\\"b', 'a"b'],
     [
       'a key set with a member added after it, literally',
       '{}", "injected": "y',

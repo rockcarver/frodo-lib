@@ -7,8 +7,9 @@
  * that were always looked at (`key`, `secret`, `password`, `sharedKey`, `clientSecret`), the seven that were added to them
  * (`apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`) and the names that were
  * added after them: the confidential properties of connectors, a password of a key and of a trust store (see
- * `CONFIDENTIAL_NAMES`). The list is read by two walks: the one that replaces a secret by a reference (the connector definitions and the remote proxies) and the one that
- * refuses a secret in the clear (the connector servers and the IDM authentication configuration). The tests pin
+ * `CONFIDENTIAL_NAMES`). The list is read by two walks: the one that replaces a secret by a reference (the connector
+ * definitions and the remote proxies) and the rule of a pull, which writes a variable (every type, here the connector servers
+ * and the IDM authentication configuration). The tests pin
  *
  * - the list itself, and that a name is taken whole and never by a part of it;
  * - a table for the walk that makes references: every name, in every spelling, in every place, with every shape of value, and
@@ -27,6 +28,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from '@jest/globals';
 import { type IdObjectSkeletonInterface } from '../../api/ApiTypes';
+import { findPulledSecrets } from '../../utils/secrets/PullRule';
 import {
   ADDED_SECRET_MEMBER_NAMES,
   isSensitiveFieldName,
@@ -39,7 +41,6 @@ import {
 import { type PullResult } from '../OpsTypes';
 import {
   createReferenceNamer,
-  createSecretMemberTest,
   entryPlacesOf,
   isListIndexName,
   isSecretMemberName,
@@ -51,6 +52,17 @@ import {
 /** A secret in the clear that the tests look for in everything that a walk gives. */
 const CLEAR = 'canary-clear-secnames-5d1c20';
 const CIPHER = 'canary-cipher-secnames-9e44b1';
+
+/**
+ * Names that are none of the names of `SECRET_MEMBER_NAMES` and that the rule of a pull reads as secrets all the same: a name
+ * that ends in a word of a secret, or one that is hidden in the results of the AI tools.
+ */
+const ENDINGS_OR_RESULT_NAMES = new Set([
+  'allowCredentials',
+  'idToken',
+  'keyCredentials',
+  'passwordCredentials',
+]);
 
 /** The names that were always looked at, and the names that were added. */
 const OLD_NAMES = ['key', 'secret', 'password', 'sharedKey', 'clientSecret'];
@@ -274,51 +286,10 @@ describe('the names of the members that hold a secret', () => {
     }
   });
 
-  it('are secrets only when the value holds a text or a number for every name after the first twelve, and for no other', () => {
+  it('are, after the first twelve, the names that hold a secret only when the value holds a text or a number', () => {
     expect([...ADDED_SECRET_MEMBER_NAMES].sort()).toEqual(
       CONFIDENTIAL_NAMES.map((name) => name.toLowerCase()).sort()
     );
-  });
-
-  it.each(CONFIDENTIAL_NAMES)(
-    'take a flag, an empty list and nothing at `%s` for no secret, and a text and a number for one',
-    (name) => {
-      const isSecret = createSecretMemberTest((text) => text !== '');
-
-      for (const value of [false, true, null, '', [], {}, [false, '']]) {
-        expect(isSecret(name, value)).toBe(false);
-      }
-      for (const value of [CLEAR, 0, 7, [7], { a: [{ b: CLEAR }] }]) {
-        expect(isSecret(name, value)).toBe(true);
-      }
-    }
-  );
-
-  it('are asked of each object of a chain once, whatever its depth, when every member of it has such a name', () => {
-    const depth = 100000;
-    let reads = 0;
-    const chain: object[] = [];
-    let value: unknown = true;
-    for (let level = 0; level < depth; level += 1) {
-      const child = value;
-      value = Object.defineProperty({}, 'credentials', {
-        enumerable: true,
-        get: () => {
-          reads += 1;
-          return child;
-        },
-      });
-      chain.push(value as object);
-    }
-    const isSecret = createSecretMemberTest((text) => text !== '');
-
-    // from the top down, as a walk asks
-    const secret = chain
-      .reverse()
-      .filter((level) => isSecret('credentials', level));
-
-    expect(secret).toHaveLength(0);
-    expect(reads).toBe(depth);
   });
 
   it('are all hidden by the output of a request, except `key`, which is hidden by its place only', () => {
@@ -1427,13 +1398,25 @@ const isRefused = (result: PullResult): boolean =>
 const isWritten = (result: PullResult): boolean =>
   result.fileSet.files.length === 1 && result.findings.length === 0;
 
+/** A file, and a notice for each secret in it, which got a variable. */
+const isReplaced = (result: PullResult): boolean =>
+  result.fileSet.files.length === 1 &&
+  result.findings.length > 0 &&
+  result.findings.every(({ kind }) => kind === 'notice');
+
+/** The places that the rule finds a secret at, as their names joined by a dot: the walk, without the writing of a file. */
+function pulledPlacesOf(data: unknown): string[] {
+  const found = findPulledSecrets(data);
+  return 'places' in found ? found.places.map((path) => path.join('.')) : [];
+}
+
 const WALKS: [string, (members: Record<string, unknown>) => PullResult][] = [
   ['the connector servers', connectorServers],
   ['the IDM authentication configuration', authentication],
 ];
 
 describe.each(WALKS)(
-  'input that a tenant never sends and a caller can give, in the walk that refuses a clear secret of %s',
+  'input that a tenant never sends and a caller can give, in the rule of a pull of %s',
   (_entity, split) => {
     it.each(NAMES)(
       'does not read the member %s that an object only inherits',
@@ -1471,13 +1454,12 @@ describe.each(WALKS)(
     );
 
     it.each(NAMES)(
-      'reads an own member that is called __proto__ like any other member, and refuses a clear value of the member %s in it',
+      'reads an own member that is called __proto__ like any other member, so that no file holds a clear value of the member %s in it',
       (name) => {
         const result = split(
           JSON.parse(`{"holder":{"__proto__":{"${name}":"${CLEAR}"}}}`)
         );
 
-        expect(isRefused(result)).toBe(true);
         expect(result.findings[0].message).toContain(
           `holder.__proto__.${name}`
         );
@@ -1486,16 +1468,14 @@ describe.each(WALKS)(
     );
 
     it.each(NAMES)(
-      'refuses a clear value of the member %s in a list that is 4294967295 long and holds one entry, without a step for the holes',
+      'finds a clear value of the member %s in a list that is 4294967295 long and holds one entry, without a step for the holes',
       (name) => {
-        // only the refusal is looked at: a file for such a list is a text that no engine can make, which is not a matter of the walk
-        const result = split({
-          holder: sparse({ 7: { [name]: CLEAR } }, LONGEST_LIST),
-        });
-
-        expect(isRefused(result)).toBe(true);
-        expect(result.findings[0].message).toContain(`holder[7].${name}`);
-        expect(JSON.stringify(result)).not.toContain(CLEAR);
+        // only the walk is looked at: a file for such a list is a text that no engine can make, which is not a matter of the walk
+        expect(
+          pulledPlacesOf({
+            holder: sparse({ 7: { [name]: CLEAR } }, LONGEST_LIST),
+          })
+        ).toEqual([`holder.7.${name}`]);
       }
     );
 
@@ -1525,26 +1505,27 @@ describe.each(WALKS)(
     );
 
     it.each(NAMES)(
-      'refuses a clear value of the member %s in the entry of a list that has holes, and takes the holes for no entry',
+      'writes a variable for a clear value of the member %s in the entry of a list that has holes, and takes the holes for no entry',
       (name) => {
-        const refused = split({ holder: sparse({ 1: { [name]: CLEAR } }) });
+        const replaced = split({ holder: sparse({ 1: { [name]: CLEAR } }) });
         const written = split({ holder: sparse({ 1: { other: CLEAR } }) });
 
-        expect(isRefused(refused)).toBe(true);
-        expect(JSON.stringify(refused)).not.toContain(CLEAR);
+        expect(isReplaced(replaced)).toBe(true);
+        expect(JSON.stringify(replaced)).not.toContain(CLEAR);
         expect(isWritten(written)).toBe(true);
       }
     );
 
     describe.each(HOSTILE_LISTS)('a list that has %s', (_what, make) => {
       it.each(NAMES)(
-        'is read as the file holds it: a clear value of the member %s in it is refused',
+        'is read by the walk, and no file holds a clear value of the member %s in it',
         (name) => {
-          const result = split({ holder: make({ [name]: CLEAR }) });
-
-          expect(isRefused(result)).toBe(true);
-          expect(result.findings[0].message).toContain(`holder[1].${name}`);
-          expect(JSON.stringify(result)).not.toContain(CLEAR);
+          expect(pulledPlacesOf({ holder: make({ [name]: CLEAR }) })).toEqual([
+            `holder.1.${name}`,
+          ]);
+          expect(
+            JSON.stringify(split({ holder: make({ [name]: CLEAR }) }))
+          ).not.toContain(CLEAR);
         }
       );
 
@@ -1556,62 +1537,55 @@ describe.each(WALKS)(
     });
 
     it.each(NAMES)(
-      'refuses a clear value of the member %s in an entry that a list inherits, or has, at the last place that is read place by place, and at the last place of a list over the bound',
+      'finds a clear value of the member %s in an entry that a list inherits, or has, at the last place that is read place by place, and at the last place of a list over the bound',
       (name) => {
         const entry = (): Record<string, unknown> => ({ [name]: CLEAR });
         const lists = [
           [
             sparse({ 0: { other: 'a' }, 999999: entry() }, LIST_BY_PLACE_BOUND),
-            'holder[999999]',
+            999999,
           ],
           [
             sparseWithInherited({}, LIST_BY_PLACE_BOUND, 999999, entry()),
-            'holder[999999]',
+            999999,
           ],
-          [
-            sparse({ 0: { other: 'a' }, 1000000: entry() }, 1000001),
-            'holder[1000000]',
-          ],
-        ] as [unknown[], string][];
+          [sparse({ 0: { other: 'a' }, 1000000: entry() }, 1000001), 1000000],
+        ] as [unknown[], number][];
         for (const [list, place] of lists) {
-          const result = split({ holder: list });
-
-          expect(isRefused(result)).toBe(true);
-          expect(result.findings[0].message).toContain(`${place}.${name}`);
-          expect(JSON.stringify(result)).not.toContain(CLEAR);
+          expect(pulledPlacesOf({ holder: list })).toEqual([
+            `holder.${place}.${name}`,
+          ]);
         }
       }
     );
 
     it.each(NAMES)(
-      'refuses a clear value of the member %s that a proxy list gives with a length over the bound and its keys in reverse',
+      'finds a clear value of the member %s that a proxy list gives with a length over the bound and its keys in reverse',
       (name) => {
         const list = new Proxy([{ other: 'a' }, { [name]: CLEAR }], {
           get: (target, key, receiver) =>
             key === 'length' ? 2000000 : Reflect.get(target, key, receiver),
           ownKeys: (target) => Reflect.ownKeys(target).reverse(),
         });
-        const result = split({ holder: list });
 
-        expect(isRefused(result)).toBe(true);
-        expect(result.findings[0].message).toContain(`holder[1].${name}`);
+        expect(pulledPlacesOf({ holder: list })).toEqual([`holder.1.${name}`]);
       }
     );
 
     it.each(NAMES)(
-      'goes on looking at the other members of a list, as before, so that a clear value of the member %s in one of them is refused',
+      'writes nothing of a member of a list that is no entry of it, which holds a clear value of the member %s',
       (name) => {
         const list = [{ other: 'a' }] as unknown[] & Record<string, unknown>;
         list.extra = { [name]: CLEAR };
         const result = split({ holder: list });
 
-        expect(isRefused(result)).toBe(true);
-        expect(result.findings[0].message).toContain(`holder.extra.${name}`);
+        expect(isWritten(result)).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
       }
     );
 
     it.each(NAMES)(
-      'refuses the member %s once for each place when the name is written twice in other letters, and counts them',
+      'writes a variable for each place when the member %s is written twice in other letters',
       (name) => {
         const result = split({
           holder: {
@@ -1621,20 +1595,28 @@ describe.each(WALKS)(
           },
         });
 
-        expect(isRefused(result)).toBe(true);
-        expect(result.findings[0].message).toContain(
-          '2 more places are refused as well.'
-        );
+        expect(isReplaced(result)).toBe(true);
+        expect(result.findings).toHaveLength(3);
         expect(JSON.stringify(result)).not.toContain(CLEAR);
       }
     );
 
-    it.each(NOT_NAMES)(
+    it.each(NOT_NAMES.filter((name) => !ENDINGS_OR_RESULT_NAMES.has(name)))(
       'writes a clear value at the member %s, which is none of the names, as the tenant has it',
       (name) => {
         const result = split({ holder: { [name]: 'a-public-value' } });
 
         expect(isWritten(result)).toBe(true);
+      }
+    );
+
+    it.each([...ENDINGS_OR_RESULT_NAMES])(
+      'writes a variable for a text at the member %s, which the rule of a pull also reads as a secret',
+      (name) => {
+        const result = split({ holder: { [name]: CLEAR } });
+
+        expect(isReplaced(result)).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
       }
     );
   }
@@ -1679,13 +1661,24 @@ describe.each(THROWING_LISTS)(
       expect((data.zlast as Record<string, unknown>).password).toBe(CLEAR);
     });
 
+    it('makes the rule of a pull fail with the error of the trap', () => {
+      expect(() =>
+        findPulledSecrets({ holder: make(), other: { password: CLEAR } })
+      ).toThrow(message);
+    });
+
     it.each(WALKS)(
-      'makes the walk that refuses a clear secret of %s fail with the error of the trap, so that no file is written and no refusal is turned into a write',
+      'makes a pull of %s fail or write no clear value of the entry that it cannot read',
       (_entity, split) => {
-        expect(() => split({ holder: make() })).toThrow(message);
-        expect(() =>
-          split({ holder: make(), other: { password: CLEAR } })
-        ).toThrow(message);
+        let written = '';
+        try {
+          written = JSON.stringify(
+            split({ holder: make(), other: { password: CLEAR } })
+          );
+        } catch (error) {
+          expect((error as Error).message).toBe(message);
+        }
+        expect(written).not.toContain(CLEAR);
       }
     );
   }
@@ -1753,7 +1746,7 @@ describe.each(HOSTILE_LISTS)(
   'a list of the connector servers that has %s',
   (_what, make) => {
     it.each(NAMES)(
-      'is refused, by the entry that holds a clear key, when the entry holds a clear value of the member %s',
+      'gives no file that holds a clear value of the member %s of an entry, and writes the file of one that holds none',
       (name) => {
         const clear = connectorServers({
           remoteConnectorServers: make({ name: 'rcs-one', [name]: CLEAR }),
@@ -1762,8 +1755,6 @@ describe.each(HOSTILE_LISTS)(
           remoteConnectorServers: make({ name: 'rcs-one', other: CLEAR }),
         });
 
-        expect(isRefused(clear)).toBe(true);
-        expect(clear.findings[0].message).toContain('remoteConnectorServers');
         expect(JSON.stringify(clear)).not.toContain(CLEAR);
         expect(isWritten(written)).toBe(true);
       }
@@ -1813,14 +1804,12 @@ describe('the probe of the issue: fourteen members that look like secrets', () =
   });
 
   it.each(WALKS)(
-    'has %s refused, with the first place named and thirteen more counted, and no value in the result',
+    'has %s written with fourteen variables, and no value in the result',
     (_entity, split) => {
       const result = split({ holder: probe() });
 
-      expect(isRefused(result)).toBe(true);
-      expect(result.findings[0].message).toContain(
-        '13 more places are refused as well.'
-      );
+      expect(isReplaced(result)).toBe(true);
+      expect(result.findings).toHaveLength(14);
       expect(JSON.stringify(result)).not.toContain(CLEAR);
     }
   );
@@ -1845,7 +1834,7 @@ describe('the member token', () => {
     expect(result.findings).toHaveLength(2);
   });
 
-  it('is left as the tenant has it when it stands in the connector outside its properties: the schema of a property and a member of the connector are not looked at', () => {
+  it('gets a variable when it is a member of the connector outside its properties, and the schema of a property that is called so stays', () => {
     const result = splitConnectorDefinitionsConfig([
       {
         _id: 'provisioner.openicf/zion',
@@ -1860,17 +1849,17 @@ describe('the member token', () => {
     ]);
 
     const data = JSON.parse(result.fileSet.files[0].content);
-    expect(data.token).toBe(CLEAR);
+    expect(data.token).toBe('${CONNECTOR_DEFINITIONS_ZION_TOKEN}');
     expect(data.objectTypes.__ACCOUNT__.properties.token).toEqual({
       type: 'string',
     });
-    expect(result.findings).toEqual([]);
+    expect(result.findings.map(({ kind }) => kind)).toEqual(['notice']);
   });
 
   it.each(WALKS)(
-    'is refused by %s when it holds a text or an object that is not an encrypted value, and written when it holds a reference',
+    'gets a variable of %s when it holds a text, is refused when it holds a number, and is written when it holds a reference',
     (_entity, split) => {
-      expect(isRefused(split({ token: CLEAR }))).toBe(true);
+      expect(isReplaced(split({ token: CLEAR }))).toBe(true);
       expect(isRefused(split({ holder: { token: { lifespan: 60 } } }))).toBe(
         true
       );

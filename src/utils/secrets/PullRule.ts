@@ -8,6 +8,7 @@
  */
 import { MODIFIED_PROPERTY_KEYS } from '../ExportFileFormatUtils';
 import { isSensitiveHeaderName } from '../SensitiveDataUtils';
+import { frodoSecretState } from './FrodoSecret';
 import { holdsSecretKeySet, keySetState, SECRET_JWK_MEMBERS } from './KeySets';
 import { headerPairName } from './MaskResults';
 import {
@@ -23,6 +24,7 @@ import {
 import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
   ENTRY_IDENTITIES,
+  esvNameOf,
   isAttributeMapKey,
   isEntryName,
   isHeaderMapName,
@@ -38,6 +40,7 @@ import {
   FILE_KEY_TYPE,
   FILE_PRIVATE_KEY_MEMBER,
   KEY_CONTENT,
+  OWN_PLACEHOLDER,
   PEM_IN_BASE64,
   PRIVATE_KEY_BEGIN,
   SCHEME_AND_REFERENCE,
@@ -136,7 +139,7 @@ function shapeOf(text: string): Shape {
  * Whether a text that stands where a secret is holds none: nothing, or only the name of a value that is filled in later, with
  * or without the scheme of a header.
  */
-const holdsNothing = (text: string): boolean =>
+export const holdsNothing = (text: string): boolean =>
   text === '' ||
   WHOLE_REFERENCE.test(text) ||
   SCHEME_AND_REFERENCE.test(text) ||
@@ -208,7 +211,7 @@ function isSecretByPlace(holder: object, step: Step): boolean {
     SCHEMA_VALUE_MEMBERS.has(name) &&
     typeof definition?.name === 'string' &&
     definition.above?.name === 'properties' &&
-    namesSecret(definition.name, '') &&
+    namesSecret(definition.name, esvNameOf(step.value)) &&
     isPropertyDefinition('properties', holder)
   );
 }
@@ -342,17 +345,28 @@ function stepsOf(holder: object, above: Step): Step[] {
  * stand for a number that is a secret, or for a secret that is a part of a text (a private key or an address with a password
  * inside a script), or for a key set of objects whose private material cannot be replaced member by member: the first of these
  * refuses the object.
+ * With `options.whole`, nothing is refused: the place is that of the whole value that a variable cannot stand for (the text
+ * that holds a private key, the number, the key set, the list that holds a key or a secret in a line), which the encryption of an
+ * export keeps exactly. An encrypted entry of an export (`$frodoSecret`) stays.
  * @param {unknown} data the object; it is not changed
  * @param {boolean} options.escaped Optional. True when every `${` of the object was escaped for a file (`\${`), so that a reference that
- * the tenant holds is read as the reference it is. Default: false
+ * the tenant holds is read as the reference it is, and a placeholder that is not escaped is one that the pull or an override put
+ * there, which stays. Default: false
+ * @param {boolean} options.whole Optional. True to give the place of a whole value instead of refusing the object. Default: false
  * @returns {PulledSecrets} the places of the values that get a variable, in the order of the walk (the members of an object by
  * name, the entries of a list by place), or why the object cannot be written
  */
 export function findPulledSecrets(
   data: unknown,
-  options: { escaped?: boolean } = {}
+  options: { escaped?: boolean; whole?: boolean } = {}
 ): PulledSecrets {
   const escaped = Object.hasOwn(options, 'escaped') && options.escaped === true;
+  const whole = Object.hasOwn(options, 'whole') && options.whole === true;
+  // a text that a variable or an envelope has to stand for, as it is or as a part of it
+  const toBeSealed = (text: unknown, secret: boolean): boolean =>
+    typeof text === 'string' &&
+    !holdsNothing(text) &&
+    (secret || shapeOf(text).kind !== 'none');
   const places: SecretPath[] = [];
   // the objects that were walked, and whether each was walked below a name of a secret: one that is reached that way after it
   // was reached another way is walked again, so that the way it was first reached does not decide
@@ -374,6 +388,8 @@ export function findPulledSecrets(
       refused: { path: pathOf(step), reason },
     });
     if (typeof value === 'string') {
+      // what is not escaped in the data of a file is what the pull or an override put there, for a push to fill
+      if (escaped && OWN_PLACEHOLDER.test(value)) continue;
       // as the tenant holds it: the `${` of a file are escaped
       const text = escaped ? value.replaceAll('\\${', '${') : value;
       if (holdsNothing(text)) continue;
@@ -383,6 +399,10 @@ export function findPulledSecrets(
       if (secret || isKeySet || shape.kind === 'whole') {
         places.push(pathOf(step));
       } else if (shape.kind === 'inside') {
+        if (whole) {
+          places.push(pathOf(step));
+          continue;
+        }
         return refused(
           `holds ${shape.what} inside a text, which no variable can stand for`
         );
@@ -391,6 +411,10 @@ export function findPulledSecrets(
     }
     if (typeof value === 'number' || typeof value === 'bigint') {
       if (secret) {
+        if (whole) {
+          places.push(pathOf(step));
+          continue;
+        }
         return refused(
           'is a number, and a variable cannot stand for a secret that is a number'
         );
@@ -405,6 +429,10 @@ export function findPulledSecrets(
       if (typeof inner === 'string') {
         secret = step.secret = true;
       } else if (!holdsKeysToSplit(inner)) {
+        if (whole) {
+          places.push(pathOf(step));
+          continue;
+        }
         return refused(
           'is a key set that may hold private key material that cannot be told apart'
         );
@@ -413,13 +441,22 @@ export function findPulledSecrets(
     const before = seen.get(value);
     if (before === true || (before === false && !secret)) continue;
     if (isEncryptedValue(value)) continue;
+    if (whole && frodoSecretState(value) === 'entry') continue;
     seen.set(value, secret);
+    const lines =
+      Array.isArray(value) && value.every((line) => typeof line === 'string');
+    const keyInLines =
+      lines && value.length > 1 && holdsPrivateKey(value.join('\n'));
+    // a list of texts is kept whole when one of them is a secret, so that the lines of a script stay one value
     if (
-      Array.isArray(value) &&
-      value.length > 1 &&
-      value.every((line) => typeof line === 'string') &&
-      holdsPrivateKey(value.join('\n'))
+      whole &&
+      lines &&
+      (keyInLines || value.some((line) => toBeSealed(line, secret)))
     ) {
+      places.push(pathOf(step));
+      continue;
+    }
+    if (keyInLines) {
       return refused(
         'holds a private key in its lines, which no variable can stand for'
       );

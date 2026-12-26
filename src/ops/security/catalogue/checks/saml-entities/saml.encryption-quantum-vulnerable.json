@@ -1,0 +1,98 @@
+{
+  "id": "saml.encryption-quantum-vulnerable",
+  "family": "FED",
+  "title": "Partners encrypt for SAML 2.0 hosted entity \"{element._id}\" with a quantum-vulnerable key",
+  "name": "Quantum-vulnerable SAML 2.0 encryption",
+  "schedule": "encryption",
+  "risk": "info",
+  "explanation": "A hosted SAML 2.0 entity publishes an encryption certificate with an RSA or elliptic-curve key, which partners use to encrypt assertions or name identifiers for it. A quantum computer that breaks these algorithms could decrypt messages that were recorded today.",
+  "riskRationale": "Encrypted assertions that are recorded now can be decrypted later, so the exposure starts today; the dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:saml2-signing-encryption",
+    "aic:secret-labels"
+  ],
+  "claims": [],
+  "read": "saml-entities",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "path": "encryptionKeyTypes",
+      "op": "containsAny",
+      "value": "${policy.crypto.keys.quantumVulnerableTypes}"
+    }
+  },
+  "subject": {
+    "type": "saml-entity",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "role",
+    "encryptionKeyTypes",
+    "encryptionAlgorithms"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Keep the key until XML Encryption and the platform offer post-quantum key establishment; then rotate the encryption secret of the entity and give the partners the new metadata.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:saml2-signing-encryption"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "an RSA encryption certificate",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [],
+          "digestAlgorithms": [],
+          "encryptionAlgorithms": [
+            "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
+          ],
+          "signingKeyTypes": [],
+          "encryptionKeyTypes": [
+            "RSA"
+          ]
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "no encryption certificate",
+      "data": [
+        {
+          "_id": "identityProvider https://idp.example.com",
+          "entityId": "https://idp.example.com",
+          "role": "identityProvider",
+          "signingAlgorithms": [],
+          "digestAlgorithms": [],
+          "encryptionAlgorithms": [],
+          "signingKeyTypes": [
+            "RSA"
+          ],
+          "encryptionKeyTypes": []
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

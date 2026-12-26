@@ -99,7 +99,7 @@ function readerOver(answers: Answers) {
   return { readSource, calls };
 }
 
-/** The listers of the two list sources, from what the sources answer. */
+/** The listers of the list sources, from what the sources answer. */
 const listersFor = (answers: Answers): SecuritySubjectListers => {
   const lister = (source: string) => () => ({
     ids: (Array.isArray(answers[source]) ? (answers[source] as unknown[]) : [])
@@ -109,6 +109,11 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
   return {
     journeys: lister('journeys'),
     'oauth2-clients': lister('oauth2-clients'),
+    'idm-access': lister('idm-access'),
+    'env-certificates': lister('env-certificates'),
+    'oauth2-jwks': lister('oauth2-jwks'),
+    'saml-entities': lister('saml-entities'),
+    'secret-mappings': lister('secret-mappings'),
   };
 };
 

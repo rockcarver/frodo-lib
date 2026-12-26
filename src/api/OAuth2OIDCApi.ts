@@ -10,6 +10,7 @@ const authorizeUrlTemplate = '%s/oauth2%s/authorize';
 const accessTokenUrlTemplate = '%s/oauth2%s/access_token';
 const tokenInfoUrlTemplate = '%s/oauth2%s/tokeninfo';
 const deviceAuthorizationUrlTemplate = '%s/oauth2%s/device/code';
+const jwkSetUrlTemplate = '%s/oauth2%s/connect/jwk_uri';
 const apiVersion = 'protocol=2.1,resource=1.0';
 const getApiConfig = () => ({
   apiVersion,
@@ -182,6 +183,28 @@ export async function getTokenInfo({
     requestOverride: {},
     state,
   }).get(accessTokenURL, config);
+  return data;
+}
+
+/**
+ * Get the public keys that the OAuth 2.0 provider of the current realm
+ * publishes. The address is made of the host of the connection and the realm,
+ * and of nothing that a tenant says, and the request carries no credential: the
+ * endpoint is public.
+ * @param {State} state library state
+ * @returns {Promise<unknown>} a promise resolving to the answer, a JSON Web Key Set
+ */
+export async function getJwkSet({ state }: { state: State }): Promise<unknown> {
+  const urlString = util.format(
+    jwkSetUrlTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state)
+  );
+  const { data } = await generateOauth2Api({
+    resource: {},
+    authenticate: false,
+    state,
+  }).get(urlString);
   return data;
 }
 

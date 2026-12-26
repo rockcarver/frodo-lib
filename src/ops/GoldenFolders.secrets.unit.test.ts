@@ -6,7 +6,7 @@
  * No golden folder holds a secret. A golden folder (`src/test/golden/<type>/`) is committed, so it is read by every person who
  * reads the repository: the entities that a tenant answered and the files that a pull writes for them have made-up values only,
  * and in particular
- * - no member of a JSON Web Key that only a private or a symmetric key has (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`), in any
+ * - no member of a JSON Web Key that only a private or a symmetric key has (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`), in any
  *   object of any golden file, also inside a text that holds JSON (a `jwkSet` is a text in an answer of the tenant), and
  * - no value in a member of an agent whose name says that it holds a secret (`userpassword`, and every member whose name has
  *   `secret`, `password` or `credential`): in the golden folders of the agents family the member is `null`, absent, or the
@@ -32,7 +32,17 @@ const AGENT_FAMILY = [
 ];
 
 /** The members of a JSON Web Key that only a private or a symmetric key has. */
-const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+const PRIVATE_JWK_MEMBERS = [
+  'd',
+  'p',
+  'q',
+  'dp',
+  'dq',
+  'qi',
+  'oth',
+  'k',
+  'priv',
+];
 
 /** The members that hold a secret by their name. */
 const SECRET_NAME = /secret|password|credential/i;
@@ -94,7 +104,7 @@ function jsonFilesOf(folder: string): string[] {
 
 describe('the walk proves what it looks for, on made-up values', () => {
   // the members are listed here and not taken from the constant that the walk uses: a member dropped from it must be found missing
-  it.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])(
+  it.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv'])(
     'finds the JWK member %s, also in a text',
     (member) => {
       expect(

@@ -2,6 +2,9 @@ import type { SecurityCheck } from '../../SecurityTypes';
 import authnDemoKeyAlias from './authn-settings/authn.demo-key-alias.json' with { type: 'json' };
 import authnLockoutDisabled from './authn-settings/authn.lockout-disabled.json' with { type: 'json' };
 import authnTreeCookieNotHttponly from './authn-settings/authn.tree-cookie-not-httponly.json' with { type: 'json' };
+import envCertificateExpired from './env-certificates/env.certificate-expired.json' with { type: 'json' };
+import envCertificateExpiring from './env-certificates/env.certificate-expiring.json' with { type: 'json' };
+import idmAccessPolicyWildcard from './idm-access/idm.access-policy-wildcard.json' with { type: 'json' };
 import journeyCustomGateUndeclared from './journeys/journey.custom-gate-undeclared.json' with { type: 'json' };
 import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.json' with { type: 'json' };
 import journeyGateConditionReachesSuccess from './journeys/journey.gate-condition-reaches-success.json' with { type: 'json' };
@@ -12,14 +15,27 @@ import journeySessionBoundUngated from './journeys/journey.session-bound-ungated
 import journeySessionGateUnverifiable from './journeys/journey.session-gate-unverifiable.json' with { type: 'json' };
 import journeySessionNotGatedNoSubject from './journeys/journey.session-not-gated-no-subject.json' with { type: 'json' };
 import journeySessionNotGated from './journeys/journey.session-not-gated.json' with { type: 'json' };
+import oauth2ClientEncryptionQuantumVulnerable from './oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json' with { type: 'json' };
+import oauth2ClientEncryptionRsa15 from './oauth2-clients/oauth2.client.encryption-rsa1-5.json' with { type: 'json' };
 import oauth2ClientIdtokenNotEncrypted from './oauth2-clients/oauth2.client.idtoken-not-encrypted.json' with { type: 'json' };
+import oauth2ClientIdtokenSigningQuantumVulnerable from './oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json' with { type: 'json' };
 import oauth2ClientImplicitGrant from './oauth2-clients/oauth2.client.implicit-grant.json' with { type: 'json' };
 import oauth2ClientInsecureRedirect from './oauth2-clients/oauth2.client.insecure-redirect.json' with { type: 'json' };
+import oauth2ClientJwksUriNotHttps from './oauth2-clients/oauth2.client.jwks-uri-not-https.json' with { type: 'json' };
 import oauth2ClientPasswordGrant from './oauth2-clients/oauth2.client.password-grant.json' with { type: 'json' };
+import oauth2JwksEncryptionKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-encryption-key-quantum-vulnerable.json' with { type: 'json' };
+import oauth2JwksRsaKeyShort from './oauth2-jwks/oauth2.jwks-rsa-key-short.json' with { type: 'json' };
+import oauth2JwksSigningKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-signing-key-quantum-vulnerable.json' with { type: 'json' };
+import oauth2AccessTokenSigningQuantumVulnerable from './oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json' with { type: 'json' };
 import oauth2PkceNotEnforced from './oauth2-provider/oauth2.pkce-not-enforced.json' with { type: 'json' };
 import passwordMinLength from './password-policy/password.min-length.json' with { type: 'json' };
 import passwordNoDictionary from './password-policy/password.no-dictionary.json' with { type: 'json' };
 import passwordNoRepeatedCharacters from './password-policy/password.no-repeated-characters.json' with { type: 'json' };
+import samlEncryptionQuantumVulnerable from './saml-entities/saml.encryption-quantum-vulnerable.json' with { type: 'json' };
+import samlSignatureSha1 from './saml-entities/saml.signature-sha1.json' with { type: 'json' };
+import samlSigningQuantumVulnerable from './saml-entities/saml.signing-quantum-vulnerable.json' with { type: 'json' };
+import secretsEncryptionMappingQuantumVulnerable from './secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json' with { type: 'json' };
+import secretsSigningMappingQuantumVulnerable from './secret-mappings/secrets.signing-mapping-quantum-vulnerable.json' with { type: 'json' };
 import sessionIdleTimeoutLong from './session-service/session.idle-timeout-long.json' with { type: 'json' };
 import sessionMaxTimeLong from './session-service/session.max-time-long.json' with { type: 'json' };
 
@@ -48,4 +64,20 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeySessionGateUnverifiable,
   journeyCustomGateUndeclared,
   journeyEmailLinkNotBound,
+  oauth2AccessTokenSigningQuantumVulnerable,
+  oauth2ClientIdtokenSigningQuantumVulnerable,
+  oauth2ClientEncryptionQuantumVulnerable,
+  oauth2ClientEncryptionRsa15,
+  oauth2ClientJwksUriNotHttps,
+  idmAccessPolicyWildcard,
+  envCertificateExpired,
+  envCertificateExpiring,
+  oauth2JwksSigningKeyQuantumVulnerable,
+  oauth2JwksEncryptionKeyQuantumVulnerable,
+  oauth2JwksRsaKeyShort,
+  samlSignatureSha1,
+  samlSigningQuantumVulnerable,
+  samlEncryptionQuantumVulnerable,
+  secretsSigningMappingQuantumVulnerable,
+  secretsEncryptionMappingQuantumVulnerable,
 ] as unknown as SecurityCheck[];

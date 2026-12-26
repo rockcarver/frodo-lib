@@ -6,7 +6,10 @@
  * Debug output, curl output, error views and recordings hide every kind of secret, each rule asked on its own. All values here
  * are made up.
  */
+import { inspect } from 'util';
+import { AxiosError } from 'axios';
 import { maskSecretText } from '.';
+import { FrodoError } from '../../ops/FrodoError';
 import { securityReadHash } from '../../ops/security/ReadHash';
 import StateImpl from '../../shared/State';
 import { debugMessage } from '../Console';
@@ -19,6 +22,7 @@ import {
   maskRequestBody,
   maskRequestUrl,
 } from '../RequestOutputUtils';
+import { redactByShape, redactCredentials } from '../SensitiveDataUtils';
 
 const SECRET = 'madeupsecretvalue4f9a2c71';
 // put together here, so that no source holds the shape of a session value or of a key
@@ -115,6 +119,67 @@ describe('debug output hides every secret', () => {
     'ScriptOps.readScript: start [code=none of a journey]',
   ])('a line without a secret is handed on as it is: %s', (message) => {
     expect(handed(message)).toBe(message);
+  });
+});
+
+// the private member of a key written into a sentence, as a server may answer it: `d` of an RSA, EC or Ed25519 key and
+// `priv` of a post-quantum one (an ML-DSA seed is 43 characters of base64url)
+describe.each([
+  ['EC', 'd'],
+  ['AKP', 'priv'],
+])('the private key of a %s key written in a text', (kty, member) => {
+  const value = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+  const text = `the key {"kty":"${kty}","${member}":"${value}"} was refused`;
+
+  test('is hidden in every way an error is written', () => {
+    const failure = new FrodoError(
+      'Error reading it',
+      Object.assign(new AxiosError('Request failed with status code 400'), {
+        config: { url: 'https://h/am/x', headers: {} },
+        response: {
+          status: 400,
+          data: { code: 400, reason: text, message: text },
+          headers: {},
+        },
+      }) as AxiosError
+    );
+
+    for (const written of [
+      failure.getCombinedMessage(),
+      String(failure),
+      JSON.stringify(failure),
+      inspect(failure, { depth: 6 }),
+    ]) {
+      expect(written).not.toContain(value);
+    }
+    expect(failure.getCombinedMessage()).toContain('<redacted>');
+  });
+
+  test('is hidden by the rules for a text', () => {
+    for (const written of [redactByShape(text), redactCredentials(text)]) {
+      expect(written).not.toContain(value);
+      expect(written).toContain('<redacted>');
+    }
+  });
+
+  test('is hidden in a recorded body that is no JSON', () => {
+    const recorded: any = {
+      request: {
+        method: 'POST',
+        url: 'https://h/am/x',
+        headers: [],
+        postData: { mimeType: 'text/plain', text },
+      },
+      response: {
+        status: 200,
+        headers: [],
+        content: { mimeType: 'text/plain', text },
+      },
+    };
+
+    redactRecordedSecrets(recorded);
+
+    expect(JSON.stringify(recorded)).not.toContain(value);
   });
 });
 

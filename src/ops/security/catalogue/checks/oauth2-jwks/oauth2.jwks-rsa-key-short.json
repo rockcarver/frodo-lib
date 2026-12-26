@@ -1,0 +1,104 @@
+{
+  "id": "oauth2.jwks-rsa-key-short",
+  "family": "KEY",
+  "title": "The realm publishes an RSA key shorter than {policy.crypto.minRsaBits} bits ({element._id})",
+  "name": "Short published RSA key",
+  "risk": "high",
+  "explanation": "An RSA key that the OAuth 2.0 provider of the realm publishes is shorter than the policy allows (2048 bits by default, the least that NIST SP 800-131A allows). A short key can be factored with computers of today, and whoever does so can sign tokens or decrypt what was encrypted for it.",
+  "riskRationale": "A weakness that exists today: the protection of every token that the key signs depends on its length.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:jwk-uri",
+    "aic:secret-labels"
+  ],
+  "claims": [],
+  "read": "oauth2-jwks",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "kty",
+          "op": "eq",
+          "value": "RSA"
+        },
+        {
+          "path": "bits",
+          "op": "lt",
+          "value": "${policy.crypto.minRsaBits}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "published-key",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "use",
+    "kty",
+    "bits"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Map the secret label of the key to an RSA key of at least 2048 bits, let the clients read the new key from the published set, and then retire the short one.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:secret-labels"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "a short RSA key",
+      "data": [
+        {
+          "_id": "sig RSA 1024",
+          "use": "sig",
+          "kty": "RSA",
+          "bits": 1024
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a key of 2048 bits",
+      "data": [
+        {
+          "_id": "sig RSA 2048",
+          "use": "sig",
+          "kty": "RSA",
+          "bits": 2048
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "an elliptic-curve key",
+      "data": [
+        {
+          "_id": "sig EC P-256",
+          "use": "sig",
+          "kty": "EC",
+          "crv": "P-256"
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

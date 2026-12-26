@@ -1,0 +1,115 @@
+{
+  "id": "oauth2.access-token-signing-quantum-vulnerable",
+  "family": "OA2",
+  "title": "Client-side access tokens are signed with a quantum-vulnerable algorithm",
+  "name": "Quantum-vulnerable access token signatures",
+  "schedule": "signatures",
+  "risk": "info",
+  "explanation": "The provider issues access tokens that hold their content and signs them with an RSA or elliptic-curve algorithm. A future quantum computer that breaks these algorithms could forge tokens that resource servers accept. HMAC algorithms such as HS256 are not affected.",
+  "riskRationale": "A short-lived token signed today is not at risk later, so this is an inventory of what has to migrate. The dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:client-side-tokens"
+  ],
+  "claims": [],
+  "read": "oauth2-provider",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "coreOAuth2Config.statelessTokensEnabled",
+        "op": "in",
+        "value": [
+          true,
+          "true"
+        ]
+      },
+      {
+        "path": "advancedOAuth2Config.tokenSigningAlgorithm",
+        "op": "in",
+        "value": "${policy.crypto.jws.quantumVulnerable}"
+      }
+    ]
+  },
+  "subject": {
+    "type": "oauth2-provider",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "advancedOAuth2Config.tokenSigningAlgorithm"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Use server-side access tokens, or sign client-side tokens with an HMAC algorithm and check them with token introspection; a resource server that verifies signatures with the published keys needs a post-quantum algorithm when the platform offers one.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:client-side-tokens"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "client-side tokens signed with RSA",
+      "data": {
+        "coreOAuth2Config": {
+          "statelessTokensEnabled": true
+        },
+        "advancedOAuth2Config": {
+          "tokenSigningAlgorithm": "RS256"
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "the flag as text",
+      "data": {
+        "coreOAuth2Config": {
+          "statelessTokensEnabled": "true"
+        },
+        "advancedOAuth2Config": {
+          "tokenSigningAlgorithm": "ES256"
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "HMAC is not quantum-vulnerable",
+      "data": {
+        "coreOAuth2Config": {
+          "statelessTokensEnabled": true
+        },
+        "advancedOAuth2Config": {
+          "tokenSigningAlgorithm": "HS256"
+        }
+      },
+      "expect": "none"
+    },
+    {
+      "name": "server-side tokens",
+      "data": {
+        "coreOAuth2Config": {
+          "statelessTokensEnabled": false
+        },
+        "advancedOAuth2Config": {
+          "tokenSigningAlgorithm": "RS256"
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}
