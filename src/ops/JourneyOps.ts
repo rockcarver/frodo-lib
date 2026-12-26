@@ -157,6 +157,7 @@ import {
   type ReferenceReads,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
+import { assertMetadataNamesEntity } from './internal/SamlMetadata';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -3761,6 +3762,10 @@ export async function importJourney({
           ).resultCount === 0
         ) {
           try {
+            // the server creates the provider of the metadata: it has to be the provider of the data
+            if (entityLocation === 'remote' && metaData) {
+              assertMetadataNamesEntity(metaData, entityId);
+            }
             await createProvider({
               location: entityLocation,
               providerData,

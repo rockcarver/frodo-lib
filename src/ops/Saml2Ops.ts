@@ -85,6 +85,7 @@ import {
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
+import { assertMetadataNamesEntity } from './internal/SamlMetadata';
 import {
   checksumOf,
   createReferenceNamer,
@@ -128,7 +129,7 @@ export type Saml2 = {
    * Create a SAML2 entity provider
    * @param {Saml2ProiderLocation} location 'hosted' or 'remote'
    * @param {Saml2ProviderSkeleton} providerData Object representing a SAML entity provider
-   * @param {string} metaData Base64-encoded metadata XML. Only required for remote providers
+   * @param {string} metaData Base64-encoded metadata XML. Only required for remote providers. The server creates the provider that it names, so a metadata that names another entity id than `providerData.entityId` is refused
    * @returns {Promise<Saml2ProviderSkeleton>} a promise that resolves to a saml2 entity provider object
    */
   createSaml2Provider(
@@ -194,7 +195,7 @@ export type Saml2 = {
     resultCallback?: ResultCallback<Saml2ProviderSkeleton>
   ): Promise<Saml2ExportInterface>;
   /**
-   * Import a SAML entity provider
+   * Import a SAML entity provider. A remote provider whose metadata names another entity id than the provider is refused and nothing of it is written
    * @param {string} entityId Provider entity id
    * @param {Saml2ExportInterface} importData Import data
    * @param {Saml2EntitiesImportOptions} options import options
@@ -209,7 +210,7 @@ export type Saml2 = {
    * Import SAML entity providers
    * @param {Saml2ExportInterface} importData Import data
    * @param {Saml2EntitiesImportOptions} options import options
-   * @param {ResultCallback<Saml2ProviderSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be imported are returned. Without it, the failures are collected and thrown as one error after every provider was tried.
+   * @param {ResultCallback<Saml2ProviderSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be imported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. A remote provider whose metadata names another entity id than the provider is one that failed, and nothing of it is written.
    * @returns {Promise<Saml2ProviderSkeleton[]>} a promise resolving to an array of provider objects
    */
   importSaml2Providers(
@@ -931,6 +932,10 @@ export async function createSaml2Provider({
   state: State;
 }): Promise<Saml2ProviderSkeleton> {
   try {
+    // the server creates the provider of the metadata: it has to be the provider that was asked for
+    if (location === 'remote' && metaData && providerData?.entityId) {
+      assertMetadataNamesEntity(metaData, providerData.entityId as string);
+    }
     return await _createProvider({ location, providerData, metaData, state });
   } catch (error) {
     throw new FrodoError(
@@ -1404,6 +1409,11 @@ export async function importSaml2Provider({
         metaData = convertTextArrayToBase64Url(
           importData.saml.metadata[entityId64]
         );
+        // before the create, and outside the fallback to an update: a mismatch writes nothing
+        assertMetadataNamesEntity(
+          metaData,
+          (providerData.entityId as string) ?? entityId
+        );
       }
       try {
         response = await _createProvider({
@@ -1535,6 +1545,17 @@ export async function importSaml2Providers({
               error
             )
           );
+          report();
+          continue;
+        }
+        // before the create, and outside the fallback to an update: a mismatch writes nothing of this provider
+        try {
+          assertMetadataNamesEntity(
+            metaData,
+            (providerData.entityId as string) ?? entityId
+          );
+        } catch (error) {
+          failures.push(error);
           report();
           continue;
         }

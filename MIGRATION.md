@@ -4114,6 +4114,14 @@ releases missed):
   takes the value as it is, as before. `unSubstituteEnvParams` and the two
   imports also no longer read a filled value again for another name.
 
+- **A remote SAML2 provider whose metadata names another entity id is
+  refused.** The server creates the provider of the metadata, so
+  `createSaml2Provider`, `importSaml2Provider`, `importSaml2Providers`,
+  `pushSaml2ProvidersConfig` and the imports that use them (applications,
+  journeys, full import) now write nothing for such a provider and report it.
+  Before, the other provider was created. To migrate, make `entityId` and the
+  `entityID` of the metadata the same.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

@@ -5963,7 +5963,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "location", type: "Saml2ProiderLocation", description: "'hosted' or 'remote'", required: true },
       { name: "providerData", type: "Saml2ProviderSkeleton", description: "Object representing a SAML entity provider", required: true },
-      { name: "metaData", type: "string", description: "Base64-encoded metadata XML. Only required for remote providers", required: true },
+      { name: "metaData", type: "string", description: "Base64-encoded metadata XML. Only required for remote providers. The server creates the provider that it names, so a metadata that names another entity id than `providerData.entityId` is refused", required: true },
     ],
     returns: "{Promise<Saml2ProviderSkeleton>} a promise that resolves to a saml2 entity provider object",
   },
@@ -6043,7 +6043,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Saml2",
     methodName: "importSaml2Provider",
     signature: "importSaml2Provider( entityId: string, importData: Saml2ExportInterface, options?: Saml2EntitiesImportOptions ): Promise<Saml2ProviderSkeleton>",
-    description: "Import a SAML entity provider",
+    description: "Import a SAML entity provider. A remote provider whose metadata names another entity id than the provider is refused and nothing of it is written",
     params: [
       { name: "entityId", type: "string", description: "Provider entity id", required: true },
       { name: "importData", type: "Saml2ExportInterface", description: "Import data", required: true },
@@ -6059,7 +6059,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "importData", type: "Saml2ExportInterface", description: "Import data", required: true },
       { name: "options", type: "Saml2EntitiesImportOptions", description: "import options", required: false },
-      { name: "resultCallback", type: "ResultCallback<Saml2ProviderSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be imported are returned. Without it, the failures are collected and thrown as one error after every provider was tried.", required: false },
+      { name: "resultCallback", type: "ResultCallback<Saml2ProviderSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be imported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. A remote provider whose metadata names another entity id than the provider is one that failed, and nothing of it is written.", required: false },
     ],
     returns: "{Promise<Saml2ProviderSkeleton[]>} a promise resolving to an array of provider objects",
   },
