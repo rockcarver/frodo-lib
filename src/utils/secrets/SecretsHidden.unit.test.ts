@@ -6,12 +6,19 @@
  * Debug output, curl output, error views and recordings hide every kind of secret, each rule asked on its own. All values here
  * are made up.
  */
+import { maskSecretText } from '.';
 import { securityReadHash } from '../../ops/security/ReadHash';
 import StateImpl from '../../shared/State';
 import { debugMessage } from '../Console';
+import { describeError, describeErrorText } from '../ErrorSerializationUtils';
 import { filterRecording } from '../PollyUtils';
 import { redactRecordedSecrets } from '../RecordingSecrets';
-import { maskRequestBody, maskRequestUrl } from '../RequestOutputUtils';
+import {
+  answerWithoutRequestValues,
+  maskAnswer,
+  maskRequestBody,
+  maskRequestUrl,
+} from '../RequestOutputUtils';
 
 const SECRET = 'madeupsecretvalue4f9a2c71';
 // put together here, so that no source holds the shape of a session value or of a key
@@ -129,6 +136,118 @@ describe('curl output hides what debug output hides', () => {
 
     expect(JSON.stringify(written.data)).not.toContain(SECRET);
     expect(JSON.stringify(written.data)).toContain('kept');
+  });
+});
+
+// what a shape rule writes in a URL must not cut the URL short for the rules that read its parameters
+const TOKEN = `eyJ0eXAiOiJKV1QifQ.${Buffer.from('{"sub":"made-up"}').toString('base64url')}.c2lnbmF0dXJl`;
+const APP = 'https://app.example.com/cb';
+const URLS_WITH_SHAPES: [string, string][] = [
+  [
+    'a code after a session value',
+    `${APP}?ref=${SESSION}&code=${SECRET}&state=kept`,
+  ],
+  [
+    'a signature after a session value',
+    `${APP}?k=${SESSION}&sig=${SECRET}&state=kept`,
+  ],
+  [
+    'dotted names after a session value',
+    `${APP}?a=${SESSION}&hmac.key=${SECRET}&value_base64=${SECRET}&state=kept`,
+  ],
+  [
+    'a code after a private key in base64',
+    `${APP}?a=${PEM_BASE64}&code=${SECRET}&state=kept`,
+  ],
+  ['a code after a token', `${APP}?a=${TOKEN}&code=${SECRET}&state=kept`],
+  [
+    'a code after the password of a URL',
+    `https://ann:${SECRET}@app.example.com/cb?code=${SECRET}&state=kept`,
+  ],
+  [
+    'a nested code with a session value in it',
+    `${APP}?state=kept&goto=%2Fcb%3Fcode%3D${SECRET}${SESSION}${SECRET}`,
+  ],
+];
+
+/** The ways a text reaches a reader. */
+const OUTPUTS: [string, (text: string) => string][] = [
+  ['a debug message', (text) => handed(`redirect ${text} done`)],
+  ['maskSecretText', (text) => maskSecretText(`redirect ${text} done`)],
+  ['an error text', (text) => describeErrorText(`redirect ${text} done`)],
+  [
+    'an error view',
+    (text) => JSON.stringify(describeError(new Error(`redirect ${text} done`))),
+  ],
+  [
+    'a curl body',
+    (text) =>
+      JSON.stringify(
+        maskRequestBody({
+          password: 'made-up-other',
+          note: `go to ${text} now`,
+        }).data
+      ),
+  ],
+  [
+    'the answer to a failed request',
+    (text) =>
+      JSON.stringify(
+        answerWithoutRequestValues({
+          config: {
+            url: 'https://h/am/x',
+            data: { password: 'made-up-other' },
+          },
+          response: { data: { note: `no "password":"x" at ${text} here` } },
+        })
+      ),
+  ],
+];
+
+describe.each(OUTPUTS)(
+  'a URL with a secret by its shape, as %s writes it',
+  (_output, written) => {
+    test.each(URLS_WITH_SHAPES)('hides %s', (_what, url) => {
+      const out = written(url);
+
+      expect(out).not.toContain(SECRET);
+      expect(out).toContain('state=kept');
+    });
+  }
+);
+
+// a value of the request that is a part of another secret in the answer must not cut it so that its rest is written
+describe('a key in an answer is hidden although a value of the request is a part of it', () => {
+  const key = (material: string) =>
+    `${KEY_LINE('BEGIN')}\n${material.repeat(4)}\n${KEY_LINE('END')}`;
+  const config = {
+    url: 'https://h/am/x',
+    data: { password: key('madeUpOfRequest') },
+  };
+  const echoed = `rejected ${key('madeUpOfAnswer')} here`;
+
+  test('1: in the body', () => {
+    const written = answerWithoutRequestValues({
+      config,
+      response: { data: { message: echoed } },
+    });
+
+    expect(JSON.stringify(written)).not.toContain('madeUpOfAnswer');
+  });
+
+  test('2: in a message and in a header, its line breaks written twice over', () => {
+    const escaped = JSON.stringify(JSON.stringify(echoed));
+
+    expect(maskAnswer(config).text(escaped)).not.toContain('madeUpOfAnswer');
+  });
+
+  test('3: in a message and in a header', () => {
+    const masked = maskAnswer(config);
+
+    expect(masked.text(echoed)).not.toContain('madeUpOfAnswer');
+    expect(
+      JSON.stringify(masked.headers({ 'x-message': echoed }))
+    ).not.toContain('madeUpOfAnswer');
   });
 });
 

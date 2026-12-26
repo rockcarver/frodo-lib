@@ -302,6 +302,41 @@ export const PLAIN_REQUEST_HEADERS: ReadonlySet<string> = new Set(
   ].map(normalizeName)
 );
 
+/** The headers, in lower case, whose value is a list of cookies. */
+export const COOKIE_HEADERS: ReadonlySet<string> = new Set([
+  'cookie',
+  'set-cookie',
+]);
+
+/** The header, in lower case, that a request sends its cookies in. */
+export const REQUEST_COOKIE_HEADER = 'cookie';
+
+/** The headers, in lower case, whose value is a scheme and a credential. */
+export const AUTHORIZATION_HEADERS: ReadonlySet<string> = new Set([
+  'authorization',
+  'proxy-authorization',
+]);
+
+/** {@link COOKIE_HEADERS} as {@link normalizeName} writes them. */
+export const NORMALIZED_COOKIE_HEADERS: ReadonlySet<string> = new Set(
+  [...COOKIE_HEADERS].map(normalizeName)
+);
+
+/** {@link AUTHORIZATION_HEADERS} as {@link normalizeName} writes them. */
+export const NORMALIZED_AUTHORIZATION_HEADERS: ReadonlySet<string> = new Set(
+  [...AUTHORIZATION_HEADERS].map(normalizeName)
+);
+
+/**
+ * Whether a name ends in the word password, however its words are separated: the value of such a header of a request is a
+ * password, which counts whatever its length.
+ * @param {string} name the name
+ * @returns {boolean} true if it does
+ */
+export function endsInPassword(name: string): boolean {
+  return normalizeName(name).endsWith('password');
+}
+
 /** A header of a setting whose name says that it holds a credential. */
 export const SECRET_HEADER_WORD =
   /token|secret|key|auth|password|cookie|credential/i;

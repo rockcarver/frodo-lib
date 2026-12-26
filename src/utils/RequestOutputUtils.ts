@@ -38,6 +38,11 @@ import {
   redactStructure,
   type StructureRules,
 } from './ErrorSerializationUtils';
+import {
+  AUTHORIZATION_HEADERS,
+  endsInPassword,
+  REQUEST_COOKIE_HEADER,
+} from './secrets/SecretNames';
 import { SECRET_ENDPOINTS } from './secrets/SecretPlaces';
 import { CREDENTIALS_NAME, HEADER_PLACEHOLDER } from './secrets/SecretShapes';
 import {
@@ -51,6 +56,7 @@ import {
   REDACTED,
   redactForm,
   redactHeaderValue,
+  redactKeysAndTokens,
   redactUrl,
   SECRET_MEMBER_NAMES,
   SENSITIVE_HEADER_NAMES,
@@ -480,13 +486,13 @@ function headerCredentials(
       continue;
     }
     const lower = name.toLowerCase();
-    if (normalizeName(name).endsWith('password')) into.add(value);
+    if (endsInPassword(name)) into.add(value);
     let parts = [value];
-    if (lower === 'cookie') {
+    if (lower === REQUEST_COOKIE_HEADER) {
       parts = value
         .split(';')
         .map((part) => part.slice(part.indexOf('=') + 1).trim());
-    } else if (lower === 'authorization' || lower === 'proxy-authorization') {
+    } else if (AUTHORIZATION_HEADERS.has(lower)) {
       const [scheme, ...rest] = value.split(' ');
       const credential = rest.length ? rest.join(' ').trim() : scheme;
       parts = [credential];
@@ -633,6 +639,24 @@ export function scrubberOf(
 }
 
 /**
+ * A text without the values of a request and without what is a credential by its shape. A value of the request can be a part
+ * of a longer credential that the text holds (the first line of a key), and replacing it first would leave a rest that no
+ * shape rule knows: so a text that holds a value of the request has its private keys and tokens replaced whole before.
+ * @param {string} text the text
+ * @param {(text: string) => string} scrub replaces the values of the request (see {@link scrubberOf})
+ * @returns {string} the text to write
+ */
+function withoutValuesAndShapes(
+  text: string,
+  scrub: (text: string) => string
+): string {
+  const written = scrub(text);
+  return redactByShape(
+    written === text ? text : scrub(redactKeysAndTokens(text))
+  );
+}
+
+/**
  * A value with `write` applied to every text and number in its lists and plain
  * objects; the same value when none changed.
  */
@@ -771,7 +795,7 @@ export function answerWithoutRequestValues(
       if (typeof leaf === 'number') {
         return numbers.has(String(leaf)) ? REDACTED : leaf;
       }
-      const written = redactByShape(scrub(leaf));
+      const written = withoutValuesAndShapes(leaf, scrub);
       return request.secretBearing && holdsSecretMember(written)
         ? redactCredentials(written)
         : written;
@@ -882,7 +906,7 @@ function maskAnswerHeaders(
         return redactHeaderValue(name, item);
       }
       if (typeof item !== 'string') return item;
-      return redactByShape(scrub(redactHeaderUrls(lower, item)));
+      return withoutValuesAndShapes(redactHeaderUrls(lower, item), scrub);
     };
     let written: unknown;
     if (Array.isArray(value)) {
@@ -924,10 +948,10 @@ export function maskAnswer(
   return {
     text: (value) => {
       try {
-        const text = scrub(String(value));
+        const text = withoutValuesAndShapes(String(value), scrub);
         return request.secretBearing || holdsSecretMember(text)
           ? describeErrorText(text)
-          : redactByShape(text);
+          : text;
       } catch {
         return NOT_PRINTED;
       }
