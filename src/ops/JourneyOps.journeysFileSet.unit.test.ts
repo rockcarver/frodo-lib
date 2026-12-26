@@ -123,7 +123,7 @@ describe('the descriptor', () => {
       volume: 'bounded',
       pull: pullJourneys,
       push: pushJourneys,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 });

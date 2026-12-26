@@ -33,6 +33,7 @@ import {
   splitEndpointsConfig,
   splitSchedulesConfig,
 } from './IdmConfigOps';
+import { mergeJourneys, splitJourneys } from './JourneyOps';
 import {
   mergeManagedObjectsConfig,
   splitManagedObjectsConfig,
@@ -64,6 +65,12 @@ const stateWith = (env: Record<string, string>): State => {
   for (const [name, value] of Object.entries(env)) state.setEnv(name, value);
   return state;
 };
+
+/** What a push reads, as a text to compare; the time of the read of a journey is left out. */
+const textOfRead = (read: unknown): string =>
+  JSON.stringify(read, (name, value) =>
+    name === 'exportDate' ? undefined : value
+  );
 
 /** A value that the rule leaves as it is at a secret place, for the files to compare with. */
 const REFERENCE = '&{esv.zion.reference}';
@@ -99,8 +106,8 @@ async function roundTrip(
     reader: createMemoryFileSetReader(fileSetOf(split(REFERENCE))),
     state: stateWith({}),
   });
-  expect(JSON.stringify(filled)).toBe(
-    JSON.stringify(referenced).replaceAll(REFERENCE, CANARY)
+  expect(textOfRead(filled)).toBe(
+    textOfRead(referenced).replaceAll(REFERENCE, CANARY)
   );
   expect(reachableTextOf(filled)).toContain(CANARY);
 
@@ -236,5 +243,22 @@ describe('connector-mappings', () => {
       mappings[0].properties.push({ target: '__PASSWORD__', default: secret });
       return splitConnectorMappingsConfig(mappings);
     }, mergeConnectorMappingsConfig);
+  });
+});
+
+describe('journeys', () => {
+  test('the secrets that a node holds in the clear get variables', async () => {
+    await roundTrip((secret) => {
+      const journeys =
+        golden<
+          Record<string, Record<string, { nodes: Record<string, object> }>>
+        >('journeys');
+      Object.assign(Object.values(journeys.alpha.Login.nodes)[0], {
+        apiKey: secret,
+        iproov_oauth_password: secret,
+        signingkey: secret,
+      });
+      return splitJourneys({ journeys });
+    }, mergeJourneys);
   });
 });

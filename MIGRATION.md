@@ -84,6 +84,11 @@ releases missed):
     is a password gets a variable; a mapping whose script holds a private key or
     an address with a password gets no file. The mappings of an application
     (`pullApplicationsConfig`) follow the same rule.
+  - `journeys`: a secret of a node that the tenant answers in the clear (an API
+    key, a client secret, a private or a signing key, and the like, as many
+    partner nodes answer them) gets a variable. A member that the platform marks
+    as a password is answered as `null` and stays. A journey with a node that
+    holds a secret that no variable can stand for gets no file.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
