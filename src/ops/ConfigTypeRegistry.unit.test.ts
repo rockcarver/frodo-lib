@@ -1038,7 +1038,7 @@ describe('the registry of configuration types', () => {
       importOrder: 200,
       pull: pullSchedulesConfig,
       push: pushSchedulesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

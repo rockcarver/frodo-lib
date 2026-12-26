@@ -142,6 +142,11 @@ const DECLARED: Readonly<
     evidence:
       'the password of an agent is `userpassword`, which the recorded answers hold as `null`; a value in the clear gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`), and a private key set keeps its variable of its own',
   },
+  schedules: {
+    rule: 'replace',
+    evidence:
+      'the recorded answers and the test exports change no file; a secret in the globals of a schedule gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
