@@ -5,6 +5,7 @@ const FAMILY_NAMES: Record<string, string> = {
   ESV: 'Environment secrets and variables',
   IDM: 'Identity management',
   JRN: 'Journeys',
+  KEY: 'Keys and certificates',
   LOG: 'Logging and audit',
   OA2: 'OAuth 2.0 / OpenID Connect',
   PWD: 'Password policy',

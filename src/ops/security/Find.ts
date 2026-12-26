@@ -35,6 +35,8 @@ import type {
   SecurityComparedFinding,
   SecurityFinding,
   SecurityNotApplicableCheck,
+  SecurityProfileInForce,
+  SecurityProfileInput,
   SecurityRisk,
   SecurityScope,
   SecuritySourceFailure,
@@ -71,6 +73,13 @@ import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
 
 /** The options of a search for a finding by its id, as the facade takes them. */
 export interface SecurityFindOptions {
+  /**
+   * The profile in force, as for a scan: the id of a bundled profile or a
+   * profile document; `nist` when left out.
+   */
+  profile?: SecurityProfileInput;
+  /** Preview the dated risks and acceptance expiry of a day, `YYYY-MM-DD`, today or later. */
+  asOf?: string;
   /** The realm to search; `alpha`, `/alpha` and `/alpha/` are the same realm. When it is left out, every realm of the deployment is searched. An empty text is refused with the reason `realm`: for a scan it means the default realm of the deployment, and the search does not guess which realm was meant. A text of white space only is the root realm, as it is for a scan. */
   realm?: string;
   /** The baseline to take the status of the findings from. It is used for the identities of the findings that were found and for nothing else: a record whose subject is gone is not a finding. */
@@ -85,7 +94,7 @@ export interface SecurityFindOptions {
   allowCustomAutomatic?: boolean;
   /** The lowest risk that makes a finding fail, as for a scan. `high` when left out. */
   failOn?: SecurityRisk;
-  /** The date that the status of an acknowledgement is read at. Now when left out. */
+  /** What today is, the current time when left out: for tests and replays, as for a scan; `asOf` previews a later day. */
   now?: Date;
   /**
    * The reader of the sources, as for a scan. It is called for the sources of
@@ -192,6 +201,12 @@ export interface SecurityFindResult {
   status: 'refused' | 'found' | 'not-found';
   /** Why the search was refused, with a fixed sentence that holds nothing of what was typed. */
   refusal?: { reason: string; text: string };
+  /** The day that the dated risks and the acceptances are read at: today, or the as-of day. */
+  evaluatedOn: string;
+  /** True when a day was previewed with `asOf`. */
+  preview: boolean;
+  /** The profile in force. */
+  profile: SecurityProfileInForce;
   /**
    * The findings with the id, with the id, fingerprint, risk, evidence and
    * mitigation that a full scan gives them and the status that the baseline
@@ -301,6 +316,8 @@ export async function findSecurityFinding(
     listers,
     readRealms,
     timeoutMs,
+    profile,
+    asOf,
     state,
   }: SecurityFindOptions & { id: string; state: State },
   internals: SecurityFindInternals = {}
@@ -309,13 +326,17 @@ export async function findSecurityFinding(
   // a baseline that cannot be used is refused before anything is read
   if (baseline !== undefined && baseline !== null)
     validateSecurityBaseline(baseline);
-  const { deployment, policy, loaded } = prepareSecurity({
+  const prepared = prepareSecurity({
     policy: policyOverride,
     layers,
     versions,
     allowCustomAutomatic,
+    profile,
+    asOf,
+    now,
     state,
   });
+  const { deployment, policy, loaded, evaluatedOn, preview, readAt } = prepared;
   const readers = {
     readJourneys,
     readNodes: readAllNodes,
@@ -335,7 +356,8 @@ export async function findSecurityFinding(
       { id, realm, checks: loaded.checks, policy, deployment, timeoutMs },
       {
         listers:
-          listers ?? createSecuritySubjectListers({ state }, readers, hold),
+          listers ??
+          createSecuritySubjectListers({ state, now: readAt }, readers, hold),
         readRealms:
           readRealms ??
           (async () => securityRealmPaths(await getRealms({ state }))),
@@ -370,6 +392,9 @@ export async function findSecurityFinding(
     ): SecurityFindResult => ({
       status,
       ...(located.refusal ? { refusal: located.refusal } : {}),
+      evaluatedOn,
+      preview,
+      profile: loaded.profile,
       findings,
       scope,
       coverage,
@@ -426,7 +451,7 @@ export async function findSecurityFinding(
       const base =
         readSource === undefined
           ? (internals.readerFor?.(run) ??
-            createSecuritySourceReader({ realm: run, state }))
+            createSecuritySourceReader({ realm: run, state, now: readAt }))
           : undefined;
       const reader: SecuritySourceReader = async (name) => {
         const scopeAsked = scopeOf(name);
@@ -457,6 +482,10 @@ export async function findSecurityFinding(
           if (read.capReached) coverage.capReached = true;
           return records;
         }
+        // the access rules that the search listed are the ones that are evaluated
+        if (name === 'idm-access' && hold?.idmAccess) return hold.idmAccess;
+        if (name === 'env-certificates' && hold?.certificates)
+          return hold.certificates;
         const kept = run === undefined ? undefined : hold?.clients.get(run);
         if (name === 'oauth2-clients' && scopeAsked.subjects && kept)
           return keptPages(kept);
@@ -501,7 +530,7 @@ export async function findSecurityFinding(
     // The status of the identities that were found, and of no other: no check is called evaluated, so no record is resolved, and the next baseline of this comparison is not used.
     const compared = compareSecurityBaseline(selected, {
       baseline,
-      now,
+      now: readAt,
       failOn,
       evaluatedChecks: [],
       subjects,

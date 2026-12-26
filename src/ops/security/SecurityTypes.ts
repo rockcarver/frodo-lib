@@ -11,15 +11,69 @@ export type SecuritySourceName =
   | 'oauth2-clients'
   | 'password-policy'
   | 'journeys'
-  | 'idm-access';
+  | 'idm-access'
+  | 'env-certificates';
 /**
- * The part of the platform that a finding is about: `am` (Access Management) or
- * `idm` (Identity Management). A check belongs to the component of the source it
- * reads; the component is part of the id of every finding.
+ * The part of the platform that a finding is about: `am` (Access Management),
+ * `idm` (Identity Management) or `cloud` (Cloud Environment). A check belongs
+ * to the component of the source it reads; the component is part of the id of
+ * every finding. Only `am` has realms.
  *
  * @experimental
  */
-export type SecurityComponent = 'am' | 'idm';
+export type SecurityComponent = 'am' | 'idm' | 'cloud';
+/**
+ * The name of the dates that a check follows: what the cryptography of the check
+ * protects. The profile in force holds the dated steps of each name.
+ *
+ * @experimental
+ */
+export type SecurityScheduleName = 'transport' | 'signatures' | 'encryption';
+/**
+ * One step of a schedule of a profile: the risk that applies from a day on. The
+ * first step of a schedule has no day: it applies from the start.
+ *
+ * @experimental
+ */
+export interface SecurityScheduleStep {
+  /** The first day (UTC, `YYYY-MM-DD`) that the risk applies; absent on the first step. */
+  from?: string;
+  risk: SecurityRisk;
+}
+/**
+ * A risk that rises on a day.
+ *
+ * @experimental
+ */
+export interface SecurityRiskStep {
+  /** The day (UTC, `YYYY-MM-DD`). */
+  on: string;
+  risk: SecurityRisk;
+}
+/**
+ * What the dates of a check mean on the evaluation day, as the loader works them
+ * out from the profile in force.
+ *
+ * @experimental
+ */
+export interface SecurityRiskDates {
+  /** The day since which the risk of the check is what it is; absent when no dated step raised it. */
+  since?: string;
+  /** Each later day on which the risk rises, and what it rises to. */
+  rises: SecurityRiskStep[];
+}
+/**
+ * The dates of one finding.
+ *
+ * @experimental
+ */
+export interface SecurityFindingSchedule {
+  name: SecurityScheduleName;
+  /** The day since which the risk is what it is; absent when no dated step raised it. */
+  since?: string;
+  /** The next day on which the risk rises; absent when it rises no more. */
+  next?: SecurityRiskStep;
+}
 export type SecurityEvaluateType = 'property' | 'each' | 'lacks' | 'select';
 export type SecurityPredicateOperator =
   | 'eq'
@@ -182,6 +236,10 @@ export interface SecurityCheck {
   /** Human-readable check name, independent of a finding's subject. */
   name?: string;
   risk: SecurityRisk;
+  /** The dates that the check follows, if it follows any: the profile in force can raise its risk on a day, never lower it. */
+  schedule?: SecurityScheduleName;
+  /** Set by the loader: what the dates of the check mean on the evaluation day. Absent for a check without dates and for one whose risk a profile or a layer fixed. */
+  riskDates?: SecurityRiskDates;
   /** Why the observed configuration matters and what its impact can be. */
   explanation?: string;
   /** Considerations supporting the catalogue's default risk classification. */
@@ -210,6 +268,110 @@ export interface SecurityCheck {
   origin?: SecurityOrigin;
   /** Set by the loader: the name of the customer layer that changed this check's risk. */
   riskOverriddenBy?: string;
+}
+
+/**
+ * The checks that a profile runs. A check runs when it is of a family of
+ * `families` and named by `checks` (each when it is given) and named neither by
+ * id nor by family in `exclude`.
+ *
+ * @experimental
+ */
+export interface SecurityProfileSelection {
+  families?: string[];
+  checks?: string[];
+  /** Check ids and family codes. */
+  exclude?: string[];
+}
+
+/**
+ * A security profile: which checks run, their risk, policy values and the dates.
+ * One profile is always in force: `nist` when none is named. A profile of a
+ * customer has an id with a dot, extends one bundled profile (`nist` when it
+ * names none) and changes it. It is checked strictly, and one that cannot be
+ * used refuses the run.
+ *
+ * @experimental
+ */
+export interface SecurityProfile {
+  kind: 'profile';
+  schema: 1;
+  /** The id of the profile; an id of a customer holds a dot and is not a bundled id. */
+  profile: string;
+  title: string;
+  /** What the dates of the profile rest on. */
+  basis?: string;
+  /** The bundled profile that this one changes. */
+  extends?: string;
+  requires: SecurityRequirement;
+  /** The steps of a schedule, replacing those of the extended profile name by name. */
+  schedules?: Partial<Record<SecurityScheduleName, SecurityScheduleStep[]>>;
+  /** A fixed risk for a check, which ends its dates. */
+  risk?: Record<string, SecurityRisk>;
+  select?: SecurityProfileSelection;
+  /** Policy values, merged over the defaults and under the policy of the call; a list replaces. */
+  policy?: Record<string, unknown>;
+}
+
+/**
+ * A profile of a call: the id of a bundled profile, or a profile document.
+ *
+ * @experimental
+ */
+export type SecurityProfileInput = string | SecurityProfile;
+
+/**
+ * A check whose risk is lower under the profile in force than under `nist`, with
+ * the first day on which it is.
+ *
+ * @experimental
+ */
+export interface SecurityLoweredCheck {
+  check: string;
+  /** The first day, from the evaluation day on, on which it is lower. */
+  on: string;
+  risk: SecurityRisk;
+  /** The risk that `nist` gives the check on that day. */
+  nist: SecurityRisk;
+}
+
+/**
+ * The profile that a run used.
+ *
+ * @experimental
+ */
+export interface SecurityProfileInForce {
+  id: string;
+  origin: SecurityOrigin;
+  /** A digest of what the profile changes: its schedules, fixed risks, selection and policy. */
+  sha256: string;
+  title: string;
+  basis?: string;
+  /** The checks whose risk is lower than under `nist`, now or on a later day. */
+  lowered: SecurityLoweredCheck[];
+  /** The ids of the checks that the profile does not run. */
+  notRun: string[];
+}
+
+/**
+ * How many findings of a run rise to a risk on a day.
+ *
+ * @experimental
+ */
+export interface SecurityUpcomingStep extends SecurityRiskStep {
+  findings: number;
+}
+
+/**
+ * The entries of a list of the default policy that the policy of a run does not
+ * hold.
+ *
+ * @experimental
+ */
+export interface SecurityPolicyChange {
+  /** The path of the list, such as `crypto.jws.quantumVulnerable`. */
+  path: string;
+  removed: string[];
 }
 
 export interface SecurityCatalogueDocument {
@@ -455,7 +617,7 @@ export interface SecurityFinding {
   component: SecurityComponent;
   /** The handle of the finding, `SEC-<family>-<8 hex>`: a label that a person can quote, made from the whole subject id. A baseline never reads it to decide whether a record is about the finding, and a later version may make it in another way. */
   id: string;
-  /** The realm of the finding: present exactly when the component is `am`. A finding of another component belongs to no realm, and no realm stands for it. */
+  /** The realm of the finding: only a finding of the component `am` has one (a finding about the whole of Access Management has none). A finding of another component belongs to no realm, and no realm stands for it. */
   realm?: string;
   check: string;
   /** Human-readable family name followed by its stable code. */
@@ -470,6 +632,8 @@ export interface SecurityFinding {
    */
   subject: SecuritySubject;
   risk: SecurityRisk;
+  /** The dates of the finding, when the risk of its check follows a schedule. */
+  schedule?: SecurityFindingSchedule;
   /** The title, with `{element._id}` cut and masked in the same way. */
   title: string;
   /** Name of the customer layer that changed this check's risk; absent when the risk is the catalogue's own. */
@@ -490,6 +654,7 @@ export interface SecurityFinding {
 
 export interface SecurityCapabilities {
   schema: number;
+  features: Record<string, string>;
   baseline: string;
   baselineNote?: string;
   sources: Record<string, string>;
@@ -499,7 +664,7 @@ export interface SecurityCapabilities {
 }
 
 export type SecurityCapabilityKind =
-  'sources' | 'evaluate' | 'predicates' | 'script';
+  'sources' | 'evaluate' | 'predicates' | 'script' | 'features';
 
 export interface SecurityCapability {
   kind: SecurityCapabilityKind;
@@ -520,6 +685,8 @@ export interface SecurityOverriddenCheck {
   layer: string;
   oldRisk: SecurityRisk;
   newRisk: SecurityRisk;
+  /** The schedule whose dates the override ended, for a check that had dates. */
+  endsSchedule?: SecurityScheduleName;
 }
 
 /** A check that could not run because its source is not offered by this deployment. */
@@ -545,6 +712,12 @@ export interface SecurityLoadedCatalogue {
   disabled: SecurityDisabledCheck[];
   /** Checks whose risk a customer layer changed. */
   overridden: SecurityOverriddenCheck[];
+  /** The day that the dated risks of the checks are read at. */
+  evaluatedOn: string;
+  /** The profile in force. */
+  profile: SecurityProfileInForce;
+  /** The bundled profiles. */
+  profiles: SecurityProfile[];
 }
 
 export interface SecuritySourceFailure {
@@ -633,11 +806,13 @@ export interface SecurityAcknowledgement {
 export interface SecurityBaselineFinding {
   /** Part of the platform the finding is about. A baseline record always has one. */
   component: SecurityComponent;
-  /** Realm owning the finding: present exactly when the component is `am`. */
+  /** Realm owning the finding: only a record of the component `am` has one, and one of a finding of the whole of Access Management has none. */
   realm?: string;
   check: string;
   subject: SecuritySubject;
   risk: SecurityRisk;
+  /** The next day on which the risk of the finding rises, when the record was written. */
+  next?: SecurityRiskStep;
   fingerprint: string;
   status: SecurityBaselineStatus;
   firstSeen: string;
@@ -692,6 +867,8 @@ export interface SecurityComparedFinding extends SecurityFinding {
   newSteps?: string[];
   /** The keys of the records that this finding, a new one, takes the place of: another check reported its subject before. */
   supersedes?: string[];
+  /** Of a reopened finding whose risk rose on a day after its record was last seen, that day. */
+  dated?: string;
 }
 
 /**
@@ -748,6 +925,14 @@ export type SecuritySourceReader = (
 export interface SecurityScanReport {
   schema: 1;
   tool: { lib: string; cli?: string };
+  /** The day that the dated risks and the acceptances are read at: today, or the as-of day. */
+  evaluatedOn: string;
+  /** True for an as-of run: it has no `nextBaseline`, so nothing is written from it. */
+  preview: boolean;
+  /** The profile in force. */
+  profile: SecurityProfileInForce;
+  /** For each later day on which findings of this run rise, how many rise to what. */
+  upcoming: SecurityUpcomingStep[];
   environment: {
     /** The host of the connection without its user info, as it is written into a report that is made to be passed on. */
     host?: string;
@@ -755,7 +940,7 @@ export interface SecurityScanReport {
     /** The realms that this run covered: none for a run of components that have no realm. */
     realms: string[];
     /**
-     * The components that this run covered, in the order `am`, `idm`.
+     * The components that this run covered, in the order `am`, `idm`, `cloud`.
      * @experimental
      */
     components: SecurityComponent[];
@@ -768,6 +953,8 @@ export interface SecurityScanReport {
     problems: string[];
     disabled: SecurityDisabledCheck[];
     overridden: SecurityOverriddenCheck[];
+    /** The entries of the default lists of the policy that the policy of the run does not hold. */
+    policyChanged: SecurityPolicyChange[];
   };
   coverage: SecurityCoverage;
   /** Checks that could not run because their source is not offered by this deployment. */
@@ -785,7 +972,8 @@ export interface SecurityScanReport {
   failOn: SecurityRisk;
   exitCode: 0 | 1 | 2;
   deploymentValidated: boolean;
-  nextBaseline: SecurityBaseline;
+  /** The baseline that a caller may write; absent for an as-of run (`preview`). */
+  nextBaseline?: SecurityBaseline;
 }
 
 export interface SecurityCheckTestResult {
@@ -812,4 +1000,8 @@ export interface SecurityCatalogueStatus {
   notLoaded: SecurityNotLoaded[];
   disabled: SecurityDisabledCheck[];
   overridden: SecurityOverriddenCheck[];
+  /** The day that the dated risks of the checks are read at. */
+  evaluatedOn: string;
+  /** The profile in force. */
+  profile: SecurityProfileInForce;
 }

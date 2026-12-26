@@ -5,6 +5,7 @@ import {
   resolveSecurityComponents,
   securityComponents,
 } from './Components';
+import { isSecurityDay, securityDayOf } from './Days';
 // a cycle with Identity.ts, safe: both sides use the other only inside functions
 import { securityFindingIdentity, securityRecordIdentity } from './Identity';
 import { securityOwnMember, securityOwnText } from './Safety';
@@ -17,6 +18,7 @@ import type {
   SecurityComponent,
   SecurityFinding,
   SecurityRisk,
+  SecurityRiskStep,
   SecuritySubject,
   SecuritySubjectData,
 } from './SecurityTypes';
@@ -128,19 +130,8 @@ export function securityRiskAtLeast(
   );
 }
 
-function isoDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isDay(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-    return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && isoDay(date) === value;
 }
 
 /** The statuses a baseline record may have. */
@@ -174,7 +165,8 @@ const BASELINE_WITHOUT_COMPONENT =
 const NOT_AN_OBJECT = 'The security baseline is not an object';
 const UNKNOWN_COMPONENT =
   'A baseline record names a component that does not exist';
-const AM_WITHOUT_REALM = 'A baseline record of the component am has no realm';
+const AM_REALM_UNUSABLE =
+  'A baseline record of the component am has a realm that is not a realm';
 const NON_AM_WITH_REALM =
   'A baseline record of a component other than am has a realm';
 /** A record needs the type and the id of its subject: they are two of the five members of its identity. */
@@ -213,6 +205,15 @@ function isDigestMap(value: unknown): value is Record<string, string> {
   );
 }
 
+/** A copy of a risk that rises on a day, or undefined when the value is not one. */
+function riskStepOf(value: unknown): SecurityRiskStep | undefined {
+  const on = securityOwnMember(value, 'on');
+  const risk = securityOwnMember(value, 'risk');
+  return isSecurityDay(on) && RISKS.includes(risk as SecurityRisk)
+    ? { on, risk: risk as SecurityRisk }
+    : undefined;
+}
+
 /**
  * The first member of a record, of those that say what its journey and its check
  * were, that is there and cannot be used; undefined when there is none. A
@@ -231,6 +232,8 @@ function damagedMember(entry: object): string | undefined {
     return 'ways';
   const read = securityOwnMember(entry, 'read');
   if (read !== undefined && !isDigestMap(read)) return 'read';
+  const next = securityOwnMember(entry, 'next');
+  if (next !== undefined && !riskStepOf(next)) return 'next';
   const changed = securityOwnMember(entry, 'changed');
   if (
     changed !== undefined &&
@@ -245,7 +248,7 @@ function damagedMember(entry: object): string | undefined {
       !(GONE_OUTCOMES as readonly unknown[]).includes(
         securityOwnMember(gone, 'outcome')
       ) ||
-      !isDay(securityOwnMember(gone, 'date')) ||
+      !isSecurityDay(securityOwnMember(gone, 'date')) ||
       (check !== undefined && !isNonEmptyText(check))
     )
       return 'gone';
@@ -340,7 +343,7 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
     const expires = isPlainObject(acknowledgement)
       ? securityOwnMember(acknowledgement, 'expires')
       : undefined;
-    if (expires !== undefined && !isDay(expires))
+    if (expires !== undefined && !isSecurityDay(expires))
       throw new FrodoError(
         `The acknowledgement of baseline record ${id} has an invalid expiry ${JSON.stringify(expires)}; use YYYY-MM-DD`
       );
@@ -361,8 +364,8 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
       const missing = [
         ['reason', isNonEmptyText(securityOwnMember(given, 'reason'))],
         ['owner', isNonEmptyText(securityOwnMember(given, 'owner'))],
-        ['created', isDay(securityOwnMember(given, 'created'))],
-        ['expires', isDay(securityOwnMember(given, 'expires'))],
+        ['created', isSecurityDay(securityOwnMember(given, 'created'))],
+        ['expires', isSecurityDay(securityOwnMember(given, 'expires'))],
         [
           'fingerprint',
           isNonEmptyText(securityOwnMember(given, 'fingerprint')),
@@ -380,8 +383,12 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
       throw new FrodoError(UNKNOWN_COMPONENT);
     const realm = securityOwnMember(entry, 'realm');
     if (component === 'am') {
-      if (typeof realm !== 'string' || realm.trim() === '')
-        throw new FrodoError(AM_WITHOUT_REALM);
+      // a finding about the whole of Access Management belongs to no realm
+      if (
+        realm !== undefined &&
+        (typeof realm !== 'string' || realm.trim() === '')
+      )
+        throw new FrodoError(AM_REALM_UNUSABLE);
     } else if (realm !== undefined) throw new FrodoError(NON_AM_WITH_REALM);
     // the identity of a record is made from members that it has itself, so the
     // type and the id of the subject must be there, as text
@@ -420,8 +427,9 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
  * accepted as a risk or marked a false positive hides its finding, so it must
  * carry the whole acknowledgement `accept` writes: a reason, an owner, the
  * days it was created and expires, and the fingerprint it was given for.
- * Every record also names its component, one of `am` and `idm`, has a realm
- * exactly when the component is `am`, and holds the type and the id of its
+ * Every record also names its component, one of `am`, `idm` and `cloud`, has a
+ * realm only when the component is `am` (a finding about the whole of Access
+ * Management has none), and holds the type and the id of its
  * subject as text: with its check they are its identity, and two records of one
  * identity are refused, with a fixed text that names none of them. The key
  * that a record is filed under is a label (the id that a scan printed for the
@@ -544,11 +552,40 @@ function stable(value: unknown): string {
   );
 }
 
+/** The next day on which the risk of a finding rises, as the finding says it. */
+function nextStepOf(finding: SecurityFinding): SecurityRiskStep | undefined {
+  return riskStepOf(
+    securityOwnMember(securityOwnMember(finding, 'schedule'), 'next')
+  );
+}
+
+/**
+ * The day since which the risk of a finding holds, when that day is after the
+ * record was last seen: the risk rose by a date and not by a change.
+ */
+function datedRise(
+  finding: SecurityFinding,
+  record: SecurityBaselineFinding
+): string | undefined {
+  const since = securityOwnMember(
+    securityOwnMember(finding, 'schedule'),
+    'since'
+  );
+  const seen = securityOwnMember(record, 'lastSeen');
+  return riskRose(record, finding.risk) &&
+    isSecurityDay(since) &&
+    typeof seen === 'string' &&
+    since > seen
+    ? since
+    : undefined;
+}
+
 function entryFromFinding(
   finding: SecurityFinding,
   date: string
 ): SecurityBaselineFinding {
   const realm = realmOfFinding(finding);
+  const next = nextStepOf(finding);
   return {
     component: securityOwnMember(finding, 'component') as SecurityComponent,
     // a finding that belongs to no realm makes a record with no realm member at all
@@ -556,6 +593,7 @@ function entryFromFinding(
     check: finding.check,
     subject: structuredClone(finding.subject),
     risk: finding.risk,
+    ...(next ? { next } : {}),
     fingerprint: finding.fingerprint,
     status: 'open',
     firstSeen: date,
@@ -587,8 +625,8 @@ export interface CompareSecurityBaselineOptions {
    */
   subjects?: readonly SecuritySubjectData[];
   /**
-   * The components that the run covered, as a scan reports them (`am`, `idm`;
-   * all of them when it is left out). A baseline record of a component that is
+   * The components that the run covered, as a scan reports them (`am`, `idm`,
+   * `cloud`; all of them when it is left out). A baseline record of a component that is
    * not named is neither compared with the findings, resolved nor pruned: it is
    * kept as it is.
    * @experimental
@@ -717,6 +755,7 @@ const SAID_BY_A_COMPARISON = [
   'changed',
   'newSteps',
   'supersedes',
+  'dated',
 ] as const;
 
 /** A finding without what an earlier comparison said of it. */
@@ -849,7 +888,7 @@ export function compareSecurityBaseline(
       : checkSecurityBaseline(baseline);
   const narrowed =
     realm === undefined ? undefined : canonicalSecurityRealm(realm);
-  const date = isoDay(now);
+  const date = securityDayOf(now);
   // The identity and the handle of every finding are read once, from the
   // members that the finding has itself; a finding that has none of them
   // cannot be put in a baseline.
@@ -990,9 +1029,14 @@ export function compareSecurityBaseline(
       changed = [...new Set([...marked, ...differing])].sort(byCodeUnit);
     }
     summary[status]++;
+    const dated =
+      status === 'reopened' && previous
+        ? datedRise(finding, previous)
+        : undefined;
     const result: SecurityComparedFinding = {
       ...withoutComparison(finding),
       status,
+      ...(dated ? { dated } : {}),
       fails:
         (status === 'new' || status === 'reopened') &&
         securityRiskAtLeast(finding.risk, failOn),
@@ -1063,6 +1107,10 @@ export function compareSecurityBaseline(
       };
       // a record that matched has the realm of the finding, or none when the finding has none
       if (findingRealm !== undefined) updated.realm = findingRealm;
+      // the next step changes only when a step passes or the profile changes
+      const nextStep = nextStepOf(finding);
+      if (nextStep) updated.next = nextStep;
+      else delete updated.next;
       delete updated.gone;
       delete updated.changed;
       if (status === 'reopened') {
@@ -1242,7 +1290,9 @@ export interface AcceptSecurityBaselineOptions {
  * printed, a label that a later comparison may replace, and no other member of
  * a record is looked at to find it. Owner and reason are
  * mandatory; acknowledgements expire after 90 days unless explicitly dated, and
- * an explicit date may not be before the day of acceptance. A check is accepted
+ * an explicit date may not be before the day of acceptance. A record whose
+ * `next` step has passed is refused: its risk rose after it was written, so the
+ * baseline is compared first. A check is accepted
  * in one realm only: `realm` is required when the records of the check are in
  * more than one realm, and a check whose records belong to no realm is accepted
  * as a whole and refuses a realm.
@@ -1269,14 +1319,14 @@ export function acceptSecurityBaseline(
     throw new FrodoError('An acknowledgement reason is required');
   if (typeof owner !== 'string' || !owner.trim())
     throw new FrodoError('An acknowledgement owner is required');
-  const created = isoDay(now);
+  const created = securityDayOf(now);
   let expiry: string;
   if (expires === undefined) {
     const expiryDate = new Date(now);
     expiryDate.setUTCDate(expiryDate.getUTCDate() + 90);
-    expiry = isoDay(expiryDate);
+    expiry = securityDayOf(expiryDate);
   } else {
-    if (!isDay(expires))
+    if (!isSecurityDay(expires))
       throw new FrodoError(`Invalid acknowledgement expiry: ${expires}`);
     if (expires < created)
       throw new FrodoError(
@@ -1315,6 +1365,13 @@ export function acceptSecurityBaseline(
     )
       continue;
     if (wanted !== undefined && realmOfRecord(finding) !== wanted) continue;
+    // a record whose risk has risen since it was written says the old risk: an
+    // acceptance of it would end at the next comparison
+    const step = riskStepOf(securityOwnMember(finding, 'next'));
+    if (step && step.on <= created && goneOf(finding) === undefined)
+      throw new FrodoError(
+        `The risk of a record rose on ${step.on}, after the baseline was written; compare the baseline with a scan again, and accept the finding with its new risk`
+      );
     finding.status = 'acknowledged';
     // what changed until now is reviewed with this acceptance
     delete finding.changed;

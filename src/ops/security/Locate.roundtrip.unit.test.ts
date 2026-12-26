@@ -89,7 +89,7 @@ const scan = async (
   return captures;
 };
 
-/** The listers of the two list sources, from what the sources answer. */
+/** The listers of the list sources, from what the sources answer. */
 const listersFor = (answers: Answers): SecuritySubjectListers => {
   const lister =
     (source: string): SecuritySubjectLister =>
@@ -106,6 +106,8 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
   return {
     journeys: lister('journeys'),
     'oauth2-clients': lister('oauth2-clients'),
+    'idm-access': lister('idm-access'),
+    'env-certificates': lister('env-certificates'),
   };
 };
 
@@ -195,7 +197,8 @@ describe('every finding of every golden case is found by its id', () => {
               check: check.id,
               subjectType: capture.finding.subject.type,
               subjectId: capture.subjectId,
-              realm: REALM,
+              // a finding of Identity Management belongs to no realm
+              realm: capture.finding.realm,
             },
           ]);
           const [candidate] = result.candidates;

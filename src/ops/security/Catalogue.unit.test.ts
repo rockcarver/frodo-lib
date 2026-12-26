@@ -160,7 +160,10 @@ describe('the component of a check', () => {
   it('is set by the loader from the source the check reads, on every bundled check', () => {
     const result = loadSecurityCatalogue({ policy, versions, mode: 'author' });
     expect(result.checks).toHaveLength(BUNDLED_CHECKS);
-    for (const check of result.checks) expect(check.component).toBe('am');
+    for (const check of result.checks)
+      expect(check.component).toBe(
+        { 'idm-access': 'idm', 'env-certificates': 'cloud' }[check.read] ?? 'am'
+      );
   });
 
   it('is not written in a check: the bundled definitions carry no member of the name', () => {
@@ -342,7 +345,7 @@ describe('regular expressions of a layer', () => {
       state,
       realm: 'alpha',
       versions,
-      policy: { rx: '(a+)+$' },
+      policy: { xx: { rx: '(a+)+$' } },
       layers: [
         layer([
           clientCheck({
@@ -351,7 +354,7 @@ describe('regular expressions of a layer', () => {
               where: {
                 path: 'coreOAuth2ClientConfig.scopes',
                 op: 'anyMatches',
-                value: '${policy.rx}',
+                value: '${policy.xx.rx}',
               },
             },
           }),
@@ -1260,10 +1263,13 @@ describe('runtime versions', () => {
     expect(result.notLoaded[0]).toMatchObject({ scope: 'mitigation' });
   });
 
-  /** The capabilities that came after the baseline, with the library version that first ships each (the version of `idm-access` is a placeholder until the release that carries it is cut). */
+  /** The capabilities that came after the baseline, with the library version that first ships each (the version of `features.schedule` is a placeholder until the release that carries it is cut). */
   const LATER: Record<string, string> = {
     'sources.journeys': '5.0.0-72',
     'sources.idm-access': '5.0.0-78',
+    // the dates of a check, and the profiles that hold them
+    'features.schedule': '5.0.0-98',
+    'sources.env-certificates': '5.0.0-98',
   };
 
   it('states for each capability the library version that first ships it', () => {

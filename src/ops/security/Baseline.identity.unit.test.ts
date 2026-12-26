@@ -604,14 +604,11 @@ describe('two findings of one identity are matched to nothing', () => {
   });
 
   it('refuses one that the library could not write, as it refuses any other finding', () => {
-    const noRealm = (id: string) => {
-      const item = finding(1, { id });
-      delete item.realm;
-      return item;
-    };
+    // a component other than am has no realm
+    const misplaced = (id: string) => finding(1, { id, component: 'idm' });
     expect(
       messageOf(() =>
-        compareSecurityBaseline([noRealm('a'), noRealm('b')], { now: NOW })
+        compareSecurityBaseline([misplaced('a'), misplaced('b')], { now: NOW })
       )
     ).toBe(FINDING_NOT_FOR_BASELINE);
   });
@@ -850,9 +847,9 @@ describe('every record names the subject that it is about', () => {
     expect(
       messageOf(() => validateSecurityBaseline(bad({ status: 'bogus' })))
     ).toContain('has the status "bogus"');
-    expect(
-      messageOf(() => validateSecurityBaseline(bad({ realm: undefined })))
-    ).toBe('A baseline record of the component am has no realm');
+    expect(messageOf(() => validateSecurityBaseline(bad({ realm: '' })))).toBe(
+      'A baseline record of the component am has a realm that is not a realm'
+    );
     expect(
       messageOf(() => validateSecurityBaseline(bad({ component: 'zz' })))
     ).toBe('A baseline record names a component that does not exist');
