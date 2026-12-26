@@ -122,7 +122,7 @@
     "@types/pluralize": "^0.0.33",
     "@types/properties-reader": "^2.1.1",
     "acorn": "8.19.2",
-    "agent-base": "^7.1.4",
+    "agent-base": "^9.0.0",
     "agentkeepalive": "^4.2.1",
     "axios": "^1.13.4",
     "axios-mock-adapter": "^2.1.0",
