@@ -29,23 +29,44 @@ releases missed):
 - `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
 
 **Behavior changes**:
+
 - **A pull to a file set writes a variable in place of a secret.** For the types
   below, a pull no longer writes a secret as the tenant answers it. Where an
-  object holds one (a member that is named like a secret, such as `password`,
-  `clientSecret`, `apiKey`, `privateKey` or `userpassword`; a header that carries
-  a credential; a private key; an address with a password), the file holds
+  object holds one (see how a secret is told, below), the file holds
   `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
   finding that names the place and the variable, never the value. A push fills the
   variable with the value of that name, and fails for that object, with nothing
-  sent for it, when there is none. A reference (`&{...}`, `${...}`), an empty
-  value, a boolean and an encrypted value (`$crypto`) stay as they are. A secret
+  sent for it, when there is none. A reference (`&{...}`, `${...}`, also behind
+  `Bearer` or `Basic`), an empty value, a boolean and an encrypted value
+  (`$crypto`) stay as they are. A secret
   that no variable can stand for (a number, or a private key or an address with a
   password inside a script) gives the object no file and a `refused` finding. The
   variable is named after the object and the place alone; a realm or an object
-  name that is not lower-case letters and digits ends it with a checksum. What
-  counts as a secret is in `frodo.utils.secrets`
+  name that is not lower-case letters and digits ends it with a checksum. An
+  entry of a list is named by its `_id`, `id`, `name`, `kid`, `config.name`,
+  `target`, `header` or `key`, and else by a checksum of what it holds besides
+  its secrets, never by where it stands, so that a value kept for a variable
+  does not go to another entry; an object with two secrets in entries that
+  nothing tells apart gets no file. An entry that is a text is named by where it
+  stands. What counts as a secret is in `frodo.utils.secrets`
   (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
   secrets are never exported in the clear).
+
+  How a secret is told. The name of a member is compared whole, in any case,
+  with or without `_` and `-`, with a list of names (`password`, `secret`,
+  `clientSecret`, `apiKey`, `privateKey`, `userpassword` and the others in
+  `src/utils/secrets/SecretNames.ts`); a member whose name ends in `password`,
+  `passwd`, `pwd`, `secret`, `passphrase`, `credentials`, `apiKey`,
+  `privateKey`, `secretKey` or `secretAccessKey`, also numbered (`dbPassword`,
+  `ssl.keystore.password`, `dvAPIKey`), is one when it holds a text that is not
+  `true` or `false`. A name that only contains such a word (`passwordAttribute`,
+  `secretLabelIdentifier`) is not. Below a member whose name ends in `headers`
+  or `headersMap` a header is a credential when its name holds `token`, `secret`, `key`, `auth`, `password`,
+  `cookie` or `credential`. Whatever its name, a value that is a private key or
+  an address with a password is a secret. Not seen, and so written as before: a
+  secret under any other name, inside a text that is JSON or lines of
+  `name=value`, or written into the code of a script. A member called `key` or
+  `token` in a list of free settings gets a variable although it may hold none.
 
   The types:
   - `authn` (the authentication settings of a realm): a shared secret in the
