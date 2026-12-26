@@ -129,6 +129,7 @@ import {
   isCloudRootRealm,
   isSelected,
   listedRealm,
+  listFolderAsSpelled,
   noFolderSentence,
   noFolderWords,
   notFoundInRealm,
@@ -6635,7 +6636,7 @@ async function listJourneyFolder(
   reader: FileSetReader,
   path: string
 ): Promise<{ files: string[]; folders: string[] }> {
-  const entries = (await reader.listDirectory(path)) ?? [];
+  const entries = (await listFolderAsSpelled(reader, path)) ?? [];
   const named = entries.map((entry) => ({
     name: entry.name,
     isDirectory: entry.isDirectory,

@@ -110,6 +110,7 @@ import {
   inRealm,
   isCloudRootRealm,
   listedRealm,
+  listFolderAsSpelled,
   mergeList,
   noFolderSentence,
   ownMemberOf,
@@ -5527,7 +5528,7 @@ function filesOfPush(reader: FileSetReader, state: State): FilesOfPush {
     async list(path) {
       if (!listings.has(path)) {
         try {
-          listings.set(path, await reader.listDirectory(path));
+          listings.set(path, await listFolderAsSpelled(reader, path));
         } catch (error) {
           throw new FrodoError(
             `Error listing the folder ${path}`,

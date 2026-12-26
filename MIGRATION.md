@@ -4137,6 +4137,13 @@ releases missed):
   dropped null entries. `deleteMappings` of every mapping writes nothing where
   there is no `sync` configuration.
 
+- **A file-set push reports a folder that is spelled otherwise.** When a
+  folder that a push reads is not there, but a folder is there whose name a file
+  system that ignores case or Unicode form takes for it (`esvs/Variables` for
+  `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
+  both. Before, the files were left out without a word. Rename the folder. The
+  first folder of a path cannot be looked up through a reader.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
