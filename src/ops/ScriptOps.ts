@@ -545,7 +545,8 @@ function decodeScriptSource(scriptData: ScriptSkeleton): string {
  */
 export function getLibraryScriptNames(scriptObj: ScriptSkeleton): string[] {
   const script = decodeScriptSource(scriptObj);
-  const regex = /require\(['|"](.+?)['|"]\)/g;
+  // `require( 'x' )` is the same call as `require('x')`: blanks around the bracket and inside it count for nothing
+  const regex = /require\s*\(\s*['"](.+?)['"]\s*\)/g;
   const matches = [...script.matchAll(regex)];
   return matches.map((m) => String(m[1]));
 }

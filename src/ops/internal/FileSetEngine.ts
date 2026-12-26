@@ -4,7 +4,10 @@ import { answerBodyOf } from '../../utils/ErrorSerializationUtils';
 import {
   asJsonStringContent,
   escapePlaceholders,
+  isOneJsonValue,
+  NOT_ONE_JSON_VALUE,
   parseExportJson,
+  placeholderRefusal,
   serializeExportJson,
   wholeValuePlaceholdersAsNull,
 } from '../../utils/ExportFileFormatUtils';
@@ -274,6 +277,65 @@ export function realmOfDir(dir: string): string {
 }
 
 /**
+ * Refuse a folder that is there only under another spelling. A disk that ignores letter case, or folds other characters,
+ * takes the two for one folder, while a reader that takes a name as it is spelled says that the folder is not there: its
+ * files would be left out without a word. Asked only for what was not found: the folder is looked for in the listing of the
+ * one above it, and so on upwards while that one is not there either. The first folder of a path cannot be looked up,
+ * because the root of a file set cannot be listed.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} folder the folder that was not found, or the folder of a file that was not found
+ * @returns {Promise<void>} a promise that resolves when the folder is missing, or is there as it is spelled
+ * @throws {FrodoError} if a folder of the path is there under another spelling; the message names the two
+ */
+async function assertSpelledAsRead(
+  reader: FileSetReader,
+  folder: string
+): Promise<void> {
+  const names = folder.split('/');
+  // from the folder upwards: the first folder above that is there says how the one below it is spelled
+  for (let at = names.length - 1; at > 0; at--) {
+    const above = names.slice(0, at).join('/');
+    let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+    try {
+      entries = await reader.listDirectory(above);
+    } catch {
+      // nothing can be told of a folder that cannot be listed
+      return;
+    }
+    if (entries === undefined) continue;
+    if (entries.some((entry) => entry.name === names[at])) return;
+    const other = entries.find(
+      (entry) =>
+        entry.isDirectory &&
+        sameOnAnyFileSystem(entry.name) === sameOnAnyFileSystem(names[at])
+    );
+    if (other) {
+      throw new FrodoError(
+        `The folder '${above}/${shownInMessage(other.name)}' is spelled otherwise than '${above}/${names[at]}', which is what is read: rename it.`
+      );
+    }
+    return;
+  }
+}
+
+/**
+ * The listing of a folder of a file set, as the reader gives it, for every read of a folder by its name: a folder that is not
+ * there as it is spelled, but is there under another spelling, is an error and not a missing folder.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} folder the folder
+ * @returns {Promise<FileSetEntry[] | undefined>} the entries of the folder, or undefined when there is none
+ * @throws {FrodoError} if the folder is there under another spelling; anything else is the error of the reader
+ */
+export async function listFolderAsSpelled(
+  reader: FileSetReader,
+  folder: string
+): ReturnType<FileSetReader['listDirectory']> {
+  const entries = await reader.listDirectory(folder);
+  if (entries === undefined) await assertSpelledAsRead(reader, folder);
+  return entries;
+}
+
+/**
  * Read the content of a file of a file set through the reader, without looking at what it is.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
@@ -285,7 +347,11 @@ async function readFileSetContent(
   path: string
 ): Promise<unknown> {
   try {
-    return await reader.readFile(path);
+    const content = await reader.readFile(path);
+    if (content === undefined && path.includes('/')) {
+      await assertSpelledAsRead(reader, path.slice(0, path.lastIndexOf('/')));
+    }
+    return content;
   } catch (error) {
     // a reader on a remote store fails with the error of its own request, which holds its headers (a bearer token) and its body
     throw new FrodoError(`Error reading file ${path}`, withoutRequest(error));
@@ -389,9 +455,6 @@ export function parseAsWritten(text: string): unknown {
   return parseExportJson(wholeValuePlaceholdersAsNull(text));
 }
 
-/** A placeholder opener that no backslash stands before: the escaped `\\${` of a pull is text and not an opener. */
-const BARE_PLACEHOLDER_OPENER = /(?<!\\)\$\{/;
-
 /**
  * The names of the members of every object of a text that is JSON, decoded: one list for each object, at any depth, with each
  * name as often as the object writes it. A parser keeps the last of a name that is written twice, without a word.
@@ -419,28 +482,10 @@ function memberNamesOf(json: string): string[][] {
 }
 
 /**
- * Whether a member name of a JSON text holds a placeholder. The name is looked at twice, so that neither way of writing hides
- * one: as the text writes it, which is what the fill reads (in `"\\u005c${X}"` the backslash is written as an escape, and the fill
- * fills `${X}`), and decoded, whatever it is written with (`"\\u0024{X}"`). An escaped `\\${` is text in both.
- * @param {string} json the text, which is JSON
- * @returns {boolean} true if a member name holds a placeholder
- */
-function hasPlaceholderInAName(json: string): boolean {
-  // every string, with the colon that makes it a name, as the text writes it
-  return [...json.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?/g)].some(
-    ([token, colon]) =>
-      colon !== undefined &&
-      (BARE_PLACEHOLDER_OPENER.test(token) ||
-        BARE_PLACEHOLDER_OPENER.test(JSON.parse(token.slice(0, -colon.length))))
-  );
-}
-
-/**
  * Check a file of a file set as it is read, so that no value of the state adds, removes, replaces or names a member of it:
- * - as the file is written, every placeholder that stands for a whole value stands where a value stands (the text is JSON with
- *   each of them read as `null`, so none names a member or follows a value), and no member name holds a placeholder, whatever
- *   the name is written with (see {@link hasPlaceholderInAName}; an escaped `\\${` is text and may stand in a name). No value of
- *   the state reaches this check;
+ * - as the file is written, every placeholder that stands for a whole value stands where a value stands, and no member name
+ *   holds a placeholder (see {@link placeholderRefusal}; an escaped `\\${` is text and may stand in a name). No value of the
+ *   state reaches this check;
  * - once filled, no object writes a member name twice, at any depth: a parser would keep the last one without a word.
  * @param {string} text the text of the file, whose filled form was read
  * @param {string} resolved the filled text, which is JSON
@@ -452,18 +497,9 @@ function assertPlaceholdersAddNoMember(
   resolved: string,
   path: string
 ): void {
-  const written = wholeValuePlaceholdersAsNull(text);
-  try {
-    parseExportJson(written);
-  } catch {
-    throw new FrodoError(
-      `The file ${path} holds a placeholder without quotes that does not stand where a value stands.`
-    );
-  }
-  if (hasPlaceholderInAName(written)) {
-    throw new FrodoError(
-      `The file ${path} holds a placeholder in the name of a member.`
-    );
+  const refusal = placeholderRefusal(text);
+  if (refusal !== undefined) {
+    throw new FrodoError(`The file ${path} ${refusal}`);
   }
   if (
     memberNamesOf(resolved).some((names) => new Set(names).size < names.length)
@@ -482,13 +518,8 @@ function assertPlaceholdersAddNoMember(
  */
 function oneJsonValueIn(path: string): (value: string) => string {
   return (value) => {
-    try {
-      JSON.parse(value);
-    } catch {
-      // the error of the parser holds a part of the value
-      throw new FrodoError(
-        `The file ${path} holds a placeholder without quotes whose value is not one JSON value.`
-      );
+    if (!isOneJsonValue(value)) {
+      throw new FrodoError(`The file ${path} ${NOT_ONE_JSON_VALUE}`);
     }
     return value;
   };
@@ -2342,7 +2373,7 @@ export async function mergeList(
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(folder);
+    entries = await listFolderAsSpelled(reader, folder);
   } catch (error) {
     // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
     throw new FrodoError(
@@ -3560,7 +3591,7 @@ export async function holdsFolder(
   folder: string
 ): Promise<boolean> {
   try {
-    return (await reader.listDirectory(folder)) !== undefined;
+    return (await listFolderAsSpelled(reader, folder)) !== undefined;
   } catch {
     return true;
   }
