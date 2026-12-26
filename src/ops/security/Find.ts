@@ -94,7 +94,7 @@ export interface SecurityFindOptions {
   allowCustomAutomatic?: boolean;
   /** The lowest risk that makes a finding fail, as for a scan. `high` when left out. */
   failOn?: SecurityRisk;
-  /** The date that the status of an acknowledgement is read at. Now when left out. */
+  /** What today is, the current time when left out: for tests and replays, as for a scan; `asOf` previews a later day. */
   now?: Date;
   /**
    * The reader of the sources, as for a scan. It is called for the sources of
@@ -326,7 +326,7 @@ export async function findSecurityFinding(
   // a baseline that cannot be used is refused before anything is read
   if (baseline !== undefined && baseline !== null)
     validateSecurityBaseline(baseline);
-  const { deployment, policy, loaded, evaluatedOn, preview } = prepareSecurity({
+  const prepared = prepareSecurity({
     policy: policyOverride,
     layers,
     versions,
@@ -336,8 +336,7 @@ export async function findSecurityFinding(
     now,
     state,
   });
-  // a preview reads the dates of the sources and the acceptances at its day
-  const readAt = preview ? new Date(`${evaluatedOn}T00:00:00.000Z`) : now;
+  const { deployment, policy, loaded, evaluatedOn, preview, readAt } = prepared;
   const readers = {
     readJourneys,
     readNodes: readAllNodes,

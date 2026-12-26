@@ -3293,6 +3293,11 @@ releases missed):
     account has it by default; a browser or device login does not ask for it,
     so such a scan is incomplete unless `components` leaves `cloud` out. Their
     findings belong to no realm;
+  - the namespaces of the bundled check ids are reserved, and now include `idm`
+    and `env`: a customer layer whose `namespace` is one of them is refused as a
+    whole, so its checks stop running; the scan lists it in
+    `catalogue.problems` and fails for it only with `strictCatalogue`. Rename
+    the namespace of the layer and the ids of its checks;
   - `components` has a third word, `cloud`, and a report and a baseline that
     name no selection list it;
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and

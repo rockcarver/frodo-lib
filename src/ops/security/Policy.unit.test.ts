@@ -13,6 +13,7 @@ import policyDefaults from './catalogue/policy.defaults.json' with { type: 'json
 import { scanSecurity, validateChecks } from './SecurityOps';
 import type {
   SecurityCatalogueDocument,
+  SecurityProfile,
   SecuritySourceName,
 } from './SecurityTypes';
 
@@ -33,7 +34,8 @@ const readSource = (name: SecuritySourceName) =>
 
 const scan = (
   policy: Record<string, unknown>,
-  layers: SecurityCatalogueDocument[] = []
+  layers: SecurityCatalogueDocument[] = [],
+  profile?: SecurityProfile
 ) =>
   scanSecurity({
     state,
@@ -42,6 +44,7 @@ const scan = (
     checks: [CHECK],
     policy,
     layers,
+    profile,
     readSource,
   });
 
@@ -124,6 +127,47 @@ describe('a policy that is not usable is refused', () => {
     expect(result.problems).toContain(
       'policy acme is not a key of the policy; a key of your own stands under the namespace of your layer'
     );
+  });
+});
+
+describe('the order of the policy', () => {
+  it('is the defaults, then the values of the profile, then the policy of the call', async () => {
+    const profile: SecurityProfile = {
+      kind: 'profile',
+      schema: 1,
+      profile: 'acme.lists',
+      title: 'Lists',
+      requires: { lib: NEWEST_VERSION },
+      policy: { crypto: { jws: { quantumVulnerable: ['ES256'] } } },
+    };
+    // the provider signs with RS256, which the profile takes off the list
+    expect((await scan({}, [], profile)).findings).toEqual([]);
+    const report = await scan(
+      { crypto: { jws: { quantumVulnerable: ['RS256'] } } },
+      [],
+      profile
+    );
+    expect(report.findings).toHaveLength(1);
+  });
+});
+
+describe('a key that is not a key of the policy', () => {
+  const refusalOf = async (key: string): Promise<string> => {
+    try {
+      await scan({ session: { [key]: 1 } });
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return '';
+  };
+
+  it('is named cut and masked, never whole', async () => {
+    const long = await refusalOf('x'.repeat(5000));
+    expect(long).toContain(`policy session.${'x'.repeat(100)} is not a key`);
+    expect(long.length).toBeLessThan(300);
+    const address = await refusalOf('https://user:canary-pw@host.example.com');
+    expect(address).toContain('is not a key');
+    expect(address).not.toContain('canary-pw');
   });
 });
 
