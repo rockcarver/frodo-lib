@@ -274,8 +274,9 @@ export const PEM_IN_BASE64 =
 export const EMPTY_PEM_KEY =
   /^\s*-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^A-Za-z0-9+/]*-----END [A-Z ]{0,30}PRIVATE KEY-----\s*$/;
 
+// a private member of a JSON web key in a text, `priv` of a post-quantum key (`kty` `AKP`) included
 export const JWK_MEMBER_IN_TEXT =
-  /(["'](?:d|p|q|dp|dq|qi)["'][ \t]*:[ \t]*["'])[A-Za-z0-9_-]{40,}/g;
+  /(["'](?:d|p|q|dp|dq|qi|priv)["'][ \t]*:[ \t]*["'])[A-Za-z0-9_-]{40,}/g;
 
 // What the recorder writes in a body before the rules above read it (`utils/PollyUtils.ts`).
 

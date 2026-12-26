@@ -103,8 +103,8 @@ describe.each([
       }).catch((error) => error);
 
       expect(failure.code).toBe('SIGNING_ALGORITHM_NOT_ACCEPTED');
-      expect(failure.message).toContain(
-        'does not accept the signing algorithm ES256'
+      expect(failure.message).toBe(
+        'The server does not accept the signing algorithm ES256 of the service account key: it answered "Unknown Signing Algorithm".'
       );
       expect(getFailedResponse(failure)?.status).toBe(400);
     }
@@ -142,6 +142,8 @@ describe.each([
 
     expect(decodeProtectedHeader(assertions[0]).alg).toBe('ML-DSA-65');
     expect(failure.code).toBe('SIGNING_ALGORITHM_NOT_ACCEPTED');
-    expect(failure.getCombinedMessage()).toContain('ML-DSA-65');
+    expect(failure.message).toContain(
+      'did not accept post-quantum (ML-DSA) keys in December 2026'
+    );
   });
 });

@@ -1551,6 +1551,20 @@ function ed25519Pkcs8(key: sshpk.PrivateKey): string {
 }
 
 /**
+ * The Amster private key, PEM or OpenSSH, as PKCS#8 PEM
+ * @param {string} privateKey the private key
+ * @returns {string} the key as unencrypted PKCS#8 PEM
+ */
+export function amsterPrivateKeyPkcs8(privateKey: string): string {
+  const parsed = sshpk.parsePrivateKey(privateKey, 'auto', {
+    filename: 'amster-private-key',
+  });
+  return parsed.type === 'ed25519'
+    ? ed25519Pkcs8(parsed)
+    : parsed.toString('pkcs8');
+}
+
+/**
  * The signed token that answers the Amster login: the user name and the nonce that the server sent, signed with the
  * Amster private key. The algorithm follows from the key: RS256 for RSA, ES256, ES384 or ES512 for an EC key and
  * EdDSA for an Ed25519 key.
@@ -1570,11 +1584,7 @@ export async function createAmsterAssertion({
 }): Promise<string> {
   // Normalize the amster private key (PEM in any of the supported
   // formats) to PKCS#8 via sshpk, then import it as a jose key.
-  const parsed = sshpk.parsePrivateKey(privateKey, 'auto', {
-    filename: 'amster-private-key',
-  });
-  const pkcs8 =
-    parsed.type === 'ed25519' ? ed25519Pkcs8(parsed) : parsed.toString('pkcs8');
+  const pkcs8 = amsterPrivateKeyPkcs8(privateKey);
   const alg = getKeyObjectSigningAlgorithm(createPrivateKey(pkcs8));
   const key = await importPKCS8(pkcs8, alg);
   const header = {
@@ -1603,8 +1613,14 @@ function signingAlgorithmRefusalOf(
   if (error.httpStatus !== 400 || !/unknown signing algorithm/i.test(said)) {
     return error;
   }
+  const alg = getJwkSigningAlgorithm(saJwk);
+  // what the platform does with a post-quantum key is said for such a key only:
+  // another server that refuses another key has its own reasons
+  const platform = alg.startsWith('ML-DSA')
+    ? ' PingOne Advanced Identity Cloud did not accept post-quantum (ML-DSA) keys in December 2026; an RSA or an EC P-256 key works there.'
+    : '';
   return new FrodoError(
-    `The server does not accept the signing algorithm ${getJwkSigningAlgorithm(saJwk)} of the service account key: it answered "Unknown Signing Algorithm". PingOne Advanced Identity Cloud accepts RSA keys (RS256) and EC P-256 keys (ES256); it did not accept post-quantum (ML-DSA) keys in December 2026.`,
+    `The server does not accept the signing algorithm ${alg} of the service account key: it answered "Unknown Signing Algorithm".${platform}`,
     error,
     'SIGNING_ALGORITHM_NOT_ACCEPTED'
   );

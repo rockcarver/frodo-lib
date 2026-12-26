@@ -3188,7 +3188,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Jose",
     methodName: "getJwkRsaPublic",
     signature: "getJwkRsaPublic(jwkJson: JwkPrivate): Promise<JwkPublic>",
-    description: "Get the public key of a private key. Despite its name it takes every private key that can sign a token.",
+    description: "Get the public key of a private key. Despite its name it takes every private key that can sign a token. The `alg` that the key names is copied to the public key: an RSA key that names another one (`PS256`) keeps that name, although it signs with RS256.",
     params: [
       { name: "jwkJson", type: "JwkPrivate", description: "the private key as a JSON Web Key (RSA, EC, Ed25519 or ML-DSA)", required: true },
     ],

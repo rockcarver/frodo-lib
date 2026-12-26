@@ -246,15 +246,23 @@ function createAxiosInstance(
   }
 
   // While post-quantum TLS is required, every request is refused when the
-  // connection cannot meet it, and goes out over the agents of the library,
-  // whatever the configuration names: an instance that was made before the
-  // requirement, or with an agent of the caller, is held to it too.
+  // connection cannot meet it, and goes out through the HTTP adapter of Node.js
+  // over the agents of the library: an instance that was made before the
+  // requirement, or with a configuration of the caller, is held to it too.
+  // Another adapter, the proxy setting of axios (which sends a request for an
+  // https: target to the proxy as it is), a transport of the caller and HTTP/2
+  // would each send the request past those agents.
   axiosInstance.interceptors.request.use((config) => {
     if (!state.getRequirePqc()) return config;
     enforcePqcRequirement(state);
-    config.httpAgent = getHttpAgent();
-    config.httpsAgent = getPqcHttpsAgent();
-    return config;
+    const held = config as typeof config & { transport?: unknown };
+    held.adapter = 'http';
+    held.proxy = false;
+    held.transport = undefined;
+    held.httpVersion = 1;
+    held.httpAgent = getHttpAgent();
+    held.httpsAgent = getPqcHttpsAgent();
+    return held;
   });
 
   // a write that carries the mask of a hidden secret keeps the stored value, or is not sent. It is registered here, so that

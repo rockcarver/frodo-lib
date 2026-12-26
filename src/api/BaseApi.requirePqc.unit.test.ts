@@ -30,7 +30,11 @@ import { isolatedChildEnv } from '../../test/support/runWorkers';
 import { frodo } from '../lib/FrodoLib';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl, { State } from '../shared/State';
-import { assertPqcRuntime, isPqcRuntime } from '../utils/PqcUtils';
+import {
+  assertPqcRuntime,
+  enforcePqcRequirement,
+  isPqcRuntime,
+} from '../utils/PqcUtils';
 import { generateAmApi } from './BaseApi';
 
 const capable = isPqcRuntime();
@@ -39,18 +43,35 @@ const describeIncapable = capable ? describe.skip : describe;
 // Node.js 26 names the hybrid group of a connection; older releases name none
 const namesHybridGroup = Number(process.versions.node.split('.')[0]) >= 26;
 
-type Kind = 'hybrid' | 'classical' | 'tls12' | 'open';
+type Kind = 'hybrid' | 'classical' | 'tls12' | 'dhe' | 'open';
 
 const SERVER_OPTIONS: Record<Kind, https.ServerOptions> = {
   hybrid: { ecdhCurve: 'X25519MLKEM768', minVersion: 'TLSv1.3' },
   classical: { ecdhCurve: 'X25519:P-256:P-384', minVersion: 'TLSv1.3' },
   tls12: { maxVersion: 'TLSv1.2' },
+  // TLS 1.2 with a key exchange that the list of groups says nothing about:
+  // only the minimum version keeps a connection from it
+  dhe: {
+    maxVersion: 'TLSv1.2',
+    ciphers: 'DHE-RSA-AES256-GCM-SHA384',
+    dhparam: 'auto',
+  },
   open: {},
 };
 
 /** A self-signed certificate for 127.0.0.1 and localhost, and its key. */
-async function createCertificate(): Promise<{ key: string; cert: string }> {
-  const algorithm = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+async function createCertificate(
+  type: 'ec' | 'rsa' = 'ec'
+): Promise<{ key: string; cert: string }> {
+  const algorithm =
+    type === 'ec'
+      ? { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
+      : {
+          name: 'RSASSA-PKCS1-v1_5',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        };
   const keys = await webcrypto.subtle.generateKey(algorithm, true, [
     'sign',
     'verify',
@@ -114,6 +135,7 @@ function createProxy(options?: https.ServerOptions): {
 }
 
 let certificate: { key: string; cert: string };
+let rsaCertificate: { key: string; cert: string };
 const servers = {} as Record<Kind, https.Server>;
 const urls = {} as Record<Kind, string>;
 const requests = {} as Record<Kind, number>;
@@ -129,12 +151,16 @@ function track(server: net.Server): void {
 
 beforeAll(async () => {
   certificate = await createCertificate();
+  rsaCertificate = await createCertificate('rsa');
   const kinds: Kind[] = capable
-    ? ['hybrid', 'classical', 'tls12', 'open']
-    : ['classical', 'tls12', 'open'];
+    ? ['hybrid', 'classical', 'tls12', 'dhe', 'open']
+    : ['classical', 'tls12', 'dhe', 'open'];
   for (const kind of kinds) {
     servers[kind] = https.createServer(
-      { ...certificate, ...SERVER_OPTIONS[kind] },
+      {
+        ...(kind === 'dhe' ? rsaCertificate : certificate),
+        ...SERVER_OPTIONS[kind],
+      },
       (req, res) => {
         requests[kind] += 1;
         if (req.url === '/redirect-to-plain-http') {
@@ -153,7 +179,7 @@ beforeAll(async () => {
   // post-quantum TLS does not do without the check of the certificate
   if (capable) {
     previousCertificates = tls.getCACertificates('default');
-    tls.setDefaultCACertificates([...previousCertificates, certificate.cert]);
+    trustTestCertificates();
   }
 });
 
@@ -168,6 +194,14 @@ afterAll(async () => {
     )
   );
 });
+
+function trustTestCertificates(): void {
+  tls.setDefaultCACertificates([
+    ...previousCertificates,
+    certificate.cert,
+    rsaCertificate.cert,
+  ]);
+}
 
 const savedEnv: Record<string, string | undefined> = {};
 const ENV = [
@@ -261,7 +295,7 @@ describeCapable('with the requirement', () => {
     expect(await get(newState(true), urls.hybrid)).toEqual({ kind: 'hybrid' });
   });
 
-  it.each(['classical', 'tls12'] as Kind[])(
+  it.each(['classical', 'tls12', 'dhe'] as Kind[])(
     'refuses a server that offers only %s, although a connection without the requirement is open',
     async (kind) => {
       expect(await get(newState(false), urls[kind])).toEqual({ kind });
@@ -294,7 +328,7 @@ describeCapable('with the requirement', () => {
       await new Promise((resolve) => other.close(resolve));
       expect(error.getCombinedMessage()).toMatch(/self.signed certificate/i);
     } finally {
-      tls.setDefaultCACertificates([...previousCertificates, certificate.cert]);
+      trustTestCertificates();
     }
   });
 
@@ -533,6 +567,148 @@ describe('plain HTTP while it is required', () => {
       'http://tenant.invalid is plain HTTP'
     );
   });
+});
+
+describeCapable('a configuration of the caller', () => {
+  /** What a caller could put into the configuration of a request. */
+  async function answerTo(override: object, url: string) {
+    try {
+      const response = await generateAmApi({
+        resource: {},
+        requestOverride: { baseURL: url, timeout: 10000, ...override },
+        requiredScopes: [],
+        anonymous: true,
+        state: newState(true),
+      }).get('/', { headers: { Authorization: 'Bearer made-up' } });
+      return { data: response.data };
+    } catch (error) {
+      return {
+        code: (new FrodoError('x', error as Error).originalErrors[0] as any)
+          .code,
+      };
+    }
+  }
+
+  let plain: http.Server;
+  let port: number;
+  let seen: string[] = [];
+
+  beforeAll(async () => {
+    plain = http.createServer((req, res) => {
+      seen.push(req.url);
+      res.end('{}');
+    });
+    track(plain);
+    port = await listen(plain);
+  });
+  afterAll(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => plain.close(resolve));
+  });
+  beforeEach(() => {
+    seen = [];
+  });
+
+  it.each([
+    ['the fetch adapter', { adapter: 'fetch' }],
+    [
+      'an adapter of its own',
+      { adapter: async (config) => ({ data: 'sent', status: 200, config }) },
+    ],
+  ])('%s does not send plain HTTP', async (_what, override) => {
+    // a name of this computer that the library does not take for one
+    expect(await answerTo(override, `http://localhost.:${port}`)).toEqual({
+      code: 'PQC_PLAIN_HTTP_REFUSED',
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('an agent of its own for http: targets is not used', async () => {
+    const httpAgent = new http.Agent();
+    // whatever the name, the connection goes to the server of the test
+    (httpAgent as any).createConnection = () => net.connect(port, '127.0.0.1');
+
+    expect(await answerTo({ httpAgent }, 'http://tenant.invalid')).toEqual({
+      code: 'PQC_PLAIN_HTTP_REFUSED',
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('the proxy setting of axios is not used: it would send the request to the proxy as it is', async () => {
+    const proxy = { protocol: 'http', host: '127.0.0.1', port };
+
+    expect(await answerTo({ proxy }, urls.hybrid)).toEqual({
+      data: { kind: 'hybrid' },
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('HTTP/2 does not go past the check of plain HTTP', async () => {
+    expect(await answerTo({ httpVersion: 2 }, 'http://tenant.invalid')).toEqual(
+      { code: 'PQC_PLAIN_HTTP_REFUSED' }
+    );
+  });
+
+  it.each([
+    'http://127.0.0.1.example.invalid',
+    'http://127.example.invalid',
+    'http://localhost.example.invalid',
+  ])(
+    'a name that only begins like this computer is refused: %s',
+    async (url) => {
+      expect(await answerTo({}, url)).toEqual({
+        code: 'PQC_PLAIN_HTTP_REFUSED',
+      });
+    }
+  );
+});
+
+describe('the early refusals', () => {
+  // the capability of this runtime is not asked where a probe is given
+  const without = () => {
+    throw new Error('Failed to set ECDH curve');
+  };
+
+  it('a runtime without the group is refused where the requirement is enforced', () => {
+    expect(() => enforcePqcRequirement(newState(true), without)).toThrow(
+      'has no X25519MLKEM768'
+    );
+    expect(() => enforcePqcRequirement(newState(false), without)).not.toThrow();
+  });
+
+  (namesHybridGroup ? it : it.skip)(
+    'Node.js 26 or later can do it, so that the tests of the requirement run there',
+    () => {
+      expect(capable).toBe(true);
+    }
+  );
+
+  const run = capable ? it : it.skip;
+
+  run.each([
+    ['getTokens', (instance) => instance.login.getTokens()],
+    [
+      'getTokensInteractive',
+      (instance) => instance.login.getTokensInteractive({}),
+    ],
+    ['getTlsInfo', (instance) => instance.info.getTlsInfo()],
+  ])(
+    '%s refuses a connection that allows an insecure certificate before it does anything',
+    async (_what, call) => {
+      newState(true);
+      const instance = frodo.createInstance({
+        host: `${urls.hybrid}/am`,
+        allowInsecureConnection: true,
+      });
+
+      const failure: FrodoError = await call(instance).catch((error) => error);
+
+      const code =
+        failure.code ?? (failure.originalErrors[0] as FrodoError).code;
+      expect(code).toBe('PQC_INSECURE_REFUSED');
+      expect(requests.hybrid).toBe(0);
+    }
+  );
 });
 
 describe('the setting', () => {

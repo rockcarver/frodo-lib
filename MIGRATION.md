@@ -4433,6 +4433,7 @@ releases missed):
   with `Unsupported key for signing a token`.
   The type of a private key is now `JwkPrivate` (`JwkRsa`, `JwkEc`, `JwkOkp` or
   `JwkAkp`), in `state.setServiceAccountJwk` and `getServiceAccountJwk`, the
+  `serviceAccountJwk` of `StateInterface` (which `state.getState()` returns), the
   `saJwk` and `jwk` parameters and results of `frodo.admin`, `frodo.conn` and
   `frodo.cloud.serviceAccount`, and `createSignedJwtToken`;
   `verifySignedJwtToken` takes a `JwkPublic`. A TypeScript program that reads a
@@ -4443,15 +4444,24 @@ releases missed):
   creates RSA keys.
 
 - **Post-quantum TLS can be required; nothing changes unless it is.**
-  `state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC` makes every connection of
+  `state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC` makes the connections of
   the process offer TLS 1.3 with the key exchange group X25519MLKEM768 only, and
   refuses a connection that checks no certificate, plain HTTP to another
-  computer and a runtime without the group. `frodo.info.getTlsInfo()` says what
-  a connection negotiates. The `engines` of the package stay at Node.js 22.12:
-  the requirement takes OpenSSL 3.5, which is Node.js 22.20 or later, 24.5 or
-  later, or 26. An older runtime offers no post-quantum group at all, with or
-  without the requirement; with it, every connection fails with
-  `PQC_RUNTIME_UNSUPPORTED`.
+  computer or through a proxy, and a runtime without the group. Every request of
+  the library is held to it. A connection that the library does not make is held
+  to it when it is new and made on the same thread: one that was opened before
+  and is kept open, a worker thread and a child process are not reached, so set
+  it before the first connection (for another process: the environment variable
+  where it loads the library, else an `OPENSSL_CONF` file). An `http:` proxy
+  can still be used; its own user name and password go to it unencrypted.
+  `frodo.info.getTlsInfo()` says what a connection negotiates. The `engines` of
+  the package stay at Node.js 22.12: the requirement takes OpenSSL 3.5, which is
+  Node.js 22.20 or later, 24.5 or later, or 26. An older runtime offers no
+  post-quantum group at all, with or without the requirement; with it, every
+  connection fails with `PQC_RUNTIME_UNSUPPORTED`.
+  A TypeScript program that implements the exported types itself adds the new
+  members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
+  `frodo.info`.
 
 **Deprecation**:
 

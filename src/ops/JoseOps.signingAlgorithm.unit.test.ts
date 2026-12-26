@@ -13,7 +13,10 @@ import {
   getJwkSigningAlgorithm,
   getKeyObjectSigningAlgorithm,
 } from '../utils/SigningAlgorithmUtils';
-import { createAmsterAssertion } from './AuthenticateOps';
+import {
+  amsterPrivateKeyPkcs8,
+  createAmsterAssertion,
+} from './AuthenticateOps';
 import {
   createSignedJwtToken,
   getJwkRsaPublic,
@@ -61,6 +64,7 @@ try {
   hasMlDsa = false;
 }
 const itMlDsa = hasMlDsa ? it : it.skip;
+const itWithoutMlDsa = hasMlDsa ? it.skip : it;
 
 describe('a service account key', () => {
   it.each(KINDS)(
@@ -127,6 +131,33 @@ describe('a service account key', () => {
     );
   });
 
+  itWithoutMlDsa(
+    'says what is missing on a runtime without ML-DSA, and nothing of the key',
+    async () => {
+      // made up: the runtime refuses the algorithm before it reads the key
+      const jwk = {
+        kty: 'AKP',
+        alg: 'ML-DSA-65',
+        pub: 'A'.repeat(43),
+        priv: 'B'.repeat(43),
+      } as JwkPrivate;
+      const failures = await Promise.all(
+        [
+          createSignedJwtToken({ sub: 'a' }, jwk),
+          getJwkRsaPublic(jwk),
+          verifySignedJwtToken('a.b.c', jwk as any),
+        ].map((call) => call.catch((error) => error))
+      );
+
+      for (const failure of failures) {
+        expect(failure.getCombinedMessage()).toContain(
+          'ML-DSA takes Node.js 24.7 or later, or 26'
+        );
+        expect(failure.getCombinedMessage()).not.toContain('B'.repeat(43));
+      }
+    }
+  );
+
   itMlDsa.each(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'])(
     'signs with ML-DSA when it is a post-quantum key: %s',
     async (alg) => {
@@ -183,6 +214,14 @@ describe('the Amster key', () => {
       sub: 'amAdmin',
       nonce: 'n',
     });
+  });
+
+  // Node.js 22.12 (OpenSSL 3.0) does not read the form that sshpk writes an
+  // Ed25519 key in, newer releases do: the form is what is checked
+  it('is made into the standard PKCS#8 of an Ed25519 key, from PEM and from OpenSSH', () => {
+    for (const key of [pem('Ed25519'), openssh('Ed25519')]) {
+      expect(amsterPrivateKeyPkcs8(key)).toBe(pem('Ed25519'));
+    }
   });
 
   it('is refused when it cannot sign', () => {

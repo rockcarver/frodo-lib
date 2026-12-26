@@ -12,6 +12,7 @@ import {
   getCryptoKeySigningAlgorithm,
   getJwkSigningAlgorithm,
 } from '../utils/SigningAlgorithmUtils';
+import { FrodoError } from './FrodoError';
 
 export type Jose = {
   /**
@@ -20,7 +21,9 @@ export type Jose = {
    */
   createJwkRsa(): Promise<JwkRsa>;
   /**
-   * Get the public key of a private key. Despite its name it takes every private key that can sign a token.
+   * Get the public key of a private key. Despite its name it takes every private key that can sign a token. The `alg`
+   * that the key names is copied to the public key: an RSA key that names another one (`PS256`) keeps that name,
+   * although it signs with RS256.
    * @param {JwkPrivate} jwkJson the private key as a JSON Web Key (RSA, EC, Ed25519 or ML-DSA)
    * @returns {Promise<JwkPublic>} the public key as a JSON Web Key
    */
@@ -186,6 +189,35 @@ export interface ExternalJwksDocument {
   keys: Record<string, unknown>[];
 }
 
+/**
+ * `importJWK` for a key that signs or verifies a token, with a message that says what is missing when the runtime has no
+ * ML-DSA (Node.js 22, and 24 before 24.7), where the runtime only says that it does not know the name.
+ */
+async function importTokenKey(
+  jwk: JwkPrivate | JwkPublic,
+  alg: string,
+  options?: { extractable: boolean }
+) {
+  try {
+    return await importJWK(
+      jwk as unknown as Parameters<typeof importJWK>[0],
+      alg,
+      options
+    );
+  } catch (error) {
+    if (
+      alg.startsWith('ML-DSA') &&
+      (error as Error).name === 'NotSupportedError'
+    ) {
+      throw new FrodoError(
+        `This runtime cannot use an ${alg} key: ML-DSA takes Node.js 24.7 or later, or 26, and this is Node.js ${process.versions.node}.`,
+        error as Error
+      );
+    }
+    throw error;
+  }
+}
+
 export async function createJwkRsa(): Promise<JwkRsa> {
   const { privateKey } = await generateKeyPair('RS256', {
     modulusLength: 4096,
@@ -206,11 +238,7 @@ export async function getJwkRsaPublic(jwkJson: JwkPrivate): Promise<JwkPublic> {
   const alg = getJwkSigningAlgorithm(jwkJson);
   // extractable: true is required to export the key back to JWK form below
   // (private-key imports default to non-extractable CryptoKeys).
-  const key = await importJWK(
-    jwkJson as unknown as Parameters<typeof importJWK>[0],
-    alg,
-    { extractable: true }
-  );
+  const key = await importTokenKey(jwkJson, alg, { extractable: true });
   const publicJwk = (await exportJWK(key)) as unknown as JwkPublic;
   publicJwk.kty = jwkJson.kty;
   publicJwk.alg = jwkJson.alg ?? alg;
@@ -249,10 +277,7 @@ export async function createSignedJwtToken(
       ? getJwkSigningAlgorithm(jwkJson as JwkPrivate)
       : getCryptoKeySigningAlgorithm(jwkJson as CryptoKey | Uint8Array));
   const key = isJwk
-    ? await importJWK(
-        jwkJson as unknown as Parameters<typeof importJWK>[0],
-        alg
-      )
+    ? await importTokenKey(jwkJson as JwkPrivate, alg)
     : (jwkJson as CryptoKey | Uint8Array);
   const protectedHeader = { alg, typ: 'JWT', ...header };
   if (typeof payload === 'object') {
@@ -270,10 +295,7 @@ export async function createSignedJwtToken(
 }
 
 export async function verifySignedJwtToken(jwt: string, jwkJson: JwkPublic) {
-  const key = await importJWK(
-    jwkJson as unknown as Parameters<typeof importJWK>[0],
-    getJwkSigningAlgorithm(jwkJson)
-  );
+  const key = await importTokenKey(jwkJson, getJwkSigningAlgorithm(jwkJson));
   const verifyResult = await jwtVerify(jwt, key);
   // node-jose returned an envelope with key, header, and payload (as Buffer);
   // callers use the payload, so return a compatible-ish shape with the

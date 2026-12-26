@@ -66,12 +66,13 @@ export function assertPqcRuntime(probe?: () => void): void {
  * runtime without the hybrid group and a connection that checks no certificate. Without the requirement it does
  * nothing. Every request of the library passes it.
  * @param {State} state library state
+ * @param {() => void} probe what tells whether the runtime can do it, a parameter for a test
  * @throws {FrodoError} `PQC_RUNTIME_UNSUPPORTED` or `PQC_INSECURE_REFUSED`
  */
-export function enforcePqcRequirement(state: State): void {
+export function enforcePqcRequirement(state: State, probe?: () => void): void {
   if (!state.getRequirePqc()) return;
   applyPqcTlsDefaults(true);
-  assertPqcRuntime();
+  assertPqcRuntime(probe);
   const unchecked = state.getAllowInsecureConnection()
     ? 'insecure connections are allowed for this connection'
     : process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0'
