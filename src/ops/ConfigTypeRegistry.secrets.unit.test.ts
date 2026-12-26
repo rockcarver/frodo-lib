@@ -18,8 +18,13 @@ import { ConfigTypeRegistry } from './ConfigTypeRegistry';
  * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
  * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked.
  */
-const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> =
-  {};
+const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
+  secrets: {
+    rule: 'none',
+    evidence:
+      'its pull writes a fixed set of members (`_id`, `description`, `encoding`, `useInPlaceholders`, the number and the status of each version) and a variable for every value: `cloud/SecretsOps.secretsFileSet.unit.test.ts`, never holds a value',
+  },
+};
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
 const STEP = 'fileAndNoticesOfObject';

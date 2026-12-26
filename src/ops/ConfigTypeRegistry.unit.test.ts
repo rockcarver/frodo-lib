@@ -1112,7 +1112,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullSecretsConfig,
       push: pushSecretsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     expect(secretsConfigType.exportOrder).toBeGreaterThan(
       scriptsConfigType.exportOrder
