@@ -502,6 +502,8 @@ export const CREDENTIAL_VARIABLES: ReadonlySet<string> = new Set([
   'FRODO_AMSTER_PASSPHRASE',
   // the key that the saved connections and tokens are encrypted with
   'FRODO_MASTER_KEY',
+  // the key that the secrets of an export are encrypted with, when the caller sets one
+  'FRODO_EXPORT_KEY',
   // the log API key
   'FRODO_LOG_KEY',
   'FRODO_LOG_SECRET',

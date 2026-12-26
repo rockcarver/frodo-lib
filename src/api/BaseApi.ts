@@ -43,6 +43,7 @@ import {
   isSensitiveHeaderName,
   redactHeaderValue,
 } from '../utils/SensitiveDataUtils';
+import { attachKeptSecretWrite } from './KeptSecretWrite';
 import { attachMaskedWrite } from './MaskedWrite';
 import { assertRequestPath } from './RequestPathRefusal';
 
@@ -231,6 +232,8 @@ function createAxiosInstance(
   // a write that carries the mask of a hidden secret keeps the stored value, or is not sent. It is registered here, so that
   // it runs after the path guard and the credential, which the generators register later
   attachMaskedWrite(axiosInstance);
+  // and one that holds a secret of an export that could not be opened, in the same place
+  attachKeptSecretWrite(axiosInstance, state);
 
   const globalRetryConfig = state.getAxiosRetryConfig();
   const requestRetryConfig = requestConfig['axios-retry'];

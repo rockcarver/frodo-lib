@@ -21,6 +21,8 @@ import type { BrowserLoginPromptHandler } from '../ops/BrowserAuthenticateOps';
 import { determineCallerTrustTier } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
 import { StateInterface } from '../shared/State';
+import { withSecretsAsGiven } from '../utils/secrets/ExportContext';
+import { replaceFrodoSecrets } from '../utils/secrets/FrodoSecret';
 import {
   holdsMask,
   maskInsideText,
@@ -789,7 +791,7 @@ export function createToolRuntime(
    * @param request Tool execution request.
    * @returns Result envelope with tool name, descriptor id, and raw method data.
    */
-  const executeTool = async (
+  const runTool = async (
     request: McpToolExecutionRequest
   ): Promise<McpToolExecutionResult> => {
     if (!request?.toolName) {
@@ -1173,10 +1175,34 @@ export function createToolRuntime(
     );
   };
 
+  // No secret of an export is encrypted or opened for an agent, and an encrypted entry in an argument is the mask: the
+  // stored value is kept, or nothing is sent.
+  function executeTool(
+    request: McpToolExecutionRequest
+  ): Promise<McpToolExecutionResult> {
+    return withSecretsAsGiven(() => runTool(withMaskedEntries(request)));
+  }
+
   return {
     manifest,
     executeTool,
   };
+}
+
+/**
+ * A request with the mask in the place of every encrypted entry of an export in its arguments, also in a JSON text.
+ *
+ * @param request Tool execution request.
+ * @returns The request, the same one when its arguments hold no entry.
+ */
+function withMaskedEntries(
+  request: McpToolExecutionRequest
+): McpToolExecutionRequest {
+  const given = request?.arguments;
+  const args = replaceFrodoSecrets(given, () => MASKED_VALUE);
+  return args === given
+    ? request
+    : { ...request, arguments: args as McpToolExecutionRequest['arguments'] };
 }
 
 /**

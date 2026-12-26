@@ -8,9 +8,13 @@
  * test: a loopback server answers, no recordings, no tenant, made-up values only.
  */
 import '../index';
+import { existsSync } from 'fs';
 import http from 'http';
 import { AddressInfo } from 'net';
+import { homedir } from 'os';
+import { join } from 'path';
 import FrodoLib, { frodo } from '../lib/FrodoLib';
+import { createSealer } from '../utils/secrets/ExportSecrets';
 import { MASKED_VALUE as M } from '../utils/secrets/MaskResults';
 import { buildCapabilityInventory } from './CapabilityRegistry';
 import { buildToolManifest } from './ToolManifest';
@@ -312,5 +316,78 @@ describe('the capabilities that make a new secret', () => {
       'utils.jose.createJwks',
       'utils.jose.createSignedJwtToken',
     ]);
+  });
+});
+
+describe('the secrets of a classic export', () => {
+  const KEY = 'zion-export-key';
+  const ENTRY = createSealer(KEY).seal('made-up-in-the-file', 'clientSecret');
+  const before = process.env.FRODO_EXPORT_KEY;
+
+  beforeEach(() => {
+    process.env.FRODO_EXPORT_KEY = KEY;
+  });
+  afterAll(() => {
+    if (before === undefined) delete process.env.FRODO_EXPORT_KEY;
+    else process.env.FRODO_EXPORT_KEY = before;
+  });
+
+  const inText = (clientSecret: unknown) => ({
+    ...STORED,
+    config: JSON.stringify({ clientSecret }),
+  });
+
+  test.each([
+    ['in an object', STORED, { ...STORED, clientSecret: ENTRY }],
+    ['in a JSON text', inText('made-up'), inText(ENTRY)],
+  ])(
+    '1: an entry %s is never opened: it is the mask, and the stored value is kept',
+    async (_name, held, entityData) => {
+      stored = held;
+      await update(entityData);
+      expect(writes()).toHaveLength(1);
+      expect(JSON.parse(writes()[0].body)).toEqual(held);
+    }
+  );
+
+  test('2: an entry is no value of a new object', async () => {
+    await expect(
+      call(
+        'idm.config.createConfigEntity',
+        { entityId: 'zz-new', entityData: { clientSecret: ENTRY } },
+        { toolName: 'frodo_dispatch' }
+      )
+    ).rejects.toMatchObject({ code: 'MASKED_VALUE_NOT_KEPT' });
+    expect(seen).toEqual([]);
+  });
+
+  test('3: an export is not encrypted and reads no key: its secrets are masked', async () => {
+    delete process.env.FRODO_EXPORT_KEY;
+    const instance = instanceOf();
+    const keyFile = join(homedir(), 'zz-runtime-masterkey.key');
+    instance.state.setMasterKeyPath(keyFile);
+    const result = await call(
+      'idm.config.exportConfigEntity',
+      { entityId: 'zz-config' },
+      { instance, toolName: 'frodo_dispatch' }
+    );
+    expect(JSON.stringify(result.data)).toContain(M);
+    expect(JSON.stringify(result.data)).not.toContain('$frodoSecret');
+    expect(JSON.stringify(result)).not.toContain('made-up-password');
+    expect(existsSync(keyFile)).toBe(false);
+  });
+
+  test('4: an entry that a tenant holds is hidden whole, with its key id', async () => {
+    stored = { _id: 'zz-config', description: ENTRY };
+    const result = await read();
+    expect(result.data).toEqual({ _id: 'zz-config', description: M });
+  });
+
+  test('5: no capability encrypts or opens', () => {
+    const all = buildCapabilityInventory(frodo, { includeUtils: true }).map(
+      (capability) => capability.id
+    );
+    expect(all.filter((id) => id.startsWith('utils.secrets.'))).toEqual([]);
+    expect(all).toContain('utils.json.stringify');
   });
 });

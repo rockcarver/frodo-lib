@@ -47,6 +47,7 @@ import {
   listedIdOf,
   ownValueOf,
 } from '../utils/RequestPathUtils';
+import { isUnopened } from '../utils/secrets/FrodoSecret';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -1471,7 +1472,10 @@ export async function importCustomNodes({
       // First attempt to create the node. If it fails, try updating it
       let result;
       try {
-        result = await createCustomNode({ nodeData, state });
+        // a script that is encrypted and cannot be opened is none for a new node: only an update can keep the tenant's
+        result = isUnopened(nodeData.script)
+          ? await updateCustomNode({ nodeId: newId, nodeData, state })
+          : await createCustomNode({ nodeData, state });
       } catch (error) {
         debugMessage({
           message: `NodeOps.importCustomNodes: Custom node ${nodeData.displayName} (${existingId}) already exists, attempting to update...`,

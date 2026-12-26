@@ -30,6 +30,44 @@ releases missed):
 
 **Behavior changes**:
 
+- **An export encrypts the secrets that the tenant answers in the clear.**
+  Every `export*` function of the library (the facade), and what it hands to a
+  result callback, holds `{ "$frodoSecret": { "version": 1, "algorithm":
+  "scrypt-aes-256-gcm", "keyId": "...", "value": "..." } }` in place of a secret
+  (with `"list": true` for a list, such as the lines of a script). What is
+  encrypted is what a pull would replace with a variable, and whole values that
+  no variable can stand for, such as a script that holds a private key. ESV
+  secret values (encrypted by the tenant), ESV variables, `$crypto` values,
+  references, empty values, themes, e-mail templates, policy sets, internal
+  roles and circles of trust stay as they were; so does
+  `rawConfig.exportRawConfig`. The key is `FRODO_EXPORT_KEY` when it is set,
+  else frodo's master key, which the export creates when there is none; without
+  a key the export fails. What to change:
+  - A caller that reads what an export returns calls
+    `frodo.utils.secrets.decryptSecrets(result)`. `encryptSecrets` encrypts
+    data that was read and is written to a file.
+  - Every `import*` function of the library opens the entries, with whichever of
+    `FRODO_EXPORT_KEY`, `FRODO_MASTER_KEY` and the master key file matches. It
+    creates no key. Where none matches, everything else is written and the
+    tenant's values are kept: a value that the tenant does not have is left out,
+    a new object is created without it (a new script or configuration whose
+    source is encrypted is not created), an object whose file changes where a
+    kept value would be sent (a host, URL, port and the like) is left
+    unchanged, and a partial update drops the operations that hold one. Each is
+    a warning. A write that cannot be made safely sends nothing, with the new
+    error code `ENCRYPTED_SECRET_NOT_KEPT`.
+  - Move files between machines with the same `FRODO_EXPORT_KEY`.
+  - Do not import an export of this version with an earlier version of frodo:
+    where an object has no schema, such as IDM configuration, it stores the
+    entry itself as the value.
+  - Other tools that read export files see an object where a secret was.
+  - An MCP tool call neither encrypts nor opens: exports answer as before (with
+    secrets shown as `<frodo:masked>`), and an entry in an argument is taken as
+    the mask.
+
+  See
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
+  secrets are never exported in the clear.
 - **A pull to a file set writes a variable in place of a secret.** For the types
   below, a pull no longer writes a secret as the tenant answers it. Where an
   object holds one (see how a secret is told, below), the file holds
@@ -49,7 +87,7 @@ releases missed):
   does not go to another entry; an object with two secrets in entries that
   nothing tells apart gets no file. An entry that is a text is named by where it
   stands. What counts as a secret is in `frodo.utils.secrets`
-  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
   secrets are never exported in the clear).
 
   How a secret is told. The name of a member is compared whole, in any case,

@@ -11006,4 +11006,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     ],
     returns: "{string[]} where something was replaced, and what kind; never a value. Empty for an entry that holds no secret",
   },
+  {
+    typeName: "Secrets",
+    methodName: "encryptSecrets",
+    signature: "encryptSecrets<T>(data: T): T",
+    description: "The data of an export with its secrets encrypted, as the `export*` functions of the library return it: every value that a pull would write a variable or a reference for, and every value that no variable can stand for, has an entry `{ \"$frodoSecret\": ... }` in its place. The key is the export key of the process environment when one is set, else frodo's master key, which is made when there is none. A reference, an empty value, an encrypted value of the tenant (`$crypto`) and an entry that is there already stay, so that a call on the result of an export changes nothing. What is given is not changed. Call it on data that was read and not exported, before it is written to a file.",
+    params: [
+      { name: "data", type: "T", description: "an export document, with its `meta`, or one object", required: true },
+    ],
+    returns: "{T} the data with its secrets encrypted, or the data itself when it holds none",
+  },
+  {
+    typeName: "Secrets",
+    methodName: "decryptSecrets",
+    signature: "decryptSecrets<T>(data: T): T",
+    description: "The data of an export with every encrypted entry opened, for a caller that reads what an `export*` function of the library returned. It is opened with whichever of the export key, the master key of the environment and the master key file matches; none is made. What is given is not changed. The `import*` functions of the library do this themselves.",
+    params: [
+      { name: "data", type: "T", description: "the data", required: true },
+    ],
+    returns: "{T} the data in the clear, or the data itself when it holds no entry",
+  },
 ];

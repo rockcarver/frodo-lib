@@ -102,6 +102,7 @@ import {
   isAddressableTarget,
   listedIdOf,
 } from '../utils/RequestPathUtils';
+import { isUnopened } from '../utils/secrets/FrodoSecret';
 import { createVariableNames } from '../utils/secrets/PullRule';
 import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { readAgentGroups, readAIAgents } from './AgentOps';
@@ -3564,7 +3565,11 @@ export async function importJourney({
           scriptObject['script'] = convertTextArrayToBase64(
             scriptObject['script']
           );
-        } else if (!isBase64Encoded(scriptObject['script'])) {
+        } else if (
+          // a source that is encrypted and could not be opened is no text of a script
+          !isUnopened(scriptObject['script']) &&
+          !isBase64Encoded(scriptObject['script'])
+        ) {
           // JSON.parse is necessary to import scripts, otherwise it imports them as a single string
           try {
             scriptObject['script'] = encode(JSON.parse(scriptObject['script']));

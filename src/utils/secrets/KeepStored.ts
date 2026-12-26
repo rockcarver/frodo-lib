@@ -1,7 +1,8 @@
 /**
  * A write that carries the mask of a secret keeps the stored value of the same object at the same destination (see
- * `MaskResults.ts` for the mask and `index.ts` of this folder for the whole of the rules). Pure: it reads no tenant and no
- * file, and prints nothing.
+ * `MaskResults.ts` for the mask and `index.ts` of this folder for the whole of the rules). An import that could not open an
+ * encrypted secret of an export keeps the stored value in the same way, place by place (`keepStoredForImport`). Pure: it reads
+ * no tenant and no file, and prints nothing.
  *
  * Where the stored value cannot be told, or where keeping it would send it somewhere else, nothing may be sent: the object has
  * no value at the same place, the mask stands inside a longer text, an entry of a list cannot be matched to one entry of the
@@ -9,38 +10,50 @@
  * A destination that the write leaves out is no change.
  */
 import { shownInMessage } from '../FileSetPathUtils';
+import { frodoSecretState, UNOPENED_SECRET } from './FrodoSecret';
 import { MASKED_VALUE, readJsonContainer, writeJsonLike } from './MaskResults';
 import { isSecretMemberName } from './ReplaceSecrets';
 import { isResultSecretName } from './SecretNames';
 import { isDestinationName } from './SecretPlaces';
 import { ABSOLUTE_URL } from './SecretShapes';
 
-const ENCODED = Buffer.from(MASKED_VALUE).toString('base64');
-const UNPADDED = ENCODED.replace(/=+$/, '');
-
-/** The forms in which the mask stands for a whole value: as it is, and in base64, as a script or a secret is sent. */
-const WHOLE_FORMS: ReadonlySet<string> = new Set([
-  MASKED_VALUE,
-  ENCODED,
-  UNPADDED,
-]);
+/**
+ * A text that stands for a value that is to be kept, with the forms in which it can be sent: as it is and in base64, as a
+ * script or a secret is sent, for a whole value; and the parts of the base64 of a longer text that only it decides.
+ */
+export type KeptMark = {
+  text: string;
+  whole: ReadonlySet<string>;
+  fragments: readonly string[];
+};
 
 /**
- * What a longer text in base64 holds of the mask, wherever in it the mask stands: the characters that only the mask decides,
+ * What a longer text in base64 holds of the mark, wherever in it the mark stands: the characters that only the mark decides,
  * for each of the three places that it can have in a group of three bytes.
  */
-const BASE64_FRAGMENTS: readonly string[] = [0, 1, 2].flatMap((offset) => {
-  const fragment = Buffer.concat([
-    Buffer.alloc(offset),
-    Buffer.from(MASKED_VALUE),
-  ])
-    .toString('base64')
-    .slice(
-      Math.ceil((8 * offset) / 6),
-      Math.floor((8 * (offset + MASKED_VALUE.length)) / 6)
-    );
-  return [fragment, fragment.replace(/\+/g, '-').replace(/\//g, '_')];
-});
+function markOf(text: string): KeptMark {
+  const encoded = Buffer.from(text).toString('base64');
+  const fragments = [0, 1, 2].flatMap((offset) => {
+    const fragment = Buffer.concat([Buffer.alloc(offset), Buffer.from(text)])
+      .toString('base64')
+      .slice(
+        Math.ceil((8 * offset) / 6),
+        Math.floor((8 * (offset + text.length)) / 6)
+      );
+    return [fragment, fragment.replace(/\+/g, '-').replace(/\//g, '_')];
+  });
+  return {
+    text,
+    whole: new Set([text, encoded, encoded.replace(/=+$/, '')]),
+    fragments,
+  };
+}
+
+/** The mask of a secret in a result of an MCP tool. */
+export const MASK: KeptMark = markOf(MASKED_VALUE);
+
+/** What stands for a secret of an export that could not be opened. */
+export const UNOPENED: KeptMark = markOf(UNOPENED_SECRET);
 
 /** A character that a JSON text writes as an escape; a run of backslashes is read once. */
 const JSON_ESCAPE = /(?<!\\)\\+u([0-9a-fA-F]{4})/g;
@@ -75,6 +88,8 @@ class Refusal extends Error {
 
 /** What one write is read with. Each list is indexed once, so that a long list costs no more than its length. */
 type Run = {
+  /** what stands for a value that is kept */
+  mark: KeptMark;
   /** the objects and lists of the body that carry the mask */
   holders: Set<object>;
   /** the stored entry of each entry of a list that keeps a value */
@@ -87,9 +102,9 @@ type Run = {
  * Whether a text holds the mask: as it is, inside a longer text that is written in base64, or with characters that a JSON text
  * or a form writes as escapes (`\u003cfrodo:masked>`), also escaped again.
  */
-function textHoldsMask(text: string): boolean {
-  if (text.includes(MASKED_VALUE)) return true;
-  if (BASE64_FRAGMENTS.some((fragment) => text.includes(fragment))) return true;
+function textHoldsMask(text: string, mark: KeptMark): boolean {
+  if (text.includes(mark.text)) return true;
+  if (mark.fragments.some((fragment) => text.includes(fragment))) return true;
   let read = text;
   for (let level = 0; level < 3; level += 1) {
     if (!read.includes('\\u') && !read.includes('%')) return false;
@@ -97,7 +112,7 @@ function textHoldsMask(text: string): boolean {
       .replace(JSON_ESCAPE, fromHex)
       .replace(PERCENT_ESCAPE, fromHex);
     if (next === read) return false;
-    if (next.includes(MASKED_VALUE)) return true;
+    if (next.includes(mark.text)) return true;
     read = next;
   }
   return false;
@@ -124,14 +139,18 @@ export function placeInWords(path: (string | number)[]): string {
  * Add, to a set, every object and list of a value that carries the mask. It is done with a list of what is left to look at and
  * not with calls, so that no depth makes it fail, and looks at each object once.
  */
-function addHolders(value: unknown, holders: Set<object>): void {
+function addHolders(
+  value: unknown,
+  holders: Set<object>,
+  mark: KeptMark
+): void {
   if (value === null || typeof value !== 'object') return;
   const above = new Map<object, object[]>([[value, []]]);
   const carrying: object[] = [];
   const left: object[] = [value];
   for (let next = left.pop(); next; next = left.pop()) {
     if (Buffer.isBuffer(next)) {
-      if (textHoldsMask(next.toString('utf8'))) carrying.push(next);
+      if (textHoldsMask(next.toString('utf8'), mark)) carrying.push(next);
       continue;
     }
     const members: [string, unknown][] =
@@ -140,8 +159,8 @@ function addHolders(value: unknown, holders: Set<object>): void {
         : Object.entries(next);
     for (const [name, member] of members) {
       if (
-        textHoldsMask(name) ||
-        (typeof member === 'string' && textHoldsMask(member))
+        textHoldsMask(name, mark) ||
+        (typeof member === 'string' && textHoldsMask(member, mark))
       ) {
         carrying.push(next);
       }
@@ -166,18 +185,19 @@ function addHolders(value: unknown, holders: Set<object>): void {
 /**
  * Whether a value carries the mask anywhere: in a text, in the name of a member, in bytes or in the parameters of a form.
  * @param {unknown} value the value, for example the body of a request
+ * @param {KeptMark} mark Optional. What to look for. Default: the mask of an MCP result
  * @returns {boolean} true if it does
  */
-export function holdsMask(value: unknown): boolean {
-  if (typeof value === 'string') return textHoldsMask(value);
+export function holdsMask(value: unknown, mark: KeptMark = MASK): boolean {
+  if (typeof value === 'string') return textHoldsMask(value, mark);
   const holders = new Set<object>();
-  addHolders(value, holders);
+  addHolders(value, holders, mark);
   return holders.has(value as object);
 }
 
 /** Whether a part of the body that is being read carries the mask. */
 function carries(value: unknown, run: Run): boolean {
-  if (typeof value === 'string') return textHoldsMask(value);
+  if (typeof value === 'string') return textHoldsMask(value, run.mark);
   return value !== null && typeof value === 'object' && run.holders.has(value);
 }
 
@@ -195,9 +215,12 @@ function ownMember(holder: unknown, name: string): unknown {
 }
 
 /** Whether a stored value can be kept: there is one, and it is not the mask itself. */
-function isStoredValue(value: unknown): boolean {
+function isStoredValue(value: unknown, mark: KeptMark): boolean {
   return (
-    value !== undefined && value !== null && value !== '' && !holdsMask(value)
+    value !== undefined &&
+    value !== null &&
+    value !== '' &&
+    !holdsMask(value, mark)
   );
 }
 
@@ -205,24 +228,27 @@ function isStoredValue(value: unknown): boolean {
 function saysTheSame(
   written: unknown,
   stored: unknown,
-  depth: number
+  depth: number,
+  mark: KeptMark
 ): boolean {
   if (depth > MAX_DEPTH) return false;
-  if (typeof written === 'string' && WHOLE_FORMS.has(written)) {
-    return isStoredValue(stored);
+  if (typeof written === 'string' && mark.whole.has(written)) {
+    return isStoredValue(stored, mark);
   }
   if (Array.isArray(written)) {
     return (
       Array.isArray(stored) &&
       stored.length === written.length &&
-      written.every((entry, i) => saysTheSame(entry, stored[i], depth + 1))
+      written.every((entry, i) =>
+        saysTheSame(entry, stored[i], depth + 1, mark)
+      )
     );
   }
   if (isPlainObject(written)) {
     return (
       isPlainObject(stored) &&
       Object.entries(written).every(([name, member]) =>
-        saysTheSame(member, ownMember(stored, name), depth + 1)
+        saysTheSame(member, ownMember(stored, name), depth + 1, mark)
       )
     );
   }
@@ -281,7 +307,8 @@ function storedEntry(
   const entry = list[index];
   const names = namesOf(entry, run);
   if (names.length === 0) {
-    return stored.length === list.length && saysTheSame(entry, stored[index], 0)
+    return stored.length === list.length &&
+      saysTheSame(entry, stored[index], 0, run.mark)
       ? stored[index]
       : refuse('no matching entry');
   }
@@ -312,17 +339,19 @@ function keep(
   };
   if (path.length > MAX_DEPTH) return refuse('no stored value');
   if (typeof written === 'string') {
-    if (WHOLE_FORMS.has(written)) {
-      return isStoredValue(stored) ? stored : refuse('no stored value');
+    if (run.mark.whole.has(written)) {
+      return isStoredValue(stored, run.mark)
+        ? stored
+        : refuse('no stored value');
     }
-    if (!textHoldsMask(written)) return written;
+    if (!textHoldsMask(written, run.mark)) return written;
     // a JSON text is kept member by member
     const json = readJsonContainer(written);
     if (json === undefined) return refuse('inside a longer text');
     const held =
       typeof stored === 'string' ? readJsonContainer(stored) : undefined;
     if (held === undefined) return refuse('no stored value');
-    addHolders(json, run.holders);
+    addHolders(json, run.holders, run.mark);
     return writeJsonLike(keep(json, held, path, run), written);
   }
   if (!carries(written, run)) return written;
@@ -337,7 +366,7 @@ function keep(
   if (!isPlainObject(written)) return refuse('inside a longer text');
   return Object.fromEntries(
     Object.entries(written).map(([name, member]) => {
-      if (textHoldsMask(name)) {
+      if (textHoldsMask(name, run.mark)) {
         throw new Refusal({
           path: [...path, name],
           why: 'inside a longer text',
@@ -466,7 +495,7 @@ function refuseMoved(
   const json =
     typeof written === 'string' ? readJsonContainer(written) : undefined;
   if (json !== undefined) {
-    addHolders(json, run.holders);
+    addHolders(json, run.holders, run.mark);
     return refuseMoved(
       json,
       readJsonContainer(String(kept)),
@@ -513,6 +542,19 @@ function refuseMoved(
   }
 }
 
+/** What a write is read with. */
+function newRun(body: unknown, mark: KeptMark): Run {
+  const run: Run = {
+    mark,
+    holders: new Set(),
+    matched: new Map(),
+    indexes: new Map(),
+    texts: new Map(),
+  };
+  addHolders(body, run.holders, mark);
+  return run;
+}
+
 /**
  * What is to be sent for a body that carries the mask: a copy of it with the stored value of the same object in the place of
  * each mask, or the first reason why nothing is sent. A stored value is kept only for the same object at the same
@@ -526,13 +568,7 @@ export function keepStoredValues(
   body: unknown,
   stored: unknown
 ): { body: unknown } | { notKept: NotKept } {
-  const run: Run = {
-    holders: new Set(),
-    matched: new Map(),
-    indexes: new Map(),
-    texts: new Map(),
-  };
-  addHolders(body, run.holders);
+  const run = newRun(body, MASK);
   try {
     const kept = keep(body, stored, [], run);
     refuseMoved(body, kept, stored, [], run);
@@ -558,18 +594,141 @@ export function maskInsideText(
   ): (string | number)[] | undefined => {
     if (path.length > MAX_DEPTH) return holdsMask(next) ? path : undefined;
     if (typeof next === 'string') {
-      if (WHOLE_FORMS.has(next) || !textHoldsMask(next)) return undefined;
+      if (MASK.whole.has(next) || !textHoldsMask(next, MASK)) return undefined;
       const json = readJsonContainer(next);
       return json === undefined ? path : find(json, path);
     }
     if (next === null || typeof next !== 'object') return undefined;
     for (const [name, member] of Object.entries(next)) {
       const step = Array.isArray(next) ? Number(name) : name;
-      if (textHoldsMask(name)) return [...path, step];
+      if (textHoldsMask(name, MASK)) return [...path, step];
       const found = find(member, [...path, step]);
       if (found) return found;
     }
     return undefined;
   };
   return find(value, []);
+}
+
+/** What an import sends for an object whose encrypted secrets it could not open, and what became of each. */
+export type KeptForImport = {
+  /** what would be sent */
+  body: unknown;
+  /** the places that get the value of the tenant */
+  kept: (string | number)[][];
+  /** the places that are left out, because the tenant has no value there */
+  left: (string | number)[][];
+  /** the places that are left out, where the tenant has the member and shows no value */
+  hidden: (string | number)[][];
+  /** a destination that the write changes while the tenant's value would go with it */
+  moved?: (string | number)[];
+  /** a place where the tenant itself holds an entry of an export */
+  storedEntryAt?: (string | number)[];
+};
+
+/** A value that is left out. */
+const OMIT = Symbol('omit');
+
+/** Fill one value of a body, place by place: the stored value where there is one, else the place is left out. */
+function fill(
+  written: unknown,
+  stored: unknown,
+  path: (string | number)[],
+  run: Run,
+  outcome: KeptForImport
+): unknown {
+  const whole = (value: unknown) =>
+    typeof value === 'string' && run.mark.whole.has(value);
+  // a list that stands for a list that could not be opened is one value
+  const listed =
+    Array.isArray(written) && written.length === 1 && whole(written[0]);
+  if (whole(written) || listed) {
+    if (frodoSecretState(stored) !== 'none') {
+      outcome.storedEntryAt ??= path;
+      return OMIT;
+    }
+    if (isStoredValue(stored, run.mark)) {
+      outcome.kept.push(path);
+      return stored;
+    }
+    (stored === null ? outcome.hidden : outcome.left).push(path);
+    return OMIT;
+  }
+  const leftOut = () => {
+    outcome.left.push(path);
+    return OMIT;
+  };
+  if (path.length > MAX_DEPTH) return leftOut();
+  if (typeof written === 'string') {
+    if (!textHoldsMask(written, run.mark)) return written;
+    const json = readJsonContainer(written);
+    if (json === undefined) return leftOut();
+    const held =
+      typeof stored === 'string' ? readJsonContainer(stored) : undefined;
+    addHolders(json, run.holders, run.mark);
+    const filled = fill(json, held, path, run, outcome);
+    return filled === OMIT ? OMIT : writeJsonLike(filled, written);
+  }
+  if (!carries(written, run)) return written;
+  if (Array.isArray(written)) {
+    const entries = written.map((entry, index) => {
+      if (!carries(entry, run)) return entry;
+      let held: unknown;
+      try {
+        held = storedEntry(written, index, stored, path, run);
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+      }
+      run.matched.set(entry, held);
+      return fill(entry, held, [...path, index], run, outcome);
+    });
+    return entries.includes(OMIT) ? OMIT : entries;
+  }
+  if (!isPlainObject(written)) return leftOut();
+  return Object.fromEntries(
+    Object.entries(written).flatMap(([name, member]) => {
+      if (!carries(member, run)) return [[name, member]];
+      const filled = fill(
+        member,
+        ownMember(stored, name),
+        [...path, name],
+        run,
+        outcome
+      );
+      return filled === OMIT ? [] : [[name, filled]];
+    })
+  );
+}
+
+/**
+ * What an import sends for a body in which {@link UNOPENED} stands for the encrypted secrets that could not be opened: each of
+ * those gets the value that the tenant has at the same place (in a list, of the entry that the names tell), and one that the
+ * tenant has no value for is left out. When a value is kept, or the tenant holds one that it does not show, and the write
+ * changes or adds a destination, `moved` names it, and nothing should be sent. What is given is not changed.
+ * @param {unknown} body what would be written, as plain JSON data
+ * @param {unknown} stored the object as it is stored, undefined when there is none
+ * @returns {KeptForImport} what would be sent, and what became of each secret
+ */
+export function keepStoredForImport(
+  body: unknown,
+  stored: unknown
+): KeptForImport {
+  const run = newRun(body, UNOPENED);
+  const outcome: KeptForImport = {
+    body: undefined,
+    kept: [],
+    left: [],
+    hidden: [],
+  };
+  const filled = fill(body, stored, [], run, outcome);
+  outcome.body = filled === OMIT ? {} : filled;
+  if (stored !== undefined && outcome.kept.length + outcome.hidden.length > 0) {
+    try {
+      refuseMoved(body, outcome.body, stored, [], run);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      outcome.moved = error.notKept.path;
+    }
+  }
+  return outcome;
 }
