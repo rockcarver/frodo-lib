@@ -53,7 +53,6 @@ import {
   listedIdOf,
 } from '../utils/RequestPathUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
-import { STOCK_REFERENCES } from '../utils/secrets/SecretPlaces';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   builtInConfigEntityReason,
@@ -116,14 +115,7 @@ import {
   type RealmSingletonFile,
   type RealmSingletonSpec,
 } from './internal/RealmSingletonEngine';
-import {
-  createSecretMemberTest,
-  entryPlacesOf,
-  isEncryptedValue,
-  isListIndexName,
-  isObject,
-  SECRET_REFERENCE,
-} from './internal/SecretReferences';
+import { entryPlacesOf, isObject } from './internal/SecretReferences';
 import {
   assertSecretsStayInObject,
   SecretRefusal,
@@ -402,8 +394,8 @@ export type IdmConfig = {
     select?: ObjectSelector
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text. A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`, `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`, `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` or `toolsInventoryUrl` (in any case, with or without `_` and `-`; at a name after `token` in this list, a boolean and a list or an object that holds no text and no number are no secret) has to be absent, `null`, an empty text, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. The lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups` have to be lists of objects when they are there, because a secret cannot be looked for in anything else. Anything else (a text, a number, a list, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it, a list that is not a list, an entry that is not an object) makes the pull write no file for the entity and own no folder, and give one `refused` finding that holds the id of the entity and names the first place, in the order of the entity, and how many more there are; when every place is the `key` of an entry of `remoteConnectorServers`, the first is named by the `name` of its entry and the others are counted as entries, and otherwise the first place is named by its path. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. A member that has one of those names and is not a secret (an object that holds a password policy, say, or a list called `secret`) is refused as well, because the rule goes by the name; a reference cannot stand in for an object or a list, so such a member has to be renamed or moved in the configuration of the tenant before the type can be pulled. Not looked at: every other name (`tokenEndpoint`, `keyAlias` and the like: a name is taken whole), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
+   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text. A secret is never written in the clear, as secrets are never exported in the clear: the rule of the pull for secrets (`frodo.utils.secrets`) writes a variable `${CONNECTOR_SERVERS_<PLACE>}` where the entity holds one, such as the `key` of a remote connector server (`${CONNECTOR_SERVERS_REMOTECONNECTORSERVERS_<NAME>_KEY}`, named by the `name` of its entry and never by where the entry stands), with a `notice` finding that names the place and the variable and never the value, and a push fills it from the value of that name. `null`, an empty text, a boolean, a reference (`&{name}`) and an encrypted value of the shape that IDM writes are written as they are. A secret that no variable can stand for, such as a number at a member called like a secret, gives no file and a `refused` finding. The lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups` have to be lists of objects when they are there, because a secret cannot be told in anything else: a list that is not a list, or an entry that is not an object, makes the pull write no file for the entity and own no folder, and give one `refused` finding that holds the id of the entity and names the first place and how many more there are. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the entity cannot be read
    */
   pullConnectorServersConfig(): Promise<PullResult>;
@@ -452,8 +444,8 @@ export type IdmConfig = {
     realm?: string
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, `token`, `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`, `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` or `toolsInventoryUrl` (in any case, with or without `_` and `-`; at a name after `token` in this list, a boolean and a list or an object that holds no text and no number are no secret), such as `rsFilter.clientSecret`, has to be absent, `null`, an empty text, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. A reference with a default is not a reference, because the default is in the clear, with one exception: the text `&{rs.client.secret|password}` as it stands, which a stock deployment of ForgeOps has for the secret of the resource server and which is the word `password` and no secret. Anything else (a text, a number, a list, an object that is not an encrypted value of that shape, any other reference with a default, a reference with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one `refused` finding that holds the id of the entity and names the first place, in the order of the entity, by its path, and how many more there are. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. A member that has one of those names and is not a secret (an object that holds a password policy, say, or a list called `secret`) is refused as well, because the rule goes by the name; a reference cannot stand in for an object or a list, so such a member has to be renamed or moved in the configuration of the tenant before the type can be pulled. Not looked at: every other name (`tokenEndpoint`, `keyAlias` and the like: a name is taken whole), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
+   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. A secret is never written in the clear, as secrets are never exported in the clear: the rule of the pull for secrets (`frodo.utils.secrets`) writes a variable `${IDM_AUTHENTICATION_<PLACE>}` where the entity holds one, such as `rsFilter.clientSecret` (`${IDM_AUTHENTICATION_RSFILTER_CLIENTSECRET}`), with a `notice` finding that names the place and the variable and never the value, and a push fills it from the value of that name. `null`, an empty text, a boolean, a reference (`&{name}`), an encrypted value of the shape that IDM writes and the text `&{rs.client.secret|password}`, which a stock deployment of ForgeOps has for the secret of the resource server and which is the word `password` and no secret, are written as they are. A secret that no variable can stand for, such as a number at a member called like a secret, gives no file and a `refused` finding. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the entity cannot be read
    */
   pullIdmAuthenticationConfig(): Promise<PullResult>;
@@ -2736,36 +2728,8 @@ const CONNECTOR_LISTS: readonly string[] = [
   'remoteConnectorClientsGroups',
 ];
 
-/** The list of the connector servers whose entries are told by their `name` when their `key` is refused. */
-const CONNECTOR_SERVERS_LIST = 'remoteConnectorServers';
-
 /** The longest name of an entry or of a member that a message gives, in characters. */
 const NAME_IN_MESSAGE = 64;
-
-/** The longest place that a message gives, in characters. */
-const PLACE_IN_MESSAGE = 128;
-
-/**
- * Whether the value of a member that holds a secret may be written to a file: it is nothing (not there, `null` or an empty
- * text, as the template of IDM for a server entry has for the password of a proxy), or it is a reference to a secret
- * (`&{name}`, see `SECRET_REFERENCE`), or the stock reference of ForgeOps when the entity may have it, or it is an encrypted
- * value in the shape that IDM writes (see `isEncryptedValue`). Anything else is a secret that is in the clear, or cannot be
- * told from one.
- * @param {unknown} value the value of the member
- * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
- * @returns {boolean} true if the value may be written
- */
-function isKeyThatMayBeWritten(value: unknown, allowStock: boolean): boolean {
-  // nothing is no secret
-  if (value === undefined || value === null || value === '') return true;
-  if (typeof value === 'string') {
-    return (
-      SECRET_REFERENCE.test(value) ||
-      (allowStock && STOCK_REFERENCES.includes(value))
-    );
-  }
-  return isEncryptedValue(value);
-}
 
 /**
  * Write a character of a name that came from the tenant in a form that a terminal shows safely: a control character, a
@@ -2797,236 +2761,40 @@ function shownName(name: string): string {
 }
 
 /**
- * Say which entry of `remoteConnectorServers` a message is about, by its name, and in a form that a terminal shows safely:
- * the name is text that came from the tenant, so it is written with `showCharacter`, and a long name is cut. An entry without
- * a name is told by its position. Nothing else of the entry is in the text, and never its key.
- * @param {Record<string, unknown>} entry the entry
- * @param {number} index the position of the entry in the list, from 0
- * @returns {string} the words that name the entry
- */
-function describeServerEntry(
-  entry: Record<string, unknown>,
-  index: number
-): string {
-  const { name } = entry;
-  if (typeof name !== 'string' || name === '') return `number ${index + 1}`;
-  return shownName(name);
-}
-
-/**
- * A place in an entity: the member or the position that a value has in the value above it. The places of a value make a
- * chain to the entity, so that the words of a place are made only for the one place that a message names.
- */
-type Place = { above?: Place; member: string | number };
-
-/** What the walk found that may not be written, for the first place that it found and for how many there were. */
-type Offence =
-  | {
-      kind: 'secret';
-      place: Place;
-      /** the entry of `remoteConnectorServers` whose `key` it is, if it is one */
-      server?: { entry: Record<string, unknown>; index: number };
-    }
-  | { kind: 'shape'; place: Place; expected: 'a list' | 'an object' };
-
-/** One value that the walk has still to look at. */
-type Step = {
-  value: unknown;
-  place?: Place;
-  /** what the value is in the connector servers: a list that is to be a list, an entry that is to be an object */
-  role: 'root' | 'list' | 'entry' | 'member';
-  /** the entry of `remoteConnectorServers` that holds the value as a member, when it is one */
-  server?: { entry: Record<string, unknown>; index: number };
-};
-
-/**
- * Say a place in the words of a message: the members and positions from the top of the entity, `a.b[0].c`, in quotes. The name
- * of a member is text that came from the tenant, so it is written with `showCharacter` and cut at 64 characters, and the whole
- * place is cut at 128 characters, each with a mark `...` before the closing quote.
- * @param {Place} place the place
- * @returns {string} the words that tell the place
- */
-function describePlace(place: Place): string {
-  const members: (string | number)[] = [];
-  for (let above: Place | undefined = place; above; above = above.above) {
-    members.push(above.member);
-  }
-  members.reverse();
-  const characters: string[] = [];
-  for (const member of members) {
-    if (characters.length > PLACE_IN_MESSAGE) break;
-    if (typeof member === 'number') {
-      characters.push(...`[${member}]`);
-      continue;
-    }
-    if (characters.length > 0) characters.push('.');
-    const letters = [...member];
-    characters.push(
-      ...letters
-        .slice(0, NAME_IN_MESSAGE)
-        .map((character) => showCharacter(character))
-    );
-    if (letters.length > NAME_IN_MESSAGE) characters.push('...');
-  }
-  return `"${characters.slice(0, PLACE_IN_MESSAGE).join('')}${characters.length > PLACE_IN_MESSAGE ? '...' : ''}"`;
-}
-
-/**
- * Walk the whole entity, the lists and the objects in it, and find what may not be written to a file because a secret may be
- * in it in the clear: a member that holds a secret by its name (see `createSecretMemberTest`) whose value is not one that may
- * be written (see `isKeyThatMayBeWritten`), and, for the connector servers, a list of the four that is not a list and an
- * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and by the
- * places of a list as `entryPlacesOf` gives them (the places that a file holds, so that an entry that is not enumerable, one
- * that is a getter and one that the list inherits are looked at, and a hole is not) and then the other enumerable members of
- * the list. It is done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at
- * an object once, so that an entity that holds itself ends it. It does not go into a member that holds a secret, whether the
- * member is accepted or refused, or into a value that is an encrypted value in the closed shape (see `isEncryptedValue`)
- * wherever it stands, or into a list that is not a list and an entry that is not an object: what is in them is not looked at,
- * and the entity is refused or the value is a shape that is not looked into. A member called `$crypto` that is not in that
- * shape is walked like any other, so that a secret in it is found.
- * @param {unknown} entity the entity, as the tenant has it
- * @param {boolean} connector true for the connector servers, whose four lists are looked at
- * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
- * @returns {{ first?: Offence; count: number; onlyServerKeys: boolean }} the first place, in the order of the walk, how many places there are, and whether every one is the `key` of an entry of `remoteConnectorServers`
- */
-function findClearSecrets(
-  entity: unknown,
-  connector: boolean,
-  allowStock: boolean
-): { first?: Offence; count: number; onlyServerKeys: boolean } {
-  let first: Offence | undefined;
-  let count = 0;
-  let onlyServerKeys = true;
-  const found = (offence: Offence): void => {
-    count += 1;
-    first ??= offence;
-    if (offence.kind !== 'secret' || offence.server === undefined) {
-      onlyServerKeys = false;
-    }
-  };
-  const isSecret = createSecretMemberTest(
-    (text) => !isKeyThatMayBeWritten(text, allowStock)
-  );
-  const seen = new Set<object>();
-  const stack: Step[] = [{ value: entity, role: 'root' }];
-  for (let step = stack.pop(); step; step = stack.pop()) {
-    const { value, place, role, server } = step;
-    const name = typeof place?.member === 'string' ? place.member : undefined;
-    if (role === 'list') {
-      if (value === undefined) continue;
-      if (!Array.isArray(value)) {
-        found({ kind: 'shape', place: place as Place, expected: 'a list' });
-        continue;
-      }
-    } else if (role === 'entry') {
-      if (!isObject(value)) {
-        found({ kind: 'shape', place: place as Place, expected: 'an object' });
-        continue;
-      }
-    } else if (name !== undefined && isSecret(name, value)) {
-      if (!isKeyThatMayBeWritten(value, allowStock)) {
-        found({
-          kind: 'secret',
-          place: place as Place,
-          server: name === 'key' ? server : undefined,
-        });
-      }
-      continue;
-    }
-    if (
-      value === null ||
-      typeof value !== 'object' ||
-      seen.has(value) ||
-      isEncryptedValue(value)
-    ) {
-      continue;
-    }
-    seen.add(value);
-    const holder = value as Record<string, unknown>;
-    const inList = Array.isArray(value);
-    // the entries of a list are the places that the file holds (see `entryPlacesOf`), and then its other enumerable members
-    const members: (string | number)[] = inList
-      ? [
-          ...entryPlacesOf(value),
-          ...Object.keys(value).filter((member) => !isListIndexName(member)),
-        ]
-      : Object.keys(value);
-    const serverEntry =
-      role === 'entry' && place?.above?.member === CONNECTOR_SERVERS_LIST
-        ? { entry: holder, index: place.member as number }
-        : undefined;
-    for (let position = members.length - 1; position >= 0; position -= 1) {
-      const member = members[position];
-      const isIndex = typeof member === 'number';
-      stack.push({
-        value: holder[member],
-        place: { above: place, member },
-        role:
-          role === 'root' &&
-          connector &&
-          !inList &&
-          typeof member === 'string' &&
-          CONNECTOR_LISTS.includes(member)
-            ? 'list'
-            : role === 'list' && isIndex
-              ? 'entry'
-              : 'member',
-        server: serverEntry,
-      });
-    }
-  }
-  return { first, count, onlyServerKeys };
-}
-
-/**
- * Find what may not be written to the file of an entity, and say it as one finding for the entity. Nothing of a value is read
- * into the finding: it names the entity and the first place, in the order of the walk, and counts the others. The key of an
- * entry of `remoteConnectorServers`, when every place is one, is told by the name of the entry, as the first rule of this kind
- * told it; any other place is told by its path. An entity that is not an object (an answer that is `null`, a text) has
- * nothing to look at.
+ * Find a list of the connector servers that is not a list, and an entry of one that is not an object: a secret cannot be told in
+ * anything else, so no file is written for the entity. Only the own members of the entity are looked at, and the places of a list
+ * as `entryPlacesOf` gives them. Nothing of a value is read into the finding: it names the first place and counts the others.
  * @param {unknown} entity the config entity, as the tenant has it
- * @param {string} id the id of the entity
- * @param {string} subject the words that name what is not written, `the connector servers`
- * @param {boolean} connector true for the connector servers, whose four lists are looked at
- * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
- * @returns {PullFinding | undefined} the finding, or undefined when nothing in the entity may not be written
+ * @returns {PullFinding | undefined} the finding, or undefined when every list is a list of objects
  */
-function clearSecretFinding(
-  entity: unknown,
-  id: string,
-  subject: string,
-  connector: boolean,
-  allowStock: boolean
-): PullFinding | undefined {
-  const { first, count, onlyServerKeys } = findClearSecrets(
-    entity,
-    connector,
-    allowStock
-  );
-  if (first === undefined) return undefined;
-  const others = count - 1;
-  if (onlyServerKeys && first.kind === 'secret' && first.server) {
-    const entry = describeServerEntry(first.server.entry, first.server.index);
-    const who =
-      others === 0
-        ? `The entry ${entry} of ${CONNECTOR_SERVERS_LIST} holds`
-        : `The entry ${entry} of ${CONNECTOR_SERVERS_LIST}, and ${others} more ${others === 1 ? 'entry' : 'entries'}, hold`;
-    return {
-      kind: 'refused',
-      id,
-      message: `${who} a key that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for ${subject}: a key is never written in the clear.`,
-    };
+function shapeFinding(entity: unknown): PullFinding | undefined {
+  if (!isObject(entity)) return undefined;
+  const places: string[] = [];
+  for (const name of Object.keys(entity)) {
+    if (!CONNECTOR_LISTS.includes(name)) continue;
+    const list = entity[name];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      places.push(`"${name}" is not a list`);
+      continue;
+    }
+    for (const place of entryPlacesOf(list)) {
+      if (!isObject(list[place])) {
+        places.push(`"${name}[${place}]" is not an object`);
+      }
+    }
   }
+  if (places.length === 0) return undefined;
+  const others = places.length - 1;
   const more =
     others === 0
       ? ''
       : ` ${others} more ${others === 1 ? 'place is' : 'places are'} refused as well.`;
-  const place = describePlace(first.place);
-  const message =
-    first.kind === 'shape'
-      ? `The member ${place} is not ${first.expected}, so no file was written for ${subject}: a secret in the clear cannot be ruled out.${more}`
-      : `The member ${place} holds a value that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for ${subject}: a secret is never written in the clear.${more}`;
-  return { kind: 'refused', id, message };
+  return {
+    kind: 'refused',
+    id: CONNECTOR_SERVERS_ENTITY_ID,
+    message: `The member ${places[0]}, so no file was written for the connector servers: a secret in the clear cannot be ruled out.${more}`,
+  };
 }
 
 /**
@@ -3035,34 +2803,19 @@ function clearSecretFinding(
  *
  * A secret of the entity, such as the key of a remote connector server, never goes into the file in the clear
  * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md, secrets
- * are never exported in the clear). The whole entity is looked at, at any depth and not only the entries of
- * `remoteConnectorServers`: a member whose name is one of `SECRET_MEMBER_NAMES` (`key`, `secret`, `password`, `token` and
- * the others, in any case, with or without `_` and `-`; see `createSecretMemberTest`) has to be absent, `null`, an empty text, a
- * reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the
- * shape that IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ... } } }`, `$crypto` the only member, `type` a
- * name and `value` an object of texts and numbers with a `data`). A reference with a default (`&{name|default}`) is not a
- * reference, because the default is in the clear. An encrypted value is not looked into beyond its shape. The four lists
- * `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups` have
- * to be lists, and their entries objects, when they are there, because a secret cannot be looked for in anything else. If
- * anything is not as that, there is no file set for the entity: the result holds no file and no owned folder, so that a
- * consumer that removes what a file set owns removes nothing, and one `refused` finding, which holds the id of
- * the entity and names the first place, in the order of the walk, and counts the others, and never a value. A member with
- * one of those names that is not a secret (an object that holds a password policy) is refused as well, because the rule goes
- * by the name and a reference cannot stand in for an object. Nothing else is looked at: every other member name, the content
- * of an encrypted value and every other type.
+ * are never exported in the clear): the rule for secrets of the type (see `SecretRuleStep.ts`) writes a variable in its place and
+ * says so with a `notice` finding, and a secret that no variable can stand for gives no file and a `refused` finding. The four
+ * lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups`
+ * have to be lists, and their entries objects, when they are there, because a secret cannot be told in anything else: if one is
+ * not, there is no file set for the entity, so that a consumer that removes what a file set owns removes nothing, and one
+ * `refused` finding, which holds the id of the entity and names the first place and counts the others.
  * @param {IdObjectSkeletonInterface} entity the config entity `provisioner.openicf.connectorinfoprovider`, as the tenant has it; it is not changed
- * @returns {PullResult} the file set and no findings, or no file and the finding that says where a secret may be in the clear
+ * @returns {PullResult} the file set and the findings
  */
 export function splitConnectorServersConfig(
   entity: IdObjectSkeletonInterface
 ): PullResult {
-  const finding = clearSecretFinding(
-    entity,
-    CONNECTOR_SERVERS_ENTITY_ID,
-    'the connector servers',
-    true,
-    false
-  );
+  const finding = shapeFinding(entity);
   if (finding) {
     return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
   }
@@ -3102,11 +2855,10 @@ export async function mergeConnectorServersConfig({
 /**
  * Pull the connector servers: read the config entity `provisioner.openicf.connectorinfoprovider` with `readConfigEntity`, one
  * request, as the tenant has it (no value of the state is put back as a placeholder, which an export would do), and split it.
- * A secret of the entity that may be in the clear is not written: the result holds no file and one finding of the kind
- * `refused` (see {@link splitConnectorServersConfig}), and nothing is thrown or printed, so that no error and no output can
- * carry the value.
+ * A secret of the entity is written as a variable, and nothing is thrown or printed (see {@link splitConnectorServersConfig}), so
+ * that no error and no output can carry the value.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that says where a secret may be in the clear
+ * @returns {Promise<PullResult>} the file set and the findings
  * @throws {FrodoError} if the entity cannot be read
  */
 export async function pullConnectorServersConfig({
@@ -3156,7 +2908,7 @@ export const connectorServersConfigType: ConfigTypeDescriptor = {
   importOrder: 190,
   pull: pullConnectorServersConfig,
   push: pushConnectorServersConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };
 
 // ── The IDM authentication configuration ────────────────────────────────────────────────────────────────────────────
@@ -3171,39 +2923,19 @@ const IDM_AUTHENTICATION_PATH = 'idm-authentication-config/authentication.json';
  * Split the IDM authentication configuration into a file set: one file, `idm-authentication-config/authentication.json`, and
  * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file.
  *
- * A secret of the entity, such as `rsFilter.clientSecret` (the secret of the resource server of the IDM), never goes into
- * the file in the clear
+ * A secret of the entity, such as `rsFilter.clientSecret` (the secret of the resource server of the IDM), never goes into the
+ * file in the clear
  * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md, secrets
- * are never exported in the clear). The whole entity is looked at, at any depth: a member whose name is one of
- * `SECRET_MEMBER_NAMES` (`key`, `secret`, `password`, `token` and the others, in any case, with or without `_` and `-`) has
- * to be absent, `null`, an empty text, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and
- * underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ... } }
- * }`, `$crypto` the only member, `type` a name and `value` an object of texts and numbers with a `data`), and an encrypted
- * value is not looked into beyond its shape. A reference with a default (`&{name|default}`) is not a reference, because the
- * default is in the clear, with one exception: the text `&{rs.client.secret|password}` as it stands, which every stock
- * deployment of ForgeOps has for the secret of the resource server and which is the word `password` and not a secret. If
- * anything is not as that, there is no file set for the entity: the result holds no file and no owned folder, so that a
- * consumer that removes what a file set owns removes nothing, and one `refused` finding, which holds the id of
- * the entity and names the first place, in the order of the walk, and counts the others, and never a value. A member with
- * one of those names that is not a secret (an object that holds a password policy) is refused as well, because the rule goes
- * by the name and a reference cannot stand in for an object. Nothing else is looked at: every other member name, the content
- * of an encrypted value, and the lists that the connector servers hold (this entity has none).
+ * are never exported in the clear): the rule for secrets of the type (see `SecretRuleStep.ts`) writes a variable in its place and
+ * says so with a `notice` finding, and a secret that no variable can stand for gives no file and a `refused` finding. A
+ * reference (`&{name}`), an encrypted value and the text `&{rs.client.secret|password}`, which every stock deployment of
+ * ForgeOps has for the secret of the resource server and which is the word `password` and not a secret, are written as they are.
  * @param {IdObjectSkeletonInterface} entity the config entity `authentication`, as the tenant has it; it is not changed
- * @returns {PullResult} the file set and no findings, or no file and the finding that says where a secret may be in the clear
+ * @returns {PullResult} the file set and the findings
  */
 export function splitIdmAuthenticationConfig(
   entity: IdObjectSkeletonInterface
 ): PullResult {
-  const finding = clearSecretFinding(
-    entity,
-    IDM_AUTHENTICATION_ENTITY_ID,
-    'the IDM authentication configuration',
-    false,
-    true
-  );
-  if (finding) {
-    return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
-  }
   return splitSingletonWithFindings({
     id: IDM_AUTHENTICATION_ENTITY_ID,
     object: entity,
@@ -3238,11 +2970,10 @@ export async function mergeIdmAuthenticationConfig({
 
 /**
  * Pull the IDM authentication configuration: read the config entity `authentication` with `readConfigEntity`, one request, as
- * the tenant has it, and split it. A secret of the entity that may be in the clear, such as `rsFilter.clientSecret`, is not
- * written: the result holds no file and one finding of the kind `refused` (see {@link splitIdmAuthenticationConfig}), and
- * nothing is thrown or printed, so that no error and no output can carry the value.
+ * the tenant has it, and split it. A secret of the entity, such as `rsFilter.clientSecret`, is written as a variable, and nothing
+ * is thrown or printed (see {@link splitIdmAuthenticationConfig}), so that no error and no output can carry the value.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that says where a secret may be in the clear
+ * @returns {Promise<PullResult>} the file set and the findings
  * @throws {FrodoError} if the entity cannot be read
  */
 export async function pullIdmAuthenticationConfig({
@@ -3307,7 +3038,7 @@ export const idmAuthenticationConfigType: ConfigTypeDescriptor = {
   importOrder: 125,
   pull: pullIdmAuthenticationConfig,
   push: pushIdmAuthenticationConfig,
-  secrets: 'pending',
+  secrets: 'replace',
 };
 
 // ── The terms and conditions ────────────────────────────────────────────────────────────────────────────────────────

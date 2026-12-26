@@ -17,6 +17,7 @@ import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
 import { isSecretMemberName } from './ReplaceSecrets';
 import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
+  esvNameOf,
   isAttributeMapKey,
   isEntryName,
   isHeaderMapName,
@@ -231,7 +232,6 @@ function maskObject(
   const defines =
     schema === 'properties' &&
     typeof property === 'string' &&
-    namesSecret(property, '') &&
     isPropertyDefinition(schema, object);
   const parent = place.path.findLast((step) => typeof step === 'string') ?? '';
   const pair = headerPairName(object, String(parent));
@@ -249,7 +249,9 @@ function maskObject(
           (isJwk && SECRET_JWK_MEMBERS.includes(name)) ||
           // every header of an exporter is a credential of the place that it sends to
           (isExporter && name === 'headers') ||
-          (defines && SCHEMA_VALUE_MEMBERS.has(name)) ||
+          (defines &&
+            SCHEMA_VALUE_MEMBERS.has(name) &&
+            namesSecret(property as string, esvNameOf(value))) ||
           // a header that carries a credential, in a map of headers or beside its name
           (isHeaderMapName(String(parent)) &&
             (isSensitiveHeaderName(name) || isSettingSecretHeader(name))) ||

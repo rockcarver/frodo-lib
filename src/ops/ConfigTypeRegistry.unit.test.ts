@@ -643,7 +643,7 @@ describe('the registry of configuration types', () => {
       importOrder: 125,
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -677,7 +677,7 @@ describe('the registry of configuration types', () => {
       importOrder: 190,
       pull: pullConnectorServersConfig,
       push: pushConnectorServersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -902,7 +902,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1320,
       pull: pullCimdProfilesConfig,
       push: pushCimdProfilesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -919,7 +919,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1330,
       pull: pullTrustedJwtIssuersConfig,
       push: pushTrustedJwtIssuersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -936,7 +936,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1340,
       pull: pullSoftwarePublishersConfig,
       push: pushSoftwarePublishersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -970,7 +970,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1395,
       pull: pullAiAgentsConfig,
       push: pushAiAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1058,7 +1058,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1094,7 +1094,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -1163,7 +1163,7 @@ describe('the registry of configuration types', () => {
       needsInput: true,
       pull: pullServiceObjectsConfig,
       push: pushServiceObjectsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(serviceObjectsConfigType.importOrder).toBe(
@@ -1185,7 +1185,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullTelemetryConfig,
       push: pushTelemetryConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(telemetryConfigType.importOrder).toBe(
@@ -1206,7 +1206,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1380,
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

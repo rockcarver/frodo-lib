@@ -113,6 +113,58 @@ releases missed):
   - `services`: a secret of a service or of one of its next descendents that the
     tenant answers in the clear gets a variable. A member that the platform marks
     as a password is not answered, or as `null`, and stays.
+  - `connector-definitions`: the references `&{esv.connector...}` that the pull
+    writes for the secrets of a connector stay as they were, with the same names.
+    A secret that no reference stands for, such as a member `dbPassword` or
+    `adminPassword` of the properties of a connector, or an address with a
+    password, gets a variable (`${CONNECTOR_DEFINITIONS_...}`). The connectors
+    of an application (`pullApplicationsConfig`) follow the same rule.
+  - `remote-proxies`: the references `&{esv.remote.proxy...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `adminPassword` or an address with a password, gets a variable
+    (`${REMOTE_PROXIES_...}`).
+  - `saml-providers`: the references `&{esv.saml.provider...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `basicAuthPassword` or an address with a password, gets a variable
+    (`${SAML_PROVIDERS_...}`). The providers of an application follow the same
+    rule.
+  - `service-objects`: a secret of a found object gets a variable
+    (`${SERVICE_OBJECTS_...}`) and a `notice` finding, where the object got no
+    file and a `refused` finding before. So does an override that holds a value
+    in the clear. A boolean at such a property is written as it is. An encrypted
+    value of the tenant (`$crypto`) and a number at such a property still give no
+    file.
+  - `connector-servers` and `idm-authentication`: a secret in the clear, such as
+    the `key` of a remote connector server or `rsFilter.clientSecret`, gets a
+    variable (`${CONNECTOR_SERVERS_...}`, `${IDM_AUTHENTICATION_...}`) and a
+    `notice` finding, where the pull wrote no file and a `refused` finding
+    before. So does a reference with a default. A boolean at such a member is
+    written as it is. A number at such a member still gives no file, and so does
+    a list of the connector servers that is not a list of objects. The connector
+    servers keep the stock reference of ForgeOps as it is.
+  - `telemetry`: the headers keep their placeholders
+    (`${TELEMETRY_HEADER_...}`). A `token`, a `basicAuth.password`, another
+    secret in the clear and an endpoint with a user name or a password get a
+    variable (`${TELEMETRY_...}`) and a `notice` finding, where the exporter got
+    no file and a `refused` finding before. A boolean at a member called like a
+    secret is written as it is; a number there and a `basicAuth` that is not an
+    object still give no file.
+  - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
+    other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
+  - `oauth-cimd-profiles`: a private key set keeps its variable. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_CIMD_PROFILES_...}`).
+  - `aiagents`: a private key set keeps its variable. A `userpassword` or another
+    secret in the clear gets a variable (`${AIAGENTS_...}`).
+  - `applications`: the variables of the client secret and of the key set
+    (`${APP_...}`) keep their names. Another secret of the record or of the
+    client, such as the `key` of the single sign-on of a SAML application
+    (`ssoEntities.key`), gets a variable (`${APPLICATIONS_...}`). The settings of
+    the user interface of an application (`uiConfig`) that are about a property
+    called like a secret are not a secret.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

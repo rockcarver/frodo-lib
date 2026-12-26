@@ -354,21 +354,51 @@ describe('the split of the service objects', () => {
 
   it.each([
     ['a password of the tenant', { password: CLEAR }, 'password'],
-    ['a password that is a number', { password: 1234 }, 'password'],
-    ['a password that is a flag', { password: false }, 'password'],
-    ['a password that is a list', { password: [CLEAR] }, 'password'],
-    ['a password that is an object', { password: { v: CLEAR } }, 'password'],
+    ['a password that is a list', { password: [CLEAR] }, 'password[0]'],
+    ['a password that is an object', { password: { v: CLEAR } }, 'password.v'],
     ['a secret name in another case', { API_Key: CLEAR }, 'API_Key'],
     ['a secret below a list', { list: [{ token: CLEAR }] }, 'list[0].token'],
     ['a secret below an object', { a: { b: { secret: CLEAR } } }, 'a.b.secret'],
-    ['a reference of the platform', { password: '&{esv.x}' }, 'password'],
+    ['a property of a connector', { refreshToken: CLEAR }, 'refreshToken'],
+    ['a text in such a list', { credentials: [CLEAR] }, 'credentials[0]'],
     [
-      'a placeholder that is text of the tenant',
-      { password: '${X}' },
-      'password',
+      'a text deeper down such a member',
+      { credentials: [{ v: CLEAR }] },
+      'credentials[0].v',
+    ],
+    ['a property named like a password', { dbPassword: CLEAR }, 'dbPassword'],
+  ])(
+    'writes a variable for %s, says so, and names the place and never the value',
+    (_what, members, place) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith(members))],
+      });
+
+      const [{ content }] = result.fileSet.files;
+      const [variable] = /SERVICE_OBJECTS_ALPHA_USER_A_[A-Z0-9_]+/.exec(
+        content
+      );
+      expect(findingsOf(result)).toEqual([
+        [
+          'notice',
+          'alpha_user/a',
+          `The value of ${place} is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name.`,
+        ],
+      ]);
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+    }
+  );
+
+  it.each([
+    ['a password', { password: 1234 }, 'password'],
+    ['a property of a connector', { jwtKey: 40291377 }, 'jwtKey'],
+    [
+      'a number deeper down such a member',
+      { credentials: { pin: [40291377] } },
+      'credentials.pin[0]',
     ],
   ])(
-    'writes no file for %s, and names the place and never the value',
+    'writes no file for %s that is a number, which no variable can stand for',
     (_what, members, place) => {
       const result = splitServiceObjectsConfig({
         reads: [read('alpha_user', 'a', answerWith(members))],
@@ -379,12 +409,26 @@ describe('the split of the service objects', () => {
         [
           'refused',
           'alpha_user/a',
-          `it holds a secret at ${place}: a property with that name can hold only a placeholder \${NAME}, so that no secret is written to a file`,
+          `No file is written for it: the value of ${place} is a number, and a variable cannot stand for a secret that is a number.`,
         ],
       ]);
-      expect(JSON.stringify(result)).not.toContain(CLEAR);
     }
   );
+
+  it.each([
+    ['a password that is a flag', { password: false }],
+    ['a flag below a secret', { credentials: { password: false } }],
+    ['a reference of the platform', { password: '&{esv.x}' }],
+    ['a placeholder that is text of the tenant', { password: '${X}' }],
+  ])('writes %s as it is, and says nothing', (_what, members) => {
+    const result = splitServiceObjectsConfig({
+      reads: [read('alpha_user', 'a', answerWith(members))],
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
+    expect(result.fileSet.files[0].content).not.toMatch(/SERVICE_OBJECTS_/);
+  });
 
   it.each([
     [
@@ -425,6 +469,7 @@ describe('the split of the service objects', () => {
     ['a placeholder of an override', { password: '${PWD}' }],
     ['a placeholder of Base64', { password: '${BASE64:PWD}' }],
     ['a placeholder with a dot and a dash', { secret: '${a.b-c}' }],
+    ['a placeholder with a space', { secret: '${A B}' }],
   ])('writes the file with %s for a secret', (_what, overrides) => {
     const result = splitServiceObjectsConfig({
       reads: [
@@ -445,16 +490,22 @@ describe('the split of the service objects', () => {
   it.each([
     ['a text beside the placeholder', 'x${PWD}'],
     ['two placeholders', '${A}${B}'],
-    ['a placeholder with a space', '${A B}'],
     ['a text', 'OVERRIDE-CLEAR'],
-  ])('writes no file for an override that is %s', (_what, password) => {
-    const result = splitServiceObjectsConfig({
-      reads: [read('alpha_user', 'a', answerWith({}), { password })],
-    });
+  ])(
+    'writes a variable for an override that is %s, and says so',
+    (_what, password) => {
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'a', answerWith({}), { password })],
+      });
 
-    expect(result.fileSet.files).toEqual([]);
-    expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
-  });
+      expect(result.findings.map(({ kind }) => kind)).toEqual(['notice']);
+      const [{ content }] = result.fileSet.files;
+      expect(JSON.parse(content).password).toMatch(
+        /^\$\{SERVICE_OBJECTS_ALPHA_USER_A_PASSWORD_[0-9A-F]{8}\}$/
+      );
+      expect(content).not.toContain(password);
+    }
+  );
 
   it.each([
     ['an empty list', { credentials: [] }],
@@ -470,36 +521,6 @@ describe('the split of the service objects', () => {
 
       expect(result.findings).toEqual([]);
       expect(result.fileSet.files).toHaveLength(1);
-    }
-  );
-
-  it.each([
-    ['a text', { refreshToken: CLEAR }, 'refreshToken'],
-    ['a text in a list', { credentials: [CLEAR] }, 'credentials'],
-    ['a text deeper down', { credentials: [{ v: CLEAR }] }, 'credentials'],
-    ['a number', { jwtKey: 40291377 }, 'jwtKey'],
-    [
-      'a number deeper down',
-      { credentials: { pin: [40291377] } },
-      'credentials',
-    ],
-    [
-      'no text and no number, but a secret of the first names below it',
-      { credentials: { password: false } },
-      'credentials.password',
-    ],
-  ])(
-    'writes no file for %s at such a name, and names the place and never the value',
-    (_what, members, place) => {
-      const result = splitServiceObjectsConfig({
-        reads: [read('alpha_user', 'a', answerWith(members))],
-      });
-
-      expect(result.fileSet.files).toEqual([]);
-      expect(findingsOf(result)[0][2]).toContain(
-        `it holds a secret at ${place}:`
-      );
-      expect(JSON.stringify(result)).not.toContain(CLEAR);
     }
   );
 
@@ -587,7 +608,7 @@ describe('the split of the service objects', () => {
   it('does not let an object that has no file count as found', () => {
     const result = splitServiceObjectsConfig({
       reads: [
-        read('alpha_user', 'a', page(objectOf('u1', { password: CLEAR }))),
+        read('alpha_user', 'a', page(objectOf('u1', { password: 1234 }))),
         read('alpha_user', 'b', page(objectOf('u1'))),
       ],
     });
@@ -1620,7 +1641,7 @@ describe('the descriptor of the service objects', () => {
       needsInput: true,
       pull: pullServiceObjectsConfig,
       push: pushServiceObjectsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

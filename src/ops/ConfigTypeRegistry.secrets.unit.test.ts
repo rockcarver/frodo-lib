@@ -3,8 +3,9 @@
  *
  *        npm run test:only -- src/ops/ConfigTypeRegistry.secrets
  *
- * What the pull of each configuration type does about secrets (core record 0032): every descriptor says it, a type is declared
- * to hold none only with evidence, and every pull makes its files through the step of the engine that applies the rule. The last
+ * What the pull of each configuration type does about secrets (core record 0032): every descriptor says it, none leaves it
+ * open (`pending`), a type is declared to hold none only with evidence, and every pull makes its files through the step of the
+ * engine that applies the rule. The last
  * two tests read the sources of `src/ops`: they are tripwires for the ordinary ways to write a pull that skips the step, not a
  * proof. They cannot see a file whose content is made in a module outside `src/ops`, or put together under other names.
  */
@@ -15,9 +16,9 @@ import ts from 'typescript';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 
 /**
- * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
- * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked,
- * and a `replace` without one could change a file that a push needs.
+ * The rule of each type, and the evidence that it was declared with. A type is added here in the commit that declares it, with
+ * what was checked: a `none` without a check would let a pull write a secret without anyone having looked, and a `replace`
+ * without one could change a file that a push needs.
  */
 const DECLARED: Readonly<
   Record<string, { rule: 'none' | 'replace'; evidence: string }>
@@ -167,6 +168,66 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; the default of a password that a mapping gives gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  'connector-definitions': {
+    rule: 'replace',
+    evidence:
+      'the references of the connector pull stay as they were; the rule finds nothing else in the recorded answers and the test exports, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'remote-proxies': {
+    rule: 'replace',
+    evidence:
+      'the references of the proxy pull stay as they were; the rule finds nothing else in the recorded answers, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'saml-providers': {
+    rule: 'replace',
+    evidence:
+      'the references of the provider pull stay as they were; the rule finds nothing else in the recorded answers and the test exports, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'service-objects': {
+    rule: 'replace',
+    evidence:
+      'data of the tenant: a secret of an object gets a variable and an encrypted value refuses it (`ManagedObjectOps.serviceObjectsFileSet.unit.test.ts`); the recorded answers change no file',
+  },
+  'connector-servers': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers change no file; the key of a remote connector server and any other secret get variables (`IdmConfigOps.clearSecrets.unit.test.ts`, `IdmConfigOps.connectorServersFileSet.unit.test.ts`)',
+  },
+  'idm-authentication': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers change no file: the stock reference of ForgeOps stays; a secret gets a variable (`IdmConfigOps.clearSecrets.unit.test.ts`)',
+  },
+  telemetry: {
+    rule: 'replace',
+    evidence:
+      'the value of every header has a placeholder of its own; a token, a password or an endpoint with a user name gets a variable and the recorded answers change no file (`cloud/TelemetryOps.telemetryFileSet.unit.test.ts`)',
+  },
+  'oauth-issuers': {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'oauth-software-publishers': {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  'oauth-cimd-profiles': {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  aiagents: {
+    rule: 'replace',
+    evidence:
+      'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
+  applications: {
+    rule: 'replace',
+    evidence:
+      'the client has variables of its own for its secret and its key set; the recorded answers and the test exports change only the `key` of the single sign-on of SAML applications, and a secret of the record or of the client gets a variable (`ApplicationOps.applicationsPush.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:
@@ -283,8 +344,15 @@ function importsOf(
   return imports;
 }
 
-/** Whether what a function does reaches the step, through the functions of `src/ops` that it names. */
-function reachesStep(file: string, name: string): boolean {
+/**
+ * Whether what a function does reaches one of the functions that apply the rule, through the functions of `src/ops` that it
+ * names. Default: the step of the engine.
+ */
+function reachesStep(
+  file: string,
+  name: string,
+  steps: string[] = [STEP]
+): boolean {
   const seen = new Set<string>();
   const left = [{ file, name }];
   while (left.length > 0) {
@@ -308,7 +376,7 @@ function reachesStep(file: string, name: string): boolean {
       ts.forEachChild(node, visit);
     };
     visit(body);
-    if (next.name === STEP) return true;
+    if (steps.includes(next.name)) return true;
   }
   return false;
 }
@@ -334,21 +402,40 @@ function contentSitesOf(source: ts.SourceFile): number {
 }
 
 describe('the secrets of the configuration types', () => {
-  test('every type says what its pull does about secrets, and each that is declared is listed with its evidence', () => {
-    for (const type of ConfigTypeRegistry) {
-      expect(['none', 'pending', 'replace']).toContain(type.secrets);
-    }
+  test('no type leaves open what its pull does about secrets', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type.secrets === 'pending').map(
+        (type) => type.key
+      )
+    ).toEqual([]);
+  });
+
+  test('every type says what its pull does about secrets, and each is listed with its evidence', () => {
     expect(
       Object.fromEntries(
-        ConfigTypeRegistry.filter((type) => type.secrets !== 'pending').map(
-          (type) => [type.key, type.secrets]
-        )
+        ConfigTypeRegistry.map((type) => [type.key, type.secrets])
       )
     ).toEqual(
       Object.fromEntries(
         Object.entries(DECLARED).map(([key, { rule }]) => [key, rule])
       )
     );
+  });
+
+  test('no export and no import runs the rule: what a classic export writes and what an import takes are not touched by it', () => {
+    const rule = [STEP, 'applySecretRule', 'findPulledSecrets'];
+    const classic = [...SOURCES].flatMap(([file, source]) =>
+      [...functionsOf(source).keys()]
+        .filter((name) => /^(export|import)[A-Z]/.test(name))
+        .map((name) => ({ file, name }))
+    );
+
+    const runs = classic
+      .filter(({ file, name }) => reachesStep(file, name, rule))
+      .map(({ name }) => name);
+
+    expect(classic.length).toBeGreaterThan(100);
+    expect(runs).toEqual([]);
   });
 
   test('every pull makes its files through the step of the engine', () => {

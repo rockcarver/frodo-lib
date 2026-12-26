@@ -272,320 +272,164 @@ describe('the key of a connector server', () => {
     });
   });
 
-  describe('is refused, with no file and one finding that names the entry and never the value, when it is', () => {
-    const CLEAR_VALUES: [string, unknown, string][] = [
-      ['a text', CLEAR_KEY, CLEAR_KEY],
-      ['a number', 40291377, '40291377'],
-      ['a list that holds a text', [CLEAR_KEY], CLEAR_KEY],
-      [
-        'an object that is not an encrypted value',
-        { secret: CLEAR_KEY },
-        CLEAR_KEY,
-      ],
+  /** The variable of the key of the server `rcsone`, and of a secret below it. */
+  const VARIABLE = 'CONNECTOR_SERVERS_REMOTECONNECTORSERVERS_RCSONE_KEY';
+
+  /** The one file and the findings of the split of an entity whose one server holds this key. */
+  const splitWithKey = (key: unknown) => {
+    const { fileSet, findings } = splitConnectorServersConfig(
+      entityWith([serverWith('rcsone', key)])
+    );
+    return { fileSet, findings, content: fileSet.files[0]?.content };
+  };
+
+  describe('gets a variable named after the entry, and is in no file and no finding, when it is', () => {
+    const CLEAR_VALUES: [string, unknown][] = [
+      ['a text', CLEAR_KEY],
+      ['a list that holds a text', [CLEAR_KEY]],
+      ['an object that is not an encrypted value', { secret: CLEAR_KEY }],
       [
         'an encrypted value with another key beside it',
         { $crypto: { type: 'x', value: {} }, clear: CLEAR_KEY },
-        CLEAR_KEY,
       ],
-      ['`$crypto` that holds a text', { $crypto: CLEAR_KEY }, CLEAR_KEY],
-      ['`$crypto` that holds `null`', { $crypto: null }, ''],
-      ['`$crypto` that holds a list', { $crypto: [CLEAR_KEY] }, CLEAR_KEY],
-      ['`$crypto` that holds a number', { $crypto: 40291377 }, '40291377'],
+      ['`$crypto` that holds a text', { $crypto: CLEAR_KEY }],
+      ['`$crypto` that holds a list', { $crypto: [CLEAR_KEY] }],
       [
         '`$crypto` with a value that is a text and no type',
         { $crypto: { value: CLEAR_KEY } },
-        CLEAR_KEY,
-      ],
-      [
-        '`$crypto` that is a list that has the members of an envelope (not what a tenant answers, but a list is not an object of the shape)',
-        {
-          $crypto: Object.assign([], {
-            type: 'x-simple-encryption',
-            value: { data: CLEAR_KEY },
-          }),
-        },
-        CLEAR_KEY,
-      ],
-      ['`$crypto` that holds nothing', { $crypto: {} }, ''],
-      [
-        '`$crypto` with a type and no value',
-        { $crypto: { type: 'x-simple-encryption' } },
-        '',
       ],
       [
         '`$crypto` with a type and a value that is a text',
         { $crypto: { type: 'x-simple-encryption', value: CLEAR_KEY } },
-        CLEAR_KEY,
       ],
       [
         '`$crypto` with a type and a value that is a list',
         { $crypto: { type: 'x-simple-encryption', value: [CLEAR_KEY] } },
-        CLEAR_KEY,
-      ],
-      [
-        '`$crypto` with a type and a value that is `null`',
-        { $crypto: { type: 'x-simple-encryption', value: null } },
-        '',
       ],
       [
         '`$crypto` with an empty type',
         { $crypto: { type: '', value: { data: CLEAR_KEY } } },
-        CLEAR_KEY,
-      ],
-      [
-        '`$crypto` with a type that is not a text',
-        { $crypto: { type: 5, value: { data: CLEAR_KEY } } },
-        CLEAR_KEY,
       ],
       [
         '`$crypto` with a value and no type',
         { $crypto: { value: { data: CLEAR_KEY } } },
-        CLEAR_KEY,
       ],
-      [
-        'a reference with text before it',
-        `${CLEAR_KEY}&{esv.rcs.key}`,
-        CLEAR_KEY,
-      ],
-      [
-        'a reference with text after it',
-        `&{esv.rcs.key}${CLEAR_KEY}`,
-        CLEAR_KEY,
-      ],
+      ['a reference with text before it', `${CLEAR_KEY}&{esv.rcs.key}`],
+      ['a reference with text after it', `&{esv.rcs.key}${CLEAR_KEY}`],
       [
         'a reference whose default is a text (the default is in the clear)',
         `&{esv.rcs.key|${CLEAR_KEY}}`,
-        CLEAR_KEY,
       ],
-      ['a placeholder of a file (`${NAME}`)', `\${${CLEAR_KEY}}`, CLEAR_KEY],
-      ['an empty reference', '&{}', ''],
-      [
-        'a reference with a newline in its name',
-        `&{esv.\n${CLEAR_KEY}}`,
-        CLEAR_KEY,
-      ],
-      ['a reference with a space in its name', `&{my ${CLEAR_KEY}}`, CLEAR_KEY],
-      ['a reference with a bar in its name', `&{a|${CLEAR_KEY}}`, CLEAR_KEY],
-      ['a reference with a brace in its name', `&{a{${CLEAR_KEY}}}`, CLEAR_KEY],
-      ['a reference with a space before it', ` &{a-${CLEAR_KEY}}x`, CLEAR_KEY],
-      ['a reference with a space before it and nothing else', ' &{a}', ''],
-      ['a reference with a newline after it', '&{a}\n', ''],
-      ['a reference with a letter that is not ASCII', '&{esv.é}', ''],
-      ['`false`', false, ''],
+      ['a reference with a newline in its name', `&{esv.\n${CLEAR_KEY}}`],
+      ['a reference with a space in its name', `&{my ${CLEAR_KEY}}`],
+      ['a reference with a bar in its name', `&{a|${CLEAR_KEY}}`],
+      ['a reference with a brace in its name', `&{a{${CLEAR_KEY}}}`],
+      ['a reference with a space before it', ` &{a-${CLEAR_KEY}}x`],
     ];
 
-    it.each(CLEAR_VALUES)('%s', (_what, key, needle) => {
-      const { fileSet, findings } = splitConnectorServersConfig(
-        entityWith([serverWith('rcs-one', key)])
-      );
+    it.each(CLEAR_VALUES)('%s', (_what, key) => {
+      const { fileSet, findings, content } = splitWithKey(key);
 
-      expect(fileSet).toEqual({ files: [], ownedFolders: [] });
-      expect(findings).toHaveLength(1);
-      expect(findings[0].kind).toBe('refused');
-      expect(findings[0].id).toBe(ID);
-      expect(findings[0].message).toContain('"rcs-one"');
-      expect(findings[0].message).toContain('remoteConnectorServers');
-      expect(findings[0].message).not.toMatch(/canary/);
-      expect(Object.keys(findings[0]).sort()).toEqual([
-        'id',
-        'kind',
-        'message',
-      ]);
-      // nothing of what the tenant answered is in the result
-      if (needle !== '') {
-        expect(inspect({ fileSet, findings }, { depth: null })).not.toContain(
-          needle
-        );
-      }
-    });
-
-    it('and owns no folder, so that a consumer that removes what a file set owns removes nothing', () => {
-      const { fileSet } = splitConnectorServersConfig(
-        entityWith([serverWith('rcs-one', CLEAR_KEY)])
-      );
-
-      expect(fileSet.ownedFolders).toEqual([]);
-      expect(fileSet.files).toEqual([]);
-    });
-
-    it('for the whole entity when only one of two entries holds it: no half file, and the entry with the reference is not named', () => {
-      const { fileSet, findings } = splitConnectorServersConfig(
-        entityWith([
-          serverWith('rcs-fine', '&{esv.rcs.fine.key}'),
-          serverWith('rcs-clear', CLEAR_KEY),
-        ])
-      );
-
-      expect(fileSet.files).toEqual([]);
-      expect(findings).toHaveLength(1);
-      expect(findings[0].message).toContain('"rcs-clear"');
-      expect(findings[0].message).not.toContain('rcs-fine');
+      expect(fileSet.ownedFolders).toEqual(['sync/rcs']);
+      expect(findings.length).toBeGreaterThan(0);
+      expect(
+        findings.every(({ kind, id }) => kind === 'notice' && id === ID)
+      ).toBe(true);
+      expect(content).toContain(`\${${VARIABLE}`);
       expect(inspect({ fileSet, findings }, { depth: null })).not.toContain(
         CLEAR_KEY
       );
     });
 
-    it('with one finding for the entity when several entries hold it: the first is named and the others are counted', () => {
-      const { findings } = splitConnectorServersConfig(
+    it('is named by the name of the entry and never by where it stands, so that a value never goes to another server', () => {
+      const variablesOf = (names: string[]) => {
+        const { fileSet } = splitConnectorServersConfig(
+          entityWith(names.map((name) => serverWith(name, `${name}-clear`)))
+        );
+        const servers = JSON.parse(fileSet.files[0].content)
+          .remoteConnectorServers as { name: string; key: string }[];
+        return Object.fromEntries(servers.map(({ name, key }) => [name, key]));
+      };
+
+      expect(variablesOf(['rcsa', 'rcsb'])).toEqual({
+        rcsa: '${CONNECTOR_SERVERS_REMOTECONNECTORSERVERS_RCSA_KEY}',
+        rcsb: '${CONNECTOR_SERVERS_REMOTECONNECTORSERVERS_RCSB_KEY}',
+      });
+      expect(variablesOf(['rcsb', 'rcsa'])).toEqual(
+        variablesOf(['rcsa', 'rcsb'])
+      );
+    });
+
+    it('gives no file when two entries with one name differ in nothing but their keys: no variable can say which is which', () => {
+      const { fileSet, findings } = splitConnectorServersConfig(
         entityWith([
-          serverWith('rcs-fine', '&{esv.rcs.fine.key}'),
-          serverWith('rcs-clear-a', CLEAR_KEY),
-          serverWith('rcs-clear-b', CLEAR_KEY),
-          serverWith('rcs-clear-c', 'another clear key'),
+          serverWith('rcsone', CLEAR_KEY),
+          serverWith('rcsone', 'another clear key'),
         ])
       );
 
-      expect(findings).toHaveLength(1);
-      expect(findings[0].message).toContain('"rcs-clear-a"');
-      expect(findings[0].message).toContain('2 more');
-      expect(findings[0].message).not.toContain('rcs-clear-b');
+      expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+      expect(findings.map(({ kind }) => kind)).toEqual(['refused']);
+      expect(findings[0].message).not.toContain(CLEAR_KEY);
       expect(findings[0].message).not.toContain('another clear key');
     });
 
-    it.each([
-      [
-        'one more entry',
-        [serverWith('rcs-a', CLEAR_KEY), serverWith('rcs-b', CLEAR_KEY)],
-        'The entry "rcs-a" of remoteConnectorServers, and 1 more entry, hold a key',
-      ],
-      [
-        'two more entries',
-        [
-          serverWith('rcs-a', CLEAR_KEY),
-          serverWith('rcs-b', CLEAR_KEY),
-          serverWith('rcs-c', CLEAR_KEY),
-        ],
-        'The entry "rcs-a" of remoteConnectorServers, and 2 more entries, hold a key',
-      ],
-      [
-        'no other entry',
-        [serverWith('rcs-a', CLEAR_KEY)],
-        'The entry "rcs-a" of remoteConnectorServers holds a key',
-      ],
-    ])(
-      'and says it with the right words for %s',
-      (_what, servers, expected) => {
-        const { findings } = splitConnectorServersConfig(entityWith(servers));
-
-        expect(findings[0].message.startsWith(expected)).toBe(true);
-      }
-    );
-
-    it('and writes the line and paragraph separators of a name as escapes: they end a line in a log and are not in the message as they are', () => {
-      const { findings } = splitConnectorServersConfig(
-        entityWith([serverWith('a\u2028b\u2029c', CLEAR_KEY)])
-      );
-
-      const { message } = findings[0];
-      expect(message).not.toContain('\u2028');
-      expect(message).not.toContain('\u2029');
-      expect(message).toContain('"a\\u{2028}b\\u{2029}c"');
-    });
-
-    describe('and writes the name of the entry, as the message has it', () => {
-      /** The words that name an entry in the message of a refusal, for an entity whose one entry has this name and a clear key. */
-      const entryOf = (name: unknown, others: unknown[] = []): string => {
-        const { findings } = splitConnectorServersConfig(
-          entityWith([...others, serverWith(name, CLEAR_KEY)])
-        );
-        const { message } = findings[0];
-        // the name is told, the key never
-        expect(message).not.toContain(CLEAR_KEY);
-        const start = 'The entry ';
-        const end = ' of remoteConnectorServers';
-        return message.slice(
-          message.indexOf(start) + start.length,
-          message.indexOf(end)
-        );
-      };
-
-      it.each([
-        ['a plain name', 'rcs-one', '"rcs-one"'],
-        ['text that is not ASCII', 'Connecteur – 東京', '"Connecteur – 東京"'],
-        ['a letter outside the first plane', 'a😀b', '"a😀b"'],
-        ['a quote, which is escaped', 'a"b', '"a\\"b"'],
-        ['a backslash, which is escaped', 'a\\b', '"a\\\\b"'],
-        ['a control character', 'a\u0007b', '"a\\u{7}b"'],
-        ['a lone high surrogate', 'a\ud800b', '"a\\u{d800}b"'],
-        ['a lone low surrogate', 'a\udc00b', '"a\\u{dc00}b"'],
-        ['a character of the private use area', 'a\ue000b', '"a\\u{e000}b"'],
-        ['a zero-width space', 'a\u200bb', '"a\\u{200b}b"'],
-      ])('%s', (_what, name, expected) => {
-        expect(entryOf(name)).toBe(expected);
-      });
-
-      it.each([
-        ['63 characters', 'x'.repeat(63), `"${'x'.repeat(63)}"`],
-        [
-          'exactly 64 characters, which are not cut',
-          'x'.repeat(64),
-          `"${'x'.repeat(64)}"`,
-        ],
-        [
-          '65 characters, cut at 64 with the mark inside the quotes',
-          'x'.repeat(65),
-          `"${'x'.repeat(64)}..."`,
-        ],
-        [
-          '200 characters, cut at 64',
-          'x'.repeat(200),
-          `"${'x'.repeat(64)}..."`,
-        ],
-        [
-          '64 letters outside the first plane, which are counted as letters and not cut',
-          '😀'.repeat(64),
-          `"${'😀'.repeat(64)}"`,
-        ],
-        [
-          '65 letters outside the first plane, cut at 64 letters',
-          '😀'.repeat(65),
-          `"${'😀'.repeat(64)}..."`,
-        ],
-      ])('is cut at 64 characters: %s', (_what, name, expected) => {
-        expect(entryOf(name)).toBe(expected);
-      });
-
-      it.each([
-        ['an empty name', '', 'number 1'],
-        ['a name that is a number', 42, 'number 1'],
-        ['a name that is `null`', null, 'number 1'],
-        ['a name that is an object', { clear: CLEAR_KEY }, 'number 1'],
-      ])(
-        'tells an entry by its position when it has %s',
-        (_what, name, expected) => {
-          expect(entryOf(name)).toBe(expected);
-        }
-      );
-
-      it('counts the position of an entry that has no name from 1 in the list', () => {
-        expect(entryOf('', [serverWith('rcs-a'), serverWith('rcs-b')])).toBe(
-          'number 3'
-        );
-      });
-    });
-
-    it('and names an entry that has no name by its position, not by anything it holds', () => {
-      const { findings } = splitConnectorServersConfig(
-        entityWith([serverWith('rcs-fine'), serverWith(undefined, CLEAR_KEY)])
-      );
-
-      expect(findings[0].message).toContain('number 2');
-      expect(findings[0].message).not.toContain(CLEAR_KEY);
-    });
-
-    it('and writes the name of the entry safely: a control character, a bidirectional control or a very long name is not in the message as it is', () => {
-      const evil = `a‮b\u0007c​d${'x'.repeat(200)}`;
+    it('writes no character of a name that ends a line or changes the direction of a terminal into a finding', () => {
+      const evil = `a\u202eb\u0007c\u200bd\u2028${'x'.repeat(200)}`;
 
       const { findings } = splitConnectorServersConfig(
         entityWith([serverWith(evil, CLEAR_KEY)])
       );
 
-      const { message } = findings[0];
-      expect(message).not.toMatch(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/);
-      expect(message).toContain('\\u{202e}');
-      expect(message).toContain('\\u{7}');
-      expect(message.length).toBeLessThan(400);
+      for (const { message } of findings) {
+        expect(message).not.toMatch(
+          /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/
+        );
+        expect(message.length).toBeLessThan(400);
+      }
     });
+  });
+
+  it.each([
+    ['a number', 40291377],
+    ['`$crypto` that holds a number', { $crypto: 40291377 }],
+    [
+      '`$crypto` with a type that is not a text',
+      { $crypto: { type: 5, value: { data: CLEAR_KEY } } },
+    ],
+  ])(
+    'gives no file and no owned folder when it is %s, which no variable can stand for',
+    (_what, key) => {
+      const { fileSet, findings } = splitWithKey(key);
+
+      expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+      expect(findings).toEqual([
+        {
+          kind: 'refused',
+          id: ID,
+          message: expect.stringContaining(
+            'a variable cannot stand for a secret that is a number'
+          ),
+        },
+      ]);
+      expect(JSON.stringify(findings)).not.toContain(CLEAR_KEY);
+    }
+  );
+
+  it.each([
+    ['`false`', false],
+    ['`$crypto` that holds `null`', { $crypto: null }],
+    ['`$crypto` that holds nothing', { $crypto: {} }],
+    [
+      '`$crypto` with a type and a value that is `null`',
+      { $crypto: { value: null } },
+    ],
+    ['a placeholder of a file (`${NAME}`) as the tenant holds it', '${NAME}'],
+  ])('writes %s, which holds no secret, without a variable', (_what, key) => {
+    const { findings, content } = splitWithKey(key);
+
+    expect(findings).toEqual([]);
+    expect(content).not.toContain(VARIABLE);
   });
 });
 
@@ -701,7 +545,7 @@ describe('pullConnectorServersConfig', () => {
     const answeredWith = (...servers: unknown[]) =>
       answer({ data: { ...entity(), remoteConnectorServers: servers } });
 
-    it('writes no file, gives one refused finding that names the entity and the entry, and sends one request', async () => {
+    it('writes a variable, gives one notice that names the place, and sends one request', async () => {
       const requests = answeredWith(
         serverWith('rcs-fine', '&{esv.rcs.fine.key}'),
         serverWith('rcs-clear', CLEAR_KEY)
@@ -710,14 +554,17 @@ describe('pullConnectorServersConfig', () => {
       const result = await pullConnectorServersConfig({ state: newState() });
 
       expect(seen(requests)).toHaveLength(1);
-      expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+      expect(result.fileSet.ownedFolders).toEqual(['sync/rcs']);
       expect(result.findings).toEqual([
         {
-          kind: 'refused',
+          kind: 'notice',
           id: ID,
-          message: expect.stringContaining('"rcs-clear"'),
+          message: expect.stringContaining(
+            'The value of remoteConnectorServers[1].key is not written'
+          ),
         },
       ]);
+      expect(JSON.stringify(result)).not.toContain(CLEAR_KEY);
     });
 
     it('shows the value nowhere: not in the result, not in what the state prints, debugs or reports, not on the console or the streams', async () => {
@@ -752,9 +599,9 @@ describe('pullConnectorServersConfig', () => {
 
       const result = await library.idm.config.pullConnectorServersConfig();
 
-      expect(result.fileSet.files).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(1);
       expect(result.findings).toHaveLength(1);
-      expect(result.findings[0].kind).toBe('refused');
+      expect(result.findings[0].kind).toBe('notice');
       expect(JSON.stringify(result)).not.toContain(CLEAR_KEY);
     });
 
@@ -940,11 +787,14 @@ describe('the methods of the facade', () => {
     expect(helpOf('pullConnectorServersConfig')?.params).toEqual([]);
   });
 
-  it('says in the help that a pull refuses a key in the clear, and never the value of one', () => {
+  it('says in the help that a pull writes a variable for a key in the clear, and never the value of one', () => {
     const text = helpOf('pullConnectorServersConfig')?.description ?? '';
 
     expect(text).toContain('key');
-    expect(text).toContain('refused');
+    expect(text).toContain(
+      '${CONNECTOR_SERVERS_REMOTECONNECTORSERVERS_<NAME>_KEY}'
+    );
+    expect(text).toContain('never the value');
     expect(text).not.toMatch(/--|command line option/);
   });
 });

@@ -18,22 +18,45 @@ import {
   type FileSetReader,
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
-import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
+import {
+  mergeAgentsConfig,
+  mergeAiAgentsConfig,
+  mergeSoftwarePublishersConfig,
+  splitAgentsConfig,
+  splitAiAgentsConfig,
+  splitSoftwarePublishersConfig,
+} from './AgentOps';
 import {
   mergeIgaWorkflowsConfig,
   splitIgaWorkflowsConfig,
 } from './cloud/iga/IgaWorkflowOps';
 import {
+  mergeTelemetryConfig,
+  splitTelemetryConfig,
+} from './cloud/TelemetryOps';
+import {
+  mergeConnectorDefinitionsConfig,
+  splitConnectorDefinitionsConfig,
+} from './ConnectorOps';
+import {
   mergeAuditConfig,
+  mergeConnectorServersConfig,
   mergeEmailProviderConfig,
   mergeEndpointsConfig,
+  mergeIdmAuthenticationConfig,
   mergeSchedulesConfig,
   splitAuditConfig,
+  splitConnectorServersConfig,
   splitEmailProviderConfig,
   splitEndpointsConfig,
+  splitIdmAuthenticationConfig,
   splitSchedulesConfig,
 } from './IdmConfigOps';
 import { mergeJourneys, splitJourneys } from './JourneyOps';
+import {
+  mergeServiceObjectsConfig,
+  splitServiceObjectsConfig,
+} from './ManagedObjectOps';
 import {
   mergeManagedObjectsConfig,
   splitManagedObjectsConfig,
@@ -43,7 +66,23 @@ import {
   splitConnectorMappingsConfig,
 } from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
+import {
+  mergeCimdProfilesConfig,
+  splitCimdProfilesConfig,
+} from './OAuth2CIMDProfileOps';
+import {
+  mergeTrustedJwtIssuersConfig,
+  splitTrustedJwtIssuersConfig,
+} from './OAuth2TrustedJwtIssuerOps';
 import { type PullResult } from './OpsTypes';
+import {
+  mergeRemoteProxiesConfig,
+  splitRemoteProxiesConfig,
+} from './RemoteProxyOps';
+import {
+  mergeSaml2ProvidersConfig,
+  splitSaml2ProvidersConfig,
+} from './Saml2Ops';
 import { mergeServicesConfig, splitServicesConfig } from './ServiceOps';
 
 const CANARY = 'zion-canary-value';
@@ -275,5 +314,242 @@ describe('services', () => {
       Object.assign(providers.nextDescendents[0], { clientSecret: secret });
       return splitServicesConfig({ services });
     }, mergeServicesConfig);
+  });
+});
+
+describe('connector-definitions', () => {
+  test('a secret that the references of a connector do not cover gets a variable, and the references keep their names', async () => {
+    const connectors = (secret: string) => {
+      const entries = golden<Record<string, unknown>[]>(
+        'connector-definitions'
+      );
+      entries[0].configurationProperties = {
+        password: 'zion-connector-password',
+        adminPassword: secret,
+      };
+      return entries;
+    };
+    await roundTrip(
+      (secret) => splitConnectorDefinitionsConfig(connectors(secret)),
+      mergeConnectorDefinitionsConfig
+    );
+
+    const text = splitConnectorDefinitionsConfig(connectors(CANARY))
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toMatch(
+      /"password": "&\{esv\.connector\.[a-z0-9.]+\.password\}"/
+    );
+    expect(text).toMatch(
+      /"adminPassword": "\$\{CONNECTOR_DEFINITIONS_[A-Z0-9_]+_CONFIGURATIONPROPERTIES_ADMINPASSWORD\}"/
+    );
+  });
+});
+
+describe('remote-proxies', () => {
+  test('a secret that the references of a proxy do not cover gets a variable, and the references keep their names', async () => {
+    const proxies = (secret: string) => {
+      const entries = golden<Record<string, unknown>[]>('remote-proxies');
+      Object.assign(entries[1], { adminPassword: secret });
+      return entries;
+    };
+    await roundTrip(
+      (secret) => splitRemoteProxiesConfig(proxies(secret)),
+      mergeRemoteProxiesConfig
+    );
+
+    const text = splitRemoteProxiesConfig(proxies(CANARY))
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toContain('&{esv.remote.proxy.matrix.password}');
+    expect(text).toMatch(
+      /"adminPassword": "\$\{REMOTE_PROXIES_MATRIX_ADMINPASSWORD\}"/
+    );
+  });
+});
+
+describe('saml-providers', () => {
+  test('a secret that the references of a provider do not cover gets a variable, and the references keep their names', async () => {
+    const providers = (secret: string) => {
+      const byRealm =
+        golden<Record<string, { config: Record<string, object> }[]>>(
+          'saml-providers'
+        );
+      Object.assign(byRealm.alpha[0].config.identityProvider, {
+        basicAuthentication: {
+          enabled: true,
+          userName: 'zion',
+          password: 'zion-provider-password',
+        },
+        basicAuthPassword: secret,
+      });
+      return byRealm;
+    };
+    await roundTrip(
+      (secret) =>
+        splitSaml2ProvidersConfig({ providers: providers(secret) as never }),
+      mergeSaml2ProvidersConfig
+    );
+
+    const text = splitSaml2ProvidersConfig({
+      providers: providers(CANARY) as never,
+    })
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toMatch(/"password": "&\{esv\.saml\.provider\.alpha\./);
+    expect(text).toMatch(
+      /"basicAuthPassword": "\$\{SAML_PROVIDERS_[A-Z0-9_]+\}"/
+    );
+  });
+});
+
+describe('service-objects', () => {
+  test('a secret of an object that a search found gets a variable', async () => {
+    await roundTrip(
+      (secret) =>
+        splitServiceObjectsConfig({
+          reads: [
+            {
+              type: 'alpha_user',
+              searchValue: 'zion',
+              answer: {
+                result: [{ _id: 'zion-1', password: secret }],
+                pagedResultsCookie: null,
+              },
+            },
+          ],
+        }),
+      mergeServiceObjectsConfig
+    );
+  });
+});
+
+describe('connector-servers', () => {
+  test('the key of a remote connector server gets a variable', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ remoteConnectorServers: object[] }>(
+        'connector-servers',
+        'entity.json'
+      );
+      Object.assign(entity.remoteConnectorServers[0], { key: secret });
+      return splitConnectorServersConfig(entity as never);
+    }, mergeConnectorServersConfig);
+  });
+});
+
+describe('idm-authentication', () => {
+  test('the secret of the resource server gets a variable', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ rsFilter: object }>(
+        'idm-authentication',
+        'entity.json'
+      );
+      Object.assign(entity.rsFilter, { clientSecret: secret });
+      return splitIdmAuthenticationConfig(entity as never);
+    }, mergeIdmAuthenticationConfig);
+  });
+});
+
+describe('telemetry', () => {
+  const answer = (secret: string, header: string) => {
+    const telemetry =
+      golden<Record<string, Record<string, unknown>[]>>('telemetry');
+    Object.assign(telemetry.otlp[0], {
+      basicAuth: { username: 'zion', password: secret },
+      headers: { [header]: 'zion-header-value' },
+    });
+    return { telemetry: { otlp: [telemetry.otlp[0]], splunk: [] } };
+  };
+
+  test('the password of basic authentication gets a variable, and a header placeholder is not taken for a secret of the tenant', () => {
+    const { fileSet } = splitTelemetryConfig(answer(CANARY, 'x!api-key'));
+    const content = JSON.parse(fileSet.files[0].content) as {
+      basicAuth: { password: string };
+      headers: Record<string, string>;
+    };
+
+    expect(content.headers).toEqual({
+      'x!api-key': '${TELEMETRY_HEADER_OTLP_ZION_OTLP_X!API_KEY}',
+    });
+    expect(content.basicAuth.password).toMatch(
+      /^\$\{TELEMETRY_OTLP_ZION_OTLP_BASICAUTH_PASSWORD_[0-9A-F]{8}\}$/
+    );
+  });
+
+  test('a push fills the variable of the password and the placeholder of the header, and fails without the variable', async () => {
+    const { fileSet } = splitTelemetryConfig(answer(CANARY, 'api-key'));
+    const [, variable] = /\$\{(TELEMETRY_OTLP_[A-Z0-9_]+)\}/.exec(
+      fileSet.files[0].content as string
+    );
+    const read = (env: Record<string, string>) =>
+      mergeTelemetryConfig({
+        reader: createMemoryFileSetReader(fileSet),
+        state: stateWith({
+          TELEMETRY_HEADER_OTLP_ZION_OTLP_API_KEY: 'zion-header-value',
+          ...env,
+        }),
+      });
+
+    expect((await read({ [variable]: CANARY }))[0].object).toMatchObject({
+      basicAuth: { username: 'zion', password: CANARY },
+      headers: { 'api-key': 'zion-header-value' },
+    });
+    expect(reachableTextOf(await read({}))).toContain(variable);
+  });
+});
+
+describe('oauth-issuers', () => {
+  test('a secret of an issuer that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const issuers =
+        golden<Record<string, Record<string, unknown>[]>>('oauth-issuers');
+      Object.assign(issuers.alpha[0], {
+        password: { inherited: false, value: secret },
+      });
+      return splitTrustedJwtIssuersConfig({ issuers });
+    }, mergeTrustedJwtIssuersConfig);
+  });
+});
+
+describe('oauth-software-publishers', () => {
+  test('a secret of a publisher that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const publishers = golden<Record<string, Record<string, unknown>[]>>(
+        'oauth-software-publishers'
+      );
+      Object.assign(publishers.alpha[0], {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitSoftwarePublishersConfig({ publishers });
+    }, mergeSoftwarePublishersConfig);
+  });
+});
+
+describe('oauth-cimd-profiles', () => {
+  test('a secret of a CIMD profile that is no key set gets a variable', async () => {
+    await roundTrip((secret) => {
+      const profiles = golden<Record<string, Record<string, unknown>[]>>(
+        'oauth-cimd-profiles'
+      );
+      Object.assign(profiles.alpha[0].coreOAuth2ClientConfig as object, {
+        userpassword: secret,
+      });
+      return splitCimdProfilesConfig({ profiles });
+    }, mergeCimdProfilesConfig);
+  });
+});
+
+describe('aiagents', () => {
+  test('a secret of an AI agent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const { agents } =
+        golden<Record<string, { agents: Record<string, object>[] }>>(
+          'aiagents'
+        ).alpha;
+      Object.assign(agents[0].coreOAuth2ClientConfig, {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitAiAgentsConfig({ agents: { alpha: agents } });
+    }, mergeAiAgentsConfig);
   });
 });

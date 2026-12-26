@@ -19,6 +19,12 @@ import {
  */
 export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
+/**
+ * A text that is one placeholder that a push fills, `${` any name `}`, and nothing else. In the data of a file, where every `${`
+ * of the tenant is escaped, such a text is one that the pull or an override of the caller put there, whatever its name is.
+ */
+export const OWN_PLACEHOLDER = /^\$\{[^}\r\n\u2028\u2029]+\}$/;
+
 /** A value that is only the name of a value that is filled in later, `&{esv.name}` or `${NAME}`. */
 export const WHOLE_REFERENCE = /^[&$]\{[A-Za-z0-9._-]+\}$/;
 

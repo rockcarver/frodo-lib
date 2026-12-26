@@ -2062,3 +2062,85 @@ describe('the key set of a client, filled from its variable, with curlirize on',
     }
   );
 });
+
+describe('the secrets that a pull writes a variable for', () => {
+  const CANARIES = {
+    record: 'canary-record-password-4a1c',
+    client: 'canary-client-password-9b2e',
+    ssoKey: 'canary-sso-key-7d3f',
+  };
+
+  /** What a pull writes for the sample applications with made-up secrets on two of them, and the variables that it names. */
+  function pulled() {
+    const input = sampleInput();
+    const applications = input.applications.alpha as any[];
+    const portal = applications.find(
+      ({ record }) => record.name === 'Zion Portal'
+    );
+    const matrix = applications.find(
+      ({ record }) => record.name === 'Matrix SSO'
+    );
+    portal.record.password = CANARIES.record;
+    portal.client.password = { inherited: false, value: CANARIES.client };
+    matrix.record.ssoEntities.key = CANARIES.ssoKey;
+    const { fileSet, findings } = splitApplicationsConfig(input);
+    const text = fileSet.files.map(({ content }) => content).join('');
+    const variables = [
+      ...text.matchAll(/\$\{(APPLICATIONS_[A-Z0-9_]+)\}/g),
+    ].map(([, name]) => name);
+    const files = Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content as string])
+    );
+    return { files, findings, text, variables };
+  }
+
+  it('gives the record, the client and the single sign-on of an application a variable each, never one for two places', () => {
+    const { text, variables, findings } = pulled();
+
+    for (const canary of Object.values(CANARIES)) {
+      expect(text).not.toContain(canary);
+      expect(JSON.stringify(findings)).not.toContain(canary);
+    }
+    expect(variables.sort()).toEqual([
+      expect.stringMatching(/^APPLICATIONS_ALPHA_MATRIX_SSO_SSOENTITIES_KEY_/),
+      expect.stringMatching(
+        /^APPLICATIONS_ALPHA_ZION_PORTAL_OAUTH2_CLIENT_PASSWORD_/
+      ),
+      expect.stringMatching(/^APPLICATIONS_ALPHA_ZION_PORTAL_PASSWORD_/),
+    ]);
+  });
+
+  it('is filled by a push from the value of each variable', async () => {
+    const { files, variables } = pulled();
+    const [ssoKey, client, record] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(record, CANARIES.record);
+    tenant.state.setEnv(client, CANARIES.client);
+    tenant.state.setEnv(ssoKey, CANARIES.ssoKey);
+
+    const outcomes = await push(tenant, files);
+
+    expect(failed(outcomes)).toEqual([]);
+    const sent = JSON.stringify(writeRequests(tenant).map(({ body }) => body));
+    for (const canary of Object.values(CANARIES)) {
+      expect(sent).toContain(canary);
+    }
+  });
+
+  it('sends nothing for an application whose variable has no value', async () => {
+    const { files, variables } = pulled();
+    const [ssoKey, client] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(client, CANARIES.client);
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(
+      failureOf(
+        outcomes,
+        'realms/alpha/applications/Matrix SSO/application.json'
+      )
+    ).toContain(ssoKey);
+    expect(writes(tenant)).toEqual([]);
+  });
+});

@@ -101,7 +101,7 @@ describe('the descriptor', () => {
       importOrder: 1395,
       pull: pullAiAgentsConfig,
       push: pushAiAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 });

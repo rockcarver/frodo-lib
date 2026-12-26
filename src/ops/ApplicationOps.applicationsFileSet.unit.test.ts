@@ -129,7 +129,7 @@ describe('the applications on the registry', () => {
       importOrder: 1390,
       pull: pullApplicationsConfig,
       push: pushApplicationsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(ConfigTypeRegistry).toContain(applicationsConfigType);
     const keys = ConfigTypeRegistry.map(({ key }) => key);

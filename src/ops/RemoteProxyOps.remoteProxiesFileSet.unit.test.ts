@@ -230,12 +230,11 @@ describe('splitRemoteProxiesConfig', () => {
     }
   );
 
-  it('leaves a reference without a default, null, an empty text, a number, a boolean and a member that is absent as they are, and says nothing', () => {
+  it('leaves a reference without a default, null, an empty text, a boolean and a member that is absent as they are, and says nothing', () => {
     const members = {
       clientSecret: '&{esv.zion.secret}',
       password: null,
       key: '',
-      secret: 7,
       sharedKey: false,
     };
     const { fileSet, findings } = splitRemoteProxiesConfig([
@@ -244,6 +243,22 @@ describe('splitRemoteProxiesConfig', () => {
 
     expect(findings).toEqual([]);
     expect(JSON.parse(fileSet.files[0].content)).toMatchObject(members);
+  });
+
+  it('gives the proxy no file when a member that is called like a secret holds a number, which no variable can stand for', () => {
+    const { fileSet, findings } = splitRemoteProxiesConfig([
+      proxy('zion', { secret: 7 }),
+    ]);
+
+    expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'external.idm/zion',
+        message:
+          'No file is written for it: the value of secret is a number, and a variable cannot stand for a secret that is a number.',
+      },
+    ]);
   });
 
   it.each([
@@ -1028,7 +1043,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 });
