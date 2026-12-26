@@ -4093,6 +4093,15 @@ releases missed):
   every member out that the realm did not hold yet, so a realm without the
   providers got circles without members.
 
+- **The import and the removal of one part of an IDM config entity no longer
+  fill `${NAME}` into what the tenant holds.**
+  `frodo.idm.config.importSubConfigEntity` fills only the object that is passed
+  in, and `removeSubConfigEntity` fills nothing: every other part is written
+  back as the tenant holds it. Before, a literal `${NAME}` of the tenant was
+  filled with a value of the state, and a value of the state that equals a bare
+  `true` or a number made the call fail. `removeSubConfigEntity` takes the name
+  as the tenant holds it, not a `${NAME}`.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
