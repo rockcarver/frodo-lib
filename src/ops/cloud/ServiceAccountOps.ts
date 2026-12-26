@@ -8,7 +8,7 @@ import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getFreshSaBearerToken } from '../AuthenticateOps';
 import { FrodoError } from '../FrodoError';
-import { JwkRsa, JwksInterface } from '../JoseOps';
+import { JwkPrivate, JwksInterface } from '../JoseOps';
 import { AccessTokenMetaType } from '../OAuth2OidcOps';
 import { hasFeature } from './FeatureOps';
 
@@ -48,12 +48,12 @@ export type ServiceAccount = {
   /**
    * Validate service account
    * @param {string} saId optional service account id
-   * @param {JwkRsa} saJwk optional service account JWK
+   * @param {JwkPrivate} saJwk optional service account JWK
    * @returns {Promise<AccessTokenMetaType | null>} Access token or null if validation fails
    */
   validateServiceAccount(
     saId?: string,
-    saJwk?: JwkRsa
+    saJwk?: JwkPrivate
   ): Promise<AccessTokenMetaType | null>;
 };
 
@@ -83,7 +83,7 @@ export default (state: State): ServiceAccount => {
     },
     async validateServiceAccount(
       saId?: string,
-      saJwk?: JwkRsa
+      saJwk?: JwkPrivate
     ): Promise<AccessTokenMetaType | null> {
       return validateServiceAccount({ saId, saJwk, state });
     },
@@ -294,7 +294,7 @@ export async function validateServiceAccount({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType | null> {
   try {

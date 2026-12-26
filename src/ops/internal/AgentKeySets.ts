@@ -6,7 +6,7 @@
  *
  * A trusted JWT issuer, a software publisher, a remote consent agent and an OAuth2 client have a `jwkSet`: the JSON Web Key Set of
  * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a
- * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth` or `k`) a pull must not write it into a file that goes into
+ * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv`) a pull must not write it into a file that goes into
  * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
  * variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
  * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private

@@ -258,9 +258,9 @@ describe('keySetState: what a jwkSet is', () => {
     expect(keySetStructure(value)).toBe('secret');
   });
 
-  // each of the eight names of a private or a symmetric member is enough on its own: a key that holds the one member and no other
+  // each of the nine names of a private or a symmetric member is enough on its own: a key that holds the one member and no other
   // (the row of the five members of a private RSA key does not tell which of them is looked for)
-  describe.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])(
+  describe.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv'])(
     'the member %s alone',
     (name) => {
       const key = { kty: 'RSA', n: 'x', e: 'AQAB', [name]: 'CANARY' };
