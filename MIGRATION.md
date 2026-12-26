@@ -113,6 +113,12 @@ releases missed):
   - `services`: a secret of a service or of one of its next descendents that the
     tenant answers in the clear gets a variable. A member that the platform marks
     as a password is not answered, or as `null`, and stays.
+  - `connector-definitions`: the references `&{esv.connector...}` that the pull
+    writes for the secrets of a connector stay as they were, with the same names.
+    A secret that no reference stands for, such as a member `dbPassword` or
+    `adminPassword` of the properties of a connector, or an address with a
+    password, gets a variable (`${CONNECTOR_DEFINITIONS_...}`). The connectors
+    of an application (`pullApplicationsConfig`) follow the same rule.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

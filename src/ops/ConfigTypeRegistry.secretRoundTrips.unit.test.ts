@@ -24,6 +24,10 @@ import {
   splitIgaWorkflowsConfig,
 } from './cloud/iga/IgaWorkflowOps';
 import {
+  mergeConnectorDefinitionsConfig,
+  splitConnectorDefinitionsConfig,
+} from './ConnectorOps';
+import {
   mergeAuditConfig,
   mergeEmailProviderConfig,
   mergeEndpointsConfig,
@@ -275,5 +279,34 @@ describe('services', () => {
       Object.assign(providers.nextDescendents[0], { clientSecret: secret });
       return splitServicesConfig({ services });
     }, mergeServicesConfig);
+  });
+});
+
+describe('connector-definitions', () => {
+  test('a secret that the references of a connector do not cover gets a variable, and the references keep their names', async () => {
+    const connectors = (secret: string) => {
+      const entries = golden<Record<string, unknown>[]>(
+        'connector-definitions'
+      );
+      entries[0].configurationProperties = {
+        password: 'zion-connector-password',
+        adminPassword: secret,
+      };
+      return entries;
+    };
+    await roundTrip(
+      (secret) => splitConnectorDefinitionsConfig(connectors(secret)),
+      mergeConnectorDefinitionsConfig
+    );
+
+    const text = splitConnectorDefinitionsConfig(connectors(CANARY))
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toMatch(
+      /"password": "&\{esv\.connector\.[a-z0-9.]+\.password\}"/
+    );
+    expect(text).toMatch(
+      /"adminPassword": "\$\{CONNECTOR_DEFINITIONS_[A-Z0-9_]+_CONFIGURATIONPROPERTIES_ADMINPASSWORD\}"/
+    );
   });
 });

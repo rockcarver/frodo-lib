@@ -1058,7 +1058,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

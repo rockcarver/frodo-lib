@@ -167,6 +167,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; the default of a password that a mapping gives gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  'connector-definitions': {
+    rule: 'replace',
+    evidence:
+      'the references of the connector pull stay as they were; the rule finds nothing else in the recorded answers and the test exports, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:
