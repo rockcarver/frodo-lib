@@ -37,6 +37,10 @@ import {
   mergeManagedObjectsConfig,
   splitManagedObjectsConfig,
 } from './ManagedObjectSchemaOps';
+import {
+  mergeConnectorMappingsConfig,
+  splitConnectorMappingsConfig,
+} from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import { type PullResult } from './OpsTypes';
 
@@ -222,5 +226,15 @@ describe('managed-objects', () => {
       };
       return splitManagedObjectsConfig(objects);
     }, mergeManagedObjectsConfig);
+  });
+});
+
+describe('connector-mappings', () => {
+  test('the default that a mapping gives a password gets a variable', async () => {
+    await roundTrip((secret) => {
+      const mappings = golden<{ properties: object[] }[]>('connector-mappings');
+      mappings[0].properties.push({ target: '__PASSWORD__', default: secret });
+      return splitConnectorMappingsConfig(mappings);
+    }, mergeConnectorMappingsConfig);
   });
 });

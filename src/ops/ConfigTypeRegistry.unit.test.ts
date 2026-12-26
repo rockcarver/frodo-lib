@@ -1299,7 +1299,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
     expect(connectorMappingsConfigType.importOrder).toBeGreaterThan(
       connectorDefinitionsConfigType.importOrder

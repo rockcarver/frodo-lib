@@ -80,6 +80,10 @@ releases missed):
     secret gets a variable; the definitions of password properties and the key of
     an encryption stay. A type whose script holds a private key or an address
     with a password gets no file.
+  - `connector-mappings`: the `default` of a property of a mapping whose target
+    is a password gets a variable; a mapping whose script holds a private key or
+    an address with a password gets no file. The mappings of an application
+    (`pullApplicationsConfig`) follow the same rule.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
