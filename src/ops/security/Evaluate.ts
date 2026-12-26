@@ -63,6 +63,7 @@ export const SECURITY_SUPPORTED = {
     'password-policy',
     'journeys',
     'idm-access',
+    'env-certificates',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [

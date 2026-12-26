@@ -107,6 +107,7 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
     journeys: lister('journeys'),
     'oauth2-clients': lister('oauth2-clients'),
     'idm-access': lister('idm-access'),
+    'env-certificates': lister('env-certificates'),
   };
 };
 

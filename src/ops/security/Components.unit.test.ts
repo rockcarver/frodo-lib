@@ -34,6 +34,7 @@ const COMPONENT_OF = {
   'password-policy': 'am',
   journeys: 'am',
   'idm-access': 'idm',
+  'env-certificates': 'cloud',
 } as const;
 
 describe('the component of a source', () => {
@@ -44,13 +45,13 @@ describe('the component of a source', () => {
     }
   );
 
-  it('is idm for the Identity Management access source, and am for every other source', () => {
+  it('is idm for the Identity Management access source, cloud for the certificates, and am for every other source', () => {
     expect(securityComponentOfSource('idm-access')).toBe('idm');
     expect(
       SECURITY_SUPPORTED.sources.filter(
-        (source) => securityComponentOfSource(source) === 'idm'
+        (source) => securityComponentOfSource(source) !== 'am'
       )
-    ).toEqual(['idm-access']);
+    ).toEqual(['idm-access', 'env-certificates']);
   });
 
   it('has a row for every source that the engine supports and for none that it does not', () => {

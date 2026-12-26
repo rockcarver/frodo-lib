@@ -336,6 +336,8 @@ export async function findSecurityFinding(
     now,
     state,
   });
+  // a preview reads the dates of the sources and the acceptances at its day
+  const readAt = preview ? new Date(`${evaluatedOn}T00:00:00.000Z`) : now;
   const readers = {
     readJourneys,
     readNodes: readAllNodes,
@@ -355,7 +357,8 @@ export async function findSecurityFinding(
       { id, realm, checks: loaded.checks, policy, deployment, timeoutMs },
       {
         listers:
-          listers ?? createSecuritySubjectListers({ state }, readers, hold),
+          listers ??
+          createSecuritySubjectListers({ state, now: readAt }, readers, hold),
         readRealms:
           readRealms ??
           (async () => securityRealmPaths(await getRealms({ state }))),
@@ -449,7 +452,7 @@ export async function findSecurityFinding(
       const base =
         readSource === undefined
           ? (internals.readerFor?.(run) ??
-            createSecuritySourceReader({ realm: run, state }))
+            createSecuritySourceReader({ realm: run, state, now: readAt }))
           : undefined;
       const reader: SecuritySourceReader = async (name) => {
         const scopeAsked = scopeOf(name);
@@ -482,6 +485,8 @@ export async function findSecurityFinding(
         }
         // the access rules that the search listed are the ones that are evaluated
         if (name === 'idm-access' && hold?.idmAccess) return hold.idmAccess;
+        if (name === 'env-certificates' && hold?.certificates)
+          return hold.certificates;
         const kept = run === undefined ? undefined : hold?.clients.get(run);
         if (name === 'oauth2-clients' && scopeAsked.subjects && kept)
           return keptPages(kept);
@@ -526,7 +531,7 @@ export async function findSecurityFinding(
     // The status of the identities that were found, and of no other: no check is called evaluated, so no record is resolved, and the next baseline of this comparison is not used.
     const compared = compareSecurityBaseline(selected, {
       baseline,
-      now: preview ? new Date(`${evaluatedOn}T00:00:00.000Z`) : now,
+      now: readAt,
       failOn,
       evaluatedChecks: [],
       subjects,

@@ -1690,6 +1690,7 @@ describe('what a plan can reach', () => {
         'getService',
         'isNotFoundError',
         'readAuthenticationSettings',
+        'readCertificates',
         'readConfigEntity',
         'readCustomNodes',
         'readJourneys',

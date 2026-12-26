@@ -309,6 +309,18 @@ const ADDED_LATER: Record<string, string> = {
     'the check of the access rules of Identity Management came after the table was written',
   'idm.access-policy-wildcard: read only':
     'the check of the access rules of Identity Management came after the table was written',
+  'env.certificate-expired: a certificate in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expired: one that is not in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expired: another bucket':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: a certificate in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: one that is not in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: another bucket':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

@@ -2,6 +2,8 @@ import type { SecurityCheck } from '../../SecurityTypes';
 import authnDemoKeyAlias from './authn-settings/authn.demo-key-alias.json' with { type: 'json' };
 import authnLockoutDisabled from './authn-settings/authn.lockout-disabled.json' with { type: 'json' };
 import authnTreeCookieNotHttponly from './authn-settings/authn.tree-cookie-not-httponly.json' with { type: 'json' };
+import envCertificateExpired from './env-certificates/env.certificate-expired.json' with { type: 'json' };
+import envCertificateExpiring from './env-certificates/env.certificate-expiring.json' with { type: 'json' };
 import idmAccessPolicyWildcard from './idm-access/idm.access-policy-wildcard.json' with { type: 'json' };
 import journeyCustomGateUndeclared from './journeys/journey.custom-gate-undeclared.json' with { type: 'json' };
 import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.json' with { type: 'json' };
@@ -60,4 +62,6 @@ export const BUILTIN_SECURITY_CHECKS = [
   oauth2ClientEncryptionRsa15,
   oauth2ClientJwksUriNotHttps,
   idmAccessPolicyWildcard,
+  envCertificateExpired,
+  envCertificateExpiring,
 ] as unknown as SecurityCheck[];

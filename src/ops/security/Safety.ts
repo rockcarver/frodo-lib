@@ -104,6 +104,15 @@ export const SAFE_SECURITY_PATHS: Record<
     'actions',
     'hasCustomAuthz',
   ]),
+  // the metadata of a certificate of the environment; the platform never answers the certificate
+  'env-certificates': new Set([
+    'subject',
+    'issuer',
+    'expireTime',
+    'validity',
+    'active',
+    'live',
+  ]),
 };
 
 /**

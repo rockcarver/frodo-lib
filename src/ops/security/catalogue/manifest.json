@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 29,
+  "checks": 31,
   "files": {
     "catalogue.json": "7e23155b15ece045e0e6b9efb67bda71b8ec1b23ac630dfc358640ff88ad49f3",
     "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
@@ -33,7 +33,7 @@
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "policy.defaults.json": "1988b6e11a00a6d4a33ac7a4b3194e201ac809d3ce31305bda0923c09bc2140e",
-    "guides.json": "74cec3976dca12548f761ff6e985ad90e0b8ac54c4b44cd5e493324a12add2e7",
+    "guides.json": "6fefce87dc3ef8662858acfb0a48b71370e67f53aa0e265430aa75348f4d95fe",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "ea9b361695127902cf161f0f16500f7145ca34c7a4d6765425e427e3805ede1c",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -41,7 +41,9 @@
     "checks/oauth2-clients/oauth2.client.jwks-uri-not-https.json": "1ea3aa79cbaf6f637def15ed3c30cb680f5f1043e093246df3c3b2027b512dee",
     "checks/idm-access/idm.access-policy-wildcard.json": "abe37b150c23f8453078b7e591eb18870ff7d6b0daa6d084777e492fb3125e5f",
     "profiles/nist.json": "8e10e77c43874a46cc23d7d9a4cb9c350e4cbd6b4f7ca753a95c42508f2ff2e6",
-    "profiles/pqc-strict.json": "9ad928336db71c13fe60a983f251ec6d15f7534bdc9bace580f78a3955451a27"
+    "profiles/pqc-strict.json": "9ad928336db71c13fe60a983f251ec6d15f7534bdc9bace580f78a3955451a27",
+    "checks/env-certificates/env.certificate-expired.json": "0bf350177c754bedd5f1ec930fa0f005d5e02d43a15b417b81aed67ecbf5d004",
+    "checks/env-certificates/env.certificate-expiring.json": "3384336f5b50358a369ebbf87a35d6b9bc264fc9e5903d6428f1eb00bc28045e"
   },
   "history": [
     {
@@ -66,8 +68,8 @@
     },
     {
       "version": "2026.12.26",
-      "note": "adds the profiles nist and pqc-strict, three dated post-quantum inventory checks, the RSA1_5 and client keys over HTTP checks of OAuth 2.0 and the Identity Management access rule check (29 checks)",
-      "checks": 29
+      "note": "adds the profiles nist and pqc-strict, three dated post-quantum inventory checks, the RSA1_5 and client keys over HTTP checks of OAuth 2.0, the Identity Management access rule check and two checks of expired and expiring Cloud Environment certificates (31 checks)",
+      "checks": 31
     }
   ]
 }

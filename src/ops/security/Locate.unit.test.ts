@@ -1334,6 +1334,7 @@ describe('the listers that read a realm', () => {
   it('lists the journeys and the clients of the realm that it is asked for, and leaves the state alone', async () => {
     const listers = createSecuritySubjectListers({ state }, readers());
     expect(Object.keys(listers).sort()).toEqual([
+      'env-certificates',
       'idm-access',
       'journeys',
       'oauth2-clients',

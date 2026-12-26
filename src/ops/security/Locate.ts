@@ -19,6 +19,7 @@ import type {
   SecuritySourceName,
 } from './SecurityTypes';
 import { securityReadFailure } from './Sources/Cause';
+import { readEnvCertificatesSecuritySource } from './Sources/EnvCertificates';
 import { readIdmAccessSecuritySource } from './Sources/IdmAccess';
 import { securityNotApplicable } from './Sources/NotApplicable';
 import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
@@ -919,6 +920,8 @@ export interface SecuritySubjectReaders {
   readOAuth2ClientPages: typeof readOAuth2ClientPages;
   /** The library's own read of the access rules when left out. */
   readIdmAccess?: typeof readIdmAccessSecuritySource;
+  /** The library's own read of the environment certificates when left out. */
+  readEnvCertificates?: typeof readEnvCertificatesSecuritySource;
 }
 
 /**
@@ -942,6 +945,8 @@ export interface SecuritySubjectHold {
   clients: Map<string, unknown[][]>;
   /** The access rules of Identity Management, which belong to no realm. */
   idmAccess?: unknown[];
+  /** The certificates of the Cloud Environment, which belong to no realm. */
+  certificates?: unknown[];
 }
 
 /** An empty hold, for {@link createSecuritySubjectListers}. */
@@ -957,7 +962,8 @@ const MAX_LISTED_CLIENTS = 100_000;
  * The listers of the sources that have a list of subjects: the journeys, which
  * are the trees that the scan reads first (one request, none for a node), the
  * OAuth 2.0 clients, which are the pages that the scan reads, and the access
- * rules of Identity Management, which have no realm (one request). A realm is
+ * rules of Identity Management and the certificates of the Cloud Environment,
+ * which have no realm (one request each). A realm is
  * read through a view of the state, as the scan reads it, so that the
  * authenticated state is never changed. A read that the deployment refuses in
  * the root realm of Cloud is reported as not offered, as the scan reports it.
@@ -969,13 +975,13 @@ const MAX_LISTED_CLIENTS = 100_000;
  * failed keeps nothing.
  *
  * @internal
- * @param options - The authenticated state.
+ * @param options - The authenticated state, and the time that a date of a source is judged at (now when left out).
  * @param readers - The reads; the library's own when left out.
  * @param hold - Where the listers keep what they read; nothing is kept when it is left out.
  * @returns The listers, to give to {@link locateSecurityFinding}.
  */
 export function createSecuritySubjectListers(
-  { state }: { state: State },
+  { state, now }: { state: State; now?: Date },
   readers: SecuritySubjectReaders = { readJourneys, readOAuth2ClientPages },
   hold?: SecuritySubjectHold
 ): SecuritySubjectListers {
@@ -1033,6 +1039,13 @@ export function createSecuritySubjectListers(
       )({ state });
       if (hold) hold.idmAccess = rules;
       return { ids: rules.map((rule) => rule._id) };
+    },
+    'env-certificates': async () => {
+      const certificates = await (
+        readers.readEnvCertificates ?? readEnvCertificatesSecuritySource
+      )({ state, now });
+      if (hold) hold.certificates = certificates;
+      return { ids: certificates.map((certificate) => certificate._id) };
     },
   };
 }

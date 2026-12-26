@@ -10,8 +10,6 @@ import type { SecurityComponent, SecuritySourceName } from './SecurityTypes';
 const COMPONENT_LABELS: ReadonlyMap<SecurityComponent, string> = new Map([
   ['am', 'AM'],
   ['idm', 'IDM'],
-  // no source reads the Cloud Environment yet; the word is known so that a
-  // baseline that holds it is read by every library that knows it
   ['cloud', 'Cloud Environment'],
 ]);
 
@@ -29,6 +27,7 @@ const SOURCE_COMPONENTS: ReadonlyMap<SecuritySourceName, SecurityComponent> =
     ['password-policy', 'am'],
     ['journeys', 'am'],
     ['idm-access', 'idm'],
+    ['env-certificates', 'cloud'],
   ]);
 
 /**

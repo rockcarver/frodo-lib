@@ -3279,7 +3279,8 @@ releases missed):
   comparison of ways and no verdict on a record that holds `read`.
 
 - **A security scan runs under a profile, reads the Identity Management access
-  rules, and checks its policy strictly.** This changes the security scan
+  rules and the certificates of the environment, and checks its policy
+  strictly.** This changes the security scan
   (`frodo.security`, experimental). What a caller of the library changes:
   - a new bundled check, `idm.access-policy-wildcard` (critical), reads the
     access rules of Identity Management, so a scan that covers `idm` (the
@@ -3287,6 +3288,11 @@ releases missed):
     Management leaves the scan incomplete, and `components: ['am']` leaves the
     component out. Its finding belongs to no realm, so a scan of several realms
     reports it in each unless only one of them covers `idm`;
+  - on a Cloud deployment two new checks read the certificates of the
+    environment, which needs the scope `fr:idc:certificate:read`. A service
+    account has it by default; a browser or device login does not ask for it,
+    so such a scan is incomplete unless `components` leaves `cloud` out. Their
+    findings belong to no realm;
   - `components` has a third word, `cloud`, and a report and a baseline that
     name no selection list it;
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and

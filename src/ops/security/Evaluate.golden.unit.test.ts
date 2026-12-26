@@ -876,6 +876,12 @@ const GOLDEN: Record<string, string> = {
   'idm.access-policy-wildcard: the rule of the administrator':
     'a26f2c34c4496dda550e',
   'idm.access-policy-wildcard: read only': 'a26f2c34c4496dda550e',
+  'env.certificate-expired: a certificate in use': '6083dbeb9c9d645cd47e',
+  'env.certificate-expired: one that is not in use': '3ac85a7eab1b82108c9b',
+  'env.certificate-expired: another bucket': '3ac85a7eab1b82108c9b',
+  'env.certificate-expiring: a certificate in use': 'ab681529031cd4145840',
+  'env.certificate-expiring: one that is not in use': '9ccd908c56062e6c46a1',
+  'env.certificate-expiring: another bucket': '9ccd908c56062e6c46a1',
 };
 
 describe('what a scan produces does not change', () => {

@@ -11,12 +11,13 @@ export type SecuritySourceName =
   | 'oauth2-clients'
   | 'password-policy'
   | 'journeys'
-  | 'idm-access';
+  | 'idm-access'
+  | 'env-certificates';
 /**
  * The part of the platform that a finding is about: `am` (Access Management),
- * `idm` (Identity Management) or `cloud` (Cloud Environment, which no source
- * reads yet). A check belongs to the component of the source it reads; the
- * component is part of the id of every finding. Only `am` has realms.
+ * `idm` (Identity Management) or `cloud` (Cloud Environment). A check belongs
+ * to the component of the source it reads; the component is part of the id of
+ * every finding. Only `am` has realms.
  *
  * @experimental
  */
