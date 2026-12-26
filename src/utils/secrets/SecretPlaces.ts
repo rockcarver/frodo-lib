@@ -82,8 +82,16 @@ export function isEntryName(
   return name === 'key' && (provider || parent === 'encryption');
 }
 
-/** The members of which the definition of a property has at least one. */
-const DEFINITION_MEMBERS: readonly string[] = ['type', 'title', 'displayName'];
+/**
+ * The members of which the definition of a property has at least one. `userSpecific` is one of the settings of a property in the
+ * user interface of an application (`uiConfig`), which can hold no more than them and an order.
+ */
+const DEFINITION_MEMBERS: readonly string[] = [
+  'type',
+  'title',
+  'displayName',
+  'userSpecific',
+];
 
 /** The members of the definition of a property that give it a value. */
 export const SCHEMA_VALUE_MEMBERS: ReadonlySet<string> = new Set([
@@ -93,8 +101,8 @@ export const SCHEMA_VALUE_MEMBERS: ReadonlySet<string> = new Set([
 
 /**
  * Whether a member of `properties` is the definition of a property and holds no value of it: an object with a `type`, a
- * `title` or a `displayName` and no `value`, as the schema of a managed object, of a connector object type or of a node, and a
- * connector mapping, have for `password`.
+ * `title`, a `displayName` or `userSpecific` and no `value`, as the schema of a managed object, of a connector object type or of
+ * a node, a connector mapping and the user interface settings of an application have for `password`.
  * @param {unknown} parent the name of the member that holds the object of the member
  * @param {unknown} value the value of the member
  * @returns {boolean} true if it is a definition

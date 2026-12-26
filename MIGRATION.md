@@ -159,6 +159,12 @@ releases missed):
     (`${OAUTH_CIMD_PROFILES_...}`).
   - `aiagents`: a private key set keeps its variable. A `userpassword` or another
     secret in the clear gets a variable (`${AIAGENTS_...}`).
+  - `applications`: the variables of the client secret and of the key set
+    (`${APP_...}`) keep their names. Another secret of the record or of the
+    client, such as the `key` of the single sign-on of a SAML application
+    (`ssoEntities.key`), gets a variable (`${APPLICATIONS_...}`). The settings of
+    the user interface of an application (`uiConfig`) that are about a property
+    called like a secret are not a secret.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

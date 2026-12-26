@@ -222,6 +222,11 @@ const DECLARED: Readonly<
     evidence:
       'a key set with private material keeps its variable of its own; the recorded answers change no file, and a secret elsewhere gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  applications: {
+    rule: 'replace',
+    evidence:
+      'the client has variables of its own for its secret and its key set; the recorded answers and the test exports change only the `key` of the single sign-on of SAML applications, and a secret of the record or of the client gets a variable (`ApplicationOps.applicationsPush.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

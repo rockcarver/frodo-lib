@@ -197,3 +197,19 @@ describe('the variable of a secret in an entry of a list', () => {
     ]);
   });
 });
+
+describe('the variable of a secret of an object of more than one file', () => {
+  test('is named after no part that a changed `Object.prototype` holds', () => {
+    const object = { list: [{ name: 'zion', password: 'zion-1' }] };
+    const before = pulled(object).variables;
+    Object.defineProperty(Object.prototype, 'part', {
+      configurable: true,
+      value: 'trinity',
+    });
+    try {
+      expect(pulled(object).variables).toEqual(before);
+    } finally {
+      delete (Object.prototype as { part?: string }).part;
+    }
+  });
+});

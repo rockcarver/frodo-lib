@@ -106,6 +106,22 @@ describe('PullRule - at a name of a secret', () => {
     ).toEqual(['password', 'secret']);
   });
 
+  test('the settings of a property in the user interface of an application are its definition', () => {
+    expect(
+      placesOf({
+        uiConfig: {
+          objectTypes: {
+            User: {
+              properties: {
+                __PASSWORD__: { order: 3, userSpecific: false },
+              },
+            },
+          },
+        },
+      })
+    ).toEqual([]);
+  });
+
   test('every text below such a member gets a variable', () => {
     expect(
       placesOf({ credentials: { user: 'zion', list: ['zion-canary', ''] } })
