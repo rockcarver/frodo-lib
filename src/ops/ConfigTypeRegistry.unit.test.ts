@@ -313,6 +313,7 @@ async function pullOther(): Promise<PullResult> {
 
 const toy = (own: Partial<ConfigTypeDescriptor>): ConfigTypeDescriptor => ({
   key: 'toys',
+  secrets: 'none',
   scope: 'realm',
   isStatic: false,
   deployments: ['cloud', 'forgeops', 'classic'],
@@ -342,6 +343,7 @@ describe('the registry of configuration types', () => {
       'pull',
       'push',
       'scope',
+      'secrets',
     ]);
   });
 
@@ -539,6 +541,7 @@ describe('the registry of configuration types', () => {
       importOrder: 130,
       pull: pullKbaConfig,
       push: pushKbaConfig,
+      secrets: 'pending',
     });
   });
 
@@ -555,6 +558,7 @@ describe('the registry of configuration types', () => {
       importOrder: 10,
       pull: pullAccessConfig,
       push: pushAccessConfig,
+      secrets: 'pending',
     });
   });
 
@@ -571,6 +575,7 @@ describe('the registry of configuration types', () => {
       importOrder: 20,
       pull: pullAuditConfig,
       push: pushAuditConfig,
+      secrets: 'pending',
     });
   });
 
@@ -587,6 +592,7 @@ describe('the registry of configuration types', () => {
       importOrder: 80,
       pull: pullCspConfig,
       push: pushCspConfig,
+      secrets: 'pending',
     });
   });
 
@@ -603,6 +609,7 @@ describe('the registry of configuration types', () => {
       importOrder: 100,
       pull: pullEmailProviderConfig,
       push: pushEmailProviderConfig,
+      secrets: 'pending',
     });
   });
 
@@ -619,6 +626,7 @@ describe('the registry of configuration types', () => {
       importOrder: 60,
       pull: pullCookieDomainsConfig,
       push: pushCookieDomainsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -635,6 +643,7 @@ describe('the registry of configuration types', () => {
       importOrder: 125,
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig,
+      secrets: 'pending',
     });
   });
 
@@ -651,6 +660,7 @@ describe('the registry of configuration types', () => {
       importOrder: 140,
       pull: pullLocalesConfig,
       push: pushLocalesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -667,6 +677,7 @@ describe('the registry of configuration types', () => {
       importOrder: 190,
       pull: pullConnectorServersConfig,
       push: pushConnectorServersConfig,
+      secrets: 'pending',
     });
   });
 
@@ -683,6 +694,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1120,
       pull: pullInternalRolesConfig,
       push: pushInternalRolesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -699,6 +711,7 @@ describe('the registry of configuration types', () => {
       importOrder: 210,
       pull: pullTermsAndConditionsConfig,
       push: pushTermsAndConditionsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -715,6 +728,7 @@ describe('the registry of configuration types', () => {
       importOrder: 230,
       pull: pullUiConfig,
       push: pushUiConfig,
+      secrets: 'pending',
     });
   });
 
@@ -731,6 +745,7 @@ describe('the registry of configuration types', () => {
       importOrder: 160,
       pull: pullOrgPrivilegesConfig,
       push: pushOrgPrivilegesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -747,6 +762,7 @@ describe('the registry of configuration types', () => {
       importOrder: 170,
       pull: pullPasswordPolicyConfig,
       push: pushPasswordPolicyConfig,
+      secrets: 'pending',
     });
   });
 
@@ -765,6 +781,7 @@ describe('the registry of configuration types', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -781,6 +798,7 @@ describe('the registry of configuration types', () => {
       importOrder: 240,
       pull: pullSecretMappingsConfig,
       push: pushSecretMappingsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -797,6 +815,7 @@ describe('the registry of configuration types', () => {
       importOrder: 70,
       pull: pullCorsConfig,
       push: pushCorsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -814,6 +833,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -831,6 +851,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullJourneys,
       push: pushJourneys,
+      secrets: 'pending',
     });
   });
 
@@ -847,6 +868,7 @@ describe('the registry of configuration types', () => {
       importOrder: 270,
       pull: pullServicesConfig,
       push: pushServicesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -863,6 +885,7 @@ describe('the registry of configuration types', () => {
       importOrder: 220,
       pull: pullThemesConfig,
       push: pushThemesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -879,6 +902,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1320,
       pull: pullCimdProfilesConfig,
       push: pushCimdProfilesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -895,6 +919,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1330,
       pull: pullTrustedJwtIssuersConfig,
       push: pushTrustedJwtIssuersConfig,
+      secrets: 'pending',
     });
   });
 
@@ -911,6 +936,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1340,
       pull: pullSoftwarePublishersConfig,
       push: pushSoftwarePublishersConfig,
+      secrets: 'pending',
     });
   });
 
@@ -927,6 +953,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -943,6 +970,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1395,
       pull: pullAiAgentsConfig,
       push: pushAiAgentsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -959,6 +987,7 @@ describe('the registry of configuration types', () => {
       importOrder: 90,
       pull: pullCustomNodesConfig,
       push: pushCustomNodesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -975,6 +1004,7 @@ describe('the registry of configuration types', () => {
       importOrder: 110,
       pull: pullEmailTemplatesConfig,
       push: pushEmailTemplatesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -991,6 +1021,7 @@ describe('the registry of configuration types', () => {
       importOrder: 120,
       pull: pullEndpointsConfig,
       push: pushEndpointsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1007,6 +1038,7 @@ describe('the registry of configuration types', () => {
       importOrder: 200,
       pull: pullSchedulesConfig,
       push: pushSchedulesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1026,6 +1058,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1043,6 +1076,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullScriptsConfig,
       push: pushScriptsConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1060,6 +1094,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1077,6 +1112,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullSecretsConfig,
       push: pushSecretsConfig,
+      secrets: 'pending',
     });
     expect(secretsConfigType.exportOrder).toBeGreaterThan(
       scriptsConfigType.exportOrder
@@ -1101,6 +1137,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullVariablesConfig,
       push: pushVariablesConfig,
+      secrets: 'pending',
     });
     expect(variablesConfigType.exportOrder).toBeGreaterThan(
       uiConfigType.exportOrder
@@ -1126,6 +1163,7 @@ describe('the registry of configuration types', () => {
       needsInput: true,
       pull: pullServiceObjectsConfig,
       push: pushServiceObjectsConfig,
+      secrets: 'pending',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(serviceObjectsConfigType.importOrder).toBe(
@@ -1147,6 +1185,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullTelemetryConfig,
       push: pushTelemetryConfig,
+      secrets: 'pending',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(telemetryConfigType.importOrder).toBe(
@@ -1167,6 +1206,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1380,
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1195,6 +1235,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullIgaWorkflowsConfig,
       push: pushIgaWorkflowsConfig,
+      secrets: 'pending',
     });
     expect(ConfigTypeRegistry.at(-1)).toBe(igaWorkflowsConfigType);
     // no export and no import of its own: the workflows are exported with their dependencies by their own module
@@ -1215,6 +1256,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1385,
       pull: pullCirclesOfTrustConfig,
       push: pushCirclesOfTrustConfig,
+      secrets: 'pending',
     });
   });
 
@@ -1232,6 +1274,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullPolicySetsConfig,
       push: pushPolicySetsConfig,
+      secrets: 'pending',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(policySetsConfigType.importOrder).toBe(
@@ -1256,6 +1299,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
+      secrets: 'pending',
     });
     expect(connectorMappingsConfigType.importOrder).toBeGreaterThan(
       connectorDefinitionsConfigType.importOrder

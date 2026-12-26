@@ -207,6 +207,16 @@ export type FileSetPush = (options: {
  */
 export type Volume = 'bounded' | 'unbounded';
 
+/**
+ * What the pull of a configuration type does about the secrets of its objects (core record 0032: every pull of a type says it).
+ * - `none`: no file of the type can hold a secret. A type is declared so only with evidence: its pull writes a fixed set of
+ *   members and variables for the values, or objects of the type with made-up secrets set on them were read on a tenant.
+ * - `pending`: not decided yet. A pull writes the objects as the tenant has them.
+ * - `replace`: a pull writes a variable `${TYPE_REALM_OBJECT_MEMBER}` where an object holds a secret and says so, and writes no
+ *   file for an object that holds a secret that no variable can stand for (`utils/secrets/PullRule.ts`).
+ */
+export type SecretRule = 'none' | 'pending' | 'replace';
+
 /** A function of a configuration type that is not typed yet: it takes what the type needs, and answers when it is done. */
 type ConfigTypeFunction = (...args: never[]) => Promise<unknown>;
 
@@ -237,6 +247,8 @@ export interface ConfigTypeDescriptor {
   push?: FileSetPush;
   /** How much of the type there can be. Default: `bounded`. The engine of the types with a list of objects refuses an `unbounded` type. */
   volume?: Volume;
+  /** What the pull of the type does about the secrets of its objects. */
+  secrets: SecretRule;
   /**
    * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull that visits
    * every type has nothing to pull for it without one. A push needs none. Default: false.

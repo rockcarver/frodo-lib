@@ -1329,6 +1329,7 @@ export const scriptsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullScriptsConfig,
   push: pushScriptsConfig,
+  secrets: 'pending',
 };
 
 /**

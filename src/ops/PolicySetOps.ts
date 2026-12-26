@@ -1196,6 +1196,7 @@ export const policySetsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullPolicySetsConfig,
   push: pushPolicySetsConfig,
+  secrets: 'pending',
 };
 
 /** What a pull read of one realm: the objects as the tenant answered them, and what it could not read. */
@@ -1451,6 +1452,7 @@ function splitPolicySetsOfRealm(
         object: object(),
         keepRev: true,
         keepModifiedProperties: true,
+        type: policySetsConfigType,
       });
     } catch {
       findings.push({

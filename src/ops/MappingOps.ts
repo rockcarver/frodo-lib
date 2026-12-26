@@ -1821,6 +1821,7 @@ export const connectorMappingsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullConnectorMappingsConfig,
   push: pushConnectorMappingsConfig,
+  secrets: 'pending',
 };
 
 /**

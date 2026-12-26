@@ -1714,6 +1714,7 @@ export const secretsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullSecretsConfig,
   push: pushSecretsConfig,
+  secrets: 'pending',
 };
 
 /**

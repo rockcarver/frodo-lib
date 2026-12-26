@@ -75,6 +75,7 @@ import {
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -1360,6 +1361,7 @@ export const servicesConfigType: ConfigTypeDescriptor = {
   importOrder: 270,
   pull: pullServicesConfig,
   push: pushServicesConfig,
+  secrets: 'pending',
 };
 
 /** The services that a pull never writes: the tenant keeps what they hold in the realm itself. */
@@ -1549,13 +1551,17 @@ function splitServicesOfRealm({
           object,
           keepRev: true,
           keepModifiedProperties: false,
+          type: servicesConfigType,
         })
       );
-    } catch {
+    } catch (error) {
       missing({
         kind: 'refused',
         id: `${realmFolder}/${id}`,
-        message: 'the service cannot be turned into a file',
+        message:
+          error instanceof SecretRefusal
+            ? error.message
+            : 'the service cannot be turned into a file',
       });
       continue;
     }
@@ -1631,13 +1637,17 @@ function splitServicesOfRealm({
             object: descendent,
             keepRev: true,
             keepModifiedProperties: false,
+            type: servicesConfigType,
           })
         );
-      } catch {
+      } catch (error) {
         missing({
           kind: 'refused',
           id: `${realmFolder}/${id}/${descendentId}`,
-          message: 'the next descendent cannot be turned into a file',
+          message:
+            error instanceof SecretRefusal
+              ? error.message
+              : 'the next descendent cannot be turned into a file',
         });
       }
     }
@@ -2356,6 +2366,7 @@ export const corsConfigType: ConfigTypeDescriptor = {
   importOrder: 70,
   pull: pullCorsConfig,
   push: pushCorsConfig,
+  secrets: 'pending',
 };
 
 /** Whether the deployment of the state has no IDM: a classic deployment is Access Management only, and any other type has it. */
@@ -2483,6 +2494,7 @@ export function splitCorsConfig({
     path: CORS_PATH,
     keepRev: true,
     keepModifiedProperties: false,
+    type: corsConfigType,
   });
 }
 

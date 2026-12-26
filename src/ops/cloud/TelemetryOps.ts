@@ -483,6 +483,7 @@ export const telemetryConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullTelemetryConfig,
   push: pushTelemetryConfig,
+  secrets: 'pending',
 };
 
 /** Why a value of an exporter cannot be written: a sentence that holds no value and no name of the tenant. */
@@ -877,6 +878,7 @@ function splitCategory(
         object,
         overrides,
         keepModifiedProperties: false,
+        type: telemetryConfigType,
       }),
     });
   }

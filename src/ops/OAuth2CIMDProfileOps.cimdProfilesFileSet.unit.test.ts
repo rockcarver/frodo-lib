@@ -69,6 +69,7 @@ describe('the descriptor', () => {
       importOrder: 1320,
       pull: pullCimdProfilesConfig,
       push: pushCimdProfilesConfig,
+      secrets: 'pending',
     });
   });
 });

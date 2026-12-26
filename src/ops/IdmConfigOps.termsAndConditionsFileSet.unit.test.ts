@@ -1875,6 +1875,7 @@ describe('the descriptor of the type', () => {
       importOrder: 210,
       pull: pullTermsAndConditionsConfig,
       push: pushTermsAndConditionsConfig,
+      secrets: 'pending',
     });
     expect(Object.keys(termsAndConditionsConfigType)).not.toContain('volume');
   });

@@ -302,6 +302,7 @@ export const authenticationSettingsConfigType: ConfigTypeDescriptor = {
   importOrder: 260,
   pull: pullAuthenticationSettingsConfig,
   push: pushAuthenticationSettingsConfig,
+  secrets: 'pending',
 };
 
 /** Whether a value is a JSON object: not `null`, not a list. */
@@ -370,6 +371,7 @@ export function refuseSharedSecretInTheClear(
  * rule about the shared secrets.
  */
 const AUTHENTICATION_SETTINGS_SPEC: RealmSingletonSpec = {
+  type: authenticationSettingsConfigType,
   pathOf: (realmFolder) =>
     `realms/${realmFolder}/realm-config/authentication.json`,
   idOf: null,

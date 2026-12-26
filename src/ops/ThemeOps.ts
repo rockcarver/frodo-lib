@@ -974,6 +974,7 @@ export const themesConfigType: ConfigTypeDescriptor = {
   importOrder: 220,
   pull: pullThemesConfig,
   push: pushThemesConfig,
+  secrets: 'pending',
 };
 
 /**
@@ -1032,6 +1033,7 @@ function themesSpecOf(realmFolder: string): ObjectFolderSpec {
     // the id of a theme is never put into the path of a request: it is a member of the document that is written
     idPrefix: null,
     type: themesConfigType,
+    realm: realmFolder,
     keepRev: false,
     // a folder without its JSON is a theme that cannot be pushed
     missingFileFails: true,

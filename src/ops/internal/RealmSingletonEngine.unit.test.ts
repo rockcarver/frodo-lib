@@ -40,6 +40,7 @@ const toyIdOf = (realm: string): string =>
 
 /** The toy: one file for each realm, in a folder of the type, and an id that the realm makes. */
 const TOY: RealmSingletonSpec = {
+  type: { key: 'toys', secrets: 'none' },
   pathOf: (realmFolder) => `realms/${realmFolder}/toy/one.json`,
   idOf: toyIdOf,
   keepRev: true,

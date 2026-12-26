@@ -1021,6 +1021,7 @@ export const trustedJwtIssuersConfigType: ConfigTypeDescriptor = {
   importOrder: 1330,
   pull: pullTrustedJwtIssuersConfig,
   push: pushTrustedJwtIssuersConfig,
+  secrets: 'pending',
 };
 
 /**

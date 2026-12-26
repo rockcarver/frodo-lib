@@ -215,27 +215,30 @@ export type ReferenceNamer = {
  * - A name that is longer than the limit is cut: the start of it, a dot and the checksum of the complete name, so that two long
  *   names that start alike have their own names, and the cut name is not longer than the limit.
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function. Default: the first characters of the SHA-256 of the text as UTF-16; a test gives another one to make two names meet
+ * @param {string} separator Optional. What stands before a checksum. Default: `.`, the separator of the names of ESVs
  * @returns {ReferenceNamer} the namer
  */
 export function createReferenceNamer({
   checksum = checksumOf,
+  separator = '.',
 }: {
   checksum?: (text: string, length: number) => string;
+  separator?: string;
 } = {}): ReferenceNamer {
   const taken = new Set<string>();
   const fit = (name: string): string => {
     if (name.length <= ESV_NAME_LIMIT) return name;
-    // the room for the cut: the dot and the checksum
-    const room = ESV_NAME_LIMIT - 1 - CHECKSUM_LENGTH;
-    const start = name.slice(0, room).replace(/\.+$/, '');
-    return `${start}.${checksum(name, CHECKSUM_LENGTH)}`;
+    // the room for the cut: the separator and the checksum
+    let start = name.slice(0, ESV_NAME_LIMIT - 1 - CHECKSUM_LENGTH);
+    while (start.endsWith(separator)) start = start.slice(0, -1);
+    return `${start}${separator}${checksum(name, CHECKSUM_LENGTH)}`;
   };
   return {
     nameOf: (base, original) => {
       for (const candidate of [
         base,
-        `${base}.${checksum(original, CHECKSUM_LENGTH)}`,
-        `${base}.${checksum(original, 64)}`,
+        `${base}${separator}${checksum(original, CHECKSUM_LENGTH)}`,
+        `${base}${separator}${checksum(original, 64)}`,
       ]) {
         const name = fit(candidate);
         if (!taken.has(name)) {

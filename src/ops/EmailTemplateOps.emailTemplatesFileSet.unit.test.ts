@@ -1078,6 +1078,7 @@ describe('the descriptor of the type', () => {
       importOrder: 110,
       pull: pullEmailTemplatesConfig,
       push: pushEmailTemplatesConfig,
+      secrets: 'pending',
     });
     expect(Object.keys(emailTemplatesConfigType)).not.toContain('volume');
   });

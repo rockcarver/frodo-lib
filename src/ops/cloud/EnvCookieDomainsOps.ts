@@ -126,7 +126,11 @@ const COOKIE_DOMAINS_PATH = 'cookie-domains/cookie-domains.json';
 export function splitCookieDomainsConfig(
   domains: CookieDomains
 ): VirtualFileSet {
-  return splitSingleton({ object: domains, path: COOKIE_DOMAINS_PATH });
+  return splitSingleton({
+    object: domains,
+    path: COOKIE_DOMAINS_PATH,
+    type: cookieDomainsConfigType,
+  });
 }
 
 /**
@@ -217,4 +221,5 @@ export const cookieDomainsConfigType: ConfigTypeDescriptor = {
   importOrder: 60,
   pull: pullCookieDomainsConfig,
   push: pushCookieDomainsConfig,
+  secrets: 'pending',
 };

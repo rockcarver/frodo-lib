@@ -1088,6 +1088,7 @@ describe('the descriptor of the type', () => {
       importOrder: 80,
       pull: pullCspConfig,
       push: pushCspConfig,
+      secrets: 'pending',
     });
     expect(Object.keys(cspConfigType)).not.toContain('volume');
   });

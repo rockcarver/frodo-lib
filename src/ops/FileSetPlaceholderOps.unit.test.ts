@@ -159,7 +159,7 @@ describe('fillFileSetPlaceholders: a whole jwkSet', () => {
     const [read] = await mergeList({
       folder: 'things',
       idPrefix: '',
-      type: { key: 'zion', volume: 'bounded' },
+      type: { key: 'zion', volume: 'bounded', secrets: 'none' as const },
       reader: readerOf({ 'things/a.json': text }),
       state,
       fillValuesOf: keySetFillValues,

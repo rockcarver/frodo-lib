@@ -1326,6 +1326,7 @@ export const secretMappingsConfigType: ConfigTypeDescriptor = {
   importOrder: 240,
   pull: pullSecretMappingsConfig,
   push: pushSecretMappingsConfig,
+  secrets: 'pending',
 };
 
 /**

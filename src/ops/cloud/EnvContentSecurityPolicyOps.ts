@@ -354,6 +354,8 @@ export function splitCspConfig(
         overrides,
         keepRev: true,
         keepModifiedProperties: false,
+        type: cspConfigType,
+        name: '',
       }),
     ],
     ownedFolders: ownedFoldersOf(CSP_PATH),
@@ -500,4 +502,5 @@ export const cspConfigType: ConfigTypeDescriptor = {
   importOrder: 80,
   pull: pullCspConfig,
   push: pushCspConfig,
+  secrets: 'pending',
 };

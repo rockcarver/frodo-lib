@@ -130,6 +130,9 @@ import {
 
 afterEach(restoreAdapter);
 
+/** The type of the singletons that the tests make: their files are written as the tenant has the object. */
+const TOY_TYPE = { key: 'toys', secrets: 'none' as const };
+
 const GOLDEN_ROOT = fileURLToPath(new URL('../test/golden', import.meta.url));
 const CONFIG_URL = 'https://openam-matrix.example.com/openidm/config';
 const ENVIRONMENT_URL = 'https://openam-matrix.example.com/environment';
@@ -192,10 +195,14 @@ function shapeFunctions({
   const merge = ({ reader, state }: { reader: FileSetReader; state: State }) =>
     mergeSingleton({ path, id, idKey, reader, state });
   return {
-    split: (object) => splitSingleton({ object, path }),
+    split: (object) => splitSingleton({ object, path, type: TOY_TYPE }),
     merge,
     pull: async ({ state }) => ({
-      fileSet: splitSingleton({ object: await read(state), path }),
+      fileSet: splitSingleton({
+        object: await read(state),
+        path,
+        type: TOY_TYPE,
+      }),
       findings: [],
     }),
     push: ({ reader, state }) =>

@@ -1652,6 +1652,7 @@ export function splitServiceObjectsConfig({
       overrides: read.overrides,
       keepRev: true,
       keepModifiedProperties: false,
+      type: serviceObjectsConfigType,
     });
     // what the file holds is what is looked at: the object with its overrides merged in, as it is written
     const data = JSON.parse(file.content) as Record<string, unknown>;
@@ -1940,4 +1941,5 @@ export const serviceObjectsConfigType: ConfigTypeDescriptor = {
   needsInput: true,
   pull: pullServiceObjectsConfig,
   push: pushServiceObjectsConfig,
+  secrets: 'pending',
 };

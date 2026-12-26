@@ -1620,6 +1620,7 @@ describe('the descriptor of the service objects', () => {
       needsInput: true,
       pull: pullServiceObjectsConfig,
       push: pushServiceObjectsConfig,
+      secrets: 'pending',
     });
   });
 

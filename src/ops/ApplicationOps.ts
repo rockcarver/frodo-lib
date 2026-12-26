@@ -3973,6 +3973,7 @@ export const applicationsConfigType: ConfigTypeDescriptor = {
   importOrder: 1390,
   pull: pullApplicationsConfig,
   push: pushApplicationsConfig,
+  secrets: 'pending',
 };
 
 /** Why something of one application is not in its folder: a sentence that holds no secret. */

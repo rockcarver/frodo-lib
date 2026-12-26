@@ -159,6 +159,7 @@ import {
   type ReferenceSource,
 } from './internal/ReferenceLookup';
 import { assertMetadataNamesEntity } from './internal/SamlMetadata';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -5425,6 +5426,7 @@ export const journeysConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullJourneys,
   push: pushJourneys,
+  secrets: 'pending',
 };
 
 /** What a pull of the journeys asks the export for: no dependencies, the coordinates of the nodes kept, no scripts as lists of lines. */
@@ -5618,6 +5620,7 @@ function filesOfJourney(
       object,
       keepRev: true,
       keepModifiedProperties: true,
+      type: journeysConfigType,
     });
   const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree)];
   for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
@@ -5886,7 +5889,7 @@ function splitJourneysOfRealm({
         kind: 'refused',
         id: `${realmFolder}/${id}`,
         message:
-          error instanceof JourneyRefused
+          error instanceof JourneyRefused || error instanceof SecretRefusal
             ? error.message
             : 'its export cannot be read',
       });

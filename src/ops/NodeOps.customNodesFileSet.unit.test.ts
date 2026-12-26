@@ -772,6 +772,7 @@ describe('the descriptor of the type', () => {
       importOrder: 90,
       pull: pullCustomNodesConfig,
       push: pushCustomNodesConfig,
+      secrets: 'pending',
     });
     expect(Object.keys(customNodesConfigType)).not.toContain('volume');
   });

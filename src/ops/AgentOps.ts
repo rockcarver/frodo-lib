@@ -4117,6 +4117,7 @@ export const softwarePublishersConfigType: ConfigTypeDescriptor = {
   importOrder: 1340,
   pull: pullSoftwarePublishersConfig,
   push: pushSoftwarePublishersConfig,
+  secrets: 'pending',
 };
 
 /**
@@ -4133,6 +4134,7 @@ export const agentsConfigType: ConfigTypeDescriptor = {
   importOrder: 1360,
   pull: pullAgentsConfig,
   push: pushAgentsConfig,
+  secrets: 'pending',
 };
 
 /**
@@ -4870,6 +4872,7 @@ export const aiAgentsConfigType: ConfigTypeDescriptor = {
   importOrder: 1395,
   pull: pullAiAgentsConfig,
   push: pushAiAgentsConfig,
+  secrets: 'pending',
 };
 
 /** What the engine needs to know about the folder of the AI agents of a realm: where it is, and that an id is one name. */
