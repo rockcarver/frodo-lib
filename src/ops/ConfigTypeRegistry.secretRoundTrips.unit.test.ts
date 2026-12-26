@@ -1,0 +1,279 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only -- src/ops/ConfigTypeRegistry.secretRoundTrips
+ *
+ * A pull and then a push of the types whose rule for secrets is `replace` (core record 0032): the file holds a variable where
+ * the object holds a secret, a push with the value of that variable sends what the push of the object itself would send, and
+ * a push without the value fails. One block for each type. Every value is made up, and `CANARY` is the value that must reach
+ * no file.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type State } from '../shared/State';
+import { newState, reachableTextOf } from '../test/utils/FileSetTestKit';
+import {
+  createMemoryFileSetReader,
+  type FileSetReader,
+  type VirtualFileSet,
+} from '../utils/FileSetUtils';
+import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
+import {
+  mergeIgaWorkflowsConfig,
+  splitIgaWorkflowsConfig,
+} from './cloud/iga/IgaWorkflowOps';
+import {
+  mergeAuditConfig,
+  mergeEmailProviderConfig,
+  mergeEndpointsConfig,
+  mergeSchedulesConfig,
+  splitAuditConfig,
+  splitEmailProviderConfig,
+  splitEndpointsConfig,
+  splitSchedulesConfig,
+} from './IdmConfigOps';
+import { mergeJourneys, splitJourneys } from './JourneyOps';
+import {
+  mergeManagedObjectsConfig,
+  splitManagedObjectsConfig,
+} from './ManagedObjectSchemaOps';
+import {
+  mergeConnectorMappingsConfig,
+  splitConnectorMappingsConfig,
+} from './MappingOps';
+import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
+import { type PullResult } from './OpsTypes';
+import { mergeServicesConfig, splitServicesConfig } from './ServiceOps';
+
+const CANARY = 'zion-canary-value';
+
+/** The golden input of a type, as the tenant answers it. */
+const golden = <T>(type: string, file = 'entities.json'): T =>
+  JSON.parse(
+    readFileSync(
+      join(
+        fileURLToPath(new URL('../test/golden', import.meta.url)),
+        type,
+        file
+      ),
+      'utf8'
+    )
+  ) as T;
+
+const stateWith = (env: Record<string, string>): State => {
+  const state = newState();
+  for (const [name, value] of Object.entries(env)) state.setEnv(name, value);
+  return state;
+};
+
+/** What a push reads, as a text to compare; the time of the read of a journey is left out. */
+const textOfRead = (read: unknown): string =>
+  JSON.stringify(read, (name, value) =>
+    name === 'exportDate' ? undefined : value
+  );
+
+/** A value that the rule leaves as it is at a secret place, for the files to compare with. */
+const REFERENCE = '&{esv.zion.reference}';
+
+/**
+ * Split an object that holds `CANARY` at a secret place, push the files back with the value of each variable and without any,
+ * and compare what a push reads with what it reads from the files of the same object with a reference in that place.
+ */
+async function roundTrip(
+  split: (secret: string) => PullResult | VirtualFileSet,
+  merge: (parameters: {
+    reader: FileSetReader;
+    state: State;
+  }) => Promise<unknown>
+): Promise<void> {
+  const fileSetOf = (result: PullResult | VirtualFileSet): VirtualFileSet =>
+    'fileSet' in result ? result.fileSet : result;
+  const files = fileSetOf(split(CANARY));
+  const text = files.files.map(({ content }) => content).join('');
+  const variables = [...text.matchAll(/(?<!\\)\$\{([A-Z0-9_]+)\}/g)].map(
+    ([, name]) => name
+  );
+  expect(variables.length).toBeGreaterThan(0);
+  expect(text).not.toContain(CANARY);
+
+  const filled = await merge({
+    reader: createMemoryFileSetReader(files),
+    state: stateWith(
+      Object.fromEntries(variables.map((name) => [name, CANARY]))
+    ),
+  });
+  const referenced = await merge({
+    reader: createMemoryFileSetReader(fileSetOf(split(REFERENCE))),
+    state: stateWith({}),
+  });
+  expect(textOfRead(filled)).toBe(
+    textOfRead(referenced).replaceAll(REFERENCE, CANARY)
+  );
+  expect(reachableTextOf(filled)).toContain(CANARY);
+
+  const without = await merge({
+    reader: createMemoryFileSetReader(files),
+    state: stateWith({}),
+  }).then(reachableTextOf, reachableTextOf);
+  expect(without).toContain(variables[0]);
+}
+
+describe('email-provider', () => {
+  test('a password in the clear gets a variable and a push fills it', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<Record<string, unknown>>(
+        'email-provider',
+        'entity.json'
+      );
+      entity.auth = { enable: true, username: 'zion', password: secret };
+      return splitEmailProviderConfig(entity as never);
+    }, mergeEmailProviderConfig);
+  });
+});
+
+describe('audit', () => {
+  test('the token and the password of an event handler get variables', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ eventHandlers: { config: object }[] }>(
+        'audit',
+        'entity.json'
+      );
+      Object.assign(entity.eventHandlers[0].config, {
+        authzToken: secret,
+        password: secret,
+      });
+      return splitAuditConfig(entity as never);
+    }, mergeAuditConfig);
+  });
+});
+
+describe('custom-nodes', () => {
+  test('the default of a secret property gets a variable, and the definitions stay', async () => {
+    await roundTrip((secret) => {
+      const nodes =
+        golden<{ properties: Record<string, object> }[]>('custom-nodes');
+      nodes[0].properties = {
+        ...nodes[0].properties,
+        apiKey: { type: 'STRING', title: 'Key', defaultValue: secret },
+        password: { type: 'STRING', title: 'Password' },
+      };
+      return splitCustomNodesConfig(nodes);
+    }, mergeCustomNodesConfig);
+  });
+});
+
+describe('agents', () => {
+  test('the password of an agent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const agents =
+        golden<Record<string, Record<string, Record<string, unknown>[]>>>(
+          'agents'
+        );
+      Object.assign(agents.alpha.WebAgent[0].globalWebAgentConfig as object, {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitAgentsConfig({ agents });
+    }, mergeAgentsConfig);
+  });
+});
+
+describe('schedules', () => {
+  test('a secret in the globals of a schedule gets a variable', async () => {
+    await roundTrip((secret) => {
+      const schedules =
+        golden<{ invokeContext: { script: { globals: object } } }[]>(
+          'schedules'
+        );
+      schedules[0].invokeContext.script.globals = { apiKey: secret };
+      return splitSchedulesConfig(schedules);
+    }, mergeSchedulesConfig);
+  });
+});
+
+describe('endpoints', () => {
+  test('a secret in the configuration of an endpoint gets a variable', async () => {
+    await roundTrip((secret) => {
+      const endpoints = golden<Record<string, unknown>[]>('endpoints');
+      endpoints[0].apiKey = secret;
+      return splitEndpointsConfig(endpoints);
+    }, mergeEndpointsConfig);
+  });
+});
+
+describe('iga-workflows', () => {
+  test('a header of a step gets a variable', async () => {
+    await roundTrip((secret) => {
+      const workflows =
+        golden<{ steps: Record<string, unknown>[] }[]>('iga-workflows');
+      for (const workflow of workflows) {
+        for (const step of workflow.steps) {
+          step.headers = { Authorization: secret };
+        }
+      }
+      return splitIgaWorkflowsConfig({ workflows });
+    }, mergeIgaWorkflowsConfig);
+  });
+});
+
+describe('managed-objects', () => {
+  test('the default of a password property gets a variable, and the definitions stay', async () => {
+    await roundTrip((secret) => {
+      const objects =
+        golden<{ schema: { properties: Record<string, object> } }[]>(
+          'managed-objects'
+        );
+      objects[0].schema.properties = {
+        ...objects[0].schema.properties,
+        password: {
+          type: 'string',
+          title: 'Password',
+          encryption: { key: 'openidm-sym-default' },
+        },
+        apiKey: { type: 'string', title: 'Key', default: secret },
+      };
+      return splitManagedObjectsConfig(objects);
+    }, mergeManagedObjectsConfig);
+  });
+});
+
+describe('connector-mappings', () => {
+  test('the default that a mapping gives a password gets a variable', async () => {
+    await roundTrip((secret) => {
+      const mappings = golden<{ properties: object[] }[]>('connector-mappings');
+      mappings[0].properties.push({ target: '__PASSWORD__', default: secret });
+      return splitConnectorMappingsConfig(mappings);
+    }, mergeConnectorMappingsConfig);
+  });
+});
+
+describe('journeys', () => {
+  test('the secrets that a node holds in the clear get variables', async () => {
+    await roundTrip((secret) => {
+      const journeys =
+        golden<
+          Record<string, Record<string, { nodes: Record<string, object> }>>
+        >('journeys');
+      Object.assign(Object.values(journeys.alpha.Login.nodes)[0], {
+        apiKey: secret,
+        iproov_oauth_password: secret,
+        signingkey: secret,
+      });
+      return splitJourneys({ journeys });
+    }, mergeJourneys);
+  });
+});
+
+describe('services', () => {
+  test('the secret of a next descendent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const services =
+        golden<Record<string, { nextDescendents?: object[] }[]>>('services');
+      const providers = services.alpha.find(
+        (service) => service.nextDescendents?.length > 0
+      );
+      Object.assign(providers.nextDescendents[0], { clientSecret: secret });
+      return splitServicesConfig({ services });
+    }, mergeServicesConfig);
+  });
+});

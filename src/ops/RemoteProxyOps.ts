@@ -1265,6 +1265,7 @@ export const remoteProxiesConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullRemoteProxiesConfig,
   push: pushRemoteProxiesConfig,
+  secrets: 'pending',
 };
 
 /**

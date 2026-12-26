@@ -116,7 +116,7 @@ const PLACES: {
   },
 ];
 
-/** What a shared secret may be: `null`, a reference, or a `$string` that holds a reference and nothing else. */
+/** What holds no secret in the clear: a pull writes it as it is, and a push sends it as it is. */
 const ACCEPTED: [string, unknown][] = [
   ['null', null],
   ['a reference', '&{am.authentication.shared.secret}'],
@@ -130,30 +130,12 @@ const ACCEPTED: [string, unknown][] = [
     '&{A-b.9_c}',
   ],
   ['a $string with a short reference', { $string: '&{x}' }],
-];
-
-/** What it may not be: everything else. */
-const REFUSED: [string, unknown][] = [
-  ['a text', CLEAR],
   ['an empty text', ''],
-  ['an empty reference', '&{}'],
-  ['a reference with a default', '&{am.shared.secret|default-text}'],
-  ['a reference with a space in it', '&{am shared}'],
-  ['a reference with text before it', 'text &{am.shared.secret}'],
-  ['a reference with text after it', '&{am.shared.secret} text'],
-  ['a reference with a line break after it', '&{am.shared.secret}\n'],
-  ['a number', 5],
   ['true', true],
   ['false', false],
   ['a list that holds a reference', ['&{am.shared.secret}']],
   ['an empty object', {}],
-  ['a $string that holds a text', { $string: CLEAR }],
-  [
-    'a $string with another member next to the reference',
-    { $string: '&{am.shared.secret}', other: 1 },
-  ],
   ['a $string that is null', { $string: null }],
-  ['a member that is not $string', { $int: 5 }],
   [
     'a $string inside a $string',
     { $string: { $string: '&{am.shared.secret}' } },
@@ -164,13 +146,44 @@ const REFUSED: [string, unknown][] = [
   ],
 ];
 
-/** The sentence that names the places that are refused, as the library writes it. */
+/** A value in the clear: a pull writes a variable in its place, and a push never takes it from a file as it is. */
+const CLEAR_TEXTS: [string, unknown][] = [
+  ['a text', CLEAR],
+  ['an empty reference', '&{}'],
+  ['a reference with a default', '&{am.shared.secret|default-text}'],
+  ['a reference with a space in it', '&{am shared}'],
+  ['a reference with text before it', 'text &{am.shared.secret}'],
+  ['a reference with text after it', '&{am.shared.secret} text'],
+  ['a reference with a line break after it', '&{am.shared.secret}\n'],
+  ['a $string that holds a text', { $string: CLEAR }],
+];
+
+/** What no variable can stand for: a number. A pull writes no file for it, and a push never takes it from a file. */
+const NUMBERS: [string, unknown][] = [
+  ['a number', 5],
+  [
+    'a $string with another member next to the reference',
+    { $string: '&{am.shared.secret}', other: 1 },
+  ],
+  ['a member that is not $string', { $int: 5 }],
+];
+
+/** The sentence of a push that names the places that are refused, as the library writes it. */
 const SENTENCE = (...places: string[]): string =>
   `${
     places.length === 1
-      ? `The member \`${places[0]}\` holds a value that is`
-      : `The members ${places.map((p) => `\`${p}\``).join(' and ')} hold values that are`
-  } neither null nor a reference to a secret (&{name} or { "$string": "&{name}" }): a secret is never written in the clear.`;
+      ? `The member \`${places[0]}\` of the file holds a value that is`
+      : `The members ${places.map((p) => `\`${p}\``).join(' and ')} of the file hold values that are`
+  } neither null, a reference to a secret (&{name}) nor the placeholder of a variable (\${NAME}): a secret is never taken from a file in the clear.`;
+
+/** The value at a place of the settings, as a file holds it. */
+const at = (settings: unknown, place: string): unknown =>
+  place
+    .split('.')
+    .reduce(
+      (holder, name) => (holder as Record<string, unknown>)[name],
+      settings
+    );
 
 describe('the descriptor', () => {
   it('lists the authentication settings with the fields that its owner gave it: every deployment, a realm each, static, the 3rd of the pull and the 26th of the static list', () => {
@@ -183,6 +196,7 @@ describe('the descriptor', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
+      secrets: 'replace',
     });
   });
 });
@@ -331,10 +345,45 @@ describe('the split', () => {
 
     it.each(
       PLACES.flatMap((place) =>
-        REFUSED.map(([what, value]) => [place.name, what, place, value])
+        CLEAR_TEXTS.map(([what, value]) => [place.name, what, place, value])
       )
     )(
-      'writes no file and gives a refused finding that names the place and never the value when %s is %s',
+      'writes a variable in the place of %s when it is %s, says so, and shows no value',
+      (_name, _what, place: (typeof PLACES)[number], value) => {
+        const settings = place.put(ENTITIES.alpha, value) as Record<
+          string,
+          unknown
+        >;
+
+        const result = splitAuthenticationSettingsConfig({
+          settings: { alpha: settings },
+        });
+
+        expect(result.fileSet.files.map((f) => f.path)).toEqual([ALPHA]);
+        const written = at(
+          JSON.parse(result.fileSet.files[0].content),
+          place.name
+        );
+        expect(JSON.stringify(written)).toMatch(
+          /"\$\{AUTHN_ALPHA_[A-Z0-9_]+\}"/
+        );
+        expect(result.findings).toEqual([
+          {
+            kind: 'notice',
+            id: 'alpha',
+            message: expect.stringContaining('is not written'),
+          },
+        ]);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+      }
+    );
+
+    it.each(
+      PLACES.flatMap((place) =>
+        NUMBERS.map(([what, value]) => [place.name, what, place, value])
+      )
+    )(
+      'writes no file and gives a refused finding that names the place when %s is %s, which no variable can stand for',
       (_name, _what, place: (typeof PLACES)[number], value) => {
         const settings = place.put(ENTITIES.alpha, value) as Record<
           string,
@@ -347,9 +396,15 @@ describe('the split', () => {
 
         expect(result.fileSet.files.map((f) => f.path)).toEqual([BRAVO]);
         expect(result.findings).toEqual([
-          { kind: 'refused', id: 'alpha', message: SENTENCE(place.name) },
+          {
+            kind: 'refused',
+            id: 'alpha',
+            message: expect.stringContaining(
+              'a variable cannot stand for a secret that is a number'
+            ),
+          },
         ]);
-        expect(JSON.stringify(result)).not.toContain(CLEAR);
+        expect(result.findings[0].message).toContain(place.name.split('.')[0]);
       }
     );
 
@@ -372,56 +427,46 @@ describe('the split', () => {
       expect(result.fileSet.files).toHaveLength(1);
     });
 
-    it('names both places when both hold a secret in the clear, in the order of the places, and one when only the second does', () => {
-      const both = splitAuthenticationSettingsConfig({
+    it('writes a variable for each place when both hold a secret in the clear, and says each', () => {
+      const result = splitAuthenticationSettingsConfig({
         settings: {
           alpha: {
             _id: '',
             security: { sharedSecret: CLEAR },
-            defaults: { security: { sharedSecret: 7 } },
-          },
-          bravo: {
-            _id: '',
-            security: { sharedSecret: null },
             defaults: { security: { sharedSecret: CLEAR } },
           },
         },
       });
 
-      expect(both.fileSet.files).toEqual([]);
-      expect(both.findings).toEqual([
-        {
-          kind: 'refused',
-          id: 'alpha',
-          message: SENTENCE(
-            'security.sharedSecret',
-            'defaults.security.sharedSecret'
-          ),
-        },
-        {
-          kind: 'refused',
-          id: 'bravo',
-          message: SENTENCE('defaults.security.sharedSecret'),
-        },
+      const written = JSON.parse(result.fileSet.files[0].content);
+      expect(written.security.sharedSecret).toBe(
+        '${AUTHN_ALPHA_SECURITY_SHAREDSECRET}'
+      );
+      expect(written.defaults.security.sharedSecret).toBe(
+        '${AUTHN_ALPHA_DEFAULTS_SECURITY_SHAREDSECRET}'
+      );
+      expect(result.findings.map(({ kind }) => kind)).toEqual([
+        'notice',
+        'notice',
       ]);
-      expect(JSON.stringify(both)).not.toContain(CLEAR);
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
     });
 
-    it('looks at the two places and at no other: a member of another name that holds a text is written', () => {
+    it('writes a variable for any other member that is named like a secret, and leaves a key alias as it is', () => {
       const settings = {
         _id: '',
         security: { keyAlias: 'sample-alias', sharedSecret: null },
-        trees: { sharedSecret: 'sample-text' },
-        general: { secret: 'sample-text' },
-        defaults: { general: { sharedSecret: 'sample-text' } },
+        general: { secret: CLEAR },
       };
 
       const result = splitAuthenticationSettingsConfig({
         settings: { alpha: settings },
       });
 
-      expect(result.findings).toEqual([]);
-      expect(result.fileSet.files).toHaveLength(1);
+      const written = JSON.parse(result.fileSet.files[0].content);
+      expect(written.security.keyAlias).toBe('sample-alias');
+      expect(written.general.secret).toBe('${AUTHN_ALPHA_GENERAL_SECRET}');
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
     });
 
     it('does not change what it was given', () => {
@@ -726,7 +771,7 @@ describe('the pull', () => {
     }
   );
 
-  it('writes no file for the realm whose settings hold a shared secret in the clear, and says where without showing it: the other realms are pulled', async () => {
+  it('writes a variable in the place of a shared secret in the clear, says where without showing it, and pulls every realm', async () => {
     const tenant = routedTenant({
       ...goldenRoutes(),
       [GET('alpha')]: {
@@ -745,12 +790,13 @@ describe('the pull', () => {
     });
 
     expect(tenant.seen()).toEqual([REALMS_ROUTE, GET('alpha'), GET('bravo')]);
-    expect(result.fileSet.files.map((f) => f.path)).toEqual([BRAVO]);
+    expect(result.fileSet.files.map((f) => f.path)).toEqual([ALPHA, BRAVO]);
     expect(result.findings).toEqual([
       {
-        kind: 'refused',
+        kind: 'notice',
         id: 'alpha',
-        message: SENTENCE('security.sharedSecret'),
+        message:
+          'The value of security.sharedSecret is not written: the file has ${AUTHN_ALPHA_SECURITY_SHAREDSECRET} in its place, and a push fills it from the variable of that name.',
       },
     ]);
     expect(JSON.stringify(result)).not.toContain(CLEAR);
@@ -815,7 +861,7 @@ describe('the merge', () => {
     ]);
   });
 
-  it('refuses a file that holds a shared secret in the clear, once its placeholders are filled, with an error that names the file and the place and shows neither the value nor the placeholder', async () => {
+  it('refuses a file that holds a shared secret in the clear, with an error that names the file and the place and shows no value, and fills the placeholder of a variable', async () => {
     const state = newState();
     state.setEnv('SAMPLE_SECRET', CLEAR);
 
@@ -823,11 +869,11 @@ describe('the merge', () => {
       reader: readerOf({
         [ALPHA]: JSON.stringify({
           _id: '',
-          security: { sharedSecret: '${SAMPLE_SECRET}' },
+          security: { sharedSecret: CLEAR },
         }),
         [BRAVO]: JSON.stringify({
           _id: '',
-          security: { sharedSecret: null },
+          security: { sharedSecret: '${SAMPLE_SECRET}' },
         }),
       }),
       state,
@@ -839,10 +885,9 @@ describe('the merge', () => {
       `The file ${ALPHA} is refused: ${SENTENCE('security.sharedSecret')}`
     );
     expect(everythingOf(merged[0].error)).not.toContain(CLEAR);
-    expect(everythingOf(merged[0].error)).not.toContain('SAMPLE_SECRET');
     expect(merged[1].object).toEqual({
       _id: '',
-      security: { sharedSecret: null },
+      security: { sharedSecret: CLEAR },
     });
   });
 
@@ -1097,7 +1142,12 @@ describe('the push', () => {
 
     it.each(
       PLACES.flatMap((place) =>
-        REFUSED.map(([what, value]) => [place.name, what, place, value])
+        [...CLEAR_TEXTS, ...NUMBERS].map(([what, value]) => [
+          place.name,
+          what,
+          place,
+          value,
+        ])
       )
     )(
       'sends no request and gives an error that names the place and never the value when %s is %s',
@@ -1127,43 +1177,53 @@ describe('the push', () => {
       }
     );
 
-    it('refuses a secret that a placeholder fills in, and shows neither the value nor the name of the placeholder', async () => {
-      const tenant = routedTenant({ 'PUT *': { data: {} } });
-      tenant.state.setEnv('SAMPLE_SECRET', CLEAR);
-
-      const outcomes = await pushAuthenticationSettingsConfig({
-        reader: readerOf({
-          [ALPHA]: JSON.stringify({
-            security: { sharedSecret: '${SAMPLE_SECRET}' },
-          }),
-        }),
-        state: tenant.state,
+    it('fills the variable that a pull wrote in the place of a secret, and sends nothing when it is not set', async () => {
+      const file = JSON.stringify({
+        security: { sharedSecret: '${SAMPLE_SECRET}' },
       });
+      const push = async (env: Record<string, string>) => {
+        const tenant = routedTenant({ 'PUT *': { data: {} } });
+        for (const [name, value] of Object.entries(env)) {
+          tenant.state.setEnv(name, value);
+        }
+        const outcomes = await pushAuthenticationSettingsConfig({
+          reader: readerOf({ [ALPHA]: file }),
+          state: tenant.state,
+        });
+        return {
+          outcomes,
+          seen: tenant.seen(),
+          bodies: tenant.requests().map(({ body }) => body),
+        };
+      };
 
-      expect(tenant.seen()).toEqual([]);
-      expect(outcomes[0].error?.message).toContain(
-        SENTENCE('security.sharedSecret')
-      );
-      expect(everythingOf(outcomes[0].error)).not.toContain(CLEAR);
-      expect(everythingOf(outcomes[0].error)).not.toContain('SAMPLE_SECRET');
+      const filled = await push({ SAMPLE_SECRET: CLEAR });
+      const unset = await push({});
+
+      expect(filled.outcomes).toEqual([{ id: 'alpha' }]);
+      expect(filled.bodies).toEqual([{ security: { sharedSecret: CLEAR } }]);
+      expect(unset.seen).toEqual([]);
+      expect(everythingOf(unset.outcomes[0].error)).toContain('SAMPLE_SECRET');
     });
 
-    it('refuses a text that only looks like a placeholder, which a pull wrote for a secret in the clear that holds `${`', async () => {
+    it('sends a `${NAME}` that the tenant holds, which a pull wrote escaped, as the text that it is', async () => {
       const tenant = routedTenant({ 'PUT *': { data: {} } });
+      const [file] = splitAuthenticationSettingsConfig({
+        settings: {
+          alpha: { _id: '', security: { sharedSecret: '${TENANT_NAME}' } },
+        },
+      }).fileSet.files;
+      expect(file.content).toContain('\\\\${TENANT_NAME}');
 
       const outcomes = await pushAuthenticationSettingsConfig({
-        reader: readerOf({
-          [ALPHA]: JSON.stringify({
-            security: { sharedSecret: '\\${NOT_A_PLACEHOLDER}' },
-          }),
-        }),
+        reader: readerOf({ [ALPHA]: file.content }),
         state: tenant.state,
       });
 
-      expect(tenant.seen()).toEqual([]);
-      expect(outcomes[0].error?.message).toContain(
-        SENTENCE('security.sharedSecret')
-      );
+      expect(outcomes).toEqual([{ id: 'alpha' }]);
+      expect(tenant.requests().map(({ body }) => body)).toEqual([
+        { _id: '', security: { sharedSecret: '${TENANT_NAME}' } },
+      ]);
     });
   });
 });

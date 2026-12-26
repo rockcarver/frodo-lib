@@ -30,6 +30,77 @@ releases missed):
 
 **Behavior changes**:
 
+- **The themes of a sub-realm are not supported.** The
+  themes of a realm are under its name in the theme document of the tenant
+  (`ui/themerealm`), and a sub-realm can have the name of another realm. So
+  `createTheme`, `updateTheme`, `updateThemeByName`, `updateThemes`,
+  `importThemes`, `deleteTheme`, `deleteThemeByName` and `deleteThemes` of
+  `frodo.theme` refuse a sub-realm, a journey import and a full import report
+  themes that they cannot write there, `pullThemesConfig` leaves a sub-realm
+  out with a finding, and `pushThemesConfig` fails a sub-realm that the file
+  set holds themes for. Before, these wrote and deleted under the name of the
+  sub-realm, or under its whole path. The password policy and the organization
+  privileges of a sub-realm are refused in the same way.
+  Identity Cloud has no sub-realms: there too the writes, the deletes and the
+  push of themes refuse a realm written as a path of more than one name
+  (`alpha/x`), which would be the key of the realm `x`. Slashes before and
+  after a name are no path: `/alpha` is `alpha`.
+- **The theme functions take the last name of a realm as its key.** A realm
+  written `/alpha` or `alpha/` is the key `alpha`. Before, `readTheme`,
+  `readThemeByName`, `updateTheme`, `updateThemeByName`, `deleteTheme`,
+  `deleteThemeByName`, `deleteThemes` and the file-set pull and push took the
+  text as it was, so themes could be written under a key `/alpha` or
+  `parent/child`. Such a key stays in the theme document and is no longer read:
+  remove it, or write its themes again under the realm.
+- **Sub-realms are addressed by their path (ForgeOps and classic).** A pull of
+  every realm asks for `parent/child`, where it asked for `child`, which is a
+  realm directly below the root realm. A push of every realm now also pushes
+  `realms/parent/child`: a folder below a realm folder that holds a folder of
+  a type. Before, it was left alone. A sub-realm whose name is that of such a
+  folder (`themes`, `journeys`, ...) has no folder of its own and is refused.
+- **`pullOrgPrivilegesConfig` of every realm no longer reads the organization
+  privileges of a sub-realm** (`<child>OrgPrivileges`), and with no other
+  finding its file set owns the folder `org-privileges`. A caller that removes
+  what an owned folder holds and the set does not removes a file of that name
+  that an earlier pull wrote.
+- **The user information of a host is not stored or written any more.** A host
+  may be typed with it (`https://user:password@host/am`). `frodo.cache` keys a
+  cached session by the host without it and keeps that host, so
+  `listCachedSessions` returns it without user information, and
+  `deleteHostTokens` finds the sessions with or without it. An entry that an
+  earlier version wrote with user information is removed when the cache starts
+  or is purged, and the next login writes a new one. The text of an error
+  (`getCombinedMessage`, `toString`), the lines that name a failed request and
+  the messages of the connection profiles leave the user name and the password
+  out; `JSON.stringify` and `inspect` of an error keep the user name of a URL
+  and replace the password, as before. What to change: an application that
+  compares `session.host` with a host it holds compares both without user
+  information.
+- **The environment is never read for Frodo's own credential variables.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
+  `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
+  `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
+  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
+  `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
+  holds for the variable that the value of a secret is looked up in on import.
+  To migrate, hand the value over under another variable name, or put it into
+  the state yourself (`setEnv`), which is used as before.
+- **A redirect to another server takes no credential along.** When a tenant
+  API answers with a redirect to another host or port (from `https` to `http`
+  too), a read is followed with no header that says who is asking. A request
+  that writes or signs in is refused instead of followed, except where the HTTP
+  client turns it into a read: a `POST` answered with 301, 302 or 303, and any
+  request answered with 303, is followed as a `GET` without its body and
+  without credentials, and that answer is taken as the answer of the request. A
+  redirect within the same server, and one from `http` to `https` on the
+  default ports, behaves as before.
+- **A file with a secret in it is readable by its owner only.** `saveToFile`,
+  `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
+  on a file whose text holds private key material, an encrypted value or the
+  value of a secret, also on a file that was there before. A job that reads
+  such a file as another user has to change the mode itself.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
@@ -41,6 +112,42 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **`--curlirize` output and error views hide the headers of an exporter.** In a
+  body that has an `endpoint` beside its `headers` (a log exporter), every header
+  value is written as `<redacted>`; the names and values that only name another
+  value (`&{esv.name}`) stay. What is sent does not change, and
+  `setCurlirizeSecrets(true)` shows the curl output unmasked.
+- **A chosen sign-in is not exchanged for another credential.** After a forced
+  user login, a `credentialOverride`, the browser or a preference of the
+  connection profile, a call that needs more rights fails; it does not go on to
+  the service account of the environment or to another credential, and a token
+  refresh logs in with the chosen credential again. The error of the call says
+  that a held credential was not used. What to change: choose a credential that
+  has the rights, or choose none.
+- **A saved preference is honoured when the environment holds a service
+  account.** A connection profile whose preferred sign-in is the user, the
+  Amster key or the browser is loaded and used, where `FRODO_SA_ID` or
+  `FRODO_SA_JWK` logged in as the service account before. A service account
+  that the caller puts into the state, a `credentialOverride` and a forced user
+  login still come first. What to change: where a job has to use the service
+  account of its environment, override the credential (`svcacct`) or remove the
+  preference from the profile.
+- **Debug output masks credentials.** What the debug handler receives has the
+  values of sensitive names and what is a credential by its shape replaced by
+  `<redacted>`, in a text and in an object, and the login no longer writes the
+  session token or the answer of the authentication. There is no switch to show
+  them. A debug handler of your own also receives an error as a plain object
+  with its `name` and `message` (the view that an error gives when it is
+  serialized), without the stack and not as an `Error` instance, and the text
+  `<redacted>` for an object that cannot be serialized (one that holds itself,
+  for example).
+- **Debug output, curl output and error views write `<redacted>` in more
+  places.** They use one set of rules for what is a secret, the set that the
+  recordings of the tests are checked with (`frodo.utils.secrets`), so a value
+  that a log reader saw before can be hidden now, for example a device code, a
+  numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
+  shows the curl output unmasked. The digests of a security baseline do not
+  change.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -975,8 +1082,7 @@ releases missed):
   reads every id before it deletes any, and a failed read deletes nothing.**
   below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
-  not on the `frodo` facade) now returns the organizations that it reads. It
-  read every page and returned an empty array.
+  never on the `frodo` facade) is removed. Nothing called it.
 - Every `delete*` function of the `frodo` facade that puts an id or a name into
   the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
   secret and the versions that it deletes, is covered by the request path guard
@@ -4054,6 +4160,91 @@ releases missed):
   did not make also leaves out the values of its request that the answer repeats.
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
+
+- **A full export keeps the services that it can read.** When
+  `frodo.config.exportFullConfiguration` has a result callback and a service of
+  a realm cannot be read, only that service is left out and reported. Before,
+  every service of the realm was left out.
+
+- **A full import writes the SAML2 providers before the circles of trust.**
+  `frodo.config.importFullConfiguration` imported the circles first and left
+  every member out that the realm did not hold yet, so a realm without the
+  providers got circles without members.
+
+- **The import and the removal of one part of an IDM config entity no longer
+  fill `${NAME}` into what the tenant holds.**
+  `frodo.idm.config.importSubConfigEntity` fills only the object that is passed
+  in, and `removeSubConfigEntity` fills nothing: every other part is written
+  back as the tenant holds it. Before, a literal `${NAME}` of the tenant was
+  filled with a value of the state, and a value of the state that equals a bare
+  `true` or a number made the call fail. `removeSubConfigEntity` takes the name
+  as the tenant holds it, not a `${NAME}`.
+
+- **The value of a placeholder inside a JSON string follows one rule on every
+  import path.** `frodo.utils.readJsonFile`, `frodo.utils.unSubstituteEnvParams`
+  (on a JSON text), `frodo.idm.config.importConfigEntities` and
+  `importSubConfigEntity`: a value that is the content of a JSON string is read
+  as escaped, as before (`ab\"cd` or `line1\nline2` from an env file). Every
+  other value is now taken as it is (`ab"cd`, a line break, `C:\zion`): before,
+  it failed the import, changed the value or added a member. A backslash that is
+  to stay one has to be written twice where the value reads as escaped
+  (`C:\\temp`). `unSubstituteEnvParams` and the two imports also no longer
+  read a filled value again for another name.
+
+- **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
+  does.** A placeholder without quotes takes a value that is one JSON value,
+  where a value stands, and a member name cannot hold a placeholder: the file is
+  refused. Before, `${NAME}` with the value `1, "b": 2` added a member, and a
+  value could name one. To migrate, put the quotes around the placeholder, or
+  give one JSON value.
+
+- **An export looks for the text that a value of the state stands for, by the
+  same rule.** `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
+  `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
+  put `${NAME}` in the place of a value with a quote, a backslash or a line
+  break too, and take a longer value before a shorter one that it holds, so what
+  was exported comes back as it was. A value that is read as escaped and that a
+  text holds as it is written (`C:\temp`) is left there, with a warning that
+  names the variable. The exports of configuration entities look at strings and
+  member names only, so a number or a boolean that equals a value stays (before,
+  the export failed for it). `substituteEnvParams` looks outside strings as
+  before.
+
+- **A remote SAML2 provider whose metadata names another entity id is
+  refused.** The server creates the provider of the metadata, so
+  `createSaml2Provider`, `importSaml2Provider`, `importSaml2Providers`,
+  `pushSaml2ProvidersConfig` and the imports that use them (applications,
+  journeys, full import) now write nothing for such a provider and report it.
+  Before, the other provider was created. To migrate, make `entityId` and the
+  `entityID` of the metadata the same.
+
+- **`require( 'x' )` with blanks is a library script reference everywhere.**
+  Pulls, journey and script exports with their dependencies, and
+  `frodo.script.getLibraryScriptNames` now read it, so such a library script is
+  included. As for `require('x')`, a reference to a library script that the
+  tenant does not hold fails the export that needs it.
+
+- **Legacy mapping writes keep what the tenant stores, and write no derived
+  member.** `updateMapping`, `createMapping`, the mapping imports,
+  `updateSyncMappings` and `deleteMappings` of `frodo.idm.mapping` write every
+  entry of the `sync` configuration that the call is not about as it was read,
+  in its place, and keep its other properties. The mappings that a call or
+  `pushConnectorMappingsConfig` writes (with or without `replaceAll`) go without
+  their `_id` (`sync/<name>`) and their `syncAfter`: the library derives the two
+  when it reads a mapping, and the order of the entries is the order of the
+  mappings. Before, they were stored in the tenant, and a delete dropped null
+  entries. A `syncAfter` that the tenant stored on an entry that is written is
+  gone with it. `deleteMappings` of every mapping writes nothing where there is
+  no `sync` configuration. The mapping that `updateMapping`, `createMapping` and
+  the mapping imports return for a legacy mapping is the entry as the tenant
+  answers it, with its `_id`: it has no `syncAfter` of the library's any more.
+
+- **A file-set push reports a folder that is spelled otherwise.** When a
+  folder that a push reads is not there, but a folder is there whose name a file
+  system that ignores case or Unicode form takes for it (`esvs/Variables` for
+  `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
+  both. Before, the files were left out without a word. Rename the folder. The
+  first folder of a path cannot be looked up through a reader.
 
 **Deprecation**:
 

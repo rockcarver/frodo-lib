@@ -50,14 +50,14 @@ import { readReferencedTexts } from './ObjectFolderEngine';
 const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
   folder: `realms/${realmFolder}/toys`,
   idPrefix: '',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
 });
 
 /** A toy that keeps several groups of objects in a realm, a folder for each. */
 const groupedSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
   folder: `realms/${realmFolder}/toys/${group}`,
   idPrefix: '',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
 });
 
 const lists = (...objects: unknown[]): RealmRead => ({
@@ -458,7 +458,7 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
       const plain = splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects,
         keepRev: false,
         keepModifiedProperties: true,
@@ -1798,7 +1798,7 @@ describe('a list in every realm whose objects keep a text in a file of their own
       return {
         folder: `${base}/notes-config`,
         idPrefix: '',
-        type: { key: 'notes' },
+        type: { key: 'notes', secrets: 'none' as const },
         companions: {
           ownedFolders: [`${base}/notes-text`],
           planOf: (entry, id) => {

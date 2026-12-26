@@ -15,6 +15,8 @@ import {
   type FileSetReader,
   type VirtualFile,
 } from '../../utils/FileSetUtils';
+import { createVariableNames } from '../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
 import { FrodoError } from '../FrodoError';
 import {
   type ConfigTypeDescriptor,
@@ -49,6 +51,7 @@ import {
   withoutRequest,
   type SelectionRules,
 } from './FileSetEngine';
+import { assertSecretsStayInObject, SecretRefusal } from './SecretRuleStep';
 
 /**
  * The parts of a pull to a file set and a push from one for a type whose objects each have a folder of their own: the folder
@@ -124,7 +127,8 @@ export type ObjectReference = {
  * @property {string} folder the folder of the type in the file set; the set owns it
  * @property {string | null} idPrefix what the id of an object of the type looks like (see `ListSpec` in `FileSetEngine.ts`): checked on a pull, on the id that the tenant gave, and on a push, on the id that the file holds
  * @property {string} idProperty Optional. The member of an object that holds what the object is known by: `_id` unless the type says otherwise (a mapping is known by its `name`, and has no `_id` of its own when it is stored in the `sync` configuration). It is the member that a pull reads the id from, that a push reads it from, and that the messages name. Default: `_id`
- * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself, so that the flag that makes the engine refuse an unbounded type has one source
+ * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>} type the type itself, so that the flag that makes the engine refuse an unbounded type, and the rule for secrets, have one source
+ * @property {string} realm Optional. The folder of the realm of the objects, for a type that is visited by realm: the variables of secrets are named after it
  * @property {boolean} keepRev true if the JSON of an object keeps its `_rev` keys
  * @property {boolean} missingFileFails true if a folder without its JSON is a failed object, false if it is not an object and is left alone
  * @property {(entry: Record<string, unknown>, id: string) => ObjectPlan | { notOfType: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, or the reason that the entry is not an object of the type (a sentence that holds no value of the entry). It throws {@link ObjectFolderRefusal} for an entry that cannot be written
@@ -137,7 +141,8 @@ export type ObjectFolderSpec = {
   folder: string;
   idPrefix: string | null;
   idProperty?: string;
-  type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
+  type: Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>;
+  realm?: string;
   keepRev: boolean;
   missingFileFails: boolean;
   planOf: (
@@ -263,7 +268,12 @@ export function splitObjectFolders(options: {
   objects.sort((a, b) => compareOrdinal(a.id, b.id));
 
   const others: PullFinding[] = [];
-  const planned: { id: string; plan: ObjectPlan; isMine: boolean }[] = [];
+  const planned: {
+    id: string;
+    entry: Record<string, unknown>;
+    plan: ObjectPlan;
+    isMine: boolean;
+  }[] = [];
   for (const { id, entry, isMine } of objects) {
     const refusal = refusalOfListId(id, spec.idPrefix);
     if (refusal) {
@@ -275,7 +285,7 @@ export function splitObjectFolders(options: {
       if ('notOfType' in plan) {
         others.push({ kind: 'not-of-type', id, message: plan.notOfType });
       } else {
-        planned.push({ id, plan, isMine });
+        planned.push({ id, entry, plan, isMine });
       }
     } catch (error) {
       if (!(error instanceof ObjectFolderRefusal)) throw error;
@@ -308,15 +318,30 @@ export function splitObjectFolders(options: {
 
   const files: VirtualFile[] = [];
   const writtenFolders: string[] = [];
+  const variables = createVariableNames();
   for (const [key, folderName] of names) {
-    const { id, plan, isMine } = planned[Number(key)];
-    // the names of every object are made as for the whole list; only the folders of the selected ones are made
+    const { id, entry, plan, isMine } = planned[Number(key)];
+    // the names of every object are made as for the whole list; only the folders of the selected ones are made (the variables of
+    // the rule for secrets depend on their own object alone)
     if (select !== undefined && !isMine) continue;
     try {
-      files.push(...filesOfObject({ spec, plan, folderName }));
+      const made = filesOfObject({
+        spec,
+        entry,
+        plan,
+        folderName,
+        names: variables,
+        tell: (message) => others.push({ kind: 'notice', id, message }),
+      });
+      files.push(...made);
       writtenFolders.push(`${spec.folder}/${folderName}`);
     } catch (error) {
-      if (!(error instanceof ObjectFolderRefusal)) throw error;
+      if (
+        !(error instanceof ObjectFolderRefusal) &&
+        !(error instanceof SecretRefusal)
+      ) {
+        throw error;
+      }
       others.push({ kind: 'refused', id, message: error.message });
     }
   }
@@ -360,21 +385,29 @@ export function splitObjectFolders(options: {
 
 /**
  * The files of one object: its JSON and its companion files. All of them are made and checked before any is returned, so that a
- * file that cannot be made refuses the whole object.
+ * file that cannot be made refuses the whole object. The rule of the type for secrets is applied to the JSON, and a secret that
+ * would go into a companion file refuses the object.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {ObjectPlan} plan what the type decided for the object
  * @param {string} folderName the name of the folder of the object
  * @returns {VirtualFile[]} the files, JSON first
  * @throws {ObjectFolderRefusal} if the object cannot be turned into files
+ * @throws {SecretRefusal} if the rule for secrets keeps the object out of a file set
  */
 function filesOfObject({
   spec,
+  entry,
   plan,
   folderName,
+  names,
+  tell,
 }: {
   spec: ObjectFolderSpec;
+  entry: Record<string, unknown>;
   plan: ObjectPlan;
   folderName: string;
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
 }): VirtualFile[] {
   let stem: string;
   try {
@@ -385,6 +418,13 @@ function filesOfObject({
     );
   }
   const { object, companions } = plan.extract(stem, folderName);
+  // before the texts are cut out: a file of a text holds no variable
+  assertSecretsStayInObject({
+    type: spec.type,
+    before: entry,
+    after: object,
+    texts: companions.map(({ text }) => text),
+  });
   const folder = `${spec.folder}/${folderName}`;
   const files: VirtualFile[] = [
     fileOfObject({
@@ -392,6 +432,11 @@ function filesOfObject({
       object,
       keepRev: spec.keepRev,
       keepModifiedProperties: false,
+      type: spec.type,
+      realm: spec.realm,
+      name: folderName,
+      names,
+      tell,
     }),
     ...companions.map(({ name, text }) => ({
       path: `${folder}/${name}`,

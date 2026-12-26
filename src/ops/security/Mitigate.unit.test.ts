@@ -1687,7 +1687,6 @@ describe('what a plan can reach', () => {
         'getRealms',
         'getService',
         'isNotFoundError',
-        'isSecretMemberName',
         'readAuthenticationSettings',
         'readConfigEntity',
         'readCustomNodes',

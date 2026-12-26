@@ -2,237 +2,66 @@
  * What counts as a credential in a request, and how a copy of it that is meant
  * to be read by a person is made safe.
  *
- * There is one list of sensitive header names and one of sensitive body fields,
- * and every place that prints or records a request uses them: the curl lines of
- * `curlirize` (`api/BaseApi.ts`) and the recordings of the tests
- * (`utils/PollyUtils.ts`). The names that a file-set pull takes for secrets are a
- * list of their own, shorter, because a name that is wrong there changes a file
- * ({@link SECRET_MEMBER_NAMES}); each of them except `key` is hidden in a request
- * as well, and every one of them, `key` included, in the answer to a failed
- * request. A name that belongs in a list is added here and nowhere else. A key
- * set, and the key of a remote connector server, are credentials that a name
- * alone does not say (see `holdsSecretKeySet` and `hideByPlace`).
+ * The names, the shapes and the places that say what is a secret are in
+ * `utils/secrets`, and every place that prints or records a request uses them:
+ * the curl lines of `curlirize` (`api/BaseApi.ts`) and the recordings of the
+ * tests (`utils/PollyUtils.ts`). A key set, and the key of a remote connector
+ * server, are credentials that a name alone does not say (see
+ * `holdsSecretKeySet` and `hideByPlace`).
  */
-import { keySetState } from '../ops/internal/AgentKeySets';
+import { holdsSecretKeySet } from './secrets/KeySets';
+import {
+  AUTHORIZATION_HEADERS,
+  COOKIE_HEADERS,
+  normalizeName,
+  NUMBERED_SECRET_NAME,
+  SECRET_NAME_ENDINGS,
+  SENSITIVE_FIELD_NAMES,
+  SENSITIVE_FORM_FIELD_NAMES,
+  SENSITIVE_HEADER_NAMES,
+} from './secrets/SecretNames';
+import { SECRET_ENTRY_MEMBERS } from './secrets/SecretPlaces';
+import {
+  BASIC_VALUE,
+  BEARER_VALUE,
+  BEFORE_THE_KEY,
+  BRACED_PLACEHOLDER,
+  CALLBACK_INPUT,
+  CALLBACK_VALUE,
+  ENCODED_PARAMETER,
+  ENCODED_VALUE_END,
+  FLAG_VALUE,
+  JWK_MEMBER_IN_TEXT,
+  KEY_CONTENT,
+  LATER_PARAMETER,
+  MIN_TOKEN_HEADER_LENGTH,
+  MIN_TOKEN_PART_LENGTH,
+  NAMED_VALUE,
+  PASSWORD_CALLBACK,
+  PASSWORD_CALLBACK_TYPE,
+  PEM_IN_BASE64,
+  PRINTED_AUTHORIZATION_SCHEME,
+  PRIVATE_KEY,
+  PRIVATE_KEY_BEGIN,
+  PRIVATE_KEY_END,
+  SESSION_VALUE,
+  TOKEN_RUN,
+  UNBROKEN_AFTER_REDACTED,
+  URL_PASSWORD,
+} from './secrets/SecretShapes';
+
+export { holdsSecretKeySet };
+export {
+  ADDED_SECRET_MEMBER_NAMES,
+  normalizeName,
+  SECRET_MEMBER_NAMES,
+  SECRET_NAME_ENDINGS,
+  SENSITIVE_FIELD_NAMES,
+  SENSITIVE_HEADER_NAMES,
+} from './secrets/SecretNames';
 
 /** The text that takes the place of a value that must not be printed. */
 export const REDACTED = '<redacted>';
-
-/**
- * Header names, in lower case, whose values are credentials. Header names are
- * case-insensitive, so every comparison lowers the name first. The names of the
- * header overrides a caller configured are not listed here: they are user-defined
- * and are added at the call site (see `isSensitiveHeaderName`).
- *
- * frodo-cli keeps a deliberate copy of this list, of the names of the fields of an
- * authorization exchange and of the rules for bearer values, JSON web tokens and
- * the user info of URLs in its `src/utils/McpResultScrub.ts` (`SENSITIVE_HEADER_NAMES`,
- * `EXCHANGE_NAMES`): a change to one of them here is made there too.
- */
-export const SENSITIVE_HEADER_NAMES: readonly string[] = [
-  'authorization',
-  'proxy-authorization',
-  'cookie',
-  'set-cookie',
-  'x-openam-password',
-  'x-openidm-password',
-  'x-api-key',
-  'x-api-secret',
-  'api-key',
-  'ocp-apim-subscription-key',
-  'x-auth-token',
-  // AM accepts the session token in a header that is named like the session
-  // cookie (logout, session validation); the default name is listed, the name of
-  // a deployment is added at the call site with the other user-defined names
-  'iplanetdirectorypro',
-];
-
-/**
- * Field names, in lower case, whose values are credentials when they appear in a
- * request body: as a JSON property or as a name of a form-encoded body.
- */
-export const SENSITIVE_FIELD_NAMES: readonly string[] = [
-  'password',
-  'userpassword',
-  'newpassword',
-  'oldpassword',
-  'currentpassword',
-  'secret',
-  'client_secret',
-  'clientsecret',
-  'assertion',
-  'access_token',
-  'id_token',
-  'refresh_token',
-  'subject_token',
-  'actor_token',
-  'tokenid',
-  // the session token, sent as the csrf field of the authorization request
-  'csrf',
-  'accesskey',
-  // the state of an authentication flow, sent back with every answer to it
-  'authid',
-  'code_verifier',
-  'valuebase64',
-  // the other spellings of a credential that a body, a configuration or a form may use
-  // the same names written with a separator, which a text is read for as it is written
-  'user_password',
-  'new_password',
-  'old_password',
-  'current_password',
-  'access_key',
-  'token_id',
-  'auth_id',
-  'token',
-  'session_token',
-  'api_key',
-  'private_key',
-  'secret_key',
-  'password_hash',
-  'passphrase',
-  'passwd',
-  'pwd',
-  'pass',
-  'jwt',
-  'bearer',
-  'credential',
-  'credentials',
-  // compound names of a secret that does not end in one of the words of `SECRET_NAME_ENDINGS`
-  // (the names that end in `token` or `key` stay exact: `nextPageToken` and `sortKey` are no secrets)
-  'password_confirm',
-  'github_token',
-  'gitlab_token',
-  'auth_token',
-  'api_token',
-  'slack_token',
-  'bearer_token',
-  'secret_access_key',
-  'aws_secret_access_key',
-  // the other spellings of the repeated password and of the short forms of a password
-  'password_confirmation',
-  'password_repeat',
-  'password_retype',
-  'db_pass',
-  'root_pass',
-  'admin_pass',
-  'user_pass',
-  // a secret that is a value, a token or a key, by its name
-  'secret_value',
-  'client_secret_value',
-  'password_value',
-  'secret_token',
-  'api_secret_key',
-  'client_secret_key',
-  'reset_token',
-  'invite_token',
-  'verification_token',
-  'personal_access_token',
-  'oauth_token',
-  'csrf_token',
-  'authorization_token',
-  'signing_key',
-  'hmac_key',
-  'encryption_key',
-  'master_key',
-  'private_key_pem',
-  'license_key',
-  'otp',
-  'pin',
-  // the names of {@link SECRET_MEMBER_NAMES} that no word of `SECRET_NAME_ENDINGS`
-  // and no name above covers
-  'shared_key',
-  'custom_sensitive_configuration',
-  'oauth_refresh_token',
-  'admin_api_key',
-  'aic_client_private_key',
-  'jwt_key',
-  'jwt_pem',
-  'tools_inventory_url',
-];
-
-/** The names of {@link SECRET_MEMBER_NAMES} that hold a secret whatever their value is. */
-const FIRST_SECRET_MEMBER_NAMES: readonly string[] = [
-  'key',
-  'secret',
-  'password',
-  'sharedkey',
-  'clientsecret',
-  'apikey',
-  'accesstoken',
-  'bindpassword',
-  'keystorepassword',
-  'ldappassword',
-  'privatekey',
-  'token',
-];
-
-/**
- * The names of {@link SECRET_MEMBER_NAMES} that were added to the first ones, whose value is a secret only when it is or holds
- * a text or a number. A pull that refuses an object for a secret takes a boolean and a list or an object that holds no text
- * and no number at them, and refuses any value of one of the first names that is not nothing, a reference or an encrypted
- * value.
- */
-export const ADDED_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
-  // passwords of a proxy, a store, a key and a certificate
-  'proxypassword',
-  'httpproxypassword',
-  'truststorepassword',
-  'alternatekeystorepassword',
-  'clientcertpassword',
-  'domainconnectpassword',
-  'keypassword',
-  'passphrase',
-  // other confidential properties of connectors
-  'credentials',
-  'customsensitiveconfiguration',
-  'secretkey',
-  'secretaccesskey',
-  'refreshtoken',
-  'authtoken',
-  'bearertoken',
-  'oauthclientsecret',
-  'oauthrefreshtoken',
-  'adminapikey',
-  'aicclientprivatekey',
-  'jwtkey',
-  'jwtpem',
-  'toolsinventoryurl',
-]);
-
-/**
- * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
- * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
- * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
- * `privateKey` and `token`; `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`,
- * `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
- * `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`,
- * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. The second group are the names of the
- * confidential properties (guarded strings) of the connectors in the connector reference of the platform, and `keyPassword` and
- * `trustStorePassword`, which hold a secret by what they are called. A certificate is public and is not in the list, although
- * the reference types two of them as confidential (`jwtCert`, `x509certificate`). A name that only holds one of these names
- * (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the list: a member is looked at by its whole name, and never by
- * a part of it.
- */
-export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
-  ...FIRST_SECRET_MEMBER_NAMES,
-  ...ADDED_SECRET_MEMBER_NAMES,
-]);
-
-/**
- * The words that a name of a secret may end in, in the form that {@link normalizeName} writes:
- * `dbPassword`, `DB_PASSWORD`, `PGPASSWORD`, `webhookSecret`, `apiPassphrase`, `bindCredentials`
- * and `smtp.password` are names of a secret. The other names are compared exactly (with the
- * compound names that are listed above), so that `nextPageToken` and `sortKey` stay visible. The
- * names are matched by a list and an ending rule: they are not exhaustive.
- */
-export const SECRET_NAME_ENDINGS: readonly string[] = [
-  'password',
-  'passwd',
-  'pwd',
-  'secret',
-  'passphrase',
-  'credentials',
-];
 
 /**
  * Whether a normalized name ends in one of the words of a secret.
@@ -240,32 +69,10 @@ export const SECRET_NAME_ENDINGS: readonly string[] = [
  * @returns {boolean} true if the name is the name of a secret
  */
 function endsInSecretWord(key: string): boolean {
-  return SECRET_NAME_ENDINGS.some((ending) => key.endsWith(ending));
-}
-
-/**
- * Names that are sensitive only in a form-encoded body (and in the query of a
- * URL): the authorization code of the code grant. As a JSON property it is too
- * common a name (a country code, a status code) to hide.
- */
-const SENSITIVE_FORM_FIELD_NAMES: readonly string[] = ['code'];
-
-/** Schemes of the `Authorization` header that are not secret and stay visible. */
-const AUTHORIZATION_SCHEME =
-  /^(bearer|basic|digest|negotiate|ntlm|dpop|token)\s+\S/i;
-
-/**
- * A name as it is compared: in lower case, without hyphens, underscores, dots
- * and blanks, so that `accessToken`, `access-token`, `access_token` and
- * `ACCESS_TOKEN` are one name. This is the one function that the headers, the
- * fields of a body and the view of an error compare names with.
- * @param {string} name a header name, a field name or a key
- * @returns {string} the name to compare
- */
-export function normalizeName(name: string): string {
-  return String(name)
-    .toLowerCase()
-    .replace(/[-_.\s]/g, '');
+  return (
+    SECRET_NAME_ENDINGS.some((ending) => key.endsWith(ending)) ||
+    NUMBERED_SECRET_NAME.test(key)
+  );
 }
 
 const normalizedLists = new WeakMap<
@@ -329,40 +136,6 @@ export function isSensitiveName(name: string): boolean {
   );
 }
 
-/** The names, as {@link normalizeName} writes them, of the members that hold a JSON Web Key Set. */
-const KEY_SET_FIELD_NAMES: ReadonlySet<string> = new Set(['jwkset', 'jwks']);
-
-/** A value that is only the name of a value that is filled in later, `&{esv.name}` or `${NAME}`. */
-const WHOLE_REFERENCE = /^[&$]\{[A-Za-z0-9._-]+\}$/;
-
-/**
- * Whether a member holds a key set that must not be printed: it is called `jwkSet` or `jwks`, and its value holds private or
- * secret key material, or is no key set that could be read and so could hold it (see `keySetState`, which also reads a set that
- * is written as a text, in a wrapper or with a PEM block). A set of public keys, an empty one and a reference in its place are
- * printed as they are.
- * @param {string} name the name of the member, in any case, with or without hyphens and underscores
- * @param {unknown} value the value of the member
- * @returns {boolean} true if the whole value must not be printed
- */
-export function holdsSecretKeySet(name: string, value: unknown): boolean {
-  if (!KEY_SET_FIELD_NAMES.has(normalizeName(name))) return false;
-  if (value === null || value === undefined || typeof value === 'boolean') {
-    return false;
-  }
-  if (typeof value === 'string' && WHOLE_REFERENCE.test(value)) return false;
-  const state = keySetState(value);
-  return state === 'secret' || state === 'unreadable';
-}
-
-/**
- * The members of the entries of a list that are credentials by their place and not by their name, by the normalized name of
- * the list: the key of a remote connector server. `key` alone is too common (a map of attributes, a list of settings) to be in
- * the list of names.
- */
-const SECRET_ENTRY_MEMBERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['remoteconnectorservers', new Set(['key'])],
-]);
-
 /**
  * Replace, in the entries of a list that is written, the members that are credentials by their place (see
  * {@link SECRET_ENTRY_MEMBERS}). A member that holds nothing (`null`, a boolean, an empty text) stays.
@@ -413,7 +186,7 @@ export function redactHeaderValue(name: string, value: unknown): string {
   const text = Array.isArray(value) ? value.join(', ') : String(value ?? '');
   if (text === '') return text;
   const lower = String(name).toLowerCase();
-  if (lower === 'cookie' || lower === 'set-cookie') {
+  if (COOKIE_HEADERS.has(lower)) {
     return text
       .split(';')
       .map((part) => {
@@ -424,8 +197,8 @@ export function redactHeaderValue(name: string, value: unknown): string {
       })
       .join('; ');
   }
-  if (lower === 'authorization' || lower === 'proxy-authorization') {
-    const scheme = AUTHORIZATION_SCHEME.exec(text);
+  if (AUTHORIZATION_HEADERS.has(lower)) {
+    const scheme = PRINTED_AUTHORIZATION_SCHEME.exec(text);
     if (scheme) return `${scheme[1]} ${REDACTED}`;
   }
   return REDACTED;
@@ -438,11 +211,17 @@ export function redactHeaderValue(name: string, value: unknown): string {
  * value itself) and the value of every
  * sensitive name in the query and in the fragment (`?access_token=<redacted>`).
  * The user info ends at the last `@` of the authority, as a URL parser reads it.
- * Everything else is kept as it is, also a URL that cannot be parsed.
+ * A parameter of a URL that the URL holds percent-encoded is read as well (see
+ * {@link redactEncodedParameters}). Everything else is kept as it is, also a URL
+ * that cannot be parsed.
  * @param {string} url the URL, absolute or relative
+ * @param {ParameterRules} rules Optional. Which parameters are credentials
  * @returns {string} the URL to print
  */
-export function redactUrl(url: string): string {
+export function redactUrl(
+  url: string,
+  rules: ParameterRules = PARAMETER_RULES
+): string {
   let text = String(url);
   text = text.replace(
     /^((?:[a-z][a-z0-9+.-]*:)?\/\/)([^/?#]*)@/i,
@@ -453,7 +232,8 @@ export function redactUrl(url: string): string {
         : `${scheme}${userInfo.slice(0, colon)}:${REDACTED}@`;
     }
   );
-  const redactPart = (part: string) => redactForm(part).data as string;
+  const redactPart = (part: string) =>
+    redactForm(part, undefined, rules).data as string;
   const hash = text.indexOf('#');
   const fragment = hash === -1 ? undefined : text.slice(hash + 1);
   if (hash !== -1) text = text.slice(0, hash);
@@ -752,7 +532,7 @@ function isSecretValue(value: unknown): boolean {
 
 function isPasswordCallback(value: Record<string, unknown>): boolean {
   return (
-    typeof value.type === 'string' && /passwordcallback$/i.test(value.type)
+    typeof value.type === 'string' && PASSWORD_CALLBACK_TYPE.test(value.type)
   );
 }
 
@@ -822,18 +602,94 @@ function decode(text: string): string {
 }
 
 /**
+ * Whether the value of a parameter of a URL or a form is a credential.
+ * @param {string} field the name of the parameter, decoded and in lower case
+ * @returns {boolean} true if its value must not be printed
+ */
+export function isSecretParameterName(field: string): boolean {
+  return (
+    isSensitiveFieldName(field) || SENSITIVE_FORM_FIELD_NAMES.includes(field)
+  );
+}
+
+/** Which parameters of a URL or a form are credentials. */
+export type ParameterRules = {
+  /** whether the value of a parameter of that name, decoded and in lower case, is one */
+  isSecretName: (field: string) => boolean;
+  /** whether a parameter that stands percent-encoded inside a value is read too */
+  encoded: boolean;
+};
+
+const PARAMETER_RULES: ParameterRules = {
+  isSecretName: isSecretParameterName,
+  encoded: true,
+};
+
+/**
+ * Replaces the values of the sensitive parameters that a text holds percent-encoded, as the URL of a redirect does that another
+ * URL carries (`goto=%2Fcb%3Fcode%3Dabc`), also encoded again. Each value is replaced up to the next `&` or `#` that is encoded
+ * as often or less often. The time grows with the length of the text: a value that was read is not read again.
+ * @param {string} text the text
+ * @param {(field: string) => boolean} isSecretName Optional. Whether the value of a parameter of that name, in lower case, is a credential. Default: {@link isSecretParameterName}
+ * @param {(value: string, name: string) => void} onSecret told every value that is replaced, as it is written and decoded once, with the name of its parameter
+ * @returns {string} the text with these values replaced
+ */
+export function redactEncodedParameters(
+  text: string,
+  isSecretName: (field: string) => boolean = isSecretParameterName,
+  onSecret?: (value: string, name: string) => void
+): string {
+  if (!text.includes('%')) return text;
+  let written = '';
+  let kept = 0;
+  const start = new RegExp(ENCODED_PARAMETER);
+  for (let found = start.exec(text); found; found = start.exec(text)) {
+    const [, repeated, name] = found;
+    if (!isSecretName(name.toLowerCase())) continue;
+    const from = start.lastIndex;
+    const stop = new RegExp(ENCODED_VALUE_END[repeated.length / 2]);
+    stop.lastIndex = from;
+    const to = stop.exec(text)?.index ?? text.length;
+    if (to === from) continue;
+    const value = text.slice(from, to);
+    onSecret?.(value, name);
+    onSecret?.(decode(value), name);
+    written += text.slice(kept, from) + REDACTED;
+    kept = to;
+    start.lastIndex = to;
+  }
+  return written + text.slice(kept);
+}
+
+/** `<redacted>` for a PEM file in base64 that holds a private key, the text itself for one that holds none. */
+function replacePemInBase64(
+  encoded: string,
+  onSecret?: (value: string) => void
+): string {
+  if (
+    !Buffer.from(encoded, 'base64').toString('latin1').includes('PRIVATE KEY')
+  ) {
+    return encoded;
+  }
+  onSecret?.(encoded);
+  return REDACTED;
+}
+
+/**
  * Replaces the values of the sensitive names of a form-encoded text (a body, the
  * query of a URL).
  * @param {string} data the text
  * @param {(value: string) => void} onSecret told every value that is replaced, as it is written and decoded
+ * @param {ParameterRules} rules Optional. Which parameters are credentials
  * @returns {RedactedBody} the text and whether it held a credential
  */
 export function redactForm(
   data: string,
-  onSecret?: (value: string) => void
+  onSecret?: (value: string) => void,
+  { isSecretName, encoded }: ParameterRules = PARAMETER_RULES
 ): RedactedBody {
   let found = false;
-  const redacted = data.replace(
+  let redacted = data.replace(
     /(^|&)([^=&]+)=([^&]*)/g,
     (match, separator: string, name: string, value: string) => {
       const field = decode(name).toLowerCase();
@@ -842,8 +698,7 @@ export function redactForm(
         // the name of a field of a form has no blank in it (a text that holds a sentence before
         // the equals sign is no form, and a name that ends in a word of a secret would match it)
         !/\s/.test(name) &&
-        (isSensitiveFieldName(field) ||
-          SENSITIVE_FORM_FIELD_NAMES.includes(field))
+        isSecretName(field)
       ) {
         found = true;
         if (onSecret) {
@@ -855,6 +710,12 @@ export function redactForm(
       return match;
     }
   );
+  if (encoded) {
+    redacted = redactEncodedParameters(redacted, isSecretName, (value) => {
+      found = true;
+      onSecret?.(value);
+    });
+  }
   return { data: found ? redacted : data, found };
 }
 
@@ -888,112 +749,6 @@ export function redactBody(data: unknown): RedactedBody {
   return { data: context.found ? redacted : data, found: context.found };
 }
 
-/** Escapes a name for use in a regular expression. */
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * The names whose value is sensitive when it follows `name: ` or `name=`: the
- * sensitive body fields and header names of this module, the one place that
- * lists them.
- */
-const NAMES_IN_TEXT = [
-  ...new Set(
-    [...SENSITIVE_FIELD_NAMES, ...SENSITIVE_HEADER_NAMES].flatMap((name) => [
-      name,
-      // the spellings that `normalizeName` reads as the same name: `access_token`, `access-token`, `accessToken`
-      name.replace(/[-_.]/g, ''),
-      name.replace(/[-.]/g, '_'),
-      name.replace(/[_.]/g, '-'),
-    ])
-  ),
-]
-  .sort((left, right) => right.length - left.length)
-  .map(escapeRegExp)
-  .join('|');
-
-/**
- * Where a name of a text may start: not in a word or after a hyphen, or after the escape
- * of a line break or a tab (`\n`, `\r`, `\t`) that a text holds when it was written as a
- * string (`line one\npassword=...`).
- */
-const NAME_START = '(?:(?<![\\w-])|(?<=\\\\[nrt]))';
-
-/**
- * A name of a secret as a text writes it: a word that ends in one of the words of
- * {@link SECRET_NAME_ENDINGS} (`DB_PASSWORD`, `PGPASSWORD`, `webhookSecret`, `--password`),
- * or one of the names of the lists (with the hyphens of a flag in front). The part in front of the ending is one word (letters,
- * digits, `_` and `-`, so that a dot ends it), which keeps the expression linear.
- */
-const NAME_IN_TEXT = `(?:[A-Za-z0-9_-]*?(?:${SECRET_NAME_ENDINGS.map(escapeRegExp).join('|')})|-{0,2}(?:${NAMES_IN_TEXT}))`;
-
-/**
- * `name: value`, `name=value` and `"name":"value"` for a sensitive name, also as
- * a JSON text inside a string writes it (`\"name\":\"value\"`), `user[name]=value`, `user[name][confirm]=value` and `name[0]=value`. A value in quotes
- * may hold an escaped quote, and may not be closed: a text that was cut ends in
- * the middle of it. The loops are unrolled (`a*(?:b a*)*`), so that a value of
- * many megabytes does not run the stack of the engine out.
- */
-const NAMED_VALUE = new RegExp(
-  `${NAME_START}(${NAME_IN_TEXT})(\\\\?["']?(?:\\]|\\[[\\w-]{0,16}\\])*\\s*(?:=>|[:=])\\s*)(?:(?:bearer|basic|digest|negotiate|ntlm|dpop|token)\\s+)?("[^"\\\\]*(?:\\\\[\\s\\S][^"\\\\]*)*"?|'[^'\\\\]*(?:\\\\[\\s\\S][^'\\\\]*)*'?|\\\\"[^"\\\\]*(?:\\\\(?!")[^"\\\\]*)*(?:\\\\")?|[^\\s"'&,;}\\])]+)`,
-  'gi'
-);
-
-/**
- * A command line flag that names a secret and is followed by its value after blanks
- * (`--password S`, `--client-secret "a b"`). The value does not start with a hyphen (it is no
- * flag). `-p S` and `-pS` are not read: a single letter after one hyphen is too common to be
- * the name of a secret.
- */
-const FLAG_VALUE = new RegExp(
-  `${NAME_START}(--${NAME_IN_TEXT})([ \\t]+)(?!-)("[^"]*"?|'[^']*'?|[^\\s"']+)`,
-  'gi'
-);
-
-/**
- * A string in quotes as a text writes it, as a JSON text inside a string writes it
- * (`\"..\"`), and one that is not closed (the text was cut): the quote, what is in it
- * (an escape is one unit), the quote if there is one. The loops are unrolled, so that
- * a string of many megabytes does not run the stack of the engine out.
- */
-const QUOTED_VALUE =
-  '"[^"\\\\]*(?:\\\\[\\s\\S][^"\\\\]*)*"?|\'[^\'\\\\]*(?:\\\\[\\s\\S][^\'\\\\]*)*\'?|\\\\"[^"\\\\]*(?:\\\\(?!")[^"\\\\]*)*(?:\\\\")?';
-
-/**
- * The input of a callback of an authentication journey: `"name":"IDToken2","value":"..."`,
- * also as a JSON text inside a string writes it. A text that holds one and is too long
- * to be read as structure (see `MAX_STRUCTURED_TEXT` of the view) is still written with
- * the value replaced. A user name that is the answer to a name callback is replaced as well.
- */
-const CALLBACK_INPUT = new RegExp(
-  `(IDToken\\d+(?:\\\\?["'])?\\s*,\\s*\\\\?["']?value(?:\\\\?["'])?\\s*:\\s*)(${QUOTED_VALUE})`,
-  'gi'
-);
-
-/** A text that has a password callback in it, of any journey (`PasswordCallback`, `ValidatedCreatePasswordCallback`). */
-const PASSWORD_CALLBACK = /passwordcallback/i;
-
-/**
- * Every `"value"` of a text that has a password callback in it. The answer to the
- * callback is the `value` of an input, whatever the input is called, whichever comes
- * first, and whatever stands between: the structure of a text that is read as
- * structure says so, a text that is only written (too long, or the head of one) has
- * no structure to read, so every `"value"` that it holds is replaced (the prompt of
- * the callback too, which is no secret and does no harm).
- */
-const CALLBACK_VALUE = new RegExp(
-  `(\\\\?["']value\\\\?["']\\s*:\\s*)(${QUOTED_VALUE})`,
-  'gi'
-);
-
-/** A bearer value wherever it appears. */
-const BEARER_VALUE =
-  /\b(bearer)\s+[A-Za-z0-9\-._~+/]{8}[A-Za-z0-9\-._~+/]*=*/gi;
-
-/** `Basic` and a base64 text: replaced when the text decodes to a user name and a password (see {@link replaceBasicValue}). */
-const BASIC_VALUE = /\b(basic)\s+([A-Za-z0-9+/]{8,}={0,2})/gi;
-
 /**
  * The value that follows `Basic`, when it is the base64 of `user:password`: a
  * word that follows the word `Basic` (`Basic authentication`) decodes to bytes
@@ -1022,19 +777,6 @@ function hasControlCharacter(text: string): boolean {
   }
   return false;
 }
-
-/** A PEM private key, up to its end line or the end of the text. */
-const PRIVATE_KEY =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
-
-/** The shortest part, from `eyJ` on, that is the header of a JSON web token. */
-const MIN_TOKEN_HEADER_LENGTH = 'eyJ'.length + 4;
-
-/** The shortest part that can be the payload of a JSON web token. */
-const MIN_TOKEN_PART_LENGTH = 4;
-
-/** A run of the characters that a JSON web token is made of, dots included. */
-const TOKEN_RUN = /[A-Za-z0-9_.-]+/g;
 
 /**
  * Whether the text decodes (base64url) as a JSON object, as the header of a
@@ -1108,33 +850,19 @@ function redactJsonWebTokens(
   });
 }
 
-/** The begin line and the end line of a PEM private key. */
-const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]{0,32}PRIVATE KEY-----/g;
-const PRIVATE_KEY_END = /-----END [A-Z ]{0,32}PRIVATE KEY-----/g;
-
-/**
- * One thing that may stand between the begin line and the key: blanks, a line
- * break written as `\n`, or a header of an encrypted key with its value. They are
- * read one after the other and none is read again, so that no text takes more
- * than its length.
- */
-const BEFORE_THE_KEY =
-  /\s+|\\[rn]|(?:Proc-Type|DEK-Info):[ \t]*[A-Za-z0-9,-]*/y;
-
-/** The start of the key itself. */
-const KEY_CONTENT = /[A-Za-z0-9+/]{16}/y;
-
 /**
  * Replaces the PEM private keys of a text: from a begin line that the key follows
  * to the end line, or to the end of the text when there is none. A text that only
  * names the begin line (a script that takes it off) holds none.
  * @param {string} text the text
  * @param {(value: string) => void} onSecret told the content of every key that is replaced
+ * @param {string} mask Optional. What stands in the place of a key. Default: `<redacted>`
  * @returns {string} the text with the keys replaced
  */
-function redactPrivateKeys(
+export function redactPrivateKeys(
   text: string,
-  onSecret: (value: string) => void
+  onSecret: (value: string) => void = () => {},
+  mask: string = REDACTED
 ): string {
   let written = '';
   let kept = 0;
@@ -1153,19 +881,38 @@ function redactPrivateKeys(
     const end = PRIVATE_KEY_END.exec(text);
     const stop = end ? PRIVATE_KEY_END.lastIndex : text.length;
     onSecret(text.slice(at, end ? end.index : stop).trim());
-    written += text.slice(kept, begin.index) + REDACTED;
+    written += text.slice(kept, begin.index) + mask;
     kept = stop;
     PRIVATE_KEY_BEGIN.lastIndex = stop;
   }
   return written + text.slice(kept);
 }
 
-/** The password of the user info of a URL, wherever the URL stands in a text. */
-const URL_PASSWORD =
-  /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s/?#:@'"<>]{0,256}:)([^\s/?#@'"<>]{1,256})@/gi;
+/**
+ * Whether a text holds a PEM private key: a begin line that the key follows. A
+ * text that only names the begin line holds none.
+ * @param {string} text the text
+ * @returns {boolean} true if it does
+ */
+export function holdsPemPrivateKey(text: string): boolean {
+  let found = false;
+  redactPrivateKeys(text, () => {
+    found = true;
+  });
+  return found;
+}
 
-/** What stands for a value that is filled in later (`&{esv.name}`, `${NAME}`, `{password}`): no value. */
-const PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
+/**
+ * Replaces every private key, from its begin line to its end line or the end of
+ * the text, and every JSON web token. For a text from which single values are
+ * replaced next, which could cut such a credential so that no rule knows the rest
+ * of it.
+ * @param {string} text the text
+ * @returns {string} the text with the keys and tokens replaced
+ */
+export function redactKeysAndTokens(text: string): string {
+  return redactJsonWebTokens(text.replace(PRIVATE_KEY, REDACTED));
+}
 
 /**
  * Replaces the password of every URL that stands in a text
@@ -1181,7 +928,7 @@ export function redactUrlPasswords(
   return text.replace(
     URL_PASSWORD,
     (match, start: string, password: string) => {
-      if (PLACEHOLDER.test(password)) return match;
+      if (BRACED_PLACEHOLDER.test(password)) return match;
       onSecret(password);
       return `${start}${REDACTED}@`;
     }
@@ -1190,9 +937,11 @@ export function redactUrlPasswords(
 
 /**
  * Replaces what is a credential by its shape alone, whatever it is called and
- * wherever it stands: a PEM private key, a JSON web token, a `Basic` login and
- * the password of a URL. A text that holds none of these is returned as it is,
- * which {@link redactCredentials}, that also reads names, does not promise.
+ * wherever it stands: a PEM private key (also in base64), a private member of a
+ * JSON Web Key, a session value, a JSON web token, a `Basic` login, the password
+ * of a URL, and the value of a sensitive parameter that stands percent-encoded in
+ * a URL. A text that holds none of these is returned as it is, which
+ * {@link redactCredentials}, that also reads names, does not promise.
  * @param {string} text the text
  * @param {(value: string) => void} onSecret told every value that is replaced
  * @returns {string} the text with these values replaced
@@ -1201,20 +950,32 @@ export function redactByShape(
   text: string,
   onSecret: (value: string) => void = () => {}
 ): string {
+  // a parameter is replaced by its name before anything inside it is replaced by its shape
+  const shaped = redactEncodedParameters(
+    redactPrivateKeys(text, onSecret),
+    isSecretParameterName,
+    onSecret
+  )
+    .replace(SESSION_VALUE, (value) => {
+      onSecret(value);
+      return REDACTED;
+    })
+    .replace(JWK_MEMBER_IN_TEXT, (match, start: string) => {
+      onSecret(match.slice(start.length));
+      return `${start}${REDACTED}`;
+    })
+    .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value, onSecret));
   return redactJsonWebTokens(
     redactUrlPasswords(
-      redactPrivateKeys(text, onSecret).replace(
-        BASIC_VALUE,
-        (match, scheme: string, encoded: string) => {
-          const written = replaceBasicValue(match, scheme, encoded);
-          if (written !== match) {
-            const login = Buffer.from(encoded, 'base64').toString('utf8');
-            onSecret(encoded);
-            onSecret(login.slice(login.indexOf(':') + 1));
-          }
-          return written;
+      shaped.replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
+        const written = replaceBasicValue(match, scheme, encoded);
+        if (written !== match) {
+          const login = Buffer.from(encoded, 'base64').toString('utf8');
+          onSecret(encoded);
+          onSecret(login.slice(login.indexOf(':') + 1));
         }
-      ),
+        return written;
+      }),
       onSecret
     ),
     onSecret
@@ -1260,8 +1021,16 @@ export function redactCredentials(text: string): string {
 }
 
 function redactAll(text: string): string {
-  const redacted = redactJsonWebTokens(
+  // the rules that read the parameters of a URL come first: a value that a shape rule replaces inside a URL or inside one of
+  // its parameters must not keep them from reading the rest
+  const read = redactEncodedParameters(
     scrubUrls(text.replace(PRIVATE_KEY, REDACTED))
+  );
+  const redacted = redactJsonWebTokens(
+    read
+      .replace(SESSION_VALUE, REDACTED)
+      .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`)
+      .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value))
       .replace(BEARER_VALUE, `$1 ${REDACTED}`)
       .replace(BASIC_VALUE, replaceBasicValue)
   )
@@ -1284,9 +1053,33 @@ function redactAll(text: string): string {
     )
     .replace(CALLBACK_INPUT, replaceQuotedValue);
   // asked once for the whole text: a text with a password callback has every `value` replaced
-  return PASSWORD_CALLBACK.test(redacted)
-    ? redacted.replace(CALLBACK_VALUE, replaceQuotedValue)
-    : redacted;
+  return redactParametersAfterRedacted(
+    PASSWORD_CALLBACK.test(redacted)
+      ? redacted.replace(CALLBACK_VALUE, replaceQuotedValue)
+      : redacted
+  );
+}
+
+/**
+ * Replaces the sensitive parameters that follow, in one unbroken text, a
+ * {@link REDACTED} that a rule wrote, in this call or an earlier one: a URL is read up to
+ * an angle bracket only, so the parameters after a replaced value of a URL would
+ * be read by no rule that knows the names of parameters. It only replaces more.
+ * @param {string} text the text
+ * @returns {string} the text with these values replaced
+ */
+function redactParametersAfterRedacted(text: string): string {
+  if (!text.includes(REDACTED)) return text;
+  return text.replace(
+    UNBROKEN_AFTER_REDACTED,
+    (_match, placeholder: string, rest: string) =>
+      placeholder +
+      rest.replace(LATER_PARAMETER, (match, start: string, name: string) =>
+        isSecretParameterName(decode(name).toLowerCase())
+          ? `${start}${REDACTED}`
+          : match
+      )
+  );
 }
 
 /** A value in quotes replaced, with the quotes it had. */

@@ -11,6 +11,9 @@ module.exports = {
   snapshotResolver: '<rootDir>/snapshotResolve.js',
   testMatch: ['**/?(*.)(test).ts'],
   testTimeout: 180000,
+  // With `--experimental-vm-modules` the memory of a test file is not released, so the heap of a worker grows with every file it
+  // runs and can reach the limit of Node near the end of the suite. A worker that passed this is replaced between two files.
+  workerIdleMemoryLimit: '2GB',
   reporters: ['default', ['<rootDir>/jest-exception-reporter.mjs', {}]],
   extensionsToTreatAsEsm: ['.ts'],
   transform: {

@@ -1060,6 +1060,7 @@ export const internalRolesConfigType: ConfigTypeDescriptor = {
   importOrder: 1120,
   pull: pullInternalRolesConfig,
   push: pushInternalRolesConfig,
+  secrets: 'none',
 };
 
 /**

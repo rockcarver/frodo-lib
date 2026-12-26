@@ -9,6 +9,7 @@ import {
   type FileSetReader,
   type VirtualFile,
 } from '../../utils/FileSetUtils';
+import { createVariableNames } from '../../utils/secrets/PullRule';
 import { FrodoError } from '../FrodoError';
 import {
   type PullFinding,
@@ -35,6 +36,7 @@ import {
   statusWords,
   withoutRequest,
 } from './FileSetEngine';
+import { SecretRefusal, type TypeSecrets } from './SecretRuleStep';
 
 /**
  * The parts of a pull to a file set and a push from one for a type that has one object in every realm: its file is at a path
@@ -55,6 +57,7 @@ import {
 
 /**
  * What a type with one object in every realm tells the engine about itself.
+ * @property {TypeSecrets} type the type, whose rule for secrets a pull applies to the object of each realm
  * @property {(realmFolder: string) => string} pathOf the path of the file of a realm in the file set, from the folder of the realm below `realms` (`root` for the root realm); the path is checked as a path of a file set, and a realm for which none can be made is a finding of the kind `refused`
  * @property {((realm: string) => string) | null} idOf the id of the object of a realm, which is made from the name of the realm and so is never read from a file name. A pull writes no file for an object that holds another `_id`, and a push refuses a file that holds another `_id`, so that a file set cannot point a push at another config entity. `null` for a type whose object holds no id: the file is then taken as it is
  * @property {boolean} keepRev true if the files keep the `_rev` keys
@@ -62,9 +65,11 @@ import {
  * @property {boolean} ownsFolder true if the set owns the folder of the file of each realm that was read (the folder holds nothing but this type, so a consumer that cleans owned folders may remove what the tenant no longer has); false if the folder also holds the files of other types
  * @property {(parameters: { data: Record<string, unknown>; id: string }) => Record<string, unknown>} unwrap Optional. Takes the object out of a file that holds it inside a wrapper (`{ "idm": { "<id>": { ... } } }`), before the id is checked: a push accepts both forms. It is given the data of the file with its placeholders filled, and the id of the object; it gives what is to be checked, and gives the data back unchanged for a file that is not wrapped
  * @property {(realm: string, state: State) => string | undefined} unsupported Optional. Says why the type is not handled in a realm: a sentence, or `undefined` for a realm that it is handled in. No request is sent for such a realm. A pull says the sentence in a finding, of the kind `refused` when the realm was asked for and `notice` in a pull of every realm. A push gives it as the error of the realm when the realm was asked for or the file set has the folder of the type for it
+ * @property {(object: Record<string, unknown>) => string | undefined} refuseAsWritten Optional. Says what in the object of a file keeps it out of a tenant, as the file holds it, before its placeholders are filled (a placeholder that stands for a whole value is read as `null`): a sentence that names the place and never shows a value, or `undefined`. It is the way for a type to take a secret only from a variable, and never one that a person wrote into the file
  * @property {(object: Record<string, unknown>) => string | undefined} refuse Optional. Says what in an object keeps it out of a file set and out of a tenant: a sentence that names the place and never shows a value, or `undefined` for an object that is fit. A pull writes no file for an object that it refuses (a finding of the kind `refused` that holds the sentence), and a push sends no request for a file that it refuses (the error of the outcome holds the sentence). It is the way for a type to keep a rule about a secret on both sides, so that no pull writes what a push would refuse. It is given the object as the tenant answered it, and the object of a file with its placeholders filled and taken out of its wrapper (what a push would send)
  */
 export type RealmSingletonSpec = {
+  type: TypeSecrets;
   pathOf: (realmFolder: string) => string;
   idOf: ((realm: string) => string) | null;
   keepRev: boolean;
@@ -75,6 +80,7 @@ export type RealmSingletonSpec = {
     id: string;
   }) => Record<string, unknown>;
   refuse?: (object: Record<string, unknown>) => string | undefined;
+  refuseAsWritten?: (object: Record<string, unknown>) => string | undefined;
   unsupported?: (realm: string, state: State) => string | undefined;
 };
 
@@ -154,6 +160,7 @@ export function splitRealmSingletons({
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
   const firstOfPath = new Map<string, string>();
+  const names = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -227,14 +234,33 @@ export function splitRealmSingletons({
       continue;
     }
     firstOfPath.set(key, realmFolder);
-    files.push(
-      fileOfObject({
-        path,
-        object,
-        keepRev: spec.keepRev,
-        keepModifiedProperties: spec.keepModifiedProperties ?? false,
-      })
-    );
+    const told: string[] = [];
+    try {
+      files.push(
+        fileOfObject({
+          path,
+          object,
+          keepRev: spec.keepRev,
+          keepModifiedProperties: spec.keepModifiedProperties ?? false,
+          type: spec.type,
+          realm: realmFolder,
+          name: '',
+          names,
+          tell: (message) => told.push(message),
+        })
+      );
+    } catch (error) {
+      if (!(error instanceof SecretRefusal)) throw error;
+      findings.push({
+        kind: 'refused',
+        id: realmFolder,
+        message: error.message,
+      });
+      continue;
+    }
+    for (const message of told) {
+      findings.push({ kind: 'notice', id: realmFolder, message });
+    }
     if (spec.ownsFolder) ownedFolders.push(...ownedFoldersOf(path));
   }
   return { fileSet: buildFileSet({ files, ownedFolders }), findings };
@@ -367,7 +393,15 @@ async function objectOfRealmFile(
   spec: RealmSingletonSpec,
   state: State
 ): Promise<Record<string, unknown> | undefined> {
-  const read = await readFileSetJson({ reader, path, state });
+  let written: unknown;
+  const read = await readFileSetJson({
+    reader,
+    path,
+    state,
+    asWritten: (data) => {
+      written = data;
+    },
+  });
   if (read === undefined) return undefined;
   if (!isJsonObject(read)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
@@ -386,7 +420,9 @@ async function objectOfRealmFile(
       );
     }
   }
-  const refusal = spec.refuse?.(object);
+  const refusal =
+    spec.refuse?.(object) ??
+    (isJsonObject(written) ? spec.refuseAsWritten?.(written) : undefined);
   if (refusal !== undefined) {
     throw new FrodoError(`The file ${path} is refused: ${refusal}`);
   }

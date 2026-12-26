@@ -1569,6 +1569,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
+      secrets: 'replace',
     });
   });
 });

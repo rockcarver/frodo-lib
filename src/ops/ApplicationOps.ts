@@ -47,6 +47,7 @@ import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { encodeTargetName } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
 import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
@@ -138,6 +139,11 @@ import {
   isObject,
   shownInNotice,
 } from './internal/SecretReferences';
+import {
+  applySecretRule,
+  SecretRefusal,
+  type SecretsOfObject,
+} from './internal/SecretRuleStep';
 import {
   createManagedObject,
   deleteManagedObject,
@@ -3973,6 +3979,7 @@ export const applicationsConfigType: ConfigTypeDescriptor = {
   importOrder: 1390,
   pull: pullApplicationsConfig,
   push: pushApplicationsConfig,
+  secrets: 'pending',
 };
 
 /** Why something of one application is not in its folder: a sentence that holds no secret. */
@@ -4161,17 +4168,24 @@ function checkApplicationRecord(
 /**
  * The text of `application.json`.
  * @param {Record<string, unknown>} record the record, as plain data
+ * @param {SecretsOfObject} secrets what the rule of the applications for secrets needs to know, which is applied to the record
  * @returns {string} the text of the file, without what `RECORD_MEMBERS_NOT_WRITTEN` names, with every `${` escaped
+ * @throws {SecretRefusal} if the rule keeps the record out of a file set
  */
-function recordFileText(record: Record<string, unknown>): string {
-  return serializeExportJson({
-    data: escapePlaceholders(
-      Object.fromEntries(
-        Object.entries(record).filter(
-          ([member]) => !RECORD_MEMBERS_NOT_WRITTEN.has(member)
-        )
+function recordFileText(
+  record: Record<string, unknown>,
+  secrets: SecretsOfObject
+): string {
+  const data = escapePlaceholders(
+    Object.fromEntries(
+      Object.entries(record).filter(
+        ([member]) => !RECORD_MEMBERS_NOT_WRITTEN.has(member)
       )
-    ),
+    )
+  ) as Record<string, unknown>;
+  applySecretRule(data, secrets);
+  return serializeExportJson({
+    data,
     metadata: {},
     includeMeta: false,
     keepRev: false,
@@ -4272,11 +4286,13 @@ function clientFileOf({
   name,
   realmFolder,
   checksum,
+  secrets,
 }: {
   client: Record<string, unknown>;
   name: string;
   realmFolder: string;
   checksum?: (text: string, length: number) => string;
+  secrets: SecretsOfObject;
 }): { content: string; notices: string[]; variables: string[] } {
   const data = escapePlaceholders(toPlainShape(client).value) as Record<
     string,
@@ -4309,6 +4325,11 @@ function clientFileOf({
     variables.push(redacted.variable);
     notices.push(`OAuth2 client: ${redactedKeySetNotice(redacted)}`);
   }
+  // the rule of the applications for what is left, after the secret and the key set that the client has a variable of its own for
+  applySecretRule(data, {
+    ...secrets,
+    tell: (message) => notices.push(`OAuth2 client: ${message}`),
+  });
   return {
     content: serializeExportJson({
       data,
@@ -4437,16 +4458,30 @@ function filesOfApplication({
   variables: string[];
   complete: boolean;
 } {
-  const files: VirtualFile[] = [
-    {
-      path: `${base}/application.json`,
-      content: recordFileText(checked.record),
-    },
-  ];
   const given = problemsOf(content);
   const problems = [...given];
   const notices: string[] = [];
   const variables: string[] = [];
+  // the rule of the applications for secrets, on the files that are not made by the split of another type
+  const secrets: SecretsOfObject = {
+    type: applicationsConfigType,
+    realm: realmFolder,
+    name: checked.name,
+    names: createVariableNames(),
+    tell: (message) => notices.push(message),
+  };
+  const files: VirtualFile[] = [];
+  try {
+    files.push({
+      path: `${base}/application.json`,
+      content: recordFileText(checked.record, secrets),
+    });
+  } catch (error) {
+    if (!(error instanceof SecretRefusal)) throw error;
+    // the folder of an application without its record is no application: nothing of it is written
+    problems.push({ kind: 'refused', message: error.message });
+    return { files, problems, notices, variables, complete: false };
+  }
   let absent = false;
   const take = (member: string, words: string): unknown => {
     const part = partOf(content, member);
@@ -4471,13 +4506,25 @@ function filesOfApplication({
             'OAuth2 client: it is not the one that ssoEntities.oidcId names',
         });
       } else {
-        const file = clientFileOf({
-          client,
-          name: checked.name,
-          realmFolder,
-          checksum,
-        });
-        if (twin && file.variables.length > 0) {
+        let file: ReturnType<typeof clientFileOf> | undefined;
+        try {
+          file = clientFileOf({
+            client,
+            name: checked.name,
+            realmFolder,
+            checksum,
+            secrets,
+          });
+        } catch (error) {
+          if (!(error instanceof SecretRefusal)) throw error;
+          problems.push({
+            kind: 'refused',
+            message: `OAuth2 client: ${error.message}`,
+          });
+        }
+        if (file === undefined) {
+          // what keeps it out is said above
+        } else if (twin && file.variables.length > 0) {
           // no reference is written for either of two names that differ only in case
           problems.push({
             kind: 'refused',
@@ -4589,6 +4636,11 @@ function filesOfApplication({
             kind: 'refused',
             message: `mappings: ${message}`,
           }))
+      );
+      notices.push(
+        ...split.findings
+          .filter(({ kind }) => kind === 'notice')
+          .map(({ message }) => `mappings: ${message}`)
       );
     }
   }

@@ -53,6 +53,7 @@ import {
   listedIdOf,
 } from '../utils/RequestPathUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
+import { STOCK_REFERENCES } from '../utils/secrets/SecretPlaces';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   builtInConfigEntityReason,
@@ -89,6 +90,7 @@ import {
   settleListSelection,
   splitList,
   splitSingleton,
+  splitSingletonWithFindings,
   statusWords,
   subRealmRefusal,
   withLeftAlone,
@@ -122,6 +124,10 @@ import {
   isObject,
   SECRET_REFERENCE,
 } from './internal/SecretReferences';
+import {
+  assertSecretsStayInObject,
+  SecretRefusal,
+} from './internal/SecretRuleStep';
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
@@ -330,8 +336,8 @@ export type IdmConfig = {
    */
   pushKbaConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the audit configuration (the config entity `audit`) as a file set. The file set holds one file, `audit/audit.json`, and owns the folder `audit`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The references that the server of the tenant reads, `&{name|default}` and `{ "$bool": "&{...}" }`, are text and are written as they are. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * Pull the audit configuration (the config entity `audit`) as a file set. The file set holds one file, `audit/audit.json`, and owns the folder `audit`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The references that the server of the tenant reads, `&{name|default}` and `{ "$bool": "&{...}" }`, are text and are written as they are. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none but for what is said of a secret: the type has one object
    * @throws {FrodoError} if the entity cannot be read
    */
   pullAuditConfig(): Promise<PullResult>;
@@ -342,8 +348,8 @@ export type IdmConfig = {
    */
   pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the e-mail provider configuration (the config entity `external.email`) as a file set. The file set holds one file, `email-provider/external.email.json`, and owns the folder `email-provider`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. Unlike the other configuration types of one file, the file keeps `_rev` (the format of this type has always held it). The password of the provider stays what the tenant answers with, the encrypted object `{ "$crypto": ... }`, and nothing clear is added or taken away. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * Pull the e-mail provider configuration (the config entity `external.email`) as a file set. The file set holds one file, `email-provider/external.email.json`, and owns the folder `email-provider`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. Unlike the other configuration types of one file, the file keeps `_rev` (the format of this type has always held it). An encrypted password of the provider, the object `{ "$crypto": ... }`, stays what the tenant answers with. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none but for what is said of a secret: the type has one object
    * @throws {FrodoError} if the entity cannot be read
    */
   pullEmailProviderConfig(): Promise<PullResult>;
@@ -470,7 +476,7 @@ export type IdmConfig = {
    */
   pushTermsAndConditionsConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the custom endpoints as a file set. The pull reads the config entities whose id starts with `endpoint` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the endpoints one by one. The file set holds a folder for each endpoint, `endpoints/<name>/`, with the JSON of the endpoint, `<name>.json`, and its script, `<name>.groovy` for a script of Groovy (its `type` is `groovy`) and `<name>.js` for any other. It owns the folder `endpoints`. In the JSON the script (`source`) is replaced by a reference, `{ "file": "<script file name>" }` under the key `file`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the endpoint, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for both files. What is not a custom endpoint of the tenant is a `not-of-type` finding with its reason, and does not stop the folder from being owned: an entry whose id does not start with `endpoint/`, one whose script is a file on the server (it holds a `file` of its own), one whose context is a text that starts with `util`, the endpoint `endpoint/linkedView`, and, in an environment that is known to have Identity Governance, the endpoints that it provides (`iga-api`, `igaapi` and `igaScheduleHandler`): these are the built-in endpoints of `isBuiltInConfigEntity`, except that the pull writes the endpoints of Identity Governance where it is not known whether it is there. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an endpoint whose id is not that prefix and one name or holds `${`, one that has no script that is a text, one whose name leaves no name of a file, and one whose folder name another endpoint has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which an endpoint could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of an endpoint that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected endpoints only: the endpoint whose `_id` is an id (`{ id }`), the endpoint with a name (`{ name }`) or the endpoints whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of an endpoint is the part of its id after `endpoint/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every endpoint, and keeps the folders and the findings of the selected endpoints (a `collision` that names a selected endpoint as the one that has the name among them); a finding has the `name` of the endpoint when it has one. A selected entry that is not a custom endpoint is its `not-of-type` finding. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no endpoint with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * Pull the custom endpoints as a file set. The pull reads the config entities whose id starts with `endpoint` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the endpoints one by one. The file set holds a folder for each endpoint, `endpoints/<name>/`, with the JSON of the endpoint, `<name>.json`, and its script, `<name>.groovy` for a script of Groovy (its `type` is `groovy`) and `<name>.js` for any other. It owns the folder `endpoints`. In the JSON the script (`source`) is replaced by a reference, `{ "file": "<script file name>" }` under the key `file`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the endpoint, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for both files. What is not a custom endpoint of the tenant is a `not-of-type` finding with its reason, and does not stop the folder from being owned: an entry whose id does not start with `endpoint/`, one whose script is a file on the server (it holds a `file` of its own), one whose context is a text that starts with `util`, the endpoint `endpoint/linkedView`, and, in an environment that is known to have Identity Governance, the endpoints that it provides (`iga-api`, `igaapi` and `igaScheduleHandler`): these are the built-in endpoints of `isBuiltInConfigEntity`, except that the pull writes the endpoints of Identity Governance where it is not known whether it is there. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an endpoint whose id is not that prefix and one name or holds `${`, one that has no script that is a text, one whose name leaves no name of a file, and one whose folder name another endpoint has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which an endpoint could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of an endpoint that the pull lacks. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected endpoints only: the endpoint whose `_id` is an id (`{ id }`), the endpoint with a name (`{ name }`) or the endpoints whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of an endpoint is the part of its id after `endpoint/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every endpoint, and keeps the folders and the findings of the selected endpoints (a `collision` that names a selected endpoint as the one that has the name among them); a finding has the `name` of the endpoint when it has one. A selected entry that is not a custom endpoint is its `not-of-type` finding. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no endpoint with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {ObjectSelector} select Optional. The endpoints to pull: `{ id }`, `{ name }` or `{ prefixes }`; every endpoint when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
@@ -488,7 +494,7 @@ export type IdmConfig = {
     select?: ObjectSelector
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the schedules as a file set. The pull reads the config entities whose id starts with `schedule` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the schedules one by one. The file set holds a folder for each schedule, `schedules/<name>/`, with the JSON of the schedule, `<name>.json`, and, for a schedule that runs a script, the script, `<name>.js`. It owns the folder `schedules`. A script is taken out of the schedule in two places only: the source of a schedule that invokes the service `script` (`invokeContext.script.source`), and the source of a schedule that invokes the service `taskscanner` (`invokeContext.task.script.source`), when it is not empty; a schedule that has none is written as its JSON alone (a schedule whose script is a file on the server, a `file` and no `source`, is one of them: it is written with its own reference, and a push of it looks for that file below the folder of the schedule). In the JSON the source is replaced by a reference, `{ "file": "<name>.js" }` under the key `file` of the same place; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the schedule, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name, the same for both files. An entry whose id does not start with `schedule/` (the settings of the scheduler, `scheduler`, are one) is a `not-of-type` finding and does not stop the folder from being owned. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a schedule whose id is not that prefix and one name or holds `${`, one whose source is not a text, one whose name leaves no name of a file, and one whose folder name another schedule has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a schedule could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a schedule that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected schedules only: the schedule whose `_id` is an id (`{ id }`), the schedule with a name (`{ name }`) or the schedules whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of a schedule is the part of its id after `schedule/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every schedule, and keeps the folders and the findings of the selected schedules (a `collision` that names a selected schedule as the one that has the name among them); a finding has the `name` of the schedule when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no schedule with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * Pull the schedules as a file set. The pull reads the config entities whose id starts with `schedule` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the schedules one by one. The file set holds a folder for each schedule, `schedules/<name>/`, with the JSON of the schedule, `<name>.json`, and, for a schedule that runs a script, the script, `<name>.js`. It owns the folder `schedules`. A script is taken out of the schedule in two places only: the source of a schedule that invokes the service `script` (`invokeContext.script.source`), and the source of a schedule that invokes the service `taskscanner` (`invokeContext.task.script.source`), when it is not empty; a schedule that has none is written as its JSON alone (a schedule whose script is a file on the server, a `file` and no `source`, is one of them: it is written with its own reference, and a push of it looks for that file below the folder of the schedule). In the JSON the source is replaced by a reference, `{ "file": "<name>.js" }` under the key `file` of the same place; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the schedule, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name, the same for both files. An entry whose id does not start with `schedule/` (the settings of the scheduler, `scheduler`, are one) is a `not-of-type` finding and does not stop the folder from being owned. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a schedule whose id is not that prefix and one name or holds `${`, one whose source is not a text, one whose name leaves no name of a file, and one whose folder name another schedule has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a schedule could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a schedule that the pull lacks. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected schedules only: the schedule whose `_id` is an id (`{ id }`), the schedule with a name (`{ name }`) or the schedules whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; the name of a schedule is the part of its id after `schedule/`. It sends the same one request and splits the whole list, so that the names and the collisions are decided as they are for every schedule, and keeps the folders and the findings of the selected schedules (a `collision` that names a selected schedule as the one that has the name among them); a finding has the `name` of the schedule when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no schedule with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {ObjectSelector} select Optional. The schedules to pull: `{ id }`, `{ name }` or `{ prefixes }`; every schedule when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
@@ -1955,27 +1961,36 @@ async function pushConfigEntity({
 
 /**
  * Pull a config entity: read it with `readConfigEntity`, one request, as the tenant has it (no value of the state is put back
- * as a placeholder, which an export would do), and split it. The type has one object, so there is nothing that the pull
- * could find and leave out: the findings are empty.
+ * as a placeholder, which an export would do), and split it (see `splitSingletonWithFindings`). The type has one object, so
+ * the findings are what the rule of the type for secrets did, and nothing else.
  * @param {string} entityId the id of the config entity
- * @param {(entity: IdObjectSkeletonInterface) => VirtualFileSet} split splits the entity into the file set of the type
+ * @param {string} path the path of the file of the type in a file set
+ * @param {ConfigTypeDescriptor} type the type, whose rule for secrets is applied
+ * @param {boolean} keepRev Optional. True if the file keeps `_rev`, as the split of the type says it. Default: false
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set, and the findings
  * @throws {FrodoError} if the entity cannot be read
  */
 async function pullConfigEntity({
   entityId,
-  split,
+  path,
+  type,
+  keepRev,
   state,
 }: {
   entityId: string;
-  split: (entity: IdObjectSkeletonInterface) => VirtualFileSet;
+  path: string;
+  type: ConfigTypeDescriptor;
+  keepRev?: boolean;
   state: State;
 }): Promise<PullResult> {
-  return {
-    fileSet: split(await readConfigEntity({ entityId, state })),
-    findings: [],
-  };
+  return splitSingletonWithFindings({
+    id: entityId,
+    object: await readConfigEntity({ entityId, state }),
+    path,
+    keepRev,
+    type,
+  });
 }
 
 // ── The KBA configuration ───────────────────────────────────────────────────────────────────────────────────────────
@@ -1995,7 +2010,11 @@ const KBA_PATH = 'kba/selfservice.kba.json';
 export function splitKbaConfig(
   entity: IdObjectSkeletonInterface
 ): VirtualFileSet {
-  return splitSingleton({ object: entity, path: KBA_PATH });
+  return splitSingleton({
+    object: entity,
+    path: KBA_PATH,
+    type: kbaConfigType,
+  });
 }
 
 /**
@@ -2037,7 +2056,8 @@ export async function pullKbaConfig({
 }): Promise<PullResult> {
   return pullConfigEntity({
     entityId: KBA_ENTITY_ID,
-    split: splitKbaConfig,
+    path: KBA_PATH,
+    type: kbaConfigType,
     state,
   });
 }
@@ -2078,6 +2098,7 @@ export const kbaConfigType: ConfigTypeDescriptor = {
   importOrder: 130,
   pull: pullKbaConfig,
   push: pushKbaConfig,
+  secrets: 'none',
 };
 
 // ── The audit configuration ─────────────────────────────────────────────────────────────────────────────────────────
@@ -2090,14 +2111,18 @@ const AUDIT_PATH = 'audit/audit.json';
 
 /**
  * Split the audit configuration into a file set: one file, `audit/audit.json`, and the folder `audit` owned by the set.
- * Pure: it reads no tenant and no file.
+ * A secret is written as a variable, which `pullAuditConfig` also says. Pure: it reads no tenant and no file.
  * @param {IdObjectSkeletonInterface} entity the config entity `audit`, as the tenant has it; it is not changed
  * @returns {VirtualFileSet} the file set
  */
 export function splitAuditConfig(
   entity: IdObjectSkeletonInterface
 ): VirtualFileSet {
-  return splitSingleton({ object: entity, path: AUDIT_PATH });
+  return splitSingleton({
+    object: entity,
+    path: AUDIT_PATH,
+    type: auditConfigType,
+  });
 }
 
 /**
@@ -2138,7 +2163,8 @@ export async function pullAuditConfig({
 }): Promise<PullResult> {
   return pullConfigEntity({
     entityId: AUDIT_ENTITY_ID,
-    split: splitAuditConfig,
+    path: AUDIT_PATH,
+    type: auditConfigType,
     state,
   });
 }
@@ -2180,6 +2206,7 @@ export const auditConfigType: ConfigTypeDescriptor = {
   importOrder: 20,
   pull: pullAuditConfig,
   push: pushAuditConfig,
+  secrets: 'replace',
 };
 
 // ── The e-mail provider configuration ───────────────────────────────────────────────────────────────────────────────
@@ -2192,8 +2219,8 @@ const EMAIL_PROVIDER_PATH = 'email-provider/external.email.json';
 
 /**
  * Split the e-mail provider configuration into a file set: one file, `email-provider/external.email.json`, and the folder
- * `email-provider` owned by the set. The file keeps `_rev` (the format of this type has always held it). Pure: it reads no
- * tenant and no file.
+ * `email-provider` owned by the set. The file keeps `_rev` (the format of this type has always held it). A secret is written
+ * as a variable, which `pullEmailProviderConfig` also says. Pure: it reads no tenant and no file.
  * @param {IdObjectSkeletonInterface} entity the config entity `external.email`, as the tenant has it; it is not changed
  * @returns {VirtualFileSet} the file set
  */
@@ -2204,6 +2231,7 @@ export function splitEmailProviderConfig(
     object: entity,
     path: EMAIL_PROVIDER_PATH,
     keepRev: true,
+    type: emailProviderConfigType,
   });
 }
 
@@ -2245,7 +2273,9 @@ export async function pullEmailProviderConfig({
 }): Promise<PullResult> {
   return pullConfigEntity({
     entityId: EMAIL_PROVIDER_ENTITY_ID,
-    split: splitEmailProviderConfig,
+    path: EMAIL_PROVIDER_PATH,
+    type: emailProviderConfigType,
+    keepRev: true,
     state,
   });
 }
@@ -2287,6 +2317,7 @@ export const emailProviderConfigType: ConfigTypeDescriptor = {
   importOrder: 100,
   pull: pullEmailProviderConfig,
   push: pushEmailProviderConfig,
+  secrets: 'replace',
 };
 
 // ── The UI configuration ────────────────────────────────────────────────────────────────────────────────────────────
@@ -2309,7 +2340,11 @@ const UI_CONFIG_PATH = 'ui/ui-configuration.json';
 export function splitUiConfig(
   entity: IdObjectSkeletonInterface
 ): VirtualFileSet {
-  return splitSingleton({ object: entity, path: UI_CONFIG_PATH });
+  return splitSingleton({
+    object: entity,
+    path: UI_CONFIG_PATH,
+    type: uiConfigType,
+  });
 }
 
 /**
@@ -2350,7 +2385,8 @@ export async function pullUiConfig({
 }): Promise<PullResult> {
   return pullConfigEntity({
     entityId: UI_CONFIG_ENTITY_ID,
-    split: splitUiConfig,
+    path: UI_CONFIG_PATH,
+    type: uiConfigType,
     state,
   });
 }
@@ -2392,6 +2428,7 @@ export const uiConfigType: ConfigTypeDescriptor = {
   importOrder: 230,
   pull: pullUiConfig,
   push: pushUiConfig,
+  secrets: 'none',
 };
 
 // ── The access configuration ────────────────────────────────────────────────────────────────────────────────────────
@@ -2411,7 +2448,11 @@ const ACCESS_PATH = 'access-config/access.json';
 export function splitAccessConfig(
   entity: IdObjectSkeletonInterface
 ): VirtualFileSet {
-  return splitSingleton({ object: entity, path: ACCESS_PATH });
+  return splitSingleton({
+    object: entity,
+    path: ACCESS_PATH,
+    type: accessConfigType,
+  });
 }
 
 /**
@@ -2452,7 +2493,8 @@ export async function pullAccessConfig({
 }): Promise<PullResult> {
   return pullConfigEntity({
     entityId: ACCESS_ENTITY_ID,
-    split: splitAccessConfig,
+    path: ACCESS_PATH,
+    type: accessConfigType,
     state,
   });
 }
@@ -2494,6 +2536,7 @@ export const accessConfigType: ConfigTypeDescriptor = {
   importOrder: 10,
   pull: pullAccessConfig,
   push: pushAccessConfig,
+  secrets: 'none',
 };
 
 // ── The UI locales ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2528,6 +2571,7 @@ export const localesConfigType: ConfigTypeDescriptor = {
   importOrder: 140,
   pull: pullLocalesConfig,
   push: pushLocalesConfig,
+  secrets: 'none',
 };
 
 /**
@@ -2680,15 +2724,6 @@ const CONNECTOR_SERVERS_ENTITY_ID = 'provisioner.openicf.connectorinfoprovider';
 /** The path of the file of the connector servers in a file set. */
 const CONNECTOR_SERVERS_PATH =
   'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
-
-/**
- * The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server of the IDM
- * (`rsFilter.clientSecret` of the IDM authentication configuration). The default is the word `password`, which every
- * installation of the product has and which is not a secret of anyone, so the configuration that holds it is not a secret in
- * the clear; any other default is. Only the text as it stands is one: another default, another name, another case and any
- * text around it are not.
- */
-const STOCK_REFERENCES: readonly string[] = ['&{rs.client.secret|password}'];
 
 /**
  * The members of the config entity of the connector servers that hold a list of objects: the remote connector servers, the
@@ -3031,10 +3066,12 @@ export function splitConnectorServersConfig(
   if (finding) {
     return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
   }
-  return {
-    fileSet: splitSingleton({ object: entity, path: CONNECTOR_SERVERS_PATH }),
-    findings: [],
-  };
+  return splitSingletonWithFindings({
+    id: CONNECTOR_SERVERS_ENTITY_ID,
+    object: entity,
+    path: CONNECTOR_SERVERS_PATH,
+    type: connectorServersConfigType,
+  });
 }
 
 /**
@@ -3119,6 +3156,7 @@ export const connectorServersConfigType: ConfigTypeDescriptor = {
   importOrder: 190,
   pull: pullConnectorServersConfig,
   push: pushConnectorServersConfig,
+  secrets: 'pending',
 };
 
 // ── The IDM authentication configuration ────────────────────────────────────────────────────────────────────────────
@@ -3166,10 +3204,12 @@ export function splitIdmAuthenticationConfig(
   if (finding) {
     return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
   }
-  return {
-    fileSet: splitSingleton({ object: entity, path: IDM_AUTHENTICATION_PATH }),
-    findings: [],
-  };
+  return splitSingletonWithFindings({
+    id: IDM_AUTHENTICATION_ENTITY_ID,
+    object: entity,
+    path: IDM_AUTHENTICATION_PATH,
+    type: idmAuthenticationConfigType,
+  });
 }
 
 /**
@@ -3267,6 +3307,7 @@ export const idmAuthenticationConfigType: ConfigTypeDescriptor = {
   importOrder: 125,
   pull: pullIdmAuthenticationConfig,
   push: pushIdmAuthenticationConfig,
+  secrets: 'pending',
 };
 
 // ── The terms and conditions ────────────────────────────────────────────────────────────────────────────────────────
@@ -3402,27 +3443,45 @@ export function splitTermsAndConditionsConfig(
     ],
   });
   let extracted: ReturnType<typeof extractTermsTexts>;
+  let terms: VirtualFile;
+  const told: PullFinding[] = [];
   try {
     extracted = extractTermsTexts(entity);
+    assertSecretsStayInObject({
+      type: termsAndConditionsConfigType,
+      before: entity,
+      after: extracted.copy,
+      texts: extracted.texts.map(({ content }) => content),
+    });
+    terms = fileOfObject({
+      path: TERMS_PATH,
+      object: extracted.copy,
+      keepRev: false,
+      keepModifiedProperties: false,
+      type: termsAndConditionsConfigType,
+      name: '',
+      tell: (message) =>
+        told.push({ kind: 'notice', id: TERMS_ENTITY_ID, message }),
+    });
   } catch (error) {
     if (error instanceof TermsRefusal) return refused(error.message);
+    if (error instanceof SecretRefusal) {
+      return {
+        fileSet: { files: [], ownedFolders: [] },
+        findings: [
+          { kind: 'refused', id: TERMS_ENTITY_ID, message: error.message },
+        ],
+      };
+    }
     throw error;
   }
   try {
     return {
       fileSet: buildFileSet({
-        files: [
-          fileOfObject({
-            path: TERMS_PATH,
-            object: extracted.copy,
-            keepRev: false,
-            keepModifiedProperties: false,
-          }),
-          ...extracted.texts,
-        ],
+        files: [terms, ...extracted.texts],
         ownedFolders: [TERMS_FOLDER],
       }),
-      findings: [],
+      findings: told,
     };
   } catch {
     // the builder of a file set refuses a path that a file system could not hold apart from another, or a file that is also a
@@ -3674,6 +3733,7 @@ export const termsAndConditionsConfigType: ConfigTypeDescriptor = {
   importOrder: 210,
   pull: pullTermsAndConditionsConfig,
   push: pushTermsAndConditionsConfig,
+  secrets: 'none',
 };
 
 // ── The organization privileges ─────────────────────────────────────────────────────────────────────────────────────
@@ -3709,6 +3769,7 @@ export const orgPrivilegesConfigType: ConfigTypeDescriptor = {
   importOrder: 160,
   pull: pullOrgPrivilegesConfig,
   push: pushOrgPrivilegesConfig,
+  secrets: 'none',
 };
 
 /**
@@ -4123,6 +4184,7 @@ export const passwordPolicyConfigType: ConfigTypeDescriptor = {
   importOrder: 170,
   pull: pullPasswordPolicyConfig,
   push: pushPasswordPolicyConfig,
+  secrets: 'none',
 };
 
 /**
@@ -4171,6 +4233,7 @@ function unwrapPasswordPolicy({
  * that the set owns the folder of each realm that it holds a file for.
  */
 const PASSWORD_POLICY_SPEC: RealmSingletonSpec = {
+  type: passwordPolicyConfigType,
   pathOf: (realmFolder) =>
     `realms/${realmFolder}/password-policy/${nameInFolder(
       `${realmFolder === 'root' ? PASSWORD_POLICY_OBJECT : `${realmFolder}_${PASSWORD_POLICY_OBJECT}`}${PASSWORD_POLICY_FILE_SUFFIX}`
@@ -4351,6 +4414,9 @@ function endpointPlanOf(isIGA: boolean): ObjectFolderSpec['planOf'] {
   };
 }
 
+/** The type of the custom endpoints, which the spec and the descriptor share. */
+const ENDPOINTS_TYPE = { key: 'endpoints', secrets: 'replace' } as const;
+
 /** What the engine for a folder for each object is told about the custom endpoints. */
 const ENDPOINTS_SPEC: ObjectFolderSpec = {
   // a selection names an endpoint by its `_id`, and by the name after the prefix of the ids
@@ -4358,7 +4424,7 @@ const ENDPOINTS_SPEC: ObjectFolderSpec = {
   fillText: fillNamesHeld,
   folder: ENDPOINTS_FOLDER,
   idPrefix: ENDPOINT_ID_PREFIX,
-  type: { key: 'endpoints' },
+  type: ENDPOINTS_TYPE,
   // the command line kept `_rev` of an endpoint
   keepRev: true,
   missingFileFails: true,
@@ -4490,7 +4556,7 @@ export async function pushEndpointsConfig(options: {
  * 11th) and in the list of static types that the full static pull and push share (the 12th), in tens.
  */
 export const endpointsConfigType: ConfigTypeDescriptor = {
-  key: 'endpoints',
+  ...ENDPOINTS_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops'],
@@ -4548,6 +4614,9 @@ function scriptHolderOf(
   return isJsonObject(holder) ? { place, holder } : undefined;
 }
 
+/** The type of the schedules, which the spec and the descriptor share. */
+const SCHEDULES_TYPE = { key: 'schedules', secrets: 'replace' } as const;
+
 /** What the engine for a folder for each object is told about the schedules. */
 const SCHEDULES_SPEC: ObjectFolderSpec = {
   // a selection names a schedule by its `_id`, and by the name after the prefix of the ids
@@ -4555,7 +4624,7 @@ const SCHEDULES_SPEC: ObjectFolderSpec = {
   fillText: fillNamesHeld,
   folder: SCHEDULES_FOLDER,
   idPrefix: SCHEDULE_ID_PREFIX,
-  type: { key: 'schedules' },
+  type: SCHEDULES_TYPE,
   // the command line kept `_rev` of a schedule
   keepRev: true,
   // a folder of the schedules that holds no JSON of its own is not a schedule, and the command line skipped it
@@ -4714,7 +4783,7 @@ export async function pushSchedulesConfig(options: {
  * 22nd) and in the list of static types that the full static pull and push share (the 20th), in tens.
  */
 export const schedulesConfigType: ConfigTypeDescriptor = {
-  key: 'schedules',
+  ...SCHEDULES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops'],

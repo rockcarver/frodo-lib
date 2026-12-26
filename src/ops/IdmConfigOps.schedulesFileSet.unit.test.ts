@@ -1013,6 +1013,7 @@ describe('the descriptor of the type', () => {
       importOrder: 200,
       pull: pullSchedulesConfig,
       push: pushSchedulesConfig,
+      secrets: 'replace',
     });
     expect(Object.keys(schedulesConfigType)).not.toContain('volume');
   });

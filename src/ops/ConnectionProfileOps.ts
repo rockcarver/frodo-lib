@@ -15,6 +15,7 @@ import {
 import { withFileLockSync } from '../utils/FileLockUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
 import { mergeDeep, stringify } from '../utils/JsonUtils';
+import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { readServiceAccountScopes } from './cloud/EnvServiceAccountScopesOps';
 import {
@@ -618,12 +619,6 @@ export async function initConnectionProfiles({ state }: { state: State }) {
       // The encrypting waits, and the file must not be locked while it does:
       // work out what to convert first, then apply it to the file as it is
       // inside the lock.
-      const legacyFields: [string, string][] = [
-        ['password', 'encodedPassword'],
-        ['logApiSecret', 'encodedLogApiSecret'],
-        ['svcacctJwk', 'encodedSvcacctJwk'],
-        ['amsterPrivateKey', 'encodedAmsterPrivateKey'],
-      ];
       const conversions: {
         conn: string;
         legacy: string;
@@ -631,7 +626,10 @@ export async function initConnectionProfiles({ state }: { state: State }) {
         encoded: string;
       }[] = [];
       for (const conn of Object.keys(connectionsData)) {
-        for (const [legacy, encodedField] of legacyFields) {
+        for (const [
+          legacy,
+          encodedField,
+        ] of CONNECTION_PROFILE_SECRET_MEMBERS) {
           const value = (
             connectionsData[conn] as unknown as Record<string, unknown>
           )[legacy];

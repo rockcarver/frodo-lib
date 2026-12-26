@@ -1206,6 +1206,7 @@ export const cimdProfilesConfigType: ConfigTypeDescriptor = {
   importOrder: 1320,
   pull: pullCimdProfilesConfig,
   push: pushCimdProfilesConfig,
+  secrets: 'pending',
 };
 
 /**

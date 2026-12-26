@@ -146,6 +146,15 @@ export const FRODO_ERROR_CODES = [
    * message says what may differ.
    */
   'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN',
+  /**
+   * A write carried `<frodo:masked>`, the mask that stands in a result of an MCP tool for a secret, and the stored value
+   * that it stands for could not be kept: the request creates an object, the stored object has no value at that place or
+   * could not be read, an entry of a list cannot be matched to one stored entry, the mask stands inside a longer text, or
+   * the write changes where the object sends the value (a stored value is kept only for the same object at the same
+   * destination). Raised before the write; nothing was sent. The message names the place and never a value. A
+   * `FrodoError` that wraps this one carries the code too.
+   */
+  'MASKED_VALUE_NOT_KEPT',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
@@ -162,9 +171,12 @@ export class FrodoError extends Error {
    * The stable identity of the condition this error reports, if it has one.
    * It is stable across releases, unlike the message. An error that wraps
    * another `FrodoError` does not copy its code: look through `originalErrors`
-   * for the condition underneath. The one exception is a request that failed
-   * because of its proxy: the error of the request carries `proxyFailure`, and
-   * the `FrodoError` that wraps it is given that failure's code.
+   * for the condition underneath. There are two exceptions. A request that
+   * failed because of its proxy carries `proxyFailure`, and the `FrodoError`
+   * that wraps it is given that failure's code. A write that was not sent
+   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`) keeps its
+   * code through every `FrodoError` that wraps it, so that whoever gets the
+   * error can tell that nothing was written.
    */
   code?: FrodoErrorCode;
   /**
@@ -243,6 +255,15 @@ export class FrodoError extends Error {
         .map((original) => original?.['proxyFailure'])
         .find((found) => FRODO_ERROR_CODES.includes(found?.code));
       if (failure) this.code = failure.code;
+    }
+
+    if (
+      !this.code &&
+      this.originalErrors.some(
+        (original) => (original as FrodoError)?.code === 'MASKED_VALUE_NOT_KEPT'
+      )
+    ) {
+      this.code = 'MASKED_VALUE_NOT_KEPT';
     }
 
     // message = `${message}${this.originalErrors.length ? ` [${this.originalErrors.length} nested error(s)]` : ''}`;
