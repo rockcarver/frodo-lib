@@ -2879,7 +2879,8 @@ releases missed):
   a replacement pattern of `String.prototype.replaceAll`, so the characters `$$`,
   `$&`, `` $` ``, `$'` and `$1` in a value changed it: a password `pa$$word` was
   read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
-  the value in as it is. In the functions that read files (`readJsonFile` and the
+  the value in as it is (how a value inside a JSON string is read is in the next
+  entries). In the functions that read files (`readJsonFile` and the
   pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
   and a value that holds `\\${` is no longer unescaped. A value that ends in two
   backslashes was also joined with what follows it: when the text went on with a `${`
@@ -2908,9 +2909,9 @@ releases missed):
     all of it can be read that way, so `C:\temp` is `C:`, a tab and `emp`. Where
     a backslash is to stay one, write it twice (`C:\\temp`).
   - **Coming from 5.0.0-84 to 5.0.0-96:** those releases took every value of a
-    push literally, apart from a key set that was escaped by hand. A value that
-    holds an escape and is to arrive with its backslash needs the backslash
-    written twice now.
+    push literally, also the text that `${BASE64:NAME}` decodes to, apart from a
+    key set that was escaped by hand. A value that holds an escape and is to
+    arrive with its backslash needs the backslash written twice now.
   - A value for a secret or a variable that a pull wrote as a placeholder can
     always be given as JSON writes it (`ab\"cd`, `line1\nline2`,
     `C:\\temp`), so that a pull and a push give the tenant what it held. It can
@@ -3576,10 +3577,10 @@ releases missed):
   - Of two files that hold one `_id` the first in the order of the paths is
     written and the later one fails (the command wrote the later one without a
     word).
-  - A value that stands inside a string is taken literally, quotes, newlines and
-    JSON text included, where the command filled it into the JSON text of the file without
-    escaping: a breaking change for a value that was escaped by hand (see the
-    entry about values inside a string above).
+  - A value that stands inside a string is read by the rule of the imports (see
+    the entry about values inside a string above), where the command filled it
+    into the JSON text of the file without escaping, so it can no longer add or
+    replace a member of a variable.
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
@@ -3614,11 +3615,10 @@ releases missed):
     `realmOrder` `folder-name` visits them in the order of their folders.
   - A pull takes an optional `select`, the ids of the circles of trust of each
     realm: it reads each named circle by its id and lists none.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a circle (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a circle.
 
 - New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
   `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
@@ -3678,11 +3678,11 @@ releases missed):
     id in it, not by the name.
   - A pull gives an id that does not fit in a file name a shortened file name that
     ends with a checksum of the whole id.
-  - The value of a placeholder inside a string of a file, such as that of a header,
-    is taken literally, where the command filled it into the JSON text of the file
-    without escaping, so such a value can no longer add or replace a member of an
-    exporter, such as `endpoint` (a breaking change for a value that was escaped by
-    hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file, such as that of a
+    header, is read by the rule of the imports (see the entry about values
+    inside a string above), where the command filled it into the JSON text of
+    the file without escaping, so it can no longer add or replace a member of an
+    exporter, such as `endpoint`.
 
 - New in 5.x: `frodo.saml2.entityProvider.pullSaml2ProvidersConfig` and
   `pushSaml2ProvidersConfig` (the SAML2 entity providers, every realm, every
@@ -3754,12 +3754,12 @@ releases missed):
   - The read of the entity ids of the providers of a realm, which the push and
     the import of circles of trust use, now fails for a list with an entry that
     holds no entity id of its own.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a provider (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above). The XML of `metadata` is the content of a
-    string, so a value that is put into it can still change the XML.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a provider. The XML of `metadata` is
+    the content of a string, so a value that is put into it can still change the
+    XML.
 
 - New in 5.x: `frodo.authz.policySet.pullPolicySetsConfig` and
   `pushPolicySetsConfig` (the authorization policies: the policy sets of every
@@ -3828,11 +3828,11 @@ releases missed):
     reads the realms in the order of their folder names and the sets of a realm in
     the order of their names, each once (the command followed its file and read a
     repeated name twice).
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a member of an object, such as
-    the `actionValues` of a policy (a breaking change for a value that was escaped
-    by hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of an object, such as the `actionValues`
+    of a policy.
 
 - New in 5.x: `frodo.cloud.iga.workflow.pullIgaWorkflowsConfig` and
   `pushIgaWorkflowsConfig` (the IGA workflows, Cloud with IGA only). They carry
@@ -3890,11 +3890,10 @@ releases missed):
     would write, so a name that only a left out draft holds finds nothing (the
     command matched any version). A push that was given one writes the folder of
     the selected workflow only.
-  - The value of a placeholder inside a string of a file is taken literally, where
-    the command filled it into the JSON text of the file without escaping, so such
-    a value can no longer add or replace a member of a workflow, such as a step
-    (a breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of a workflow, such as a step.
 
 - New in 5.x: `frodo.idm.managed.pullServiceObjectsConfig` and
   `pushServiceObjectsConfig` (service objects: single managed objects, such as
@@ -3963,11 +3962,10 @@ releases missed):
   - A push refuses an object that names an ESV that the tenant does not hold
     (`&{esv.<name>}` with no default), as every other push of a file set does,
     unless the state option that allows unresolved ESV placeholders is on.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping, so
-    such a value can no longer add or replace a property of an object (a breaking
-    change for a value that was escaped by hand, see the entry about values inside
-    a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of an object.
   - A push gives one `PushOutcome` for each file, `<managed object type>/<_id>`,
     or the path of a file that could not be used. A file set without the folder
     `service-objects` is one outcome with an error (the command failed too), and a
@@ -4081,9 +4079,10 @@ releases missed):
     names, as every push of a file set checks an object. Its values are not
     checked. The state option that allows unresolved ESV placeholders lifts the
     refusal.
-  - The value of a placeholder inside a string of a file is taken literally (see
-    the entry about values inside a string above), so a multi-line value works and
-    a value that was escaped by hand arrives with its backslashes.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), so a
+    multi-line value works, given with its line breaks or as JSON writes it
+    (`line1\nline2`).
   - A push gives one `SecretsPushOutcome` for each file, with `created`,
     `versions` (the number of each new version and whether it was the newest one
     already) and `changed`, so that a caller can say what was done. A failed write
