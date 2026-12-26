@@ -206,7 +206,7 @@ describe('the descriptor', () => {
       importOrder: 70,
       pull: pullCorsConfig,
       push: pushCorsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     expect(Object.keys(corsConfigType)).not.toContain('volume');
   });

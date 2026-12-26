@@ -2366,7 +2366,7 @@ export const corsConfigType: ConfigTypeDescriptor = {
   importOrder: 70,
   pull: pullCorsConfig,
   push: pushCorsConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /** Whether the deployment of the state has no IDM: a classic deployment is Access Management only, and any other type has it. */

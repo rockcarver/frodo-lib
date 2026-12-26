@@ -815,7 +815,7 @@ describe('the registry of configuration types', () => {
       importOrder: 70,
       pull: pullCorsConfig,
       push: pushCorsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 
