@@ -89,10 +89,13 @@ releases missed):
   the state yourself (`setEnv`), which is used as before.
 - **A redirect to another server takes no credential along.** When a tenant
   API answers with a redirect to another host or port (from `https` to `http`
-  too), a read is followed with no header that says who is asking, and a
-  request that writes or signs in is refused instead of followed. A redirect
-  within the same server, and one from `http` to `https` on the default ports,
-  behaves as before.
+  too), a read is followed with no header that says who is asking. A request
+  that writes or signs in is refused instead of followed, except where the HTTP
+  client turns it into a read: a `POST` answered with 301, 302 or 303, and any
+  request answered with 303, is followed as a `GET` without its body and
+  without credentials, and that answer is taken as the answer of the request. A
+  redirect within the same server, and one from `http` to `https` on the
+  default ports, behaves as before.
 - **A file with a secret in it is readable by its owner only.** `saveToFile`,
   `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
   on a file whose text holds private key material, an encrypted value or the
@@ -121,11 +124,23 @@ releases missed):
   refresh logs in with the chosen credential again. The error of the call says
   that a held credential was not used. What to change: choose a credential that
   has the rights, or choose none.
+- **A saved preference is honoured when the environment holds a service
+  account.** A connection profile whose preferred sign-in is the user, the
+  Amster key or the browser is loaded and used, where `FRODO_SA_ID` or
+  `FRODO_SA_JWK` logged in as the service account before. A service account
+  that the caller puts into the state, a `credentialOverride` and a forced user
+  login still come first. What to change: where a job has to use the service
+  account of its environment, override the credential (`svcacct`) or remove the
+  preference from the profile.
 - **Debug output masks credentials.** What the debug handler receives has the
   values of sensitive names and what is a credential by its shape replaced by
   `<redacted>`, in a text and in an object, and the login no longer writes the
   session token or the answer of the authentication. There is no switch to show
-  them.
+  them. A debug handler of your own also receives an error as a plain object
+  with its `name` and `message` (the view that an error gives when it is
+  serialized), without the stack and not as an `Error` instance, and the text
+  `<redacted>` for an object that cannot be serialized (one that holds itself,
+  for example).
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

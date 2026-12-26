@@ -682,8 +682,9 @@ export async function initConnectionProfiles({ state }: { state: State }) {
 /**
  * The connection-shaping fields of the one saved profile that matches a host,
  * for the login paths that must not read credentials: the full host URL, the
- * deployment type, whether to allow an insecure connection and the
- * authentication header overrides. Reads the profiles file only. It decrypts
+ * deployment type, whether to allow an insecure connection, the authentication
+ * header overrides and the sign-in that the profile prefers. Reads the
+ * profiles file only. It decrypts
  * nothing and needs no master key: the header overrides come back as they are
  * stored, and `decryptSavedAuthenticationHeaderOverrides` turns them into the
  * header values when a login needs them.
@@ -704,6 +705,8 @@ export function findSavedConnectionTarget({
       allowInsecureConnection?: boolean;
       authenticationHeaderOverrides?: Record<string, string>;
       encodedAuthenticationHeaderOverrides?: string | null;
+      defaultCredential?: CredentialType;
+      authMode?: 'noninteractive' | 'interactive';
     }
   | undefined {
   if (!host) return undefined;
@@ -722,6 +725,8 @@ export function findSavedConnectionTarget({
       allowInsecureConnection,
       authenticationHeaderOverrides,
       encodedAuthenticationHeaderOverrides,
+      defaultCredential,
+      authMode,
     } = profiles[0];
     return {
       tenant,
@@ -729,6 +734,8 @@ export function findSavedConnectionTarget({
       allowInsecureConnection,
       authenticationHeaderOverrides,
       encodedAuthenticationHeaderOverrides,
+      defaultCredential,
+      authMode,
     };
   } catch {
     return undefined;

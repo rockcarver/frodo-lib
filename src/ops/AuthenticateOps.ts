@@ -2938,6 +2938,35 @@ export async function getTokens({
       throw new FrodoError(`No host specified`);
     }
 
+    // The service account of the environment does not take the place of the
+    // sign-in that the saved profile of the host prefers: the profile is
+    // loaded first. A user that the command line or the environment names
+    // stays, and such a login is not written back into the profile.
+    if (
+      !credentialOverride &&
+      !forceLoginAsUser &&
+      prefersSavedSignInOverEnvironment(state)
+    ) {
+      const username = state.getUsername();
+      const password = state.getPassword();
+      await loadConnectionProfile({ state });
+      const savedUsername = state.getUsername();
+      if (username) state.setUsername(username);
+      if (password) state.setPassword(password);
+      else if (username && username !== savedUsername) {
+        // never the password of another user
+        state.setPassword(undefined);
+      }
+      if (
+        state.getDeploymentType() &&
+        !types.includes(state.getDeploymentType())
+      ) {
+        throw new FrodoError(
+          `Unsupported deployment type '${state.getDeploymentType()}'`
+        );
+      }
+    }
+
     // Explicitly requested browser login bypasses all password/connection-
     // profile credential resolution below entirely — a brand-new host with
     // no saved profile yet is the common case (e.g. `frodo login --browser`
@@ -3739,6 +3768,26 @@ function buildBrowserTokenRefreshHandler({
       });
     }
   };
+}
+
+/**
+ * Whether the saved profile of the host prefers a sign-in that the service
+ * account of the environment would take the place of. A service account or a
+ * preference that the caller put into the state comes first.
+ * @param {State} state library state
+ * @returns {boolean} true if the profile has to be loaded for its preference
+ */
+function prefersSavedSignInOverEnvironment(state: State): boolean {
+  if (!process.env.FRODO_SA_ID && !process.env.FRODO_SA_JWK) return false;
+  // what the getters would fill from the environment, the snapshot does not
+  const own = state.getState();
+  if (own.serviceAccountId || own.serviceAccountJwk) return false;
+  if (state.getPreferredCredential()) return false;
+  const saved = findSavedConnectionTarget({ host: state.getHost(), state });
+  const preferred =
+    saved?.defaultCredential ??
+    (saved?.authMode === 'interactive' ? 'browser' : undefined);
+  return !!preferred && preferred !== 'svcacct';
 }
 
 /**
