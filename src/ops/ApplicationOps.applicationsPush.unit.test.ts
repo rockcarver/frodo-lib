@@ -330,6 +330,34 @@ describe('what a push writes', () => {
     }
   );
 
+  it.each([
+    ['the secret of the client', VARIABLE],
+    ['a key set', 'APP_ALPHA_ZION_PORTAL_JWKSET'],
+  ])(
+    'sends nothing for an application when the value for %s is empty',
+    async (_words, variable) => {
+      const tenant = pushTenant();
+      tenant.state.setEnv('APP_ALPHA_ZION_PORTAL_JWKSET', '{"keys":[]}');
+      tenant.state.setEnv(variable, '');
+
+      const outcomes = await push(
+        tenant,
+        changed(`${PORTAL}/oauth2-client.json`, (client) => {
+          client.signEncOAuth2ClientConfig = {
+            jwkSet: '${APP_ALPHA_ZION_PORTAL_JWKSET}',
+          };
+        }),
+        only('Zion Portal')
+      );
+
+      // the value of the other variable is there, so the empty one is what refuses the file
+      expect(failureOf(outcomes)).toContain(
+        'holds a placeholder at a member that holds a secret, and the value for it is empty'
+      );
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
   it('creates an application under a new id, with what its file holds and never with who has access', async () => {
     const tenant = pushTenant();
     const files = changed(`${PORTAL}/application.json`, (record) => ({

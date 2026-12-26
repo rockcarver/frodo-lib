@@ -4086,10 +4086,9 @@ const SOFTWARE_PUBLISHER_TYPE = {
 
 /**
  * The agent types that the pull and the push of the `agents` type leave to another owner: the trusted JWT issuers, the CIMD
- * profiles and the software publishers have a type of their own in the registry, the AI agents are written by the type of the AI
- * agents, and the OAuth2 clients are the clients' (their file-set type does not exist yet, so they are written by the agent import
- * that routes by `_type` until it does). Every agent type that a deployment lists belongs to exactly one registry type, or to the
- * OAuth2 clients: the test `AgentOps.fileSetOwners.unit.test.ts` walks the types that the recordings hold.
+ * profiles, the software publishers and the AI agents have a type of their own in the registry, and so have the OAuth2 clients
+ * (`oauth-clients`, `OAuth2ClientOps.ts`). Every agent type that a deployment lists belongs to exactly one registry type: the
+ * test `AgentOps.fileSetOwners.unit.test.ts` walks the types that the recordings hold.
  */
 export const AGENT_TYPES_OUTSIDE_AGENTS_CONFIG: readonly string[] = [
   'TrustedJwtIssuer',

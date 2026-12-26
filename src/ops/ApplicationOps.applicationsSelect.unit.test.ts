@@ -26,10 +26,10 @@ import {
 } from '../test/utils/ApplicationFileSetKit';
 import { restoreAdapter } from '../test/utils/FileSetTestKit';
 import {
-  applicationVariableName,
   pullApplicationsConfig,
   splitApplicationsConfig,
 } from './ApplicationOps';
+import { applicationVariableName } from './internal/OAuth2ClientFile';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 const ALPHA = 'realms/alpha/applications';

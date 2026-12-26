@@ -26,11 +26,11 @@ import {
 } from '../test/utils/ApplicationFileSetKit';
 import { restoreAdapter } from '../test/utils/FileSetTestKit';
 import {
-  applicationVariableName,
   pullApplicationsConfig,
   splitApplicationsConfig,
   type ApplicationContents,
 } from './ApplicationOps';
+import { applicationVariableName } from './internal/OAuth2ClientFile';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 afterEach(restoreAdapter);

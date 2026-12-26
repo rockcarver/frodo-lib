@@ -21,19 +21,65 @@ import {
   findFailedRequest,
   getMetadata,
 } from '../utils/ExportImportUtils';
+import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import {
   readValidAttributesToRepair,
   repairKeepsAMemberOfASection,
 } from '../utils/InvalidAttributeUtils';
+import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
+import { isObject } from '../utils/secrets/ReplaceSecrets';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
+  agentFolderOf,
+  declaredAgentType,
+  plainObjects,
+  plainRealmOverrides,
+  selectedIds,
+} from './internal/AgentFileShape';
+import { redactKeySetsAfterOverrides } from './internal/AgentKeySets';
+import {
+  listedRealm,
+  mergeAndWriteRealmList,
+  mergeRealmList,
+  ownMemberOf,
+  readAndSplitRealmList,
+  realmFolderIfName,
+  refusalOfListId,
+  splitRealmList,
+  statusWords,
+  type AfterOverrides,
+  type ListRead,
+  type RealmObjectFailure,
+  type RealmOverrides,
+  type RealmRead,
+  type RealmSpecOf,
+} from './internal/FileSetEngine';
+import {
+  applicationVariableName,
+  assertClientHasItsSecret,
+  clientFileChecks,
+  clientToSend,
+  isConfidentialType,
+  propertyOfClient,
+  textOf,
+  writeClientSecretVariable,
+} from './internal/OAuth2ClientFile';
+import {
   itemsOfPage,
+  noteSkipped,
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
 import { readOAuth2Provider } from './OAuth2ProviderOps';
-import { ExportMetaData, type ResultCallback } from './OpsTypes';
+import {
+  ExportMetaData,
+  type ConfigTypeDescriptor,
+  type PullResult,
+  type PushOutcome,
+  type ResultCallback,
+} from './OpsTypes';
+import { getRealms } from './RealmOps';
 import { readScript, updateScript } from './ScriptOps';
 
 export type OAuth2Client = {
@@ -142,6 +188,29 @@ export type OAuth2Client = {
     options?: OAuth2ClientImportOptions,
     resultCallback?: ResultCallback<OAuth2ClientSkeleton>
   ): Promise<OAuth2ClientSkeleton[]>;
+  /**
+   * Pull the OAuth2 clients of every realm (or of one realm, or the ones that are named) as a file set: one file for each client, `realms/<realm folder>/realm-config/agents/OAuth2Client/<name>.json`, where the folder of the root realm is `root`. The set owns the folder of the clients of every realm that was read; when the read was narrowed to the ids that were named, it owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull lists the clients of a realm once (the request of `readOAuth2Clients`, which fails for a list that was cut and never gives a short one) and reads each one with `readOAuth2Client`, in the order of the ids. All the clients are held in memory, as the command line held them: a realm with more clients than that, such as one where clients register themselves, is not pulled. The file is the client in the plain shape (a property that is set on the client as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the client after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a client by its id, ignoring case. A secret is never written. A confidential client (what it states, else what it inherits, after the overrides), and a client that holds a password all the same, gets the variable `${APP_<REALM>_<NAME>_CLIENT_SECRET}` in `userpassword`, where `<REALM>` is the folder of the realm and `<NAME>` the id of the client, in upper case: the variable that `pullApplicationsConfig` gives the client of an application that has that name (a realm folder of letters and digits and a name of letters, digits and hyphens stay readable, each hyphen as an underscore; any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id). A `userpassword` that an override gives as one whole placeholder or reference stays as it is. A key set (`jwkSet`) that holds private or secret key material, or that could not be read as one, is written as `${<ID>_JWKSET}`. Any other secret gets a variable `${OAUTH_CLIENTS_<REALM>_<ID>_<PLACE>}` of the rule of the pull for secrets (`frodo.utils.secrets`). Each variable is a `notice` finding that names the place and the variable and never the value. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a client whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, one whose file name another client has, and a realm that cannot be read (it owns no folder). A realm that does not offer OAuth2 clients, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no client are findings of the kind `notice`. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`). The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The ids of the clients to read, for each realm; the list of the clients is not read, each client is read by its id, and a realm that it does not name is not read. An id that no client of the realm has, or that is not an id of the type, is a finding for it
+   * @param {RealmOverrides} overrides Optional. The overrides of the clients, for each realm: a list of entries, each with the id of a client and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullOAuth2ClientsConfig(
+    realm?: string,
+    select?: Record<string, string[]>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the OAuth2 clients from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/OAuth2Client` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each client with `updateOAuth2Client`, with the state set to its realm: a client that does not exist is created and one that does is replaced by the file. The write is the one of the type: when the tenant refuses a client with "Invalid attribute specified." and names the attributes that it takes, the others are left out and the client is sent once more, and never without a secret that it holds. A client is never deleted. The secret of a client is the `userpassword` of its file (or of its `coreOAuth2ClientConfig`; two different ones are refused), which is sent as `coreOAuth2ClientConfig.userpassword`. A push never writes a placeholder that has no value, and never an empty secret: a placeholder without a value is the error of its file, and so is a placeholder at a member that holds a secret (the secret of the client, a key set, a member named like a secret) whose value is empty. A client that needs its secret and has none in its file is refused and nothing is written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret. What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits (the group and the client are read only when a file holds no secret and does not say enough itself); what cannot be told counts as needing the secret. The id of a client is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. Two files of one folder whose ids differ only in case are not both pushed. The clients are written in the order of their ids, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for a client is the error of its outcome, and the push does not throw for it: the other clients are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request holds the secret. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushOAuth2ClientsConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): OAuth2Client => {
@@ -217,6 +286,12 @@ export default (state: State): OAuth2Client => {
         resultCallback,
         state,
       });
+    },
+    async pullOAuth2ClientsConfig(realm, select, overrides) {
+      return pullOAuth2ClientsConfig({ realm, select, overrides, state });
+    },
+    async pushOAuth2ClientsConfig(reader, realm) {
+      return pushOAuth2ClientsConfig({ reader, realm, state });
     },
   };
 };
@@ -982,4 +1057,353 @@ export async function importOAuth2Clients({
     );
   }
   return response;
+}
+
+// ── The OAuth2 clients as a file set ────────────────────────────────────────────────────────────────────────────────
+
+/** The agent type of an OAuth2 client, which names the folder of its files. */
+const OAUTH2_CLIENT_AGENT_TYPE = 'OAuth2Client';
+
+/**
+ * The OAuth2 clients in the registry of the configuration types. The type is dynamic and is visited by realm. Its `exportOrder`
+ * follows the agents (360), after which the command line pulls and pushes the clients; its `importOrder` is 1000 plus its
+ * `exportOrder`, as for every type that is not static. A file set holds the whole of the type in memory: a deployment that
+ * registers clients dynamically can have more of them than that, and the pull of such a realm fails when the list is cut.
+ */
+export const oauth2ClientsConfigType: ConfigTypeDescriptor = {
+  key: 'oauth-clients',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 365,
+  importOrder: 1365,
+  pull: pullOAuth2ClientsConfig,
+  push: pushOAuth2ClientsConfig,
+  secrets: 'replace',
+};
+
+/**
+ * What the engine needs to know about the folder of the clients of a realm: where it is, and that an id is one name. A file is
+ * called after its id as one name of a file when it is one, the way that these files were always named.
+ */
+const clientsSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: agentFolderOf(realmFolder, OAUTH2_CLIENT_AGENT_TYPE),
+  idPrefix: '',
+  type: oauth2ClientsConfigType,
+});
+
+/** The spec of the folder of a merge or a push, which checks each file as `clientFileChecks` says. */
+const checkedClientsSpecOf =
+  (
+    onFile?: (client: Record<string, unknown>, path: string) => void
+  ): RealmSpecOf =>
+  (parameters) => ({
+    ...clientsSpecOf(parameters),
+    companions: clientFileChecks(onFile),
+  });
+
+/** The key of a client of a realm folder. */
+const clientKey = (realmFolder: string | undefined, id: string): string =>
+  `${realmFolder}\u0000${id}`;
+
+/**
+ * Keep the client type of each client of a realm, as AM answered it (it may be inherited, which the plain shape of a file
+ * leaves out), for the variable of its secret.
+ */
+function noteClientTypes(
+  types: Map<string, string>,
+  realm: string,
+  clients: unknown[]
+): void {
+  const realmFolder = realmFolderIfName(realm);
+  for (const client of clients) {
+    if (!isObject(client)) continue;
+    const id = ownMemberOf(client, '_id');
+    const type = textOf(
+      propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType').value
+    );
+    if (typeof id === 'string' && type !== undefined) {
+      types.set(clientKey(realmFolder, id), type);
+    }
+  }
+}
+
+/**
+ * The step of a split of the clients after the overrides are merged in: the secret of each client gets its variable, and a key
+ * set with private material gets its own (see `redactKeySetsAfterOverrides`). Make one step for each pull and each split.
+ */
+function clientStepAfterOverrides(types: Map<string, string>): AfterOverrides {
+  const keySets = redactKeySetsAfterOverrides();
+  return (parameters) => {
+    const { id, data, realm = '' } = parameters;
+    const variable = applicationVariableName(realm, id, 'CLIENT_SECRET');
+    const type =
+      textOf(
+        propertyOfClient(data, 'coreOAuth2ClientConfig', 'clientType').value
+      ) ?? types.get(clientKey(realm, id));
+    const written = writeClientSecretVariable(data, {
+      confidential: isConfidentialType(type),
+      variable,
+    });
+    const notices =
+      written === 'variable'
+        ? [
+            `The secret is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name`,
+          ]
+        : written === 'removed'
+          ? [
+              'A secret is not written: the client names the variable of its secret in another place',
+            ]
+          : [];
+    return [...notices, ...keySets(parameters)];
+  };
+}
+
+/** The split of the answers of realms into the file set of the clients. */
+function splitClientAnswers({
+  answers,
+  types,
+  overrides,
+}: {
+  answers: Parameters<typeof splitRealmList>[0]['answers'];
+  types: Map<string, string>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers,
+    specOf: clientsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: clientStepAfterOverrides(types),
+  });
+}
+
+/**
+ * Split the OAuth2 clients that a tenant answered into a file set: one file for each client in the folder of its realm, the
+ * plain shape of the client with a variable for its secret (see `pullOAuth2ClientsConfig`). Pure: it reads no tenant and no
+ * file, and prints nothing.
+ * @param {Record<string, unknown[]>} clients what the tenant answered for each realm, as `readOAuth2Client` gives each client; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the clients, for each realm; an entry names a client by its id
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitOAuth2ClientsConfig({
+  clients,
+  overrides,
+}: {
+  clients: Record<string, unknown[]>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  const types = new Map<string, string>();
+  return splitClientAnswers({
+    answers: Object.entries(clients).map(([realm, objects]) => {
+      noteClientTypes(types, realm, objects);
+      return { realm, read: { lists: [{ objects: plainObjects(objects) }] } };
+    }),
+    types,
+    overrides,
+  });
+}
+
+/**
+ * Merge a file set back into the OAuth2 clients of every realm that it has a folder for: the `.json` files of the folder of each
+ * realm are read, in the order of their paths, and nothing else is listed or read. The id of a client is the `_id` that its
+ * file holds, never the name of the file. A file that cannot be used, or in which a placeholder left a secret empty, is a
+ * result of its own with its path and the error, which never holds the id that the file holds. Pure but for what the reader
+ * reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the client of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeOAuth2ClientsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: checkedClientsSpecOf(),
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * What a read of the clients of one realm gives: the ids come from the list of the clients, in their order, or from the
+ * selection, and each client is read by its id. An id that is not one name is refused before any request, and an entry of the
+ * list that holds no id is left to the split, which says so. A realm that the deployment does not offer the clients in answers
+ * that it does not offer the type.
+ * @returns {Promise<{ read: RealmRead; answered: unknown[] }>} what the engine splits, and the clients as AM answered them
+ */
+async function readClientsOfRealm({
+  realm,
+  select,
+  state,
+}: {
+  realm: string;
+  select?: Record<string, string[]>;
+  state: State;
+}): Promise<{ read: RealmRead; answered: unknown[] }> {
+  let ids = selectedIds(select, realm);
+  const unnamed: unknown[] = [];
+  if (ids === undefined) {
+    let listed: OAuth2ClientSkeleton[];
+    try {
+      listed = await readOAuth2Clients({ state });
+    } catch (error) {
+      if (!isOperationNotAvailable(error)) throw error;
+      noteSkipped({
+        error,
+        caller: 'OAuth2ClientOps.pullOAuth2ClientsConfig',
+        what: 'the OAuth2 clients of the realm',
+        state,
+      });
+      return { read: { offered: false }, answered: [] };
+    }
+    ids = [];
+    for (const client of listed) {
+      if (typeof client?._id === 'string') ids.push(client._id);
+      else unnamed.push(client);
+    }
+    ids.sort(compareOrdinal);
+  }
+  const answered: unknown[] = [];
+  const failed: RealmObjectFailure[] = [];
+  for (const id of ids) {
+    // a request is never sent for an id that is not one name: it is the finding that the split would give for it
+    const refusal = refusalOfListId(id, '');
+    if (refusal) {
+      failed.push({ kind: 'refused', id, message: refusal.message });
+      continue;
+    }
+    try {
+      answered.push(await readOAuth2Client({ clientId: id, state }));
+    } catch (error) {
+      failed.push({
+        id,
+        message: `it could not be read from the tenant${statusWords(error)}`,
+      });
+    }
+  }
+  return {
+    read: {
+      lists: [{ objects: plainObjects([...answered, ...unnamed]), failed }],
+    },
+    answered,
+  };
+}
+
+/**
+ * Pull the OAuth2 clients (see `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` for the files and the findings): for every
+ * realm that is visited, list the clients and read each one (in the realm), and split them. A list that fails is the finding of
+ * its realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder
+ * would remove every client that it holds.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The ids of the clients to read, for each realm
+ * @param {RealmOverrides} overrides Optional. The overrides of the clients, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullOAuth2ClientsConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, string[]>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  const types = new Map<string, string>();
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
+    readRealm: async (visit) => {
+      const { read, answered } = await readClientsOfRealm({
+        realm: visit,
+        select,
+        state,
+      });
+      noteClientTypes(types, visit, answered);
+      return read;
+    },
+    specOf: clientsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: clientStepAfterOverrides(types),
+    partial: select !== undefined,
+    state,
+  });
+}
+
+/**
+ * Push the OAuth2 clients (see `frodo.oauth2oidc.client.pushOAuth2ClientsConfig` for what is sent and what is refused): merge
+ * the files of the folder of every realm and write each client with `updateOAuth2Client`, one after the other, in the order of
+ * the ids.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushOAuth2ClientsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the path of each object that was read, for the message about a client that is refused
+  const paths = new WeakMap<object, string>();
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: checkedClientsSpecOf((client, path) => paths.set(client, path)),
+    state,
+    write: async ({ realm: visit, id, object }) => {
+      const type = declaredAgentType(object);
+      if (type !== undefined && type !== OAUTH2_CLIENT_AGENT_TYPE) {
+        throw new FrodoError(
+          `The _type of the file is not the agent type ${OAUTH2_CLIENT_AGENT_TYPE}.`
+        );
+      }
+      const path = paths.get(object) as string;
+      const clientData = clientToSend(object, path);
+      await assertClientHasItsSecret({
+        client: clientData,
+        path,
+        clientId: id,
+        variable: applicationVariableName(
+          realmFolderIfName(visit) as string,
+          id,
+          'CLIENT_SECRET'
+        ),
+        realm: visit,
+        owner: 'client',
+        readClient: readOAuth2Client,
+        state,
+      });
+      return updateOAuth2Client({
+        clientId: id,
+        clientData: clientData as OAuth2ClientSkeleton,
+        state,
+      });
+    },
+  });
 }

@@ -898,6 +898,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'agent.pushSoftwarePublishersConfig': { excluded: true },
   'agent.pullAgentsConfig': { excluded: true },
   'agent.pushAgentsConfig': { excluded: true },
+  'oauth2oidc.client.pullOAuth2ClientsConfig': { excluded: true },
+  'oauth2oidc.client.pushOAuth2ClientsConfig': { excluded: true },
   'agent.pullAiAgentsConfig': { excluded: true },
   'agent.pushAiAgentsConfig': { excluded: true },
   'idm.config.pullOrgPrivilegesConfig': { excluded: true },

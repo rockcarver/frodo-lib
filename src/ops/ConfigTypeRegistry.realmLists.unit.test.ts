@@ -4,7 +4,8 @@
  *        npm run test:only -- src/ops/ConfigTypeRegistry.realmLists
  *
  * The shared suite of the configuration types that have a list of objects in every realm, one file for each object in a folder of
- * its realm (`realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`): the agents family. A type is a ROW of the
+ * its realm (`realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`): the agents family, the OAuth2 clients among
+ * them. A type is a ROW of the
  * table below, and every row gets the same tests: its descriptor and its place on the facade; the pull gives its golden folder
  * byte for byte and makes the requests that the row lists; the realm that was asked for, the root realm of a Cloud deployment,
  * a realm that fails, a realm that does not offer the type, a token of another scope, and names of realms and ids that no
@@ -80,6 +81,12 @@ import {
   pushCimdProfilesConfig,
   splitCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
+import {
+  oauth2ClientsConfigType,
+  pullOAuth2ClientsConfig,
+  pushOAuth2ClientsConfig,
+  splitOAuth2ClientsConfig,
+} from './OAuth2ClientOps';
 import {
   mergeTrustedJwtIssuersConfig,
   pullTrustedJwtIssuersConfig,
@@ -571,12 +578,103 @@ const AI_AGENTS_ROW: Row = {
       })),
 };
 
+const CLIENT_ROW: Row = {
+  key: 'oauth-clients',
+  agentType: 'OAuth2Client',
+  golden: 'oauth-clients',
+  descriptor: oauth2ClientsConfigType,
+  facade: () => frodo.oauth2oidc.client as never,
+  pullName: 'pullOAuth2ClientsConfig',
+  pushName: 'pushOAuth2ClientsConfig',
+  ownerModule: 'src/ops/OAuth2ClientOps.ts',
+  pull: pullOAuth2ClientsConfig,
+  push: pushOAuth2ClientsConfig,
+  split: ({ objects, overrides }) =>
+    splitOAuth2ClientsConfig({ clients: objects, overrides }),
+  // the golden clients that have a secret are told that a variable is in its place
+  goldenFindings: [
+    ['alpha/Matrix.Worker', 'APP_ALPHA_MATRIX_WORKER_CLIENT_SECRET_59062550'],
+    ['alpha/zion-app', 'APP_ALPHA_ZION_APP_CLIENT_SECRET'],
+    ['bravo/zion-app', 'APP_BRAVO_ZION_APP_CLIENT_SECRET'],
+  ].map(([id, variable]) => ({
+    kind: 'notice',
+    id,
+    message: `The secret is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name`,
+  })),
+  // a realm that does not offer the clients is about this type alone: its own suite has it
+  canBeUnavailable: false,
+  selectOf: (select) => select,
+  pullTenant: (realm, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    const list = `GET ${base}?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
+    };
+    const requests = [list];
+    // the clients are read in the order of their ids, whatever the order of the list
+    for (const object of [...objects].sort((a, b) =>
+      a._id < b._id ? -1 : a._id > b._id ? 1 : 0
+    )) {
+      // a request is never sent for an id that is not one name
+      if (isHostileId(object._id)) continue;
+      const single = `GET ${base}/${encodeURI(object._id)}`;
+      routes[single] = { data: object };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      if (isHostileId(id)) continue;
+      const single = `GET ${base}/${id}`;
+      const found = objects.find((object) => object._id === id);
+      routes[single] = found
+        ? { data: found }
+        : { status: 404, data: { message: 'Not Found' } };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pushTenant: (realm, ids) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of ids) {
+      // the files of this suite hold no secret and no client type: the client of the tenant says that it is a public one
+      const single = `GET ${base}/${id}`;
+      const put = `PUT ${base}/${id}`;
+      routes[single] = {
+        data: {
+          _id: id,
+          coreOAuth2ClientConfig: {
+            clientType: { inherited: true, value: 'Public' },
+          },
+        },
+      };
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(single, put);
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(({ method }) => method === 'PUT')
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
 const ROWS: Row[] = [
   CIMD_ROW,
   ISSUER_ROW,
   PUBLISHER_ROW,
   AGENTS_ROW,
   AI_AGENTS_ROW,
+  CLIENT_ROW,
 ];
 
 const entitiesOf = (row: Row): never =>
@@ -775,6 +873,10 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           id: 'alpha',
           message: 'the realm could not be read (HTTP 500)',
         },
+        // what the golden files of the other realm find all the same
+        ...((row.goldenFindings ?? []) as { id: string }[]).filter(({ id }) =>
+          id.startsWith('bravo/')
+        ),
       ]);
       expect(result.fileSet.ownedFolders).toEqual([
         `realms/bravo/realm-config/agents/${row.agentType}`,
@@ -2259,6 +2361,10 @@ describe('the namespaces of the facade that the types of the realms live in', ()
     expect(pullsAndPushes(frodo.oauth2oidc.issuer)).toEqual([
       'pullTrustedJwtIssuersConfig',
       'pushTrustedJwtIssuersConfig',
+    ]);
+    expect(pullsAndPushes(frodo.oauth2oidc.client)).toEqual([
+      'pullOAuth2ClientsConfig',
+      'pushOAuth2ClientsConfig',
     ]);
     expect(pullsAndPushes(frodo.agent)).toEqual([
       'pullAgentsConfig',

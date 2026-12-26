@@ -4297,6 +4297,37 @@ releases missed):
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
 
+- New in 5.x: `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` and
+  `pushOAuth2ClientsConfig` (the OAuth2 clients as a file set, one file for
+  each client, `realms/<realm>/realm-config/agents/OAuth2Client/<id>.json`; the
+  type `oauth-clients` of `frodo.config.getSupportedConfigTypes()`). They carry
+  the logic that the config-manager pull and push of the OAuth2 clients of
+  frodo-cli had, with the same files and requests but for what follows:
+  - The secret of a confidential client is not written: its file holds
+    `"userpassword": "${APP_<REALM>_<NAME>_CLIENT_SECRET}"`, where `<NAME>` is
+    the id of the client, named as the client of an application of that name is.
+    A push needs that variable for every such client. A `userpassword` that an
+    override gives as one placeholder stays. A key set with private key
+    material keeps its variable `${<ID>_JWKSET}`, and any other secret gets a
+    variable `${OAUTH_CLIENTS_...}`.
+  - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
+    command sent a top-level `userpassword` as it stood) and writes with
+    `updateOAuth2Client`, which leaves out the attributes that a tenant refuses
+    and sends the client once more (the command wrote with the agent import).
+  - A push **refuses a client that needs its secret and has none in its file**,
+    and writes nothing for it, because the write replaces the client. A file
+    that a command pulled without an override for the secret is such a file:
+    pull it again, or add
+    `"userpassword": "${APP_<REALM>_<NAME>_CLIENT_SECRET}"` to it. A public
+    client needs none, and neither does a client that authenticates with `none`,
+    `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and
+    signs and encrypts no token with its secret.
+  - A push writes no empty secret: a placeholder at a member that holds a
+    secret whose value is empty fails its file. `pushApplicationsConfig` does
+    the same for the client of an application (it sent an empty key set before).
+  - A pull holds all clients of a realm in memory, as the command did, and fails
+    for a realm whose list is cut.
+
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it

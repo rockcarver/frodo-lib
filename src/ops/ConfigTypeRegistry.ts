@@ -48,6 +48,7 @@ import { managedObjectsConfigType } from './ManagedObjectSchemaOps';
 import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
+import { oauth2ClientsConfigType } from './OAuth2ClientOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 import { policySetsConfigType } from './PolicySetOps';
@@ -100,6 +101,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   softwarePublishersConfigType,
   connectorDefinitionsConfigType,
   agentsConfigType,
+  oauth2ClientsConfigType,
   connectorMappingsConfigType,
   saml2ProvidersConfigType,
   circlesOfTrustConfigType,

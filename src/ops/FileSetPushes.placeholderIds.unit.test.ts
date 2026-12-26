@@ -127,6 +127,11 @@ const ROWS: Row[] = [
   },
   { type: 'locales', file: 'locales/fr.json', member: '_id' },
   {
+    type: 'oauth-clients',
+    file: `${agents}/OAuth2Client/zion-app.json`,
+    member: '_id',
+  },
+  {
     type: 'oauth-cimd-profiles',
     file: `${agents}/CIMDProfile/zion-clients.json`,
     member: '_id',

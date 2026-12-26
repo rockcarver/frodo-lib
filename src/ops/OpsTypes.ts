@@ -201,9 +201,10 @@ export type FileSetPush = (options: {
 
 /**
  * How much of a configuration type there can be. A `bounded` type has so few objects that the whole of it is held in memory and
- * written as one file set (every type of a file set today). An `unbounded` type can have more objects than that (the OAuth2
- * clients of a deployment that registers them dynamically, the users): it is not pulled to a file set, and the engine refuses it
- * before it reads or lists anything.
+ * written as one file set (every type of a file set today). An `unbounded` type can have more objects than that (the users): it is
+ * not pulled to a file set, and the engine refuses it before it reads or lists anything. The OAuth2 clients are `bounded`, as the
+ * command line held them: a deployment that registers them dynamically can have more than a file set can hold, and the pull of a
+ * realm whose list is cut fails.
  */
 export type Volume = 'bounded' | 'unbounded';
 
