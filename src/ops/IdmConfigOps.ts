@@ -17,12 +17,14 @@ import { State } from '../shared/State';
 import {
   createProgressIndicator,
   debugMessage,
+  printMessage,
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
 import {
   fillHeldNames,
   nameValuesInStrings,
+  valueLeftAsWritten,
   withTrailingNewline,
 } from '../utils/ExportFileFormatUtils';
 import {
@@ -1030,10 +1032,13 @@ export async function exportConfigEntity({
 }): Promise<ConfigEntityExportInterface> {
   try {
     const exportData = createConfigEntityExportTemplate({ state });
+    const left = new Set<string>();
     const entity = substituteEntityWithEnv(
       await readConfigEntity({ entityId, state }),
-      state
+      state,
+      left
     );
+    warnValuesLeft(left, state);
     if (!entity) {
       throw new FrodoError(`Error getting config entity ${entityId}`);
     }
@@ -1103,13 +1108,15 @@ export async function exportConfigEntities({
       )
     );
   }
+  const left = new Set<string>();
   (await Promise.all(entityPromises))
     .filter((c) => c)
     .forEach((entity) => {
       if (entity) {
         const substitutedEntity = substituteEntityWithEnv(
           entity as IdObjectSkeletonInterface,
-          state
+          state,
+          left
         );
         exportData.idm[(entity as IdObjectSkeletonInterface)._id] =
           substitutedEntity;
@@ -1123,6 +1130,7 @@ export async function exportConfigEntities({
     message: `Exported ${configurations.length} config entities.`,
     state,
   });
+  warnValuesLeft(left, state);
   return exportData;
 }
 
@@ -1564,10 +1572,13 @@ export async function readSubConfigEntity({
   let entity: IdObjectSkeletonInterface;
   try {
     assertNotManagedSystemObjectType({ entityId, name });
+    const left = new Set<string>();
     entity = substituteEntityWithEnv(
       await readConfigEntity({ entityId, state }),
-      state
+      state,
+      left
     );
+    warnValuesLeft(left, state);
   } catch (error) {
     throw new FrodoError(`Error reading sub config ${entityId} ${name}`, error);
   }
@@ -1774,24 +1785,37 @@ export async function removeSubConfigEntity({
 
 /**
  * On export, replace the values that the state holds (`setEnv`, `setEnvs`) in a configuration object with their
- * `${KEY}` placeholder. A value is looked for in the strings and member names of the object, so one with a quote, a
- * backslash or a line break is found, and a number or a boolean stays what it is. Only the values of the state count: the
- * environment of the process is never read in this direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
+ * `${KEY}` placeholder. A value is looked for in the strings and member names of the object, as the text that it stands
+ * for (`readValue`), and a number or a boolean stays what it is. Only the values of the state count: the environment of the
+ * process is never read in this direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
  * @param {IdObjectSkeletonInterface} entity the configuration object
  * @param {State} state the state that holds the values
+ * @param {Set<string>} left is given the name of each value that the object holds as it is written and that is left there
  * @returns {IdObjectSkeletonInterface} the object with the placeholders
  */
 function substituteEntityWithEnv(
   entity: IdObjectSkeletonInterface,
-  state: State
+  state: State,
+  left: Set<string>
 ): IdObjectSkeletonInterface {
   const envReplaceParams = Object.entries(state.getEnvs());
   if (!entity || envReplaceParams.length === 0) {
     return entity;
   }
   return JSON.parse(
-    nameValuesInStrings(stringify(entity), Object.fromEntries(envReplaceParams))
+    nameValuesInStrings(
+      stringify(entity),
+      Object.fromEntries(envReplaceParams),
+      (name) => left.add(name)
+    )
   );
+}
+
+/** Say once for each variable that its value was found as it is written and is left there (`substituteEntityWithEnv`). */
+function warnValuesLeft(left: Set<string>, state: State): void {
+  for (const name of left) {
+    printMessage({ message: valueLeftAsWritten(name), type: 'warn', state });
+  }
 }
 
 /**

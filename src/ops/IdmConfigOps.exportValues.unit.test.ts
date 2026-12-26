@@ -131,7 +131,7 @@ const BY_HAND = {
   API_KEY: 'ab\\"cd',
   PATH_VALUE: 'C:\\\\zion\\\\neo',
   PEM: 'line one\\nline two\\ttab',
-  // JSON does not write an `A` so: this stands for its own six characters only
+  // another way of JSON to write an `A`
   CODE: '\\u0041',
 };
 
@@ -141,7 +141,7 @@ describe('a value of the state that was escaped by hand', () => {
     apiKey: 'ab"cd',
     path: 'run C:\\zion\\neo now',
     pem: 'line one\nline two\ttab',
-    // a string that holds the text of the value itself
+    // a string that holds the text of the value itself: the value stands for `ab"cd`, so this stays
     literal: 'ab\\"cd',
     'ab"cd': 'n',
     letter: 'A',
@@ -152,10 +152,10 @@ describe('a value of the state that was escaped by hand', () => {
     apiKey: '${API_KEY}',
     path: 'run ${PATH_VALUE} now',
     pem: '${PEM}',
-    literal: '${API_KEY}',
+    literal: 'ab\\"cd',
     '${API_KEY}': 'n',
-    letter: 'A',
-    code: '${CODE}',
+    letter: '${CODE}',
+    code: '\\u0041',
   };
 
   it('is still found by an export of a config entity', async () => {

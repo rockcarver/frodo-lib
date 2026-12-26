@@ -2151,7 +2151,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "FileSetPlaceholders",
     methodName: "fillFileSetPlaceholders",
     signature: "fillFileSetPlaceholders( content: string, options?: { keySets?: boolean } ): string",
-    description: "Fill the placeholders of the text of a file as a push of a file set fills them, without pushing it, for a consumer that decides on what a push will read. `${NAME}` takes the value that the state holds for the name (`setEnv`, `setEnvs`) and, only when the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the variable of the process (never one of Frodo's own credential variables); `${BASE64:NAME}` is decoded from Base64; an escaped `\\\\${NAME}` is written as `${NAME}` and not filled. A value whose placeholder stands inside a JSON string is put in as the content of that string, character for character; a value for a whole value, written without quotes, is put in as it is. A push reads more strictly than this fills: it takes a value without quotes only when it is one JSON value where a value stands, and refuses a placeholder in a member name and a member name that is written twice. The pushes of the types with key sets do one thing more: a key set that was escaped by hand for a whole `jwkSet` (`\"jwkSet\": \"${NAME}\"`) is not escaped a second time. Set `keySets` for a file of such a type, and for no other: agents (`pushAgentsConfig`, `pushAiAgentsConfig`, `pushSoftwarePublishersConfig`), CIMD profiles (`pushCimdProfilesConfig`) and trusted JWT issuers (`pushTrustedJwtIssuersConfig`). The text is not parsed, so it need not be JSON. No request is made. `readJsonFile` fills by the same rules, its key sets as `keySets` does; it takes a member name that is written twice, which a push refuses.",
+    description: "Fill the placeholders of the text of a file as a push of a file set fills them, without pushing it, for a consumer that decides on what a push will read. `${NAME}` takes the value that the state holds for the name (`setEnv`, `setEnvs`) and, only when the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the variable of the process (never one of Frodo's own credential variables); `${BASE64:NAME}` is decoded from Base64; an escaped `\\\\${NAME}` is written as `${NAME}` and not filled. A value whose placeholder stands inside a JSON string is put in as the content of that string, character for character; a value for a whole value, written without quotes, is put in as it is. A push reads more strictly than this fills: it takes a value without quotes only when it is one JSON value where a value stands, and refuses a placeholder in a member name and a member name that is written twice. The pushes of the types with key sets do one thing more: a key set that was escaped by hand for a whole `jwkSet` (`\"jwkSet\": \"${NAME}\"`) is not escaped a second time. Set `keySets` for a file of such a type, and for no other: agents (`pushAgentsConfig`, `pushAiAgentsConfig`, `pushSoftwarePublishersConfig`), CIMD profiles (`pushCimdProfilesConfig`) and trusted JWT issuers (`pushTrustedJwtIssuersConfig`). The text is not parsed, so it need not be JSON. No request is made. `readJsonFile` keeps one rule of its own for a value inside a string: a value that is the content of a JSON string (escaped by hand) is read as escaped. It refuses what a push refuses for a value without quotes and a placeholder in a member name, and takes a member name that is written twice.",
     params: [
       { name: "content", type: "string", description: "the text of the file, as it is written", required: true },
       { name: "options", type: "object", description: "Optional. `keySets`: true for a file of a type with key sets. Default: false, the fill of every other push of a file set", required: false },
@@ -10484,9 +10484,12 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ExportImport",
     methodName: "readJsonFile",
     signature: "readJsonFile( filePath: string | number, resolvePlaceholders?: boolean ): object",
-    description: "",
-    params: [],
-    returns: "",
+    description: "Read a JSON file and fill its `${NAME}` placeholders with the values of the state (`setEnv`, `setEnvs`) and, when the switch of the state for it is on, with the variables of the process. A value whose placeholder stands inside a string is put in as the content of that string: a value that is the content of a JSON string is read as escaped (`ab\\\\\"cd`, `line1\\\\nline2`), and every other value is taken as it is (`ab\"cd`, a line break). A placeholder without quotes stands for a whole value: its value is one JSON value, put in as it is, where a value stands. No member name may hold a placeholder. `\\\\${NAME}` is read as the text `${NAME}`.",
+    params: [
+      { name: "filePath", type: "string | number", description: "path or file descriptor of the file", required: true },
+      { name: "resolvePlaceholders", type: "boolean", description: "Optional. False reads the file as it is written. Default: true", required: false },
+    ],
+    returns: "{object} the parsed JSON",
   },
   {
     typeName: "ExportImport",
@@ -10580,7 +10583,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ExportImport",
     methodName: "substituteEnvParams",
     signature: "substituteEnvParams(input: string, reader: Reader): string",
-    description: "Put `${KEY}` in the place of the values of the reader in a text. In a JSON text a value inside a string is looked for in what the string holds, so a quote, a backslash or a line break of a value is found; in a text that is not JSON every value is looked for as it is.",
+    description: "Put `${KEY}` in the place of the values of the reader in a text, the longer values first. In a JSON text a value inside a string is looked for in what the string holds, as the text that the value stands for: a value that is the content of a JSON string is read as escaped (`line1\\\\nline2`), every other value is taken as it is, so a quote, a backslash or a line break is found. A value that is read as escaped and that a string holds as it is written is left, with a warning that names it. Outside a string of a JSON text every value is looked for as it is written, also a number and a part of a number, so a short value can leave a text that is no JSON. In a text that is not JSON every value is looked for as it is written.",
     params: [
       { name: "input", type: "string", description: "the text", required: true },
       { name: "reader", type: "Reader", description: "the values by key", required: true },
@@ -10591,7 +10594,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ExportImport",
     methodName: "unSubstituteEnvParams",
     signature: "unSubstituteEnvParams(input: string, reader: Reader): string",
-    description: "Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string, character for character, and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.",
+    description: "Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string (a value that is the content of a JSON string is read as escaped, every other value is taken as it is), and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.",
     params: [
       { name: "input", type: "string", description: "the text", required: true },
       { name: "reader", type: "Reader", description: "the values by key", required: true },

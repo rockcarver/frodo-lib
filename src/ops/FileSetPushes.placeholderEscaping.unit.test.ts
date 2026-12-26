@@ -562,7 +562,7 @@ describe('the paths that are not file set pushes', () => {
     }
   });
 
-  it('`readJsonFile` puts a key set into a `jwkSet` as it is, also one that was escaped by hand', () => {
+  it('`readJsonFile` puts a key set in as it is, and one that was escaped by hand is read as escaped', () => {
     const keySet = JSON.stringify({ keys: [{ kty: 'RSA', kid: 'zion' }] });
     const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
     try {
@@ -574,13 +574,13 @@ describe('the paths that are not file set pushes', () => {
       const state = newState();
       state.setEnv('AS_IT_IS', keySet);
       state.setEnv('BY_HAND', JSON.stringify(keySet).slice(1, -1));
-      // no key set: an escaped object elsewhere is the text that it is
+      // the same rule everywhere: a value that is the content of a JSON string is read as escaped
       state.setEnv('NOTE', '{\\"a\\":1}');
 
       expect(readJsonFile({ filePath, state })).toEqual({
         jwkSet: keySet,
         other: { jwkSet: keySet },
-        note: '{\\"a\\":1}',
+        note: '{"a":1}',
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });

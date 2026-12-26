@@ -1075,8 +1075,7 @@ releases missed):
   reads every id before it deletes any, and a failed read deletes nothing.**
   below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
-  not on the `frodo` facade) now returns the organizations that it reads. It
-  read every page and returned an empty array.
+  never on the `frodo` facade) is removed. Nothing called it.
 - Every `delete*` function of the `frodo` facade that puts an id or a name into
   the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
   secret and the versions that it deletes, is covered by the request path guard
@@ -4155,6 +4154,11 @@ releases missed):
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 
+- **A full export keeps the services that it can read.** When
+  `frodo.config.exportFullConfiguration` has a result callback and a service of
+  a realm cannot be read, only that service is left out and reported. Before,
+  every service of the realm was left out.
+
 - **A full import writes the SAML2 providers before the circles of trust.**
   `frodo.config.importFullConfiguration` imported the circles first and left
   every member out that the realm did not hold yet, so a realm without the
@@ -4169,16 +4173,16 @@ releases missed):
   `true` or a number made the call fail. `removeSubConfigEntity` takes the name
   as the tenant holds it, not a `${NAME}`.
 
-- **A placeholder value inside a JSON string is put in as that text on every
+- **The value of a placeholder inside a JSON string follows one rule on every
   import path.** `frodo.utils.readJsonFile`, `frodo.utils.unSubstituteEnvParams`
   (on a JSON text), `frodo.idm.config.importConfigEntities` and
-  `importSubConfigEntity` put such a value in as the content of the string,
-  character for character, as the pushes of file sets do. Before, it was put in
-  as it was, so a quote, a backslash or a line break failed the import, changed
-  the value or added a member. Give the value as it is: one that you escaped by
-  hand now arrives with its backslashes (a key set escaped by hand for a whole
-  `"jwkSet": "${NAME}"` is still put in as it is). `unSubstituteEnvParams` and
-  the two imports also no longer read a filled value again for another name.
+  `importSubConfigEntity`: a value that is the content of a JSON string is read
+  as escaped, as before (`ab\"cd` or `line1\nline2` from an env file). Every
+  other value is now taken as it is (`ab"cd`, a line break, `C:\zion`): before,
+  it failed the import, changed the value or added a member. A backslash that is
+  to stay one has to be written twice where the value reads as escaped
+  (`C:\\temp`). `unSubstituteEnvParams` and the two imports also no longer
+  read a filled value again for another name.
 
 - **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
   does.** A placeholder without quotes takes a value that is one JSON value,
@@ -4187,16 +4191,17 @@ releases missed):
   value could name one. To migrate, put the quotes around the placeholder, or
   give one JSON value.
 
-- **An export names a value of the state also where JSON writes it otherwise.**
-  `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
+- **An export looks for the text that a value of the state stands for, by the
+  same rule.** `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
   `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
   put `${NAME}` in the place of a value with a quote, a backslash or a line
-  break too. Before, the value stayed in the export. A value that you escaped by
-  hand (`ab\"cd` for `ab"cd`) is still found. **Change such a value to the value
-  itself:** an import puts it in as it is (see above), so an escaped one arrives
-  with its backslashes. The exports of configuration entities look at strings and
+  break too, and take a longer value before a shorter one that it holds, so what
+  was exported comes back as it was. A value that is read as escaped and that a
+  text holds as it is written (`C:\temp`) is left there, with a warning that
+  names the variable. The exports of configuration entities look at strings and
   member names only, so a number or a boolean that equals a value stays (before,
-  the export failed for it).
+  the export failed for it). `substituteEnvParams` looks outside strings as
+  before.
 
 - **A remote SAML2 provider whose metadata names another entity id is
   refused.** The server creates the provider of the metadata, so
@@ -4223,7 +4228,9 @@ releases missed):
   mappings. Before, they were stored in the tenant, and a delete dropped null
   entries. A `syncAfter` that the tenant stored on an entry that is written is
   gone with it. `deleteMappings` of every mapping writes nothing where there is
-  no `sync` configuration.
+  no `sync` configuration. The mapping that `updateMapping`, `createMapping` and
+  the mapping imports return for a legacy mapping is the entry as the tenant
+  answers it, with its `_id`: it has no `syncAfter` of the library's any more.
 
 - **A file-set push reports a folder that is spelled otherwise.** When a
   folder that a push reads is not there, but a folder is there whose name a file
