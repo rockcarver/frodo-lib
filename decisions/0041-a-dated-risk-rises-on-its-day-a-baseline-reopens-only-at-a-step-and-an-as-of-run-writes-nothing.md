@@ -5,6 +5,8 @@ decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
+issues:
+  - rockcarver/frodo-lib#1494
 ---
 
 # A dated risk rises on its day, a baseline reopens only at a step, and an as-of run writes nothing

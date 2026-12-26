@@ -5,6 +5,8 @@ decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
+issues:
+  - rockcarver/frodo-lib#1494
 ---
 
 # The components are am, idm and cloud, only am has realms, and a finding without a realm is made once

@@ -6,6 +6,8 @@ decision-makers:
 applies-to:
   - src/ops/security/**
   - src/mcp/**
+issues:
+  - rockcarver/frodo-lib#1494
 ---
 
 # A security profile holds selection, risk, policy and dates, one is always in force, and an unusable one refuses the run

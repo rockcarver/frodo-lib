@@ -5,6 +5,8 @@ decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
+issues:
+  - rockcarver/frodo-lib#1494
 ---
 
 # The security policy is checked strictly, and keys of your own stand under the namespace of your layer
