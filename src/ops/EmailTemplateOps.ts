@@ -669,7 +669,7 @@ function longestEnding(endings: string[]): string {
 /** The type of the email templates, which the spec and the descriptor share. */
 const EMAIL_TEMPLATES_TYPE = {
   key: 'email-templates',
-  secrets: 'pending',
+  secrets: 'none',
 } as const;
 
 /** What the engine for a folder for each object is told about the email templates. */

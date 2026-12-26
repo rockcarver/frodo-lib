@@ -1004,7 +1004,7 @@ describe('the registry of configuration types', () => {
       importOrder: 110,
       pull: pullEmailTemplatesConfig,
       push: pushEmailTemplatesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 
