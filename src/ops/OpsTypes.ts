@@ -152,8 +152,8 @@ export type ObjectSelector =
  * - `fields`: the properties of the object that the pull asks for, each a name of a property, which can hold `*` (`authzRoles`,
  *   `manager/*`, `*_ref`). Default: every property (`*`).
  * - `overrides`: values that are merged into the object after the pull, as they are written, so that a `${NAME}` in them is a
- *   placeholder that a push fills. A property whose name holds a secret (`password`, for example) is written only as one whole
- *   placeholder, so an override is how such a property gets one. Default: none.
+ *   placeholder that a push fills. A property that holds a secret in the clear (`password`, for example) gets a variable that the
+ *   pull names; an override that is one whole placeholder names it instead. Default: none.
  */
 export type ServiceObjectSearch = {
   searchField: string;
@@ -211,7 +211,8 @@ export type Volume = 'bounded' | 'unbounded';
  * What the pull of a configuration type does about the secrets of its objects (core record 0032: every pull of a type says it).
  * - `none`: no file of the type can hold a secret. A type is declared so only with evidence: its pull writes a fixed set of
  *   members and variables for the values, or objects of the type with made-up secrets set on them were read on a tenant.
- * - `pending`: not decided yet. A pull writes the objects as the tenant has them.
+ * - `pending`: not decided yet. A pull writes the objects as the tenant has them. No type of the registry says it
+ *   (`ConfigTypeRegistry.secrets.unit.test.ts` fails on one).
  * - `replace`: a pull writes a variable `${TYPE_REALM_OBJECT_MEMBER}` where an object holds a secret and says so, and writes no
  *   file for an object that holds a secret that no variable can stand for (`utils/secrets/PullRule.ts`).
  */

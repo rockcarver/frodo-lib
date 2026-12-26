@@ -29,6 +29,7 @@ export type TypeSecrets = Pick<ConfigTypeDescriptor, 'key' | 'secrets'>;
  * @property {TypeSecrets} type the type of the object
  * @property {string} realm Optional. The folder of the realm of the object, for a type that is visited by realm
  * @property {string} name Optional. The name of the object, which its variables are named after; empty for the one object of a type
+ * @property {string} part Optional. The part of the object that the data is, for an object of more than one file: it comes before the place in the variable, so that two parts never share one
  * @property {ReferenceNamer} names Optional. The namer of the variables of the pull, shared by the objects of one pull
  * @property {(notice: string) => void} tell Optional. Told one sentence for each variable that was written, which never holds a value. An object with a secret is not written when nothing can be told
  */
@@ -36,6 +37,7 @@ export type SecretsOfObject = {
   type: TypeSecrets;
   realm?: string;
   name?: string;
+  part?: string;
   names?: ReferenceNamer;
   tell?: (notice: string) => void;
 };
@@ -90,6 +92,8 @@ function holderAt(data: object, path: SecretPath): Record<string, unknown> {
  */
 export function applySecretRule(data: object, of: SecretsOfObject): void {
   const { type, realm, name, names = createVariableNames(), tell } = of;
+  // own members only: a changed `Object.prototype` names no part
+  const part = Object.hasOwn(of, 'part') ? of.part : undefined;
   if (type.secrets !== 'replace') return;
   const places = placesOrRefusal(findPulledSecrets(data, { escaped: true }));
   if (places.length > 0 && !tell) {
@@ -105,7 +109,9 @@ export function applySecretRule(data: object, of: SecretsOfObject): void {
         type: type.key,
         realm,
         name,
-        ...named[index],
+        said: named[index].said,
+        path:
+          part === undefined ? named[index].path : [part, ...named[index].path],
       },
       names
     );
