@@ -23,6 +23,7 @@ import {
 import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
   ENTRY_IDENTITIES,
+  esvNameOf,
   isAttributeMapKey,
   isEntryName,
   isHeaderMapName,
@@ -209,7 +210,7 @@ function isSecretByPlace(holder: object, step: Step): boolean {
     SCHEMA_VALUE_MEMBERS.has(name) &&
     typeof definition?.name === 'string' &&
     definition.above?.name === 'properties' &&
-    namesSecret(definition.name, '') &&
+    namesSecret(definition.name, esvNameOf(step.value)) &&
     isPropertyDefinition('properties', holder)
   );
 }

@@ -100,6 +100,16 @@ export const SCHEMA_VALUE_MEMBERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * What the value that the definition of a property gives it says about whether it is a secret: the name of an ESV, which names a
+ * signing key and does not hold it (see `isResultSecretName`), or nothing, which asks about the name of the property alone.
+ * @param {unknown} value the default of the definition
+ * @returns {string} the name of an ESV, or an empty text
+ */
+export function esvNameOf(value: unknown): string {
+  return typeof value === 'string' && value.startsWith('esv.') ? value : '';
+}
+
+/**
  * Whether a member of `properties` is the definition of a property and holds no value of it: an object with a `type`, a
  * `title`, a `displayName` or `userSpecific` and no `value`, as the schema of a managed object, of a connector object type or of
  * a node, a connector mapping and the user interface settings of an application have for `password`.

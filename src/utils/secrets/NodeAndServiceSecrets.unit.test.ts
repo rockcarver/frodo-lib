@@ -255,4 +255,27 @@ describe('the secrets of nodes and services', () => {
       },
     });
   });
+
+  test('a default of a signing key that is the name of an ESV names a key, in the definition of a property too', () => {
+    const definition = {
+      properties: {
+        signingkey: {
+          type: 'string',
+          title: 'Signing key',
+          defaultValue: 'esv.signing.key',
+        },
+      },
+    };
+
+    expect(placesOf(definition)).toEqual([]);
+    expect(maskToolResult(definition).data).toBe(definition);
+    // the name of an ESV is no exception at another name
+    expect(
+      placesOf({
+        properties: {
+          dbPassword: { type: 'string', defaultValue: 'esv.not.a.label' },
+        },
+      })
+    ).toEqual(['properties.dbPassword.defaultValue']);
+  });
 });
