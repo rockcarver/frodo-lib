@@ -33,10 +33,7 @@ import {
   selectedIds,
   withoutOperationalAttributes,
 } from './internal/AgentFileShape';
-import {
-  keySetFillValues,
-  redactKeySetsAfterOverrides,
-} from './internal/AgentKeySets';
+import { redactKeySetsAfterOverrides } from './internal/AgentKeySets';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
 import {
   listedRealm,
@@ -1272,7 +1269,6 @@ export async function mergeCimdProfilesConfig({
     reader,
     realm,
     specOf: cimdProfilesSpecOf,
-    fillValuesOf: keySetFillValues,
     state,
   })) {
     merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
@@ -1402,7 +1398,6 @@ export async function pushCimdProfilesConfig({
     reader,
     realm,
     specOf: cimdProfilesSpecOf,
-    fillValuesOf: keySetFillValues,
     isOffered: () => isCIMDProfileAvailable({ state }),
     state,
     write: async ({ id, object }) => {
