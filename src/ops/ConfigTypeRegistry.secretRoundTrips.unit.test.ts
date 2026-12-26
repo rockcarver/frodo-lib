@@ -29,12 +29,16 @@ import {
 } from './ConnectorOps';
 import {
   mergeAuditConfig,
+  mergeConnectorServersConfig,
   mergeEmailProviderConfig,
   mergeEndpointsConfig,
+  mergeIdmAuthenticationConfig,
   mergeSchedulesConfig,
   splitAuditConfig,
+  splitConnectorServersConfig,
   splitEmailProviderConfig,
   splitEndpointsConfig,
+  splitIdmAuthenticationConfig,
   splitSchedulesConfig,
 } from './IdmConfigOps';
 import { mergeJourneys, splitJourneys } from './JourneyOps';
@@ -398,5 +402,31 @@ describe('service-objects', () => {
         }),
       mergeServiceObjectsConfig
     );
+  });
+});
+
+describe('connector-servers', () => {
+  test('the key of a remote connector server gets a variable', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ remoteConnectorServers: object[] }>(
+        'connector-servers',
+        'entity.json'
+      );
+      Object.assign(entity.remoteConnectorServers[0], { key: secret });
+      return splitConnectorServersConfig(entity as never);
+    }, mergeConnectorServersConfig);
+  });
+});
+
+describe('idm-authentication', () => {
+  test('the secret of the resource server gets a variable', async () => {
+    await roundTrip((secret) => {
+      const entity = golden<{ rsFilter: object }>(
+        'idm-authentication',
+        'entity.json'
+      );
+      Object.assign(entity.rsFilter, { clientSecret: secret });
+      return splitIdmAuthenticationConfig(entity as never);
+    }, mergeIdmAuthenticationConfig);
   });
 });

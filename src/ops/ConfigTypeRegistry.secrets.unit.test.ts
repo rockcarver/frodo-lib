@@ -187,6 +187,16 @@ const DECLARED: Readonly<
     evidence:
       'data of the tenant: a secret of an object gets a variable and an encrypted value refuses it (`ManagedObjectOps.serviceObjectsFileSet.unit.test.ts`); the recorded answers change no file',
   },
+  'connector-servers': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers change no file; the key of a remote connector server and any other secret get variables (`IdmConfigOps.clearSecrets.unit.test.ts`, `IdmConfigOps.connectorServersFileSet.unit.test.ts`)',
+  },
+  'idm-authentication': {
+    rule: 'replace',
+    evidence:
+      'the recorded answers change no file: the stock reference of ForgeOps stays; a secret gets a variable (`IdmConfigOps.clearSecrets.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

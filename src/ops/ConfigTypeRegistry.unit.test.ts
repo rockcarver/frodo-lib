@@ -643,7 +643,7 @@ describe('the registry of configuration types', () => {
       importOrder: 125,
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
@@ -677,7 +677,7 @@ describe('the registry of configuration types', () => {
       importOrder: 190,
       pull: pullConnectorServersConfig,
       push: pushConnectorServersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

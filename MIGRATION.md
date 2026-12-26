@@ -134,6 +134,14 @@ releases missed):
     in the clear. A boolean at such a property is written as it is. An encrypted
     value of the tenant (`$crypto`) and a number at such a property still give no
     file.
+  - `connector-servers` and `idm-authentication`: a secret in the clear, such as
+    the `key` of a remote connector server or `rsFilter.clientSecret`, gets a
+    variable (`${CONNECTOR_SERVERS_...}`, `${IDM_AUTHENTICATION_...}`) and a
+    `notice` finding, where the pull wrote no file and a `refused` finding
+    before. So does a reference with a default. A boolean at such a member is
+    written as it is. A number at such a member still gives no file, and so does
+    a list of the connector servers that is not a list of objects. The connector
+    servers keep the stock reference of ForgeOps as it is.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
