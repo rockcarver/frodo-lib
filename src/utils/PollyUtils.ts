@@ -2,10 +2,10 @@ import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
 import { redactRecordedSecrets } from './RecordingSecrets';
 import {
-  BEARER_HEADER_VALUE,
-  FORM_ASSERTION,
-  SCRIPT_SECRET_VARIABLE,
-} from './secrets/SecretShapes';
+  RECORDED_TOKEN_MEMBERS,
+  recordedCredentialHeader,
+} from './secrets/RecordedPlaceholders';
+import { FORM_ASSERTION, SCRIPT_SECRET_VARIABLE } from './secrets/SecretShapes';
 import {
   isSensitiveHeaderName,
   redactBody,
@@ -162,13 +162,15 @@ export function filterRecording(
 }
 
 function obfuscateHeader(header: { name: string; value: string }): void {
+  // a header that carries a credential has its placeholder with the rules for secrets
+  const recorded = recordedCredentialHeader(header.name, header.value);
+  if (recorded !== undefined) {
+    header.value = recorded;
+    return;
+  }
   switch (header.name.toUpperCase()) {
-    // OpenAM user-auth flow sends credentials via request headers during /authenticate.
     case 'X-OPENAM-USERNAME':
       header.value = '<username>';
-      break;
-    case 'X-OPENAM-PASSWORD':
-      header.value = '<password>';
       break;
     case 'USER-AGENT':
       header.value = '<user agent>';
@@ -187,29 +189,6 @@ function obfuscateHeader(header: { name: string; value: string }): void {
       break;
     case 'VIA':
       header.value = '<via>';
-      break;
-    case 'AUTHORIZATION':
-      if (isBase64Encoded(header.value)) {
-        header.value = encode('username:password');
-      } else {
-        header.value = header.value.replace(
-          BEARER_HEADER_VALUE,
-          'Bearer <bearer token>'
-        );
-      }
-      break;
-    case 'X-API-KEY':
-      header.value = '<api key>';
-      break;
-    case 'X-API-SECRET':
-      header.value = '<api secret>';
-      break;
-    case 'COOKIE':
-      header.value = header.value.replace(/=[^;]*/g, '=<cookie>');
-      break;
-    case 'SET-COOKIE':
-      // The first attribute should always be the cookie in this header, so only replace that attribute
-      header.value = header.value.replace(/=[^;]*/, '=<cookie>');
       break;
     default:
       // any other credential header on the shared list of sensitive names (the
@@ -239,15 +218,10 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
 
 function obfuscateJsonString(json: string): string {
   try {
-    const jsonObj = JSON.parse(json, (key, value) => {
-      if (key === 'access_token') return '<access token>';
-      if (key === 'id_token') return '<id token>';
-      if (key === 'tokenId') return '<token id>';
-      // the state of an authentication flow, which refers to its session
-      if (key === 'authId') return '<auth id>';
-      if (key === 'accessKey') return '<access key>';
-      return value;
-    });
+    const jsonObj = JSON.parse(
+      json,
+      (key, value) => RECORDED_TOKEN_MEMBERS.get(key) ?? value
+    );
     if (jsonObj.result) {
       for (const obj of jsonObj.result) {
         // check for scripts

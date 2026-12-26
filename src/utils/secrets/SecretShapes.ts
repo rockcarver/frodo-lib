@@ -189,6 +189,12 @@ export const ENCODED_VALUE_END: readonly RegExp[] = [0, 1, 2, 3].map(
   (times) => new RegExp(`[&#\\s"'<>\\\\]|%(?:25){0,${times}}(?:26|23)`, 'gi')
 );
 
+/** A replaced value and the text that follows it up to a blank, a quote or an angle bracket. */
+export const UNBROKEN_AFTER_REDACTED = /(<redacted>)([^\s"'<>]+)/g;
+
+/** A parameter after the first one of a URL: the separator, the name and `=`, then the value. */
+export const LATER_PARAMETER = /([?&#]([^=&#?]{1,64})=)[^&#)\]\\]+/g;
+
 /** The password of the user info of a URL, wherever the URL stands in a text. */
 export const URL_PASSWORD =
   /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s/?#:@'"<>]{0,256}:)([^\s/?#@'"<>]{1,256})@/gi;

@@ -11,6 +11,8 @@
  */
 import { holdsSecretKeySet } from './secrets/KeySets';
 import {
+  AUTHORIZATION_HEADERS,
+  COOKIE_HEADERS,
   normalizeName,
   NUMBERED_SECRET_NAME,
   SECRET_NAME_ENDINGS,
@@ -31,6 +33,7 @@ import {
   FLAG_VALUE,
   JWK_MEMBER_IN_TEXT,
   KEY_CONTENT,
+  LATER_PARAMETER,
   MIN_TOKEN_HEADER_LENGTH,
   MIN_TOKEN_PART_LENGTH,
   NAMED_VALUE,
@@ -43,6 +46,7 @@ import {
   PRIVATE_KEY_END,
   SESSION_VALUE,
   TOKEN_RUN,
+  UNBROKEN_AFTER_REDACTED,
   URL_PASSWORD,
 } from './secrets/SecretShapes';
 
@@ -182,7 +186,7 @@ export function redactHeaderValue(name: string, value: unknown): string {
   const text = Array.isArray(value) ? value.join(', ') : String(value ?? '');
   if (text === '') return text;
   const lower = String(name).toLowerCase();
-  if (lower === 'cookie' || lower === 'set-cookie') {
+  if (COOKIE_HEADERS.has(lower)) {
     return text
       .split(';')
       .map((part) => {
@@ -193,7 +197,7 @@ export function redactHeaderValue(name: string, value: unknown): string {
       })
       .join('; ');
   }
-  if (lower === 'authorization' || lower === 'proxy-authorization') {
+  if (AUTHORIZATION_HEADERS.has(lower)) {
     const scheme = PRINTED_AUTHORIZATION_SCHEME.exec(text);
     if (scheme) return `${scheme[1]} ${REDACTED}`;
   }
@@ -899,6 +903,18 @@ export function holdsPemPrivateKey(text: string): boolean {
 }
 
 /**
+ * Replaces every private key, from its begin line to its end line or the end of
+ * the text, and every JSON web token. For a text from which single values are
+ * replaced next, which could cut such a credential so that no rule knows the rest
+ * of it.
+ * @param {string} text the text
+ * @returns {string} the text with the keys and tokens replaced
+ */
+export function redactKeysAndTokens(text: string): string {
+  return redactJsonWebTokens(text.replace(PRIVATE_KEY, REDACTED));
+}
+
+/**
  * Replaces the password of every URL that stands in a text
  * (`https://user:<redacted>@host`).
  * @param {string} text the text
@@ -934,20 +950,21 @@ export function redactByShape(
   text: string,
   onSecret: (value: string) => void = () => {}
 ): string {
+  // a parameter is replaced by its name before anything inside it is replaced by its shape
   const shaped = redactEncodedParameters(
-    redactPrivateKeys(text, onSecret)
-      .replace(SESSION_VALUE, (value) => {
-        onSecret(value);
-        return REDACTED;
-      })
-      .replace(JWK_MEMBER_IN_TEXT, (match, start: string) => {
-        onSecret(match.slice(start.length));
-        return `${start}${REDACTED}`;
-      })
-      .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value, onSecret)),
+    redactPrivateKeys(text, onSecret),
     isSecretParameterName,
     onSecret
-  );
+  )
+    .replace(SESSION_VALUE, (value) => {
+      onSecret(value);
+      return REDACTED;
+    })
+    .replace(JWK_MEMBER_IN_TEXT, (match, start: string) => {
+      onSecret(match.slice(start.length));
+      return `${start}${REDACTED}`;
+    })
+    .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value, onSecret));
   return redactJsonWebTokens(
     redactUrlPasswords(
       shaped.replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
@@ -1004,13 +1021,16 @@ export function redactCredentials(text: string): string {
 }
 
 function redactAll(text: string): string {
-  const shaped = text
-    .replace(PRIVATE_KEY, REDACTED)
-    .replace(SESSION_VALUE, REDACTED)
-    .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`)
-    .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value));
+  // the rules that read the parameters of a URL come first: a value that a shape rule replaces inside a URL or inside one of
+  // its parameters must not keep them from reading the rest
+  const read = redactEncodedParameters(
+    scrubUrls(text.replace(PRIVATE_KEY, REDACTED))
+  );
   const redacted = redactJsonWebTokens(
-    redactEncodedParameters(scrubUrls(shaped))
+    read
+      .replace(SESSION_VALUE, REDACTED)
+      .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`)
+      .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value))
       .replace(BEARER_VALUE, `$1 ${REDACTED}`)
       .replace(BASIC_VALUE, replaceBasicValue)
   )
@@ -1033,9 +1053,33 @@ function redactAll(text: string): string {
     )
     .replace(CALLBACK_INPUT, replaceQuotedValue);
   // asked once for the whole text: a text with a password callback has every `value` replaced
-  return PASSWORD_CALLBACK.test(redacted)
-    ? redacted.replace(CALLBACK_VALUE, replaceQuotedValue)
-    : redacted;
+  return redactParametersAfterRedacted(
+    PASSWORD_CALLBACK.test(redacted)
+      ? redacted.replace(CALLBACK_VALUE, replaceQuotedValue)
+      : redacted
+  );
+}
+
+/**
+ * Replaces the sensitive parameters that follow, in one unbroken text, a
+ * {@link REDACTED} that a rule wrote, in this call or an earlier one: a URL is read up to
+ * an angle bracket only, so the parameters after a replaced value of a URL would
+ * be read by no rule that knows the names of parameters. It only replaces more.
+ * @param {string} text the text
+ * @returns {string} the text with these values replaced
+ */
+function redactParametersAfterRedacted(text: string): string {
+  if (!text.includes(REDACTED)) return text;
+  return text.replace(
+    UNBROKEN_AFTER_REDACTED,
+    (_match, placeholder: string, rest: string) =>
+      placeholder +
+      rest.replace(LATER_PARAMETER, (match, start: string, name: string) =>
+        isSecretParameterName(decode(name).toLowerCase())
+          ? `${start}${REDACTED}`
+          : match
+      )
+  );
 }
 
 /** A value in quotes replaced, with the quotes it had. */

@@ -19,6 +19,8 @@ import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
 import {
   CODE_PARAMETER,
   CREDENTIAL_HEADERS,
+  NORMALIZED_AUTHORIZATION_HEADERS,
+  NORMALIZED_COOKIE_HEADERS,
   PLAIN_REQUEST_HEADERS,
   SECRET_HEADER_WORD,
   SECRET_PARAMETERS,
@@ -416,7 +418,7 @@ function redactHeader(
   const value = header.value;
   if (CREDENTIAL_HEADERS.has(name)) {
     const written =
-      name.endsWith('authorization') &&
+      NORMALIZED_AUTHORIZATION_HEADERS.has(name) &&
       (AUTHORIZATION_PLACEHOLDER.test(value) || value === PLACEHOLDER_LOGIN);
     if (!written && !RECORDED_PLACEHOLDER.test(value)) {
       const scheme = RECORDED_AUTHORIZATION_SCHEME.exec(value);
@@ -426,8 +428,7 @@ function redactHeader(
     return;
   }
   if (
-    name !== 'cookie' &&
-    name !== 'setcookie' &&
+    !NORMALIZED_COOKIE_HEADERS.has(name) &&
     (where.startsWith('request')
       ? !PLAIN_REQUEST_HEADERS.has(name)
       : isSensitiveHeaderName(header.name))
@@ -439,7 +440,7 @@ function redactHeader(
     return;
   }
   let result = value;
-  if (name === 'cookie' || name === 'setcookie') {
+  if (NORMALIZED_COOKIE_HEADERS.has(name)) {
     result = result.replace(
       /(iPlanetDirectoryPro=)([^;<"]+)/gi,
       (_match, start: string) => `${start}<cookie>`
