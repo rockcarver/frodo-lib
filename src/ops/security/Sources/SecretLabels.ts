@@ -132,6 +132,28 @@ const FORMS: readonly [RegExp, Row][] = [
 ];
 
 /**
+ * The types that the key pair of a label can be of, as the policy names the
+ * types of keys (`crypto.keys.quantumVulnerableTypes`). A label that takes a key
+ * pair and does not name its algorithm (`asymmetric`) takes any of those that
+ * serve its purpose. A secret key (`hmac`, `aes`) and a key that the label does
+ * not say (`unknown`) have no type that the policy judges.
+ *
+ * @internal
+ * @param label - What the label says of the key.
+ * @returns The types of key.
+ */
+export function secretKeyTypes({
+  purpose,
+  family,
+}: SecuritySecretLabel): string[] {
+  if (family === 'rsa') return ['RSA'];
+  if (family === 'ec') return ['EC'];
+  if (family === 'eddsa') return ['OKP'];
+  if (family !== 'asymmetric') return [];
+  return ['RSA', 'EC', 'OKP', purpose === 'encryption' ? 'DH' : 'DSA'];
+}
+
+/**
  * What a label says of the key that is mapped to it.
  *
  * @internal

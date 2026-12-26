@@ -12,10 +12,12 @@
 import StateImpl from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import { SecuritySourceNotApplicableError } from '../Evaluate';
-import { classifySecretLabel } from './SecretLabels';
+import { classifySecretLabel, secretKeyTypes } from './SecretLabels';
 import {
   readSecretMappingsSecuritySource,
+  readSecretMappingTargetsSecuritySource,
   type SecretMappingReaders,
+  type SecretMappingTargetReaders,
 } from './SecretMappings';
 
 const state = (deploymentType = 'cloud', realm = 'alpha') =>
@@ -199,6 +201,32 @@ describe('what a label says of its key', () => {
     expect(classifySecretLabel(label)).toEqual({ purpose, family });
   });
 
+  it.each<[string, string, string[]]>([
+    ['am.services.oauth2.oidc.signing.RSA', 'signing', ['RSA']],
+    ['am.services.oauth2.oidc.signing.ES256', 'signing', ['EC']],
+    ['am.services.oauth2.oidc.signing.EDDSA', 'signing', ['OKP']],
+    [
+      'am.default.applications.federation.entity.providers.saml2.idp.signing',
+      'signing',
+      ['RSA', 'EC', 'OKP', 'DSA'],
+    ],
+    [
+      'am.applications.federation.entity.providers.saml2.a.encryption',
+      'encryption',
+      ['RSA', 'EC', 'OKP', 'DH'],
+    ],
+    ['am.services.oauth2.stateless.signing.HMAC', 'signing', []],
+    ['am.services.uma.pct.encryption', 'encryption', []],
+    ['am.services.new.thing.signing', 'signing', []],
+  ])(
+    'names the types that the key of %s can be of',
+    (label, purpose, types) => {
+      const said = classifySecretLabel(label);
+      expect(said.purpose).toBe(purpose);
+      expect(secretKeyTypes(said)).toEqual(types);
+    }
+  );
+
   it('judges a long label quickly', () => {
     const started = Date.now();
     for (const label of [
@@ -229,6 +257,7 @@ describe('the records of the secret mappings', () => {
         store: 'ESV',
         purpose: 'signing',
         family: 'rsa',
+        keyTypes: ['RSA'],
       },
       {
         _id: 'ESV/am.services.oauth2.stateless.signing.HMAC',
@@ -236,6 +265,7 @@ describe('the records of the secret mappings', () => {
         store: 'ESV',
         purpose: 'signing',
         family: 'hmac',
+        keyTypes: [],
       },
     ]);
     expect(JSON.stringify(records)).not.toContain('marker');
@@ -348,5 +378,186 @@ describe('the records of the secret mappings', () => {
     await expect(
       readSecretMappingsSecuritySource({ state: state('cloud', '/') }, failing)
     ).rejects.toThrow(SecuritySourceNotApplicableError);
+  });
+});
+
+describe('the records of the mappings and the ESV secrets that they name', () => {
+  const signing = 'am.services.oauth2.oidc.signing.RSA';
+  const to = (secretId: string, aliases: unknown) => ({
+    _id: secretId,
+    secretId,
+    aliases,
+  });
+  const page = (ids: unknown[], more: Record<string, unknown> = {}) => ({
+    result: ids.map((_id) => ({ _id, description: 'marker-description' })),
+    pagedResultsCookie: null,
+    remainingPagedResults: -1,
+    ...more,
+  });
+
+  const targetReaders = (
+    mappings: unknown,
+    secrets: unknown,
+    stores: unknown = [ESV]
+  ): SecretMappingTargetReaders & { asked: string[] } => {
+    const base = readers(stores, { ESV: mappings });
+    return Object.assign(base, {
+      readSecrets: (async () => {
+        base.asked.push('secrets');
+        if (secrets instanceof Error) throw secrets;
+        return secrets;
+      }) as never,
+    });
+  };
+
+  it('count the aliases, those that name no secret and whether the active one is among them, and hold no alias', async () => {
+    const reads = targetReaders(
+      [
+        to(signing, ['esv-marker-gone']),
+        to('am.older.gone', ['esv-marker-here', 'esv-marker-old']),
+        to('am.active.gone', ['esv-marker-new', 'esv-marker-here']),
+        to('am.all.here', ['esv-marker-here']),
+        // an alias may name a secret without the prefix of its id
+        to('am.without.prefix', ['marker-here']),
+        to('am.no.alias', []),
+      ],
+      page(['esv-marker-here'])
+    );
+    const records = await readSecretMappingTargetsSecuritySource(
+      { state: state() },
+      reads
+    );
+    expect(records.map((record) => Object.values(record).slice(1))).toEqual([
+      [signing, 'ESV', 1, 1, true],
+      ['am.older.gone', 'ESV', 2, 1, false],
+      ['am.active.gone', 'ESV', 2, 1, true],
+      ['am.all.here', 'ESV', 1, 0, false],
+      ['am.without.prefix', 'ESV', 1, 0, false],
+      ['am.no.alias', 'ESV', 0, 0, false],
+    ]);
+    expect(records[0]).toEqual({
+      _id: `ESV/${signing}`,
+      label: signing,
+      store: 'ESV',
+      aliasCount: 1,
+      missingCount: 1,
+      activeMissing: true,
+    });
+    expect(JSON.stringify(records)).not.toContain('marker');
+    expect(reads.asked).toEqual(['ESV', 'secrets']);
+  });
+
+  it('are made of the ESV store only: the aliases of another store name no ESV secret', async () => {
+    const reads = targetReaders([], page([]), [
+      store('default-keystore', 'KeyStoreSecretStore'),
+      ESV,
+    ]);
+    await readSecretMappingTargetsSecuritySource({ state: state() }, reads);
+    expect(reads.asked).toEqual(['ESV', 'secrets']);
+  });
+
+  it.each<[string, unknown, unknown, string]>([
+    [
+      'a mapping without aliases',
+      [{ secretId: signing }],
+      page([]),
+      'secret mapping 1 has no usable aliases',
+    ],
+    [
+      'aliases that are no list',
+      [to(signing, 'esv-marker')],
+      page([]),
+      'secret mapping 1 has no usable aliases',
+    ],
+    [
+      'an alias that is no text',
+      [to(signing, [1])],
+      page([]),
+      'alias 1 of the secret mapping 1',
+    ],
+    [
+      'a sparse list of aliases',
+      [to(signing, new Array(1))],
+      page([]),
+      'alias 1 of the secret mapping 1',
+    ],
+    [
+      'more aliases than are read',
+      [to(signing, new Array(1001).fill('esv-a'))],
+      page([]),
+      'secret mapping 1 has no usable aliases',
+    ],
+    ['mappings that are no list', {}, page([]), 'secret mappings'],
+  ])(
+    'are unreadable with %s, and the ESV secrets are not read',
+    async (_name, mappings, secrets, reason) => {
+      const reads = targetReaders(mappings, secrets);
+      await expect(
+        readSecretMappingTargetsSecuritySource({ state: state() }, reads)
+      ).rejects.toThrow(
+        new RegExp(`^Error reading security secret mappings: .*${reason}`)
+      );
+      expect(reads.asked).toEqual(['ESV']);
+    }
+  );
+
+  it.each<[string, unknown]>([
+    ['nothing', undefined],
+    ['a list without a result', { pagedResultsCookie: null }],
+    ['a result that is no list', { result: {} }],
+    ['a secret that is no object', { result: ['esv-marker'] }],
+    ['a secret without an id', page([undefined])],
+    ['a page with a cookie', page(['esv-a'], { pagedResultsCookie: 'next' })],
+    ['a page with more to come', page(['esv-a'], { remainingPagedResults: 2 })],
+    ['more secrets than are read', page(new Array(10001).fill('esv-a'))],
+    ['an answer that cannot be copied', { result: [() => 'esv-a'] }],
+  ])(
+    'are unreadable when the ESV secrets are %s, which is never a passing answer',
+    async (_name, secrets) => {
+      const failure = await readSecretMappingTargetsSecuritySource(
+        { state: state() },
+        targetReaders([to(signing, ['esv-marker'])], secrets)
+      ).then(
+        () => 'passed',
+        (error: Error) => error.message
+      );
+      expect(failure).toMatch(/^Error reading security ESV secrets: /);
+      expect(failure).not.toContain('marker');
+    }
+  );
+
+  it('say the status of a failed read of either list, in the root realm too for the secrets', async () => {
+    const refusal = (status: number) =>
+      new FrodoError(
+        'Error reading secrets',
+        Object.assign(new Error('MARKER'), { response: { status } })
+      );
+    for (const realm of ['alpha', '/'])
+      await expect(
+        readSecretMappingTargetsSecuritySource(
+          { state: state('cloud', realm) },
+          targetReaders([], refusal(403))
+        )
+      ).rejects.toThrow('Error reading security ESV secrets (HTTP 403)');
+    await expect(
+      readSecretMappingTargetsSecuritySource(
+        { state: state() },
+        targetReaders(refusal(500), page([]))
+      )
+    ).rejects.toThrow('Error reading security secret mappings (HTTP 500)');
+  });
+
+  it('are not offered in the root realm of Cloud that refuses the mappings', async () => {
+    const reads = targetReaders(
+      Object.assign(new Error('refused'), { response: { status: 403 } }),
+      page([])
+    );
+    await expect(
+      readSecretMappingTargetsSecuritySource(
+        { state: state('cloud', '/') },
+        reads
+      )
+    ).rejects.toThrow(SecuritySourceNotApplicableError);
+    expect(reads.asked).toEqual(['ESV']);
   });
 });

@@ -34,6 +34,7 @@ import passwordNoRepeatedCharacters from './password-policy/password.no-repeated
 import samlEncryptionQuantumVulnerable from './saml-entities/saml.encryption-quantum-vulnerable.json' with { type: 'json' };
 import samlSignatureSha1 from './saml-entities/saml.signature-sha1.json' with { type: 'json' };
 import samlSigningQuantumVulnerable from './saml-entities/saml.signing-quantum-vulnerable.json' with { type: 'json' };
+import secretsMappingSecretMissing from './secret-mapping-targets/secrets.mapping-secret-missing.json' with { type: 'json' };
 import secretsEncryptionMappingQuantumVulnerable from './secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json' with { type: 'json' };
 import secretsSigningMappingQuantumVulnerable from './secret-mappings/secrets.signing-mapping-quantum-vulnerable.json' with { type: 'json' };
 import sessionIdleTimeoutLong from './session-service/session.idle-timeout-long.json' with { type: 'json' };
@@ -80,4 +81,5 @@ export const BUILTIN_SECURITY_CHECKS = [
   samlEncryptionQuantumVulnerable,
   secretsSigningMappingQuantumVulnerable,
   secretsEncryptionMappingQuantumVulnerable,
+  secretsMappingSecretMissing,
 ] as unknown as SecurityCheck[];

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Agent as HttpAgent } from 'http';
 import axios, {
+  AxiosAdapter,
   AxiosError,
   AxiosInstance,
   AxiosProxyConfig,
@@ -35,7 +36,7 @@ import {
   enforcePqcRequirement,
   pqcRefusalOf,
 } from '../utils/PqcUtils';
-import { ProxyAgent } from '../utils/ProxyAgentUtils';
+import { ProxyAgent, withRequestTimeout } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
 import { redirectGuard } from '../utils/RedirectGuard';
 import {
@@ -211,6 +212,29 @@ function getProxy(): AxiosProxyConfig | false {
   return false;
 }
 
+/** The adapters that already tell the proxy agent the timeout of their request. */
+const timingAdapters = new WeakSet<object>();
+
+/**
+ * Have the request sent with its timeout known to the proxy agent (see
+ * `withRequestTimeout`).
+ * @param {InternalAxiosRequestConfig} config the request
+ * @returns {InternalAxiosRequestConfig} the request
+ */
+function tellProxyAgentTheTimeout(
+  config: InternalAxiosRequestConfig
+): InternalAxiosRequestConfig {
+  // a request that is sent again (retry, renewal of a credential) holds the adapter of the first one
+  if (timingAdapters.has(config.adapter as object)) return config;
+  // as axios chooses it when it sends a request
+  const adapter = axios.getAdapter(config.adapter || axios.defaults.adapter);
+  const timed: AxiosAdapter = (sent) =>
+    withRequestTimeout(sent.timeout, () => adapter(sent));
+  timingAdapters.add(timed);
+  config.adapter = timed;
+  return config;
+}
+
 /**
  * Creates an Axios instance and if retry config is set either on the global state or the request config, then
  * interceptors are applied.
@@ -236,6 +260,11 @@ function createAxiosInstance(
   if (state.getCurlirize()) {
     curlirizeRequests(axiosInstance, state);
   }
+
+  // A request that waits for its proxy has no socket yet, so its own timeout is
+  // not running: the proxy agent is told the timeout, and gives up with it.
+  // Registered early, so that it runs after what chooses or replaces the adapter.
+  axiosInstance.interceptors.request.use(tellProxyAgentTheTimeout);
 
   // Record and replay must be set up before the first request of this instance
   // goes out (see mockReady above). Without FRODO_MOCK there is nothing to wait for.

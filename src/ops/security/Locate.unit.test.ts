@@ -1341,6 +1341,7 @@ describe('the listers that read a realm', () => {
       'oauth2-clients',
       'oauth2-jwks',
       'saml-entities',
+      'secret-mapping-targets',
       'secret-mappings',
     ]);
     expect(await listers.journeys?.({ realm: '/bravo' })).toEqual({
@@ -1528,6 +1529,10 @@ describe('the listers that read a realm', () => {
     expect(await listers['secret-mappings']?.({ realm: '/bravo' })).toEqual({
       ids: ['ESV/am.label'],
     });
+    // the mappings have the same subjects for both of their sources, and are listed once
+    expect(
+      await listers['secret-mapping-targets']?.({ realm: '/bravo' })
+    ).toEqual({ ids: ['ESV/am.label'] });
     expect(realms).toEqual(['/bravo', '/bravo', '/bravo']);
     expect(hold.publishedKeys.get('/bravo')).toEqual([{ _id: 'sig RSA 2048' }]);
     expect(hold.secretMappings.get('/bravo')).toEqual([

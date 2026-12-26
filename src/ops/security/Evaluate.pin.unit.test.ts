@@ -377,6 +377,12 @@ const ADDED_LATER: Record<string, string> = {
     'the checks of the secret mappings came after the table was written',
   'secrets.encryption-mapping-quantum-vulnerable: a signing label':
     'the checks of the secret mappings came after the table was written',
+  'secrets.mapping-secret-missing: the active secret is missing':
+    'the check of a mapping to a missing secret came after the table was written',
+  'secrets.mapping-secret-missing: an older secret is missing':
+    'the check of a mapping to a missing secret came after the table was written',
+  'secrets.mapping-secret-missing: every secret exists':
+    'the check of a mapping to a missing secret came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

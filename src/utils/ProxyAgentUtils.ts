@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import { AgentOptions, ClientRequest, Agent as HttpAgent } from 'http';
 import { Agent as HttpsAgent } from 'https';
 import type { Socket } from 'net';
@@ -45,6 +46,9 @@ import { noteProxyDecision } from './ProxyFailureUtils';
  * - A request for an https: target that goes through a proxy (a CONNECT proxy
  *   or a SOCKS proxy) gets its socket when the TLS handshake with the target is
  *   done, and not before (see holdTunnelSocketUntilSecure).
+ * - A request waits for the connection through a proxy (the answer to CONNECT,
+ *   the SOCKS negotiation) no longer than its own timeout (see
+ *   endSilentProxyConnections).
  */
 
 /** What an agent is named when it is serialised or inspected. */
@@ -58,6 +62,95 @@ const SUMMARY = '[ProxyAgent]';
  */
 export function proxyUrlWithoutUserinfo(proxy: URL): string {
   return `${proxy.protocol}//${proxy.host}`;
+}
+
+/** The timeout of the request that is being sent, for the proxy agent that connects it. */
+const requestTimeouts = new AsyncLocalStorage<number | string | undefined>();
+
+/** The longest delay of a timer of Node.js; a longer one would fire at once. */
+const MAX_TIMER_MS = 2147483647;
+
+/**
+ * Send a request so that the proxy agent knows its timeout. Without it, a
+ * connection through a proxy is given the timeout of the agent.
+ * @param {number | string | undefined} timeout the timeout of the request in milliseconds, `0` for none
+ * @param {() => T} send sends the request
+ * @returns {T} what `send` returns
+ */
+export function withRequestTimeout<T>(
+  timeout: number | string | undefined,
+  send: () => T
+): T {
+  return requestTimeouts.run(timeout, send);
+}
+
+/** The part of the agent of a proxy that makes a connection. */
+type ConnectingAgent = {
+  connect: (req: ClientRequest, opts: AgentConnectOpts) => Promise<unknown>;
+  /** The options of the sockets to an HTTP or HTTPS proxy. */
+  connectOpts?: { signal?: AbortSignal };
+  /** The time the SOCKS agent gives its proxy. */
+  timeout?: number | null;
+};
+
+/**
+ * Make the agent of a proxy give up on a connection that is not there within the
+ * timeout of the request.
+ *
+ * Why: the timeout of a request starts when the request has a socket, and a
+ * request whose tunnel is being set up has none. A proxy that accepts the
+ * connection and never answers CONNECT would hold it for as long as the proxy
+ * likes. What the request gets instead is an `ETIMEDOUT` error, which names the
+ * proxy (see ProxyFailureUtils), and the connection to the proxy is closed.
+ *
+ * The time starts when the agent starts to connect, so a request that reuses a
+ * tunnel, and one that waits for a free socket, are not counted against it. A
+ * request with a timeout of `0` waits as long as the proxy does.
+ * @param {HttpAgent} agent the agent of a proxy, which is changed
+ * @param {number | undefined} fallback the timeout in milliseconds of a request that is not sent with {@link withRequestTimeout}
+ */
+function endSilentProxyConnections(
+  agent: HttpAgent,
+  fallback: number | undefined
+): void {
+  const proxyAgent = agent as unknown as ConnectingAgent;
+  const connect = proxyAgent.connect;
+  proxyAgent.connect = function (this: ConnectingAgent, req, opts) {
+    const limit = Number(requestTimeouts.getStore() ?? fallback);
+    if (!(limit > 0)) return connect.call(this, req, opts);
+    const silent = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const given = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => {
+          reject(
+            Object.assign(
+              new Error(
+                `No connection through the proxy within ${limit} ms: the proxy did not answer`
+              ),
+              { code: 'ETIMEDOUT' }
+            )
+          );
+          silent.abort();
+        },
+        Math.min(limit, MAX_TIMER_MS)
+      );
+    });
+    // The agents open their socket to the proxy before their first `await`, so
+    // the options they read are changed for this one call only.
+    const { connectOpts, timeout } = this;
+    if (connectOpts)
+      this.connectOpts = { ...connectOpts, signal: silent.signal };
+    if (typeof timeout === 'number' && limit < timeout) this.timeout = limit;
+    let connecting: Promise<unknown>;
+    try {
+      connecting = Promise.resolve(connect.call(this, req, opts));
+    } finally {
+      if (connectOpts) this.connectOpts = connectOpts;
+      if (typeof timeout === 'number') this.timeout = timeout;
+    }
+    return Promise.race([connecting, given]).finally(() => clearTimeout(timer));
+  };
 }
 
 /**
@@ -391,7 +484,9 @@ export class ProxyAgent extends Agent {
       const ProxyAgentClass = await load();
       // a request that was made at the same time may have made it meanwhile
       if (!this.cache.has(key)) {
-        this.cache.set(key, new ProxyAgentClass(proxy, this.connectOpts));
+        const made = new ProxyAgentClass(proxy, this.connectOpts);
+        endSilentProxyConnections(made, this.connectOpts?.timeout);
+        this.cache.set(key, made);
       }
     }
     return this.cache.get(key);

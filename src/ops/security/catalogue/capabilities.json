@@ -4,7 +4,7 @@
   "baseline": "5.0.0-71",
   "baselineNote": "PLACEHOLDER: the first frodo-lib release that ships `frodo.security`. v5.0.0-70 is the version these drafts were written against. Set this when the release is cut.",
   "features": { "schedule": "5.0.0-98" },
-  "sources": { "authn-settings": "5.0.0-71", "session-service": "5.0.0-71", "oauth2-provider": "5.0.0-71", "oauth2-clients": "5.0.0-71", "password-policy": "5.0.0-71", "journeys": "5.0.0-72", "idm-access": "5.0.0-78", "env-certificates": "5.0.0-98", "oauth2-jwks": "5.0.0-98", "saml-entities": "5.0.0-98", "secret-mappings": "5.0.0-98" },
+  "sources": { "authn-settings": "5.0.0-71", "session-service": "5.0.0-71", "oauth2-provider": "5.0.0-71", "oauth2-clients": "5.0.0-71", "password-policy": "5.0.0-71", "journeys": "5.0.0-72", "idm-access": "5.0.0-78", "env-certificates": "5.0.0-98", "oauth2-jwks": "5.0.0-98", "saml-entities": "5.0.0-98", "secret-mappings": "5.0.0-98", "secret-mapping-targets": "5.0.0-98" },
   "evaluate": { "property": "5.0.0-71", "each": "5.0.0-71", "lacks": "5.0.0-71", "select": "5.0.0-71" },
   "predicates": { "eq": "5.0.0-71", "ne": "5.0.0-71", "gt": "5.0.0-71", "lt": "5.0.0-71", "in": "5.0.0-71", "absent": "5.0.0-71", "present": "5.0.0-71", "containsAny": "5.0.0-71", "anyMatches": "5.0.0-71" },
   "script": { "set": "5.0.0-71", "remove-values": "5.0.0-71", "add-element": "5.0.0-71", "set-in-element": "5.0.0-71", "foreach": "5.0.0-71", "assert": "5.0.0-71" }
