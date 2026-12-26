@@ -202,9 +202,10 @@ export const SECRET_READ_SCRIPT =
   /identityServer\.getProperty|openidm\.decrypt/;
 
 /**
- * Whether a member says password and holds none: `headerPassword` names a property, the members of a `treeMapping` name
- * journeys, a translated user interface has its English words as the members of its `overrides` (`"Password": "Mot de passe"`),
- * and the passwords of a key store secret store are the names of the secrets that hold them.
+ * Whether a member says password or key and holds no secret: `headerPassword` names a property, the members of a `treeMapping`
+ * name journeys, a translated user interface has its English words as the members of its `overrides` (`"Password": "Mot de
+ * passe"`), the passwords of a key store secret store are the names of the secrets that hold them, and the `key` of the single
+ * sign-on of an application (`ssoEntities`) is an id.
  * @param {object} holder the object that has the member
  * @param {string} parent the name of the member that holds that object; the entries of a list have that of the list
  * @param {string} name the name of the member
@@ -212,6 +213,7 @@ export const SECRET_READ_SCRIPT =
  */
 export function isLabel(holder: object, parent: string, name: string): boolean {
   if (parent === 'treeMapping' || name === 'headerPassword') return true;
+  if (parent === 'ssoEntities' && name === 'key') return true;
   if (name === 'storePassword' || name === 'keyEntryPassword') {
     return Object.hasOwn(holder, 'storetype') || Object.hasOwn(holder, 'file');
   }
