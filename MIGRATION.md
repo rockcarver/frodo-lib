@@ -286,6 +286,14 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case), the library
+  also read `npm_config_proxy`, `npm_config_http_proxy`,
+  `npm_config_https_proxy` and `npm_config_no_proxy`, which npm sets for the
+  programs it starts (`npm run`, `npx`) from its own configuration. They are
+  ignored now, so a proxy that only npm's configuration named is no longer
+  used: the request goes straight to the target. To migrate, set `HTTPS_PROXY`
+  (and `HTTP_PROXY` and `NO_PROXY` as needed).
 - **`--curlirize` output and error views hide the headers of an exporter.** In a
   body that has an `endpoint` beside its `headers` (a log exporter), every header
   value is written as `<redacted>`; the names and values that only name another

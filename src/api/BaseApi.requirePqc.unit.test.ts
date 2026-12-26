@@ -134,6 +134,35 @@ function createProxy(options?: https.ServerOptions): {
   return { server: server as http.Server, tunnels };
 }
 
+/** A SOCKS5 proxy without authentication that tunnels CONNECT requests to IPv4 addresses and host names. */
+function createSocksProxy(): { server: net.Server; tunnels: string[] } {
+  const tunnels: string[] = [];
+  const server = net.createServer((client) => {
+    client.on('error', () => client.destroy());
+    // the greeting: the methods of the client, answered with "no authentication"
+    client.once('data', () => {
+      // the request: 05 01 00, the type of the address, the address, the port
+      client.once('data', (request) => {
+        const host =
+          request[3] === 1
+            ? request.subarray(4, 8).join('.')
+            : request.subarray(5, 5 + request[4]).toString();
+        const port = request.readUInt16BE(request.length - 2);
+        tunnels.push(`${host}:${port}`);
+        const upstream = net.connect(port, host, () => {
+          client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+          upstream.pipe(client);
+          client.pipe(upstream);
+        });
+        upstream.on('error', () => client.destroy());
+        client.on('error', () => upstream.destroy());
+      });
+      client.write(Buffer.from([5, 0]));
+    });
+  });
+  return { server, tunnels };
+}
+
 let certificate: { key: string; cert: string };
 let rsaCertificate: { key: string; cert: string };
 const servers = {} as Record<Kind, https.Server>;
@@ -387,6 +416,42 @@ describeCapable('with the requirement', () => {
 
     it('connects to the hybrid server', async () => {
       useProxy(proxyUrl);
+      expect(await get(newState(true), urls.hybrid)).toEqual({
+        kind: 'hybrid',
+      });
+      expect(proxy.tunnels).toContain(new URL(urls.hybrid).host);
+    });
+
+    it.each(['classical', 'tls12'] as Kind[])(
+      'refuses the server that offers only %s',
+      async (kind) => {
+        useProxy(proxyUrl);
+
+        const { error } = await get(newState(true), urls[kind]);
+
+        expect(proxy.tunnels).toContain(new URL(urls[kind]).host);
+        expect(codeOf(error)).toBe('PQC_HANDSHAKE_FAILED');
+        expect(requests[kind]).toBe(0);
+      }
+    );
+  });
+
+  describe('through a SOCKS proxy', () => {
+    const proxy = createSocksProxy();
+    let proxyUrl: string;
+
+    beforeAll(async () => {
+      track(proxy.server);
+      proxyUrl = `socks5://127.0.0.1:${await listen(proxy.server)}`;
+    });
+    afterAll(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => proxy.server.close(resolve));
+    });
+
+    it('connects to the hybrid server', async () => {
+      useProxy(proxyUrl);
+
       expect(await get(newState(true), urls.hybrid)).toEqual({
         kind: 'hybrid',
       });
