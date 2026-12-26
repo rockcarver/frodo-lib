@@ -236,6 +236,46 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Names that hold a secret in the result of an MCP tool, besides {@link SECRET_MEMBER_NAMES} and in the same form. A result is
+ * read, or written back to the same object where the stored value is kept, so these unambiguous names are hidden there,
+ * although no pull of a file acts on them. `signingKey` is not one: it often names a key and does not hold it.
+ */
+const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
+  'activevalue',
+  'amsterprivatekey',
+  'apikeysecret',
+  'apisecret',
+  'authztoken',
+  'basicauthpassword',
+  'connectionstring',
+  'hmacsecret',
+  'hmacsigningkey',
+  'idtoken',
+  'privatekeypassword',
+  'sessiontoken',
+  'sharedsecret',
+  'smtppassword',
+  'subscriptionkey',
+  'userpassword',
+  'webhooksecret',
+]);
+
+/**
+ * Whether the name of a member of a result of an MCP tool is one of {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or
+ * without `_` and `-`. An object called `id_token` is what a request for claims asks of an ID token, and no token.
+ * @param {string} name the name of the member
+ * @param {unknown} value the value of the member
+ * @returns {boolean} true if the value is a secret by that name
+ */
+export function isResultSecretName(name: string, value: unknown): boolean {
+  const compared = name.toLowerCase().replace(/[_-]/g, '');
+  return (
+    RESULT_SECRET_MEMBER_NAMES.has(compared) &&
+    !(compared === 'idtoken' && value !== null && typeof value === 'object')
+  );
+}
+
+/**
  * The words that a name of a secret may end in, in the form that {@link normalizeName} writes:
  * `dbPassword`, `DB_PASSWORD`, `PGPASSWORD`, `webhookSecret`, `apiPassphrase`, `bindCredentials`
  * and `smtp.password` are names of a secret. The other names are compared exactly (with the

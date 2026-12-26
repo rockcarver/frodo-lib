@@ -91,6 +91,43 @@ export function isPropertyDefinition(parent: unknown, value: unknown): boolean {
   );
 }
 
+/** The ends of the names of members that say where an object sends what it holds, with their plurals. */
+const DESTINATION_ENDINGS: readonly string[] = [
+  'host',
+  'hosts',
+  'hostname',
+  'hostnames',
+  'url',
+  'urls',
+  'uri',
+  'uris',
+  'endpoint',
+  'endpoints',
+  'server',
+  'servers',
+  'address',
+  'addresses',
+  'port',
+  'ports',
+  'domain',
+  'domains',
+  'issuer',
+  'issuers',
+  'proxy',
+  'proxies',
+];
+
+/**
+ * Whether the name of a member says where an object sends what it holds: it ends in one of the words for a host, an address or
+ * a port, in any case, with or without hyphens, underscores, dots and blanks.
+ * @param {string} name the name of the member
+ * @returns {boolean} true if it names a destination
+ */
+export function isDestinationName(name: string): boolean {
+  const compared = name.toLowerCase().replace(/[-_.\s]/g, '');
+  return DESTINATION_ENDINGS.some((ending) => compared.endsWith(ending));
+}
+
 /** The members of a connection profile that hold a secret in the clear, each with the member that holds it encrypted. */
 export const CONNECTION_PROFILE_SECRET_MEMBERS: readonly (readonly [
   string,

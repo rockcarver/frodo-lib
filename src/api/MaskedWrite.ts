@@ -3,8 +3,10 @@
  * MCP tool, keeps the stored value of the same object, or nothing is sent. The rules are in `utils/secrets/KeepStored.ts`.
  *
  * The same object is the one at the same address: the object is read there first, and each masked value is taken from the same
- * place of what is read. Only a `PUT` of an object that exists can keep a value. It is one step for every request of the
- * library, so that no function that writes has to know about the mask, and so that the text of the mask is never stored.
+ * place of what is read. A stored value is kept only at the same destination: a write that keeps one and changes or adds a
+ * host, a URL or a port sends nothing. Only a `PUT` of an object that exists can keep a value. It is one step for every
+ * request of the library, so that no function that writes has to know about the mask, and so that the text of the mask is
+ * never stored.
  */
 import {
   AxiosHeaders,
@@ -17,7 +19,11 @@ import {
   keepStoredValues,
   placeInWords,
 } from '../utils/secrets/KeepStored';
-import { MASKED_VALUE, readJsonContainer } from '../utils/secrets/MaskResults';
+import {
+  MASKED_VALUE,
+  readJsonContainer,
+  writeJsonLike,
+} from '../utils/secrets/MaskResults';
 
 /** The methods that write nothing. */
 const READS: ReadonlySet<string> = new Set(['get', 'head', 'options']);
@@ -102,10 +108,14 @@ async function bodyWithStoredValues(
         'it stands inside a longer text there, which cannot be put together',
       'no matching entry':
         'the entry of the list there cannot be matched to one stored entry',
+      'changes where it is sent':
+        'the write changes where the object sends the value that it would keep',
     };
     throw notSent(`at ${placeInWords(path)} ${reasons[why]}`);
   }
-  return isText ? JSON.stringify(result.body) : result.body;
+  return isText
+    ? writeJsonLike(result.body, config.data as string)
+    : result.body;
 }
 
 /**

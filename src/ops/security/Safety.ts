@@ -489,24 +489,49 @@ function maskCredentials(text: string): string {
 /** The quote at the start of a quoted value, also as a text in a string writes it. */
 const OPENING_QUOTE = /^(\\?["'])/;
 
+/** Whether a value that a secret name stands before holds nothing: it is empty, masked already or filled in later. */
+function holdsNothing(value: string): boolean {
+  return (
+    value === '' ||
+    value === '***' ||
+    value === '<redacted>' ||
+    WHOLE_REFERENCE.test(value)
+  );
+}
+
+/** A quoted value without its quotes. */
+function unquoted(value: string, quote: string): string {
+  return value.slice(
+    quote.length,
+    value.endsWith(quote) ? -quote.length : undefined
+  );
+}
+
 /**
  * Mask what a name says is a secret: the value of `name=value` and of a quoted
  * member `"name":"value"`, when the name is one of a secret. A value that is
- * empty, or that is filled in later (`&{esv.name}`, `${NAME}`), stays.
+ * empty, or that is filled in later as a whole (`&{esv.name}`, `${NAME}`),
+ * stays; a reference with a default is not filled in later.
  */
 function maskNamedSecrets(text: string): string {
   return text
-    .replace(REPORT_NAMED_SECRET, (_whole, name: string, value: string) => {
-      const quote = OPENING_QUOTE.exec(value)?.[1] ?? '';
-      return `${name}${quote}***${quote}`;
+    .replace(REPORT_NAMED_SECRET, (whole, name: string, value: string) => {
+      const quote = OPENING_QUOTE.exec(value)?.[1];
+      if (quote) {
+        return holdsNothing(unquoted(value, quote))
+          ? whole
+          : `${name}${quote}***${quote}`;
+      }
+      // the closing braces of a text that stands around the pair are no part of a value that opens none
+      let end = value.length;
+      while (!value.includes('{') && value[end - 1] === '}') end -= 1;
+      return holdsNothing(value.slice(0, end))
+        ? whole
+        : `${name}***${value.slice(end)}`;
     })
     .replace(REPORT_QUOTED_SECRET, (whole, name: string, value: string) => {
       const quote = OPENING_QUOTE.exec(value)[1];
-      const held = value.slice(
-        quote.length,
-        value.endsWith(quote) ? -quote.length : undefined
-      );
-      return held === '' || held === '***' || WHOLE_REFERENCE.test(held)
+      return holdsNothing(unquoted(value, quote))
         ? whole
         : `${name}${quote}***${quote}`;
     });

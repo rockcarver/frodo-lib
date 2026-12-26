@@ -78,7 +78,7 @@ const DISPATCH_READ_ONLY_TOOL_NAME = 'frodo_dispatch_read_only';
 const DISPATCH_TOOL_NAME = 'frodo_dispatch';
 const DISCOVERY_TOOL_NAME = 'frodo_discover';
 /** What a result with hidden secrets says about them. */
-const MASKED_VALUES_WARNING = `Secrets are shown as ${MASKED_VALUE}. In an update of the same object, send ${MASKED_VALUE} back unchanged to keep what is stored; a new object needs the real value.`;
+const MASKED_VALUES_WARNING = `Secrets are shown as ${MASKED_VALUE}. In an update of the same object, send ${MASKED_VALUE} back unchanged to keep what is stored. A new object needs the real value, and so does an update that changes where the object sends it (a host, a URL, a port).`;
 
 const READ_ONLY_OPERATION_TYPES: McpCapabilityOperationType[] = [
   'count',
@@ -1099,7 +1099,9 @@ export function createToolRuntime(
         descriptor.unmaskedResult === true ||
         scopedFrodo?.state?.getShowSecretsInToolResults?.() === true
           ? { data: methodResult, masked: 0 }
-          : maskToolResult(methodResult);
+          : maskToolResult(methodResult, {
+              secret: descriptor.secretResult === true,
+            });
 
       const generic = descriptor.kind === 'generic';
       const { data: responseData, truncation } = generic

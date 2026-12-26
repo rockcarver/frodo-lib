@@ -318,3 +318,121 @@ describe('what cannot be read is not shown', () => {
     );
   });
 });
+
+describe('the names that only a result hides', () => {
+  test.each([
+    'webhookSecret',
+    'smtpPassword',
+    'basicAuthPassword',
+    'privateKeyPassword',
+    'hmacSecret',
+    'hmacSigningKey',
+    'apiSecret',
+    'sharedSecret',
+    'userpassword',
+    'authzToken',
+    'idToken',
+    'sessionToken',
+    'subscriptionKey',
+    'connectionString',
+    'amsterPrivateKey',
+    'api_key_secret',
+    'activeValue',
+  ])('1: %s', (name) => {
+    expect(masked({ [name]: 'made-up' })).toEqual({ [name]: M });
+  });
+
+  test('2: a claims request called id_token is no token, and a wrapped value is one', () => {
+    const claims = { id_token: { acr: { essential: true, values: ['loa1'] } } };
+    expect(masked(claims)).toBe(claims);
+    expect(
+      masked({ userpassword: { inherited: false, value: 'made-up' } })
+    ).toEqual({ userpassword: { inherited: false, value: M } });
+    const unset = { userpassword: { inherited: false, value: null } };
+    expect(masked(unset)).toBe(unset);
+  });
+
+  test('3: names that only hold such a word stay', () => {
+    const value = {
+      resetPasswordUrl: 'x',
+      passwordPolicy: 'strict',
+      signingKey: 'esv.signing.key',
+      signingKeyAlias: 'alias',
+      idTokenLifetime: 3600,
+    };
+    expect(masked(value)).toBe(value);
+  });
+});
+
+describe('a secret that is told by its shape or its pair', () => {
+  // put together here, so that no source holds an address with a password
+  const url = (scheme: string, userInfo: string) =>
+    [`${scheme}//${userInfo}`, '@h.example/x'].join('');
+
+  test.each([
+    url('https:', 'u:made-up'),
+    url('https:', 'made-up'),
+    url('', 'u:made-up'),
+    url('jdbc:postgresql:', 'u:made-up'),
+  ])('1: a URL with user information is hidden whole (%#)', (value) => {
+    expect(masked({ target: value })).toEqual({ target: M });
+  });
+
+  test('2: an address of mail, a query with an at sign and a reference stay', () => {
+    const value = {
+      from: ['a', 'b.example'].join('@'),
+      link: ['https://h.example/x?mail=a', 'b.example'].join('@'),
+      target: url('https:', '${USER}:${PASSWORD}'),
+      mail: `mailto:${['a', 'b.example'].join('@')}`,
+    };
+    expect(masked(value)).toBe(value);
+  });
+
+  test('3: the value of a name and value pair of a header', () => {
+    expect(
+      masked({
+        list: [
+          { name: 'x-api-key', value: 'made-up' },
+          { key: 'Authorization', value: 'Bearer made-up' },
+          { name: 'accept', value: 'application/json' },
+        ],
+      })
+    ).toEqual({
+      list: [
+        { name: 'x-api-key', value: M },
+        { key: 'Authorization', value: M },
+        { name: 'accept', value: 'application/json' },
+      ],
+    });
+  });
+
+  test('4: a header of a map of headers', () => {
+    expect(
+      masked({ headers: { Authorization: 'Bearer made-up', accept: 'x' } })
+    ).toEqual({ headers: { Authorization: M, accept: 'x' } });
+  });
+});
+
+describe('a result that is a secret as a whole', () => {
+  const whole = (value: unknown) =>
+    maskToolResult(value, { secret: true }).data;
+
+  test('1: a text, a map of values and a list show the mask', () => {
+    expect(whole('made-up')).toBe(M);
+    expect(whole({ 'esv-a': 'made-up', 'esv-b': 'made-up' })).toEqual({
+      'esv-a': M,
+      'esv-b': M,
+    });
+    expect(whole(['made-up', 7])).toEqual([M, M]);
+  });
+
+  test('2: what holds nothing, a reference and an encrypted value stay', () => {
+    const value = {
+      a: null,
+      b: true,
+      c: '&{esv.x}',
+      d: { $crypto: { type: 'x', value: { data: 'abc' } } },
+    };
+    expect(whole(value)).toBe(value);
+  });
+});

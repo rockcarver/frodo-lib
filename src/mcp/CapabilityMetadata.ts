@@ -3731,13 +3731,17 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Generates and persists a new WS-Fed signing key pair; can supersede/invalidate prior signatures.',
   },
 
+  'cloud.secret.readSecretValue': { secretResult: true },
+  'cloud.secret.readSecretValues': { secretResult: true },
   'idm.crypto.decrypt': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:
       'Decryption oracle — treat as a secret-disclosure risk even though it does not mutate state.',
   },
   'idm.crypto.decryptMap': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:
@@ -3948,6 +3952,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
 
   'login.getTokens': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     // credentialOverride is in the TSDoc of the method and is not an argument
@@ -3957,6 +3962,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Returns live bearer/session tokens for the current identity. Kept in the inventory at critical risk rather than excluded; only reachable under policies that do not deny critical risk (e.g. admin).',
   },
   'login.getTokensInteractive': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:

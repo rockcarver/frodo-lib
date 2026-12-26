@@ -178,7 +178,8 @@ export type State = {
    * Show the values of secrets in the results of the tools of the MCP server. While it is off, the MCP tool runtime puts
    * `<frodo:masked>` in the place of every secret of a result (a value that a member name or its place says is one, and
    * a private key), and a write that carries `<frodo:masked>` keeps the stored value of the same object or sends
-   * nothing. It changes what the MCP tool runtime answers and nothing else of the library. Off by default and not
+   * nothing. A stored value is kept only at the same destination: a write that keeps one and changes or adds a host, a
+   * URL, a port or the like sends nothing. It changes what the MCP tool runtime answers and nothing else of the library. Off by default and not
    * persisted: the state does not read it from the environment, a connection profile or a file, and no tool of the MCP
    * server can set it, so the person who starts the server decides.
    * @param {boolean} show true to show secrets in the results of MCP tools

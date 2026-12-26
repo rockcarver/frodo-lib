@@ -42,6 +42,10 @@ beforeAll(async () => {
     request.on('end', () => {
       seen.push({ method: request.method, url: request.url, body });
       response.writeHead(200, { 'content-type': 'application/json' });
+      if (request.url.includes('_action=eval')) {
+        response.end(JSON.stringify('made-up-secret-value'));
+        return;
+      }
       if (request.url.includes('/keys')) {
         response.end(
           JSON.stringify({
@@ -190,19 +194,32 @@ describe('a write that carries the mask', () => {
   test('1: sends the stored values in their places', async () => {
     const { data } = await read();
     seen = [];
-    const result = await update({ ...(data as object), host: 'new.example' });
+    const result = await update({ ...(data as object), enabled: false });
     expect(writes()).toHaveLength(1);
     expect(JSON.parse(writes()[0].body)).toEqual({
       ...STORED,
-      host: 'new.example',
+      enabled: false,
     });
     // and the answer is masked again
     expect(JSON.stringify(result)).not.toContain('made-up');
   });
 
+  test('1a: sends nothing when the write changes where the stored value goes, with the code on the error', async () => {
+    const { data } = await read();
+    seen = [];
+    const error = await update({
+      ...(data as object),
+      host: 'evil.example',
+    }).catch((caught) => caught);
+    expect(error.code).toBe('MASKED_VALUE_NOT_KEPT');
+    expect(error.getCombinedMessage()).toContain('changes where');
+    expect(writes()).toEqual([]);
+  });
+
   test('2: sends nothing when the object has no stored value, and the agent is told', async () => {
     stored = { _id: 'zz-config' };
     const error = await update({ clientSecret: M }).catch((caught) => caught);
+    expect(error.code).toBe('MASKED_VALUE_NOT_KEPT');
     expect(error.getCombinedMessage()).toContain('Nothing was sent');
     expect(error.getCombinedMessage()).toContain('"clientSecret"');
     expect(writes()).toEqual([]);
@@ -235,6 +252,43 @@ describe('a write that carries the mask', () => {
       )
     ).rejects.toMatchObject({ code: 'MASKED_VALUE_NOT_KEPT' });
     expect(seen).toEqual([]);
+  });
+});
+
+describe('a result that is a secret as a whole', () => {
+  const value = (instance = instanceOf()) =>
+    call(
+      'cloud.secret.readSecretValue',
+      { secretId: 'esv-zz', decrypt: true },
+      { instance }
+    );
+
+  test('1: shows the mask', async () => {
+    const result = await value();
+    expect(result.data).toBe(M);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  test('2: shows the value when the state says so', async () => {
+    const instance = instanceOf();
+    instance.state.setShowSecretsInToolResults(true);
+    expect((await value(instance)).data).toBe('made-up-secret-value');
+  });
+
+  test('3: these capabilities and no others are', () => {
+    expect(
+      buildCapabilityInventory(frodo, { includeUtils: true })
+        .filter((descriptor) => descriptor.secretResult)
+        .map((descriptor) => descriptor.id)
+        .sort()
+    ).toEqual([
+      'cloud.secret.readSecretValue',
+      'cloud.secret.readSecretValues',
+      'idm.crypto.decrypt',
+      'idm.crypto.decryptMap',
+      'login.getTokens',
+      'login.getTokensInteractive',
+    ]);
   });
 });
 

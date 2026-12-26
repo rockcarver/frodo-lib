@@ -81,12 +81,14 @@ describe('a write that carries the mask', () => {
     '1: %s reads the object at the same address and sends the stored value',
     async (_name, make) => {
       const { adapter, requests } = stubAdapter([
-        { data: { auth: { password: 'made-up' }, host: 'old' } },
+        {
+          data: { auth: { password: 'made-up' }, host: 'h', enabled: true },
+        },
         { status: 200 },
       ]);
       await make(StateImpl({}), adapter).put(
         URL,
-        { auth: { password: M }, host: 'new' },
+        { auth: { password: M }, host: 'h', enabled: false },
         { headers: { 'If-Match': '*' } }
       );
       expect(requests.map((request) => request.method)).toEqual(['get', 'put']);
@@ -99,18 +101,24 @@ describe('a write that carries the mask', () => {
       expect(requests[1].headers?.['If-Match']).toBe('*');
       expect(JSON.parse(requests[1].data as string)).toEqual({
         auth: { password: 'made-up' },
-        host: 'new',
+        host: 'h',
+        enabled: false,
       });
     }
   );
 
-  test('2: a body that is a JSON text stays a text', async () => {
+  test('2: a body that is a JSON text stays a text, laid out as it was', async () => {
     const { adapter, requests } = stubAdapter([
       { data: { password: 'made-up' } },
       { status: 200 },
     ]);
-    await idm(StateImpl({}), adapter).put(URL, JSON.stringify({ password: M }));
-    expect(requests[1].data).toBe(JSON.stringify({ password: 'made-up' }));
+    await idm(StateImpl({}), adapter).put(
+      URL,
+      JSON.stringify({ password: M }, null, 2)
+    );
+    expect(requests[1].data).toBe(
+      JSON.stringify({ password: 'made-up' }, null, 2)
+    );
   });
 
   test('3: a write without the mask is sent as it is, without a read', async () => {
@@ -147,6 +155,16 @@ describe('nothing is sent', () => {
       );
     }
   );
+
+  test('1a: the write changes where the object sends the stored value', async () => {
+    const error = await sendsNothing(
+      (instance) =>
+        instance.put(URL, { host: 'evil.example', auth: { password: M } }),
+      [{ data: { host: 'h.example', auth: { password: 'made-up' } } }],
+      'changes where the object sends'
+    );
+    expect(error.message).toContain('"host"');
+  });
 
   test('2: the object does not exist', async () => {
     await sendsNothing(

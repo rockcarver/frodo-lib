@@ -563,6 +563,15 @@ describe('security evidence values', () => {
       [`'secret': '${value}'`, "'secret': '***'"],
     ])
       expect(safeSecurityEvidenceValue(text)).toBe(masked);
+    // only a whole reference is filled in later
+    for (const [text, masked] of [
+      [['password=&{esv.x|', 'made-up}'].join(''), 'password=***'],
+      [['password={SSHA}', 'bWFkZS11cA=='].join(''), 'password=***'],
+      [['{"password":"&{name|', 'made-up}"}'].join(''), '{"password":"***"}'],
+      [['{password=', 'made-up}'].join(''), '{password=***}'],
+      ['secret=${A} and more', 'secret=${A} and more'],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
     for (const plain of [
       'Reset Password: Journey',
       'password=${NAME}',

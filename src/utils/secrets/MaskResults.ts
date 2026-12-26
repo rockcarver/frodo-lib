@@ -2,15 +2,20 @@
  * The secrets of what a tool of an MCP server answers with: each is shown as {@link MASKED_VALUE} (see `index.ts` of this
  * folder for the whole of the rules).
  *
- * The names are the narrow list, the one of a file, because an agent writes back what it has read and a value that is hidden
- * by mistake changes what it writes. A write that carries the mask keeps the stored value (`KeepStored.ts`). Hidden are the
- * values of members whose names say that they are secrets, the values that are secrets by their place, private keys in any
- * member, and, where something cannot be read, the whole of it. A value that holds nothing, a reference that is filled in
- * later and an encrypted value of the tenant (`$crypto`) stay as they are.
+ * The names are the narrow list, the one of a file, and a few unambiguous names that only a result hides, because an agent
+ * writes back what it has read and a value that is hidden by mistake changes what it writes. A write that carries the mask
+ * keeps the stored value (`KeepStored.ts`). Hidden are the values of members whose names say that they are secrets, the values
+ * that are secrets by their place or their pair (a header and its value), private keys in any member, addresses that hold
+ * user information, and, where something cannot be read, the whole of it. A value that holds nothing, a reference that is
+ * filled in later and an encrypted value of the tenant (`$crypto`) stay as they are.
  */
-import { holdsPemPrivateKey } from '../SensitiveDataUtils';
+import {
+  holdsPemPrivateKey,
+  isSensitiveHeaderName,
+} from '../SensitiveDataUtils';
 import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
 import { isSecretMemberName } from './ReplaceSecrets';
+import { isResultSecretName } from './SecretNames';
 import {
   isAttributeMapKey,
   isEntryName,
@@ -25,6 +30,8 @@ import {
   FILE_KEY_TYPE,
   FILE_PRIVATE_KEY_MEMBER,
   PRESENCE_MARKER,
+  REFERENCE_USER_INFO,
+  URL_WITH_USER_INFO,
   WHOLE_REFERENCE,
 } from './SecretShapes';
 
@@ -105,6 +112,12 @@ function holdsNothing(text: string): boolean {
   );
 }
 
+/** Whether a text is an address that holds user information, which can be a password or a token. */
+function isAddressWithUserInfo(text: string): boolean {
+  const userInfo = URL_WITH_USER_INFO.exec(text)?.[1];
+  return userInfo !== undefined && !REFERENCE_USER_INFO.test(userInfo);
+}
+
 function maskText(text: string, place: Place, run: Run): string {
   if (place.secret) return holdsNothing(text) ? text : hide(run);
   const json = readJsonContainer(text);
@@ -112,7 +125,7 @@ function maskText(text: string, place: Place, run: Run): string {
     const masked = maskValue(json, place, run);
     return masked === json ? text : writeJsonLike(masked, text);
   }
-  if (isPrivateKeyText(text)) return hide(run);
+  if (isPrivateKeyText(text) || isAddressWithUserInfo(text)) return hide(run);
   if (FILE_KEY_TYPE.test(text) && FILE_PRIVATE_KEY_MEMBER.test(text)) {
     return hide(run);
   }
@@ -141,6 +154,32 @@ function maskList(list: unknown[], place: Place, run: Run): unknown {
   return changed ? copy : list;
 }
 
+/** Whether a name says that its member holds a secret in a result. */
+function namesSecret(name: string, value: unknown): boolean {
+  return isSecretMemberName(name) || isResultSecretName(name, value);
+}
+
+/**
+ * The member of an object that names a header which carries a credential, as `{ name: 'x-api-key', value }` does.
+ * @param {Record<string, unknown>} object the object
+ * @param {string} parent the name of the member that holds the object
+ * @returns {string | undefined} the name of that member, if the object is such a pair
+ */
+function headerPairName(
+  object: Record<string, unknown>,
+  parent: string
+): string | undefined {
+  if (!Object.hasOwn(object, 'value')) return undefined;
+  return ['name', 'key', 'header'].find((member) => {
+    const header = object[member];
+    return (
+      typeof header === 'string' &&
+      isSensitiveHeaderName(header) &&
+      !isLabel(object, parent, header)
+    );
+  });
+}
+
 /** Whether the value of a member is a secret by the name of the member or by the place where it stands. */
 function isSecretMember(
   holder: object,
@@ -150,7 +189,7 @@ function isSecretMember(
 ): boolean {
   if (isSharedSecretPlace(path)) return true;
   const name = String(path.at(-1));
-  if (!isSecretMemberName(name)) return false;
+  if (!namesSecret(name, value)) return false;
   const above = path.slice(0, -1).filter((step) => typeof step === 'string');
   const parent = (above.at(-1) as string | undefined) ?? '';
   return !(
@@ -186,8 +225,10 @@ function maskObject(
   const defines =
     schema === 'properties' &&
     typeof property === 'string' &&
-    isSecretMemberName(property) &&
+    namesSecret(property, object) &&
     isPropertyDefinition(schema, object);
+  const parent = place.path.findLast((step) => typeof step === 'string') ?? '';
+  const pair = headerPairName(object, String(parent));
   let changed = false;
   const entries = Object.keys(object).map((name): [string, unknown] => {
     const value = object[name];
@@ -203,7 +244,11 @@ function maskObject(
           // every header of an exporter is a credential of the place that it sends to
           (isExporter && name === 'headers') ||
           (defines && SCHEMA_VALUE_MEMBERS.has(name)) ||
-          isSecretMember(object, path, value, provider);
+          // a header that carries a credential, in a map of headers or beside its name
+          (parent === 'headers' && isSensitiveHeaderName(name)) ||
+          (pair !== undefined && name === 'value') ||
+          // the name of the header of such a pair is no secret, although it is called `key`
+          (name !== pair && isSecretMember(object, path, value, provider));
         masked = maskValue(value, { path, secret, provider }, run);
       }
     }
@@ -243,16 +288,16 @@ function maskValue(value: unknown, place: Place, run: Run): unknown {
  * A result with every secret shown as {@link MASKED_VALUE}. The result that is given is never changed. A result that cannot be
  * read (a member that throws, a revoked proxy) is hidden whole, so that nothing is passed on unread.
  * @param {unknown} result the result of a function of the library
+ * @param {{ secret?: boolean }} options Optional. `secret`: the result is a secret as a whole (a secret value, a decrypted value, the tokens of a login), so that every text and number in it is hidden
  * @returns {MaskedResult} the result to answer with, and how many values it hides
  */
-export function maskToolResult(result: unknown): MaskedResult {
+export function maskToolResult(
+  result: unknown,
+  { secret = false }: { secret?: boolean } = {}
+): MaskedResult {
   const run: Run = { masked: 0, above: new Set() };
   try {
-    const data = maskValue(
-      result,
-      { path: [], secret: false, provider: false },
-      run
-    );
+    const data = maskValue(result, { path: [], secret, provider: false }, run);
     return { data, masked: run.masked };
   } catch {
     return { data: MASKED_VALUE, masked: run.masked + 1 };
