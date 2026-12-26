@@ -17,10 +17,16 @@ import { State } from '../shared/State';
 import {
   createProgressIndicator,
   debugMessage,
+  printMessage,
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import { withTrailingNewline } from '../utils/ExportFileFormatUtils';
+import {
+  fillHeldNames,
+  nameValuesInStrings,
+  valueLeftAsWritten,
+  withTrailingNewline,
+} from '../utils/ExportFileFormatUtils';
 import {
   findFailedRequest,
   getErrorCallback,
@@ -285,7 +291,9 @@ export type IdmConfig = {
    * `updateManagedObjectSchemaProperty` / `removeManagedObjectSchemaProperty`
    * are a narrower, relationship-property-specific alternative (available
    * wherever IDM runs -- Cloud and ForgeOps, not classic), not a general
-   * replacement.
+   * replacement. The `${NAME}` of the object you pass in are filled with the
+   * values of the state (`setEnv`, `setEnvs`); the rest of the entity is
+   * written back as the tenant holds it.
    */
   importSubConfigEntity(
     entityId: string,
@@ -1024,10 +1032,13 @@ export async function exportConfigEntity({
 }): Promise<ConfigEntityExportInterface> {
   try {
     const exportData = createConfigEntityExportTemplate({ state });
+    const left = new Set<string>();
     const entity = substituteEntityWithEnv(
       await readConfigEntity({ entityId, state }),
-      state
+      state,
+      left
     );
+    warnValuesLeft(left, state);
     if (!entity) {
       throw new FrodoError(`Error getting config entity ${entityId}`);
     }
@@ -1097,13 +1108,15 @@ export async function exportConfigEntities({
       )
     );
   }
+  const left = new Set<string>();
   (await Promise.all(entityPromises))
     .filter((c) => c)
     .forEach((entity) => {
       if (entity) {
         const substitutedEntity = substituteEntityWithEnv(
           entity as IdObjectSkeletonInterface,
-          state
+          state,
+          left
         );
         exportData.idm[(entity as IdObjectSkeletonInterface)._id] =
           substitutedEntity;
@@ -1117,6 +1130,7 @@ export async function exportConfigEntities({
     message: `Exported ${configurations.length} config entities.`,
     state,
   });
+  warnValuesLeft(left, state);
   return exportData;
 }
 
@@ -1558,10 +1572,13 @@ export async function readSubConfigEntity({
   let entity: IdObjectSkeletonInterface;
   try {
     assertNotManagedSystemObjectType({ entityId, name });
+    const left = new Set<string>();
     entity = substituteEntityWithEnv(
       await readConfigEntity({ entityId, state }),
-      state
+      state,
+      left
     );
+    warnValuesLeft(left, state);
   } catch (error) {
     throw new FrodoError(`Error reading sub config ${entityId} ${name}`, error);
   }
@@ -1628,11 +1645,13 @@ async function readConfigEntityForImport({
 
 /**
  * Import one part of a config entity: the entity is read from the tenant, the part with the same `name` is replaced by the
- * one given (or the one given is added), and the entity is imported with `importConfigEntities`.
+ * one given (or the one given is added), and the entity is imported with `importConfigEntities`. The `${KEY}` of the part
+ * that is given are filled with the values of the state; nothing is filled into what was read from the tenant, which is
+ * written back as it is.
  * @param {string} entityId the id of the config entity
  * @param {IdObjectSkeletonInterface} updatedSubConfigEntity the part
  * @param {ConfigEntityImportOptions} options import options
- * @param {boolean} fromFiles Optional. Set by a push of a file set, whose part was filled when its files were read: nothing is filled here, neither in the part nor in what the tenant holds, which is read and written back as it is. Without it the read puts `${KEY}` in the place of the values of the state, and the import fills every `${KEY}`, of the part too
+ * @param {boolean} fromFiles Optional. Set by a push of a file set, whose part was filled when its files were read: nothing is filled here
  * @returns {Promise<IdObjectSkeletonInterface[]>} what the import gave
  */
 export async function importSubConfigEntity({
@@ -1652,13 +1671,15 @@ export async function importSubConfigEntity({
   state: State;
 }): Promise<IdObjectSkeletonInterface[]> {
   try {
+    // the part of the caller is the one thing that is filled: what the tenant holds is never substituted into
+    const part = fromFiles
+      ? updatedSubConfigEntity
+      : unSubstituteEntityWithEnv(updatedSubConfigEntity, state);
     assertNotManagedSystemObjectType({
       entityId,
-      name: updatedSubConfigEntity.name as string,
+      name: part.name as string,
     });
-    const entityExport = fromFiles
-      ? await readConfigEntityForImport({ entityId, state })
-      : await exportConfigEntity({ entityId, state });
+    const entityExport = await readConfigEntityForImport({ entityId, state });
 
     const subEntityKey = Object.keys(entityExport.idm?.[entityId]).find(
       (key) => key !== '_id'
@@ -1672,27 +1693,27 @@ export async function importSubConfigEntity({
       entityExport.idm?.[entityId]?.[
         subEntityKey
       ] as NoIdObjectSkeletonInterface[]
-    ).findIndex((item) => item.name === updatedSubConfigEntity.name);
+    ).findIndex((item) => item.name === part.name);
 
     if (existingSubEntityIndex !== -1) {
       (
         entityExport.idm[entityId][
           subEntityKey
         ] as NoIdObjectSkeletonInterface[]
-      )[existingSubEntityIndex] = updatedSubConfigEntity;
+      )[existingSubEntityIndex] = part;
     } else {
       (
         entityExport.idm[entityId][
           subEntityKey
         ] as NoIdObjectSkeletonInterface[]
-      ).push(updatedSubConfigEntity);
+      ).push(part);
     }
 
     return await importConfigEntities({
       entityId,
       importData: entityExport,
       options,
-      placeholders: fromFiles ? 'filled' : 'asText',
+      placeholders: 'filled',
       state,
     });
   } catch (error) {
@@ -1723,10 +1744,7 @@ export async function removeSubConfigEntity({
 }): Promise<IdObjectSkeletonInterface[]> {
   try {
     assertNotManagedSystemObjectType({ entityId, name });
-    const entityExport = await exportConfigEntity({
-      entityId,
-      state,
-    });
+    const entityExport = await readConfigEntityForImport({ entityId, state });
 
     const subEntityKey = Object.keys(entityExport.idm?.[entityId]).find(
       (key) => key !== '_id'
@@ -1754,6 +1772,7 @@ export async function removeSubConfigEntity({
       entityId,
       importData: entityExport,
       options,
+      placeholders: 'filled',
       state,
     });
   } catch (error) {
@@ -1766,27 +1785,37 @@ export async function removeSubConfigEntity({
 
 /**
  * On export, replace the values that the state holds (`setEnv`, `setEnvs`) in a configuration object with their
- * `${KEY}` placeholder. Only the values of the state count: the environment of the process is never read in this
- * direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
+ * `${KEY}` placeholder. A value is looked for in the strings and member names of the object, as the text that it stands
+ * for (`readValue`), and a number or a boolean stays what it is. Only the values of the state count: the environment of the
+ * process is never read in this direction, whatever `setUseProcessEnvironmentForPlaceholders` says.
  * @param {IdObjectSkeletonInterface} entity the configuration object
  * @param {State} state the state that holds the values
+ * @param {Set<string>} left is given the name of each value that the object holds as it is written and that is left there
  * @returns {IdObjectSkeletonInterface} the object with the placeholders
  */
 function substituteEntityWithEnv(
   entity: IdObjectSkeletonInterface,
-  state: State
+  state: State,
+  left: Set<string>
 ): IdObjectSkeletonInterface {
   const envReplaceParams = Object.entries(state.getEnvs());
   if (!entity || envReplaceParams.length === 0) {
     return entity;
   }
-  let configEntityString = stringify(entity);
-  envReplaceParams.forEach(([key, value]) => {
-    // replaceall(value, `${key}`, configEntityString) semantics: on export,
-    // the env VALUE is replaced by its `${KEY}` placeholder.
-    configEntityString = configEntityString.replaceAll(value, `\${${key}}`);
-  });
-  return JSON.parse(configEntityString);
+  return JSON.parse(
+    nameValuesInStrings(
+      stringify(entity),
+      Object.fromEntries(envReplaceParams),
+      (name) => left.add(name)
+    )
+  );
+}
+
+/** Say once for each variable that its value was found as it is written and is left there (`substituteEntityWithEnv`). */
+function warnValuesLeft(left: Set<string>, state: State): void {
+  for (const name of left) {
+    printMessage({ message: valueLeftAsWritten(name), type: 'warn', state });
+  }
 }
 
 /**
@@ -1807,19 +1836,14 @@ function unSubstituteEntityWithEnv(
   if (!entity || envReplaceParams.length === 0) {
     return entity;
   }
-  let configEntityString = stringify(entity);
-  envReplaceParams.forEach(([key, value]) => {
-    // replaceall(`${key}`, value, configEntityString) semantics: on import,
-    // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
-    // function gives the replacement, so that `$$`, `$&` and `$1` of a value
-    // are not patterns.
-    configEntityString = configEntityString.replaceAll(
-      `\${${key}}`,
-      () => value
-    );
-  });
+  // the `${KEY}` of the object stand in its strings and member names, so each value is put in as the content of a string: it
+  // cannot end the string or add a member
+  const filled = fillHeldNames(
+    stringify(entity),
+    Object.fromEntries(envReplaceParams)
+  );
   try {
-    return JSON.parse(configEntityString);
+    return JSON.parse(filled);
   } catch (error) {
     // the text holds the values that the placeholders were filled with, and the error of the parser quotes a window of it
     throw new FrodoError(

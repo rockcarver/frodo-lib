@@ -1256,6 +1256,8 @@ describe('the merge', () => {
       FOLDER('alpha', 'remote'),
       FOLDER('bravo', 'hosted'),
       FOLDER('bravo', 'remote'),
+      // a realm without a folder `remote`: the folder above is looked at for one that is spelled otherwise
+      'realms/bravo/realm-config/saml',
     ]);
     const zion = ENTITIES.alpha[0].config;
     const matrix = ENTITIES.alpha[1].config;

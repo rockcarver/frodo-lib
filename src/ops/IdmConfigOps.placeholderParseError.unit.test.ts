@@ -3,26 +3,18 @@
  *
  *        npm run test:only -- src/ops/IdmConfigOps.placeholderParseError
  *
- * The import of IDM configuration objects fills the `${KEY}` placeholders of an object with the values that the state holds
- * and parses the text again. When a value breaks the JSON (a quote, a backslash), the parser's error quotes a window of the
- * text, which holds the value: a secret of the state would reach the message of the failed import, the chain of causes and the
- * stack. These tests prove that the failure of one object says only that the object is not JSON after the fill, and where,
- * and that the other objects are still imported. A value that holds the characters of the replacement patterns of a string
- * (`$$`, `$&`) is put into the object as it is.
+ * The import of IDM configuration objects fills the `${KEY}` placeholders of an object with the values that the state holds.
+ * A placeholder of an object stands in a string, so its value is put in as the content of that string: a quote, a backslash or
+ * a line break of a value neither breaks the object nor adds a member to it
+ * (https://github.com/rockcarver/frodo-lib/issues/1413). A value that holds the characters of the replacement patterns of a
+ * string (`$$`, `$&`) is put into the object as it is.
  *
  * Only the api layer is faked. Hermetic: made-up ids and values, no network, no files.
  */
-import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
 import { IdObjectSkeletonInterface } from '../api/ApiTypes';
 import State from '../shared/State';
-import {
-  chainOf,
-  everythingOf,
-  FILL_SECRET,
-  FILL_SECRET_START,
-} from '../test/utils/FileSetTestKit';
-import { FrodoError } from './FrodoError';
+import { FILL_SECRET, FILL_SECRET_START } from '../test/utils/FileSetTestKit';
 
 const putConfigEntity = jest.fn(
   async ({
@@ -95,7 +87,7 @@ beforeEach(() => {
 
 afterEach(() => restores.forEach((restore) => restore()));
 
-describe('import: an object that is not JSON once its placeholders are filled', () => {
+describe('import: a value that would break the JSON of an object', () => {
   const importData = (): {
     idm: Record<string, IdObjectSkeletonInterface>;
   } => ({
@@ -106,61 +98,44 @@ describe('import: an object that is not JSON once its placeholders are filled', 
   });
 
   describe.each(BREAKING_VALUES)('with %s', (_what, value) => {
-    it('fails that object only, says that it is not JSON and shows no part of the value', async () => {
+    it('is put into its string as it is, both objects are imported and no part of the value is printed', async () => {
       state.setEnv(NAME, value);
-      const failures: unknown[] = [];
 
       const imported = await importConfigEntities({
         importData: importData() as never,
         options: { entitiesToImport: undefined, validate: false } as never,
-        resultCallback: (error) => {
-          if (error) failures.push(error);
-        },
         state,
       });
 
-      // the object that needs no fill is still imported, and nothing is sent for the broken one
-      expect(imported).toHaveLength(1);
-      expect(putConfigEntity).toHaveBeenCalledTimes(1);
-      expect(putConfigEntity.mock.calls[0][0].entityId).toBe('sample/fine');
-      expect(failures).toHaveLength(1);
-      const failure = failures[0];
-      expect(failure).toBeInstanceOf(FrodoError);
-      expect((failure as Error).message).toBe(
-        'Error importing idm config entity sample/broken'
-      );
-      expect(chainOf(failure).map((e) => (e as Error).message)).toEqual([
-        'Error importing idm config entity sample/broken',
-        'The config object is not JSON once its placeholders are filled',
-        expect.stringMatching(/^The text is not valid JSON/),
-      ]);
-      expect(chainOf(failure).filter((e) => e instanceof SyntaxError)).toEqual(
-        []
-      );
-      expect(everythingOf(failure)).not.toContain(FILL_SECRET_START);
-      expect(inspect(failures, { depth: null })).not.toContain(
-        FILL_SECRET_START
-      );
-      expect(printed.join('\n')).not.toContain(FILL_SECRET_START);
-    });
-
-    it('is the combined error of the import when no callback is given, and shows no part of the value either', async () => {
-      state.setEnv(NAME, value);
-
-      const error = await importConfigEntities({
-        importData: importData() as never,
-        options: { entitiesToImport: undefined, validate: false } as never,
-        state,
-      }).catch((e) => e);
-
-      expect(error).toBeInstanceOf(FrodoError);
-      expect((error as Error).message).toBe(
-        'Error importing idm config entities'
-      );
-      expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+      expect(imported).toHaveLength(2);
+      expect(
+        putConfigEntity.mock.calls.map(([args]) => args.entityData)
+      ).toContainEqual({ _id: 'sample/broken', note: `a ${value} b` });
       expect(printed.join('\n')).not.toContain(FILL_SECRET_START);
     });
   });
+
+  it.each([
+    ['a value that closes the string and adds a member', 'a", "admin": "true'],
+    ['a line break, a tab and a backslash at the end', 'a\nb\tc\\'],
+    ['a JSON text', '{"keys":[{"kty":"RSA"}]}'],
+    ['a placeholder of the same name', `\${${NAME}}`],
+  ])(
+    'puts %s into the string that it stands in, character for character',
+    async (_what, value) => {
+      state.setEnv(NAME, value);
+
+      await importConfigEntities({
+        importData: importData() as never,
+        options: { entitiesToImport: undefined, validate: false } as never,
+        state,
+      });
+
+      expect(
+        putConfigEntity.mock.calls.map(([args]) => args.entityData)
+      ).toContainEqual({ _id: 'sample/broken', note: `a ${value} b` });
+    }
+  );
 
   // the value is put into the text of the object as it is: the characters of the replacement patterns of a string are characters of
   // a password like any other (`p$$w` was imported as `p$w`)

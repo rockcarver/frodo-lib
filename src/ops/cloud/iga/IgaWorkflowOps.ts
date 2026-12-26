@@ -64,6 +64,7 @@ import {
   assignFileNames,
   fileOfObject,
   isSelected,
+  listFolderAsSpelled,
   ownMemberOf,
   ownNameOf,
   ownPlainMember,
@@ -1931,7 +1932,7 @@ async function readSteps({
   state: State;
 }): Promise<void> {
   const stepsFolder = `${folder}/${STEPS_FOLDER}`;
-  const listed = await reader.listDirectory(stepsFolder);
+  const listed = await listFolderAsSpelled(reader, stepsFolder);
   if (listed === undefined) return;
   const steps: Record<string, unknown>[] = [];
   for (const name of foldersOf(listed)) {
@@ -1973,7 +1974,7 @@ export async function mergeIgaWorkflowsConfig(options: {
     select === undefined ? undefined : selectorOrThrow(select, ID_OR_NAME);
   let listed: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    listed = await reader.listDirectory(IGA_WORKFLOWS_FOLDER);
+    listed = await listFolderAsSpelled(reader, IGA_WORKFLOWS_FOLDER);
   } catch (error) {
     throw new FrodoError(
       `Error listing the folder ${IGA_WORKFLOWS_FOLDER}`,

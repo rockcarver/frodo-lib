@@ -1224,6 +1224,10 @@ describe('mergeManagedObjectsConfig', () => {
         ...['alpha_role', 'alpha_user', 'matrix_device', 'zion_account'].map(
           (name) => `${FOLDER}/${name}/schema`
         ),
+        // a type without a folder `schema`: its folder is looked at for one that is spelled otherwise
+        ...['alpha_role', 'alpha_user', 'matrix_device'].map(
+          (name) => `${FOLDER}/${name}`
+        ),
       ].sort()
     );
     expect(asked.read.filter((path) => !path.endsWith('.js'))).toEqual(

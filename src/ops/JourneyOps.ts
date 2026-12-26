@@ -129,6 +129,7 @@ import {
   isCloudRootRealm,
   isSelected,
   listedRealm,
+  listFolderAsSpelled,
   noFolderSentence,
   noFolderWords,
   notFoundInRealm,
@@ -157,6 +158,7 @@ import {
   type ReferenceReads,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
+import { assertMetadataNamesEntity } from './internal/SamlMetadata';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -3761,6 +3763,10 @@ export async function importJourney({
           ).resultCount === 0
         ) {
           try {
+            // the server creates the provider of the metadata: it has to be the provider of the data
+            if (entityLocation === 'remote' && metaData) {
+              assertMetadataNamesEntity(metaData, entityId);
+            }
             await createProvider({
               location: entityLocation,
               providerData,
@@ -6630,7 +6636,7 @@ async function listJourneyFolder(
   reader: FileSetReader,
   path: string
 ): Promise<{ files: string[]; folders: string[] }> {
-  const entries = (await reader.listDirectory(path)) ?? [];
+  const entries = (await listFolderAsSpelled(reader, path)) ?? [];
   const named = entries.map((entry) => ({
     name: entry.name,
     isDirectory: entry.isDirectory,
