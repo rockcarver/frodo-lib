@@ -99,9 +99,9 @@ const script = (source: string | string[]) => ({
   source,
 });
 
-/** The golden entity of the first legacy mapping as a push sends it: the scripts of the top level are texts that end with the newline of their files. */
+/** The golden entity of the first legacy mapping as a push sends it: without the derived members, and the scripts of the top level are texts that end with the newline of their files. */
 const zionAsPushed = () => ({
-  ...entities().find(({ name }) => name === ZION),
+  ...stored(entities().find(({ name }) => name === ZION)!),
   correlationQuery: script(
     "var map = {'linkQualifier': 'default', 'expressionTree': {'all': ['userName']}};\nmap;\n"
   ),
@@ -874,7 +874,8 @@ describe('pushConnectorMappingsConfig', () => {
         mappings: [
           before.mappings[0],
           null,
-          file,
+          // without the `_id` and the `syncAfter` that the file holds
+          mapping('b', { source: 'new' }),
           before.mappings[3],
           before.mappings[4],
         ],
@@ -1255,19 +1256,21 @@ describe('pushConnectorMappingsConfig', () => {
       expect(bodyOf(tenant.requests()[0])).toEqual({
         _id: 'sync',
         mappings: [
-          entities().find(({ name }) => name === TRINITY),
+          stored(entities().find(({ name }) => name === TRINITY)!),
           zionAsPushed(),
         ],
       });
     });
 
-    it('writes the entries as the files hold them, with no `_id` and no `syncAfter` for a file that has none', async () => {
+    it('writes the entries as the files hold them, without the `_id` and the `syncAfter` of a legacy mapping', async () => {
       const tenant = routedTenant(routes);
 
       await pushConnectorMappingsConfig({
         reader: readerOf({
           [`${FOLDER}/a/a.json`]: jsonText(mapping('a')),
-          [`${FOLDER}/b/b.json`]: jsonText(mapping('b', { _id: 'sync/b' })),
+          [`${FOLDER}/b/b.json`]: jsonText(
+            mapping('b', { _id: 'sync/b', syncAfter: ['a'] })
+          ),
         }),
         replaceAll: true,
         state: tenant.state,
@@ -1275,7 +1278,7 @@ describe('pushConnectorMappingsConfig', () => {
 
       expect(bodyOf(tenant.requests()[0]).mappings).toEqual([
         mapping('a'),
-        mapping('b', { _id: 'sync/b' }),
+        mapping('b'),
       ]);
     });
 

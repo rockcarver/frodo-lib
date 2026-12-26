@@ -40,6 +40,7 @@ import {
   assignFileNames,
   fileOfObject,
   isSelected,
+  listFolderAsSpelled,
   ownMemberOf,
   ownPlainMember,
   readFileSetJson,
@@ -992,7 +993,7 @@ async function listFolder(
   folder: string
 ): Promise<FileSetEntry[]> {
   try {
-    return (await reader.listDirectory(folder)) ?? [];
+    return (await listFolderAsSpelled(reader, folder)) ?? [];
   } catch (error) {
     throw new FrodoError(
       `Error listing the folder ${folder}`,

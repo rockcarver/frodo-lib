@@ -36,6 +36,7 @@ import {
   fileOfObject,
   fillNamesHeld,
   isSelected,
+  listFolderAsSpelled,
   narrowedToSelection,
   ownNameOf,
   readFileSetJson,
@@ -3364,7 +3365,7 @@ async function readRelationshipSchemas({
   const schemaFolder = `${MANAGED_OBJECTS_FOLDER}/${folderName}/${RELATIONSHIP_SCHEMA_FOLDER}`;
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(schemaFolder);
+    entries = await listFolderAsSpelled(reader, schemaFolder);
   } catch (error) {
     // a reader on a remote store fails with the error of its request, which holds its headers (a bearer token) and its body
     throw new FrodoError(

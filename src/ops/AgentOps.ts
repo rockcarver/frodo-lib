@@ -49,6 +49,7 @@ import { keepExactMatches } from './internal/ExactMatch';
 import {
   httpStatusBelow,
   listedRealm,
+  listFolderAsSpelled,
   mergeAndWriteRealmList,
   mergeRealmList,
   readAndSplitRealmList,
@@ -4357,7 +4358,8 @@ async function agentTypesOfFolders({
 }): Promise<string[]> {
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(
+    entries = await listFolderAsSpelled(
+      reader,
       `realms/${realmFolder}/realm-config/agents`
     );
   } catch (error) {
