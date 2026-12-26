@@ -67,6 +67,10 @@ const SECRET_DATA: [string, object][] = [
     { secret: { 'esv-made-up': { activeValue: { $crypto: {} } } } },
   ],
   ['an encrypted value', { password: { $crypto: { type: 'x-simple' } } }],
+  [
+    'the value of a secret inside a text that is JSON',
+    { script: JSON.stringify({ activeValue: made }) },
+  ],
 ];
 
 const PLAIN_DATA: [string, object][] = [

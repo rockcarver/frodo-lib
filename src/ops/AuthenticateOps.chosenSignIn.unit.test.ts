@@ -72,7 +72,29 @@ jest.unstable_mockModule('./UserOps', () => ({
   readUser: jest.fn(async () => ({})),
 }));
 
-const { getTokens } = await import('./AuthenticateOps');
+const encoded = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString('base64url');
+jest.unstable_mockModule('./BrowserAuthenticateOps', () => ({
+  runInteractiveAuthorizationCodeFlow: jest.fn(async () => ({
+    access_token: `${encoded({ typ: 'JWT' })}.${encoded({ sub: 'made-up-browser-user' })}.made-up`,
+    token_type: 'Bearer',
+    scope: 'fr:am:* fr:idm:*',
+    expires_in: 1800,
+    expires: Date.now() + 1_800_000,
+  })),
+  startDeviceAuthorizationFlow: jest.fn(),
+  refreshBrowserBearerToken: jest.fn(),
+  exchangeTokenForScope: jest.fn(),
+  readMayActClientId: () => undefined,
+}));
+jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  resolveIdentity: jest.fn(async () => ({
+    id: 'made-up-browser-user',
+    kind: 'unknown',
+  })),
+}));
+
+const { getTokens, getTokensInteractive } = await import('./AuthenticateOps');
 const { default: StateImpl } = await import('../shared/State');
 const { InsufficientScopeError } = await import('./RequiredScopesOps');
 
@@ -181,6 +203,41 @@ describe('a chosen sign-in is not exchanged for another credential', () => {
     expect(step).toHaveBeenCalled();
     expect(serviceAccountRequests()).toBe(0);
     expect(state.getActiveCredentialSource()).toBe('user');
+  });
+
+  test.each([
+    [
+      'the browser login that the caller asks for',
+      async (state: ReturnType<typeof stateWith>) => {
+        await getTokensInteractive({
+          deploymentType: 'cloud',
+          promptHandler: async () => {},
+          state,
+        });
+      },
+    ],
+    [
+      'the browser login of a profile of an earlier version',
+      async (state: ReturnType<typeof stateWith>) => {
+        state.setAuthMode('interactive');
+        state.setBrowserLoginClientId('made-up-browser-client');
+        await getTokens({
+          autoRefresh: false,
+          promptHandler: async () => {},
+          state,
+        });
+      },
+    ],
+  ])('%s stays, also when a service account is held', async (_name, login) => {
+    const state = stateWith('cloud');
+
+    await login(state);
+    const result = await escalate(state);
+
+    expect(result.escalated).toBe(false);
+    expect(result.message).toContain(WITHHELD);
+    expect(serviceAccountRequests()).toBe(0);
+    expect(state.getActiveCredentialSource()).toBe('browser');
   });
 
   test('when nothing was chosen, the next credential is still used', async () => {

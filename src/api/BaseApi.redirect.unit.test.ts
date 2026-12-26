@@ -12,6 +12,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import StateImpl, { type State } from '../shared/State';
+import { redirectGuard } from '../utils/RedirectGuard';
 import {
   generateAmApi,
   generateEnvApi,
@@ -197,6 +198,43 @@ describe('a redirect to another server', () => {
     }).get(`${first.url}/start`);
 
     expect(seen).toEqual([undefined]);
+  });
+});
+
+// what two loopback listeners cannot be: another protocol and another host name
+describe('which server a redirect goes to', () => {
+  /** The headers that a read keeps when it is redirected from one address to another. */
+  function keptBy(from: string, to: string): string[] {
+    const options = {
+      href: to,
+      method: 'GET',
+      headers: { 'x-api-key': 'made-up-log-key', accept: 'application/json' },
+    };
+    redirectGuard()(options as never, {} as never, { url: from } as never);
+    return Object.keys(options.headers);
+  }
+
+  test.each([
+    ['from https to http', 'http://tenant.example.com/am'],
+    ['to a host that ends like it', 'https://eviltenant.example.com/am'],
+    ['to a host that starts like it', 'https://tenant.example.com.evil.test/'],
+    ['to a host under it', 'https://a.tenant.example.com/am'],
+  ])('a redirect %s goes to another server', (_what, to) => {
+    expect(keptBy('https://tenant.example.com/am', to)).toEqual(['accept']);
+    expect(() =>
+      redirectGuard()(
+        { href: to, method: 'PUT', headers: {} } as never,
+        {} as never,
+        { url: 'https://tenant.example.com/am' } as never
+      )
+    ).toThrow('Refused a redirect of a PUT request to another server');
+  });
+
+  test.each([
+    ['http://tenant.example.com/am', 'https://tenant.example.com/am'],
+    ['https://tenant.example.com/am', 'https://tenant.example.com:443/other'],
+  ])('a redirect from %s to %s stays with the server', (from, to) => {
+    expect(keptBy(from, to)).toEqual(['x-api-key', 'accept']);
   });
 });
 

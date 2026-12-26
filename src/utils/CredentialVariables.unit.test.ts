@@ -11,7 +11,7 @@
  */
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { importSecrets } from '../ops/cloud/SecretsOps';
+import { importSecret, importSecrets } from '../ops/cloud/SecretsOps';
 import { keySetFillValues } from '../ops/internal/AgentKeySets';
 import State from '../shared/State';
 import {
@@ -168,9 +168,11 @@ describe('the value of a secret that is looked up in the process', () => {
 
   const base64 = (text: string) => Buffer.from(text).toString('base64');
 
-  async function sentFor(id: string): Promise<string> {
+  // one secret by its id and all secrets of a file look their values up on their own
+  async function sentFor(id: string, one = false): Promise<string> {
     const requests = answer({ status: 200, data: {} });
-    await importSecrets({
+    await (one ? importSecret : importSecrets)({
+      secretId: id,
       importData: {
         secret: {
           [id]: {
@@ -195,13 +197,19 @@ describe('the value of a secret that is looked up in the process', () => {
     );
   });
 
-  test.each(['FRODO_PASSWORD', 'FRODO-SA-JWK', 'frodo-master-key'])(
-    'a secret whose id %s names a credential variable takes the value of the file',
-    async (id) => {
+  test.each([
+    ['FRODO_PASSWORD', false],
+    ['FRODO-SA-JWK', false],
+    ['frodo-master-key', false],
+    ['FRODO_PASSWORD', true],
+    ['frodo-master-key', true],
+  ])(
+    'a secret whose id %s names a credential variable takes the value of the file (imported by its id: %s)',
+    async (id, one) => {
       const name = id.replaceAll('-', '_').toUpperCase();
       process.env[name] = 'made-up-credential';
       process.env[id.replaceAll('-', '_')] = 'made-up-credential';
-      const sent = await sentFor(id);
+      const sent = await sentFor(id, one);
       expect(sent).toContain(base64('made-up-value-of-the-file'));
       expect(sent).not.toContain('made-up-credential');
       expect(sent).not.toContain(base64('made-up-credential'));

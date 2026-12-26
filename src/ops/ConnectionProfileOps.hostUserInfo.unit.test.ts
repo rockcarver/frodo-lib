@@ -54,6 +54,29 @@ describe('messages of the connection profiles with a typed user and password', (
     throw new Error('no error');
   };
 
+  test('the debug dump of a profile holds no user name of its hosts', async () => {
+    const lines: string[] = [];
+    const debugged = StateImpl({});
+    debugged.setConnectionProfilesPath(resolve(TMP_DIR, 'Dump.json'));
+    debugged.setMasterKeyPath(resolve(TMP_DIR, 'masterkey.key'));
+    debugged.setDebugHandler((message) => lines.push(String(message)));
+    fs.writeFileSync(
+      resolve(TMP_DIR, 'Dump.json'),
+      JSON.stringify({
+        [`https://${USER}:${PASSWORD}@openam-zion.example.com/am`]: {
+          idmHost: `https://${USER}:${PASSWORD}@idm-zion.example.com/openidm`,
+        },
+      })
+    );
+
+    await getConnectionProfileByHost({ host: 'zion', state: debugged });
+
+    const dump = lines.join('\n');
+    expect(dump).toContain('https://idm-zion.example.com/openidm');
+    expect(dump).not.toContain(PASSWORD);
+    expect(dump).not.toContain(USER);
+  });
+
   test.each([
     [
       'no profile for the typed host',
