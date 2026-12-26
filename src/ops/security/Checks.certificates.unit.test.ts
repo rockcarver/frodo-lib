@@ -280,6 +280,11 @@ describe('a scan that reads the certificates of a tenant', () => {
     expect(result.findings).toEqual([
       expect.objectContaining({ id: finding.id, check: EXPIRED }),
     ]);
-    expect(requests).toEqual(['GET /environment/certificates']);
+    // the family of the id names the checks of published keys and secret mappings
+    // too, so the search lists the realms (none here) before the certificates
+    expect(requests).toEqual([
+      'GET /am/json/global-config/realms/?_queryFilter=true',
+      'GET /environment/certificates',
+    ]);
   });
 });

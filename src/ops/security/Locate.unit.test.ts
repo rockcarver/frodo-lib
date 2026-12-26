@@ -21,6 +21,7 @@ import {
   SecuritySourceNotApplicableError,
 } from './Evaluate';
 import {
+  createSecuritySubjectHold,
   createSecuritySubjectListers,
   locateSecurityFinding,
   parseSecurityFindingId,
@@ -1338,6 +1339,9 @@ describe('the listers that read a realm', () => {
       'idm-access',
       'journeys',
       'oauth2-clients',
+      'oauth2-jwks',
+      'saml-entities',
+      'secret-mappings',
     ]);
     expect(await listers.journeys?.({ realm: '/bravo' })).toEqual({
       ids: ['bravo', 'login'],
@@ -1479,5 +1483,75 @@ describe('the listers that read a realm', () => {
     const listers = createSecuritySubjectListers({ state }, readers());
     await listers.journeys?.({});
     expect(seen).toEqual(['unrelated']);
+  });
+
+  it('lists the published keys, the hosted SAML entities and the secret mappings of the realm, and keeps the records that it read', async () => {
+    const hold = createSecuritySubjectHold();
+    const realms: string[] = [];
+    const listers = createSecuritySubjectListers(
+      { state },
+      readers({
+        readPublishedKeys: (async ({ state: view }) => {
+          realms.push(view.getRealm());
+          return [{ _id: 'sig RSA 2048' }];
+        }) as never,
+        readSamlStubs: (async ({ state: view }) => {
+          realms.push(view.getRealm());
+          return [
+            {
+              _id: 'aWRw',
+              entityId: 'idp',
+              location: 'hosted',
+              roles: ['identityProvider'],
+            },
+            {
+              _id: 'c3A',
+              entityId: 'sp',
+              location: 'remote',
+              roles: ['serviceProvider'],
+            },
+          ];
+        }) as never,
+        readSecretMappings: (async ({ state: view }) => {
+          realms.push(view.getRealm());
+          return [{ _id: 'ESV/am.label' }];
+        }) as never,
+      }),
+      hold
+    );
+    expect(await listers['oauth2-jwks']?.({ realm: '/bravo' })).toEqual({
+      ids: ['sig RSA 2048'],
+    });
+    expect(await listers['saml-entities']?.({ realm: '/bravo' })).toEqual({
+      ids: ['identityProvider idp'],
+    });
+    expect(await listers['secret-mappings']?.({ realm: '/bravo' })).toEqual({
+      ids: ['ESV/am.label'],
+    });
+    expect(realms).toEqual(['/bravo', '/bravo', '/bravo']);
+    expect(hold.publishedKeys.get('/bravo')).toEqual([{ _id: 'sig RSA 2048' }]);
+    expect(hold.secretMappings.get('/bravo')).toEqual([
+      { _id: 'ESV/am.label' },
+    ]);
+    expect(state.getRealm()).toBe('unrelated');
+  });
+
+  it('takes a refused list of providers in the root realm of Cloud as not offered, and any other failure as a failure', async () => {
+    const listers = createSecuritySubjectListers(
+      { state },
+      readers({
+        readSamlStubs: (async () => {
+          throw Object.assign(new Error('refused'), {
+            response: { status: 403 },
+          });
+        }) as never,
+      })
+    );
+    await expect(
+      listers['saml-entities']?.({ realm: '/' })
+    ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+    await expect(
+      listers['saml-entities']?.({ realm: '/alpha' })
+    ).rejects.toThrow('Error reading security SAML entities (HTTP 403)');
   });
 });

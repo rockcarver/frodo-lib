@@ -57,7 +57,13 @@ describe('the crypto section of the defaults', () => {
     );
     expect(crypto.jwe.quantumVulnerable).not.toContain('A256KW');
     expect(crypto.jwe.weak).toEqual(['RSA1_5']);
-    expect(crypto.keys.quantumVulnerableTypes).toEqual(['RSA', 'EC', 'OKP']);
+    expect(crypto.keys.quantumVulnerableTypes).toEqual([
+      'RSA',
+      'EC',
+      'OKP',
+      'DSA',
+      'DH',
+    ]);
     expect(crypto.minRsaBits).toBe(2048);
     expect(crypto.xml.weak.length).toBeGreaterThan(0);
   });

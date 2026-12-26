@@ -3295,6 +3295,17 @@ releases missed):
     findings belong to no realm;
   - `components` has a third word, `cloud`, and a report and a baseline that
     name no selection list it;
+  - eight new checks of the component `am` read more of each realm that a scan
+    covers: the keys that the OAuth 2.0 provider publishes (one request,
+    without a credential), the SAML providers (the list, and two requests for
+    each hosted entity) and the secret mappings. A source that cannot be read
+    leaves the scan incomplete, a published key endpoint that answers an error
+    included. A lookup of an id of the family `KEY` now also lists the realms
+    and reads the keys and the mappings of each;
+  - the families `FED` (federation) and `KEY` hold these checks, `saml` and
+    `secrets` are now namespaces of the bundled catalogue, so a layer of a
+    customer can no longer use them, and a report may hold
+    `coverage.secretLabelsUnknown`;
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
     `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
     day. A finding of a dated check has `schedule`, its record `next`, a

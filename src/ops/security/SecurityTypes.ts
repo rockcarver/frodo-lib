@@ -12,7 +12,10 @@ export type SecuritySourceName =
   | 'password-policy'
   | 'journeys'
   | 'idm-access'
-  | 'env-certificates';
+  | 'env-certificates'
+  | 'oauth2-jwks'
+  | 'saml-entities'
+  | 'secret-mappings';
 /**
  * The part of the platform that a finding is about: `am` (Access Management),
  * `idm` (Identity Management) or `cloud` (Cloud Environment). A check belongs
@@ -747,6 +750,12 @@ export interface SecurityCoverage {
   checksNotApplicable: number;
   /** Sources this deployment does not offer, with their checks; these do not make the scan incomplete. */
   sourcesNotApplicable: SecuritySourceNotApplicable[];
+  /**
+   * The secret mappings of the realm whose label the library cannot judge (the
+   * key that it takes is not known from the label), which no check reported.
+   * Present when the scan read the secret mappings of the realm itself.
+   */
+  secretLabelsUnknown?: number;
 }
 
 export interface SecurityScanResult {

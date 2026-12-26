@@ -23,11 +23,19 @@ import oauth2ClientImplicitGrant from './oauth2-clients/oauth2.client.implicit-g
 import oauth2ClientInsecureRedirect from './oauth2-clients/oauth2.client.insecure-redirect.json' with { type: 'json' };
 import oauth2ClientJwksUriNotHttps from './oauth2-clients/oauth2.client.jwks-uri-not-https.json' with { type: 'json' };
 import oauth2ClientPasswordGrant from './oauth2-clients/oauth2.client.password-grant.json' with { type: 'json' };
+import oauth2JwksEncryptionKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-encryption-key-quantum-vulnerable.json' with { type: 'json' };
+import oauth2JwksRsaKeyShort from './oauth2-jwks/oauth2.jwks-rsa-key-short.json' with { type: 'json' };
+import oauth2JwksSigningKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-signing-key-quantum-vulnerable.json' with { type: 'json' };
 import oauth2AccessTokenSigningQuantumVulnerable from './oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json' with { type: 'json' };
 import oauth2PkceNotEnforced from './oauth2-provider/oauth2.pkce-not-enforced.json' with { type: 'json' };
 import passwordMinLength from './password-policy/password.min-length.json' with { type: 'json' };
 import passwordNoDictionary from './password-policy/password.no-dictionary.json' with { type: 'json' };
 import passwordNoRepeatedCharacters from './password-policy/password.no-repeated-characters.json' with { type: 'json' };
+import samlEncryptionQuantumVulnerable from './saml-entities/saml.encryption-quantum-vulnerable.json' with { type: 'json' };
+import samlSignatureSha1 from './saml-entities/saml.signature-sha1.json' with { type: 'json' };
+import samlSigningQuantumVulnerable from './saml-entities/saml.signing-quantum-vulnerable.json' with { type: 'json' };
+import secretsEncryptionMappingQuantumVulnerable from './secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json' with { type: 'json' };
+import secretsSigningMappingQuantumVulnerable from './secret-mappings/secrets.signing-mapping-quantum-vulnerable.json' with { type: 'json' };
 import sessionIdleTimeoutLong from './session-service/session.idle-timeout-long.json' with { type: 'json' };
 import sessionMaxTimeLong from './session-service/session.max-time-long.json' with { type: 'json' };
 
@@ -64,4 +72,12 @@ export const BUILTIN_SECURITY_CHECKS = [
   idmAccessPolicyWildcard,
   envCertificateExpired,
   envCertificateExpiring,
+  oauth2JwksSigningKeyQuantumVulnerable,
+  oauth2JwksEncryptionKeyQuantumVulnerable,
+  oauth2JwksRsaKeyShort,
+  samlSignatureSha1,
+  samlSigningQuantumVulnerable,
+  samlEncryptionQuantumVulnerable,
+  secretsSigningMappingQuantumVulnerable,
+  secretsEncryptionMappingQuantumVulnerable,
 ] as unknown as SecurityCheck[];

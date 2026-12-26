@@ -3,6 +3,7 @@ const FAMILY_NAMES: Record<string, string> = {
   ATH: 'Authentication',
   ENV: 'Environment configuration',
   ESV: 'Environment secrets and variables',
+  FED: 'Federation (SAML)',
   IDM: 'Identity management',
   JRN: 'Journeys',
   KEY: 'Keys and certificates',

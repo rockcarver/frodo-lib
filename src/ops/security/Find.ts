@@ -487,6 +487,16 @@ export async function findSecurityFinding(
         if (name === 'idm-access' && hold?.idmAccess) return hold.idmAccess;
         if (name === 'env-certificates' && hold?.certificates)
           return hold.certificates;
+        // and so are the published keys and the secret mappings of the realm
+        const listed =
+          run === undefined
+            ? undefined
+            : name === 'oauth2-jwks'
+              ? hold?.publishedKeys?.get(run)
+              : name === 'secret-mappings'
+                ? hold?.secretMappings?.get(run)
+                : undefined;
+        if (listed) return listed;
         const kept = run === undefined ? undefined : hold?.clients.get(run);
         if (name === 'oauth2-clients' && scopeAsked.subjects && kept)
           return keptPages(kept);

@@ -110,5 +110,13 @@
   "aic:server-certificates-api": {
     "title": "Advanced Identity Cloud — Manage server certificates using the API",
     "url": "https://docs.pingidentity.com/pingoneaic/realms/server-certificates-api.html"
+  },
+  "aic:jwk-uri": {
+    "title": "Advanced Identity Cloud — /oauth2/connect/jwk_uri",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-oidc1/managing-jwk_uri.html"
+  },
+  "aic:saml2-signing-encryption": {
+    "title": "Advanced Identity Cloud — Sign and encrypt SAML 2.0 messages",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-saml2/saml2-encryption.html"
   }
 }

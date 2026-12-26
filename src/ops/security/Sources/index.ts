@@ -15,6 +15,9 @@ import {
 import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
+import { readPublishedKeysSecuritySource } from './PublishedKeys';
+import { readSamlEntitiesSecuritySource } from './SamlEntities';
+import { readSecretMappingsSecuritySource } from './SecretMappings';
 import { readSessionSecuritySource } from './SessionService';
 
 /** The sentence of the refusal to read a source of the component `am` without a realm. */
@@ -31,19 +34,22 @@ export const SECURITY_SOURCE_NEEDS_REALM =
  * the second argument of the reader, narrows the read of the `journeys` source
  * to the journeys it names; every other source ignores it. `onCoverage` is told
  * what each read of the `journeys` source did (whether it was scoped, widened or
- * limited): the answer of a reader holds the records only. A read that fails
- * tells nobody, and an observer that throws, rejects or is no function changes
- * nothing that was read.
+ * limited): the answer of a reader holds the records only. `onUnknownSecretLabels`
+ * is told, after each read of the `secret-mappings` source, how many mappings have
+ * a label that the library cannot judge. A read that fails tells nobody, and an
+ * observer that throws, rejects or is no function changes nothing that was read.
  */
 export function createSecuritySourceReader({
   realm,
   state,
   onCoverage,
+  onUnknownSecretLabels,
   now,
 }: {
   realm?: string;
   state: State;
   onCoverage?: (coverage: JourneysReadCoverage) => void;
+  onUnknownSecretLabels?: (count: number) => void;
   now?: Date;
 }): SecuritySourceReader {
   // Readers resolve realms from state, so use a view rather than mutating the
@@ -74,6 +80,15 @@ export function createSecuritySourceReader({
           state: realmState,
           scope,
           onCoverage,
+        });
+      case 'oauth2-jwks':
+        return readPublishedKeysSecuritySource({ state: realmState });
+      case 'saml-entities':
+        return readSamlEntitiesSecuritySource({ state: realmState });
+      case 'secret-mappings':
+        return readSecretMappingsSecuritySource({
+          state: realmState,
+          onUnknownLabels: onUnknownSecretLabels,
         });
     }
   };

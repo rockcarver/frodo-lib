@@ -1684,9 +1684,13 @@ describe('what a plan can reach', () => {
         'FrodoError',
         'OAuth2ClientSkeleton',
         'PagedResult',
+        'canSecretStoreHaveMappings',
         'getEnvInfo',
+        'getJwkSet',
         'getOAuth2Clients',
+        'getProvider',
         'getRealms',
+        'getSaml2ProviderMetadata',
         'getService',
         'isNotFoundError',
         'readAuthenticationSettings',
@@ -1700,7 +1704,10 @@ describe('what a plan can reach', () => {
         'readNodesByTypeUnversioned',
         'readOAuth2Clients',
         'readOAuth2Provider',
+        'readSaml2ProviderStubs',
         'readScripts',
+        'readSecretStoreMappings',
+        'readSecretStores',
       ].sort()
     );
     for (const name of names)

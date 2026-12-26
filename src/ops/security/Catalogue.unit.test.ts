@@ -1270,6 +1270,9 @@ describe('runtime versions', () => {
     // the dates of a check, and the profiles that hold them
     'features.schedule': '5.0.0-98',
     'sources.env-certificates': '5.0.0-98',
+    'sources.oauth2-jwks': '5.0.0-98',
+    'sources.saml-entities': '5.0.0-98',
+    'sources.secret-mappings': '5.0.0-98',
   };
 
   it('states for each capability the library version that first ships it', () => {

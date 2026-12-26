@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 31,
+  "checks": 39,
   "files": {
     "catalogue.json": "7e23155b15ece045e0e6b9efb67bda71b8ec1b23ac630dfc358640ff88ad49f3",
     "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
@@ -32,8 +32,8 @@
     "checks/journeys/journey.session-gate-unverifiable.json": "59ad0f2e05a4a26c13e939f6e905f929726faced26c7b517c5df9a36145707cd",
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
-    "policy.defaults.json": "1988b6e11a00a6d4a33ac7a4b3194e201ac809d3ce31305bda0923c09bc2140e",
-    "guides.json": "6fefce87dc3ef8662858acfb0a48b71370e67f53aa0e265430aa75348f4d95fe",
+    "policy.defaults.json": "6d6636c5321bca3c0abac39c6262d3908ad0d800c8d06fc556c097e8d8984767",
+    "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "ea9b361695127902cf161f0f16500f7145ca34c7a4d6765425e427e3805ede1c",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -43,7 +43,15 @@
     "profiles/nist.json": "8e10e77c43874a46cc23d7d9a4cb9c350e4cbd6b4f7ca753a95c42508f2ff2e6",
     "profiles/pqc-strict.json": "9ad928336db71c13fe60a983f251ec6d15f7534bdc9bace580f78a3955451a27",
     "checks/env-certificates/env.certificate-expired.json": "0bf350177c754bedd5f1ec930fa0f005d5e02d43a15b417b81aed67ecbf5d004",
-    "checks/env-certificates/env.certificate-expiring.json": "3384336f5b50358a369ebbf87a35d6b9bc264fc9e5903d6428f1eb00bc28045e"
+    "checks/env-certificates/env.certificate-expiring.json": "3384336f5b50358a369ebbf87a35d6b9bc264fc9e5903d6428f1eb00bc28045e",
+    "checks/oauth2-jwks/oauth2.jwks-signing-key-quantum-vulnerable.json": "dc09f507e879d4278f3577f821974c097b87766e3ff5d1c75506437bca390caa",
+    "checks/oauth2-jwks/oauth2.jwks-encryption-key-quantum-vulnerable.json": "b928294efc620e9d6e24b49e2beb16969ad9513d5ac8a1a27309e0d5e6eddd55",
+    "checks/oauth2-jwks/oauth2.jwks-rsa-key-short.json": "e0542a7083395700676914b416e3aab2eaa4f6a5af485e89315a56bee00d914a",
+    "checks/saml-entities/saml.signature-sha1.json": "bdba736c25598962058f3651f4bb90a9280ef658ae4dde0c309e09c54a7bbc4e",
+    "checks/saml-entities/saml.signing-quantum-vulnerable.json": "319b6137dca3818a34bfbb551569e203fea928fe369afcbe7954c4ad45563220",
+    "checks/saml-entities/saml.encryption-quantum-vulnerable.json": "aed6b8f061fa7e09ceb441e24bf8bcd4d4c448d073c89e6a9bce430d9a351c56",
+    "checks/secret-mappings/secrets.signing-mapping-quantum-vulnerable.json": "66ea9e1875570c7753e853a9dbd0eeeb58df4538dfc6b1e001fea5543ede6bd3",
+    "checks/secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json": "ab70efcec019ace3ea341b151033878cf15356ab72762a40157f88de6a23256b"
   },
   "history": [
     {
@@ -68,8 +76,8 @@
     },
     {
       "version": "2026.12.26",
-      "note": "adds the profiles nist and pqc-strict, three dated post-quantum inventory checks, the RSA1_5 and client keys over HTTP checks of OAuth 2.0, the Identity Management access rule check and two checks of expired and expiring Cloud Environment certificates (31 checks)",
-      "checks": 31
+      "note": "adds the profiles nist and pqc-strict, the dated post-quantum inventory checks of OAuth 2.0 (tokens, clients, published keys), SAML 2.0 and secret mappings, the RSA1_5, client keys over HTTP, short published RSA key and SHA-1 SAML checks, the Identity Management access rule check and two checks of expired and expiring Cloud Environment certificates (39 checks)",
+      "checks": 39
     }
   ]
 }

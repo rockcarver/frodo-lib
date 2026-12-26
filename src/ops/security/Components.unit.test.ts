@@ -35,6 +35,9 @@ const COMPONENT_OF = {
   journeys: 'am',
   'idm-access': 'idm',
   'env-certificates': 'cloud',
+  'oauth2-jwks': 'am',
+  'saml-entities': 'am',
+  'secret-mappings': 'am',
 } as const;
 
 describe('the component of a source', () => {

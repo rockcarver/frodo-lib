@@ -321,6 +321,62 @@ const ADDED_LATER: Record<string, string> = {
     'the checks of the certificates of a Cloud Environment came after the table was written',
   'env.certificate-expiring: another bucket':
     'the checks of the certificates of a Cloud Environment came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an RSA signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an elliptic-curve signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a key without a use':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an encryption key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a type that is not quantum-vulnerable':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: an RSA encryption key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a key without a use':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: a short RSA key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: a key of 2048 bits':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: an elliptic-curve key':
+    'the checks of the published keys came after the table was written',
+  'saml.signature-sha1: a SHA-1 signing algorithm':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: a SHA-1 digest algorithm':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: SHA-256':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: no algorithm named':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: an RSA signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: a DSA signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: no signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.encryption-quantum-vulnerable: an RSA encryption certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.encryption-quantum-vulnerable: no encryption certificate':
+    'the checks of the SAML entities came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an RSA signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: a SAML signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an HMAC signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an encryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: a label whose key is not known':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: an RSA decryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: a symmetric encryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: a signing label':
+    'the checks of the secret mappings came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

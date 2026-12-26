@@ -64,6 +64,9 @@ export const SECURITY_SUPPORTED = {
     'journeys',
     'idm-access',
     'env-certificates',
+    'oauth2-jwks',
+    'saml-entities',
+    'secret-mappings',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [

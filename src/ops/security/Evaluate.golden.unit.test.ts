@@ -882,6 +882,55 @@ const GOLDEN: Record<string, string> = {
   'env.certificate-expiring: a certificate in use': 'ab681529031cd4145840',
   'env.certificate-expiring: one that is not in use': '9ccd908c56062e6c46a1',
   'env.certificate-expiring: another bucket': '9ccd908c56062e6c46a1',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an RSA signing key':
+    'ee21719d38f44381edac',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an elliptic-curve signing key':
+    'e3f97df26864f33cf0ee',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a key without a use':
+    '7e656b18cc8e59c208f6',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an encryption key':
+    '50f6bac376f5379453ed',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a type that is not quantum-vulnerable':
+    '50f6bac376f5379453ed',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: an RSA encryption key':
+    '92594fad9529efa6cd56',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a key without a use':
+    '62e1f7d16b8c812555f0',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a signing key':
+    '0e603fe7a977ae94d9d6',
+  'oauth2.jwks-rsa-key-short: a short RSA key': '4e24cabd345251ff5dbe',
+  'oauth2.jwks-rsa-key-short: a key of 2048 bits': 'a5b078a4bd7c0050d7fd',
+  'oauth2.jwks-rsa-key-short: an elliptic-curve key': 'a5b078a4bd7c0050d7fd',
+  'saml.signature-sha1: a SHA-1 signing algorithm': '0d7264d86e66df31bbb8',
+  'saml.signature-sha1: a SHA-1 digest algorithm': 'fb4ba03baf29b9ce9c00',
+  'saml.signature-sha1: SHA-256': 'de5df15f4ab19f464007',
+  'saml.signature-sha1: no algorithm named': 'de5df15f4ab19f464007',
+  'saml.signing-quantum-vulnerable: an RSA signing certificate':
+    'c09cc3afc1cb3ba8d15b',
+  'saml.signing-quantum-vulnerable: a DSA signing certificate':
+    'fb05dcf45df26a007ff9',
+  'saml.signing-quantum-vulnerable: no signing certificate':
+    '13e0d9163a4a9c879a7b',
+  'saml.encryption-quantum-vulnerable: an RSA encryption certificate':
+    'cb824baf94e0ac3a28b7',
+  'saml.encryption-quantum-vulnerable: no encryption certificate':
+    '80f604ad9b3f3ade70a1',
+  'secrets.signing-mapping-quantum-vulnerable: an RSA signing label':
+    '13861fd3327f1faf3ad3',
+  'secrets.signing-mapping-quantum-vulnerable: a SAML signing label':
+    'addc7989f1c88eee722a',
+  'secrets.signing-mapping-quantum-vulnerable: an HMAC signing label':
+    '72f27fcf2c20fd684e1f',
+  'secrets.signing-mapping-quantum-vulnerable: an encryption label':
+    '72f27fcf2c20fd684e1f',
+  'secrets.signing-mapping-quantum-vulnerable: a label whose key is not known':
+    '72f27fcf2c20fd684e1f',
+  'secrets.encryption-mapping-quantum-vulnerable: an RSA decryption label':
+    'a9e039c2fc41c56179e9',
+  'secrets.encryption-mapping-quantum-vulnerable: a symmetric encryption label':
+    '8f93d7df115dfe0d3280',
+  'secrets.encryption-mapping-quantum-vulnerable: a signing label':
+    '8f93d7df115dfe0d3280',
 };
 
 describe('what a scan produces does not change', () => {
