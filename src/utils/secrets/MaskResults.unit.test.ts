@@ -223,6 +223,12 @@ describe('keys', () => {
     });
   });
 
+  test('2a: so is the private part of a post-quantum key (kty AKP), its public part stays', () => {
+    const jwk = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'public', priv: 'MADEUP' };
+    expect(masked({ jwk })).toEqual({ jwk: { ...jwk, priv: M } });
+    expect(masked({ jwks: { keys: [jwk] } })).toEqual({ jwks: M });
+  });
+
   test('3: a PEM private key is hidden in a member of any name, and in a longer text', () => {
     expect(masked({ certificate: PEM })).toEqual({ certificate: M });
     expect(masked({ source: `var k = "${PEM}";` })).toEqual({ source: M });

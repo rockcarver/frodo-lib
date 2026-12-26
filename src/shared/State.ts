@@ -9,7 +9,7 @@ import { FeatureInterface } from '../api/cloud/FeatureApi';
 import { UserSessionMetaType } from '../ops/AuthenticateOps';
 import { CallerTrustTierResolver } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
-import { JwkRsa } from '../ops/JoseOps';
+import { JwkPrivate } from '../ops/JoseOps';
 import { AccessTokenMetaType } from '../ops/OAuth2OidcOps';
 import Constants from '../shared/Constants';
 import { dedupeAsync } from '../utils/AsyncUtils';
@@ -21,6 +21,11 @@ import {
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
 import { printableAnswerOf } from '../utils/RequestOutputUtils';
+import {
+  applyPqcTlsDefaults,
+  isPqcRequired,
+  setPqcRequired,
+} from './PqcPolicy';
 import { getPackageVersion } from './Version';
 
 /**
@@ -140,6 +145,28 @@ export type State = {
   setAllowInsecureConnection(allowInsecureConnection: boolean): void;
   getAllowInsecureConnection(): boolean;
   /**
+   * Require post-quantum TLS, or stop requiring it. While it is required every connection offers TLS 1.3 and the
+   * hybrid key exchange group X25519MLKEM768 and nothing else: a request of the library, the tunnel through a proxy,
+   * the TLS connection to an HTTPS proxy and `fetch`. Refused are a connection that allows an insecure certificate,
+   * `NODE_TLS_REJECT_UNAUTHORIZED=0`, a plain HTTP address that is not of this computer, and a runtime without the
+   * group (it takes Node.js 22.20, 24.5 or 26): the request fails and nothing is sent. The codes of the errors are
+   * `PQC_HANDSHAKE_FAILED`, `PQC_INSECURE_REFUSED`, `PQC_PLAIN_HTTP_REFUSED` and `PQC_RUNTIME_UNSUPPORTED`.
+   *
+   * The requirement holds for the whole process, for every instance, and is applied to the TLS defaults of Node.js
+   * (`tls.DEFAULT_ECDH_CURVE` and `tls.DEFAULT_MIN_VERSION`), so it also holds for connections that the library
+   * does not make. Off by default. The environment variable `FRODO_REQUIRE_PQC` requires it too, and
+   * `setRequirePqc(false)` does not override the variable. Set it before the first request.
+   *
+   * It is about the key exchange only: the certificates of servers and the signatures of tokens are not changed.
+   * @param {boolean} requirePqc true to require post-quantum TLS
+   */
+  setRequirePqc(requirePqc: boolean): void;
+  /**
+   * Whether post-quantum TLS is required (see `setRequirePqc`).
+   * @returns {boolean} true if `setRequirePqc(true)` was called or `FRODO_REQUIRE_PQC` requires it
+   */
+  getRequirePqc(): boolean;
+  /**
    * Turn air-gapped mode on or off. While it is on, the library makes no
    * request to a host that the caller did not name: the tenant the state is
    * connected to is not affected, but a function that would download from a
@@ -233,8 +260,8 @@ export type State = {
   getConfigurationHeaderOverrides(): Record<string, string>;
   setServiceAccountId(uuid: string): void;
   getServiceAccountId(): string;
-  setServiceAccountJwk(jwk: JwkRsa): void;
-  getServiceAccountJwk(): JwkRsa;
+  setServiceAccountJwk(jwk: JwkPrivate): void;
+  getServiceAccountJwk(): JwkPrivate;
   setServiceAccountScope(scope: string): void;
   getServiceAccountScope(): string;
   setAmsterPrivateKey(key: string): void;
@@ -547,6 +574,10 @@ export default (initialState: StateInterface): State => {
     // the object the caller passed in.
     env: { ...initialState?.env },
   };
+  // The requirement for post-quantum TLS is of the process, not of one state: a
+  // configuration can ask for it, and no state holds a copy that could go stale.
+  if (initialState?.requirePqc === true) setPqcRequired(true);
+  delete state.requirePqc;
   return {
     getState(): StateInterface {
       // Drop the auto-refresh timer: Node Timeouts are circular and make
@@ -670,6 +701,12 @@ export default (initialState: StateInterface): State => {
     getAllowInsecureConnection() {
       return state.allowInsecureConnection;
     },
+    setRequirePqc(requirePqc: boolean) {
+      setPqcRequired(requirePqc);
+    },
+    getRequirePqc() {
+      return isPqcRequired();
+    },
     setAirGapped(airGapped: boolean) {
       state.airGapped = airGapped;
     },
@@ -752,10 +789,10 @@ export default (initialState: StateInterface): State => {
     getServiceAccountId(): string {
       return state.serviceAccountId || process.env.FRODO_SA_ID;
     },
-    setServiceAccountJwk(jwk: JwkRsa) {
+    setServiceAccountJwk(jwk: JwkPrivate) {
       state.serviceAccountJwk = { ...jwk };
     },
-    getServiceAccountJwk(): JwkRsa {
+    getServiceAccountJwk(): JwkPrivate {
       return (
         state.serviceAccountJwk ||
         (process.env.FRODO_SA_JWK
@@ -1223,6 +1260,8 @@ export interface StateInterface {
   adminClientId?: string;
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
+  // require post-quantum TLS (off by default, FRODO_REQUIRE_PQC requires it too); for the whole process, see setRequirePqc
+  requirePqc?: boolean;
   airGapped?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
@@ -1242,7 +1281,7 @@ export interface StateInterface {
   features?: FeatureInterface[];
   // service account settings
   serviceAccountId?: string;
-  serviceAccountJwk?: JwkRsa;
+  serviceAccountJwk?: JwkPrivate;
   serviceAccountScope?: string;
   // Amster settings
   amsterPrivateKey?: string;
@@ -1323,6 +1362,11 @@ export interface StateInterface {
   stopProgressHandler?: (id: string, message: string, status?: string) => void;
   axiosRetryConfig?: IAxiosRetryConfig;
 }
+
+// The environment requires post-quantum TLS: apply it as soon as the library is
+// loaded, so that a connection that is made before the first request of the
+// library (a `fetch` of the program) is held to it too.
+if (isPqcRequired()) applyPqcTlsDefaults(true);
 
 const globalState: StateInterface = {
   authenticationHeaderOverrides: {},

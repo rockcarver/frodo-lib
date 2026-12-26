@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, createPrivateKey } from 'crypto';
 import { URL } from 'url';
 import { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { importPKCS8 } from 'jose';
@@ -21,7 +21,9 @@ import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
+import { enforcePqcRequirement } from '../utils/PqcUtils';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import { getKeyObjectSigningAlgorithm } from '../utils/SigningAlgorithmUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -59,7 +61,7 @@ import {
   saveConnectionProfile,
 } from './ConnectionProfileOps';
 import { FrodoError, getFailedResponse } from './FrodoError';
-import { createSignedJwtToken, JwkRsa } from './JoseOps';
+import { createSignedJwtToken, JwkPrivate } from './JoseOps';
 import { resolveIdentity } from './ManagedObjectOps';
 import {
   accessToken,
@@ -1524,6 +1526,66 @@ export function createPayload(serviceAccountId: string, host: string) {
 }
 
 /**
+ * An Ed25519 key that sshpk has read, as PKCS#8 PEM. sshpk writes this type in
+ * a form that OpenSSL 3.0 (Node.js 22.12) does not read, so it is written by
+ * Node.js from the two parts of the key.
+ * @param {sshpk.PrivateKey} key the key
+ * @returns {string} the PEM
+ */
+function ed25519Pkcs8(key: sshpk.PrivateKey): string {
+  const { A, k } = (
+    key as unknown as { part: Record<string, { data: Buffer }> }
+  ).part;
+  return createPrivateKey({
+    key: {
+      kty: 'OKP',
+      crv: 'Ed25519',
+      x: A.data.toString('base64url'),
+      d: k.data.toString('base64url'),
+    },
+    format: 'jwk',
+  }).export({ type: 'pkcs8', format: 'pem' }) as string;
+}
+
+/**
+ * The signed token that answers the Amster login: the user name and the nonce that the server sent, signed with the
+ * Amster private key. The algorithm follows from the key: RS256 for RSA, ES256, ES384 or ES512 for an EC key and
+ * EdDSA for an Ed25519 key.
+ * @param {string} privateKey the private key: PEM or OpenSSH
+ * @param {string} username the user to log in
+ * @param {string} nonce the value of the callback of the server
+ * @returns {Promise<string>} the signed token
+ */
+export async function createAmsterAssertion({
+  privateKey,
+  username,
+  nonce,
+}: {
+  privateKey: string;
+  username: string;
+  nonce: string;
+}): Promise<string> {
+  // Normalize the amster private key (PEM in any of the supported
+  // formats) to PKCS#8 via sshpk, then import it as a jose key.
+  const parsed = sshpk.parsePrivateKey(privateKey, 'auto', {
+    filename: 'amster-private-key',
+  });
+  const pkcs8 =
+    parsed.type === 'ed25519' ? ed25519Pkcs8(parsed) : parsed.toString('pkcs8');
+  const alg = getKeyObjectSigningAlgorithm(createPrivateKey(pkcs8));
+  const key = await importPKCS8(pkcs8, alg);
+  const header = {
+    typ: 'jwt',
+    kid: sshpk
+      .parsePrivateKey(privateKey)
+      .toPublic()
+      .toString('ssh')
+      .split(' ')[1],
+  };
+  return createSignedJwtToken({ sub: username, nonce }, key, header);
+}
+
+/**
  * Get fresh access token for service account
  * @param {State} state library state
  * @returns {Promise<AccessTokenResponseType>} response object containg token, scope, type, and expiration in seconds
@@ -1534,7 +1596,7 @@ export async function getFreshSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1607,7 +1669,7 @@ export async function getFreshPfSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -2737,6 +2799,9 @@ export async function getTokens({
     message: `AuthenticateOps.getTokens: start, types: ${types}`,
     state,
   });
+  // said before anything is tried or taken from the cache: every request would
+  // be refused for it
+  enforcePqcRequirement(state);
   // An instance that is already authenticated as the same identity, with
   // credentials that are still fresh, is not authenticated again: its tokens
   // are returned as they are, with no request and no access to the cache. The
@@ -3172,29 +3237,11 @@ export async function getTokens({
               `Expected a single HiddenValueCallback for Amster authentication, but got a ${callback.type}`
             );
           }
-          // Normalize the amster private key (PEM in any of the supported
-          // formats) to PKCS#8 via sshpk, then import it as a jose key.
-          const key = await importPKCS8(
-            sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey(), 'auto', {
-                filename: 'amster-private-key',
-              })
-              .toString('pkcs8'),
-            'RS256'
-          );
-          const payload = {
-            sub: state.getUsername(),
+          const jwt = await createAmsterAssertion({
+            privateKey: state.getAmsterPrivateKey(),
+            username: state.getUsername(),
             nonce: getCallbackValue('value', callback.output),
-          };
-          const header = {
-            typ: 'jwt',
-            kid: sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey())
-              .toPublic()
-              .toString('ssh')
-              .split(' ')[1],
-          };
-          const jwt = await createSignedJwtToken(payload, key, header);
+          });
           return fillCallbacks({
             step: currentStep,
             map: {
@@ -4064,6 +4111,8 @@ export async function getTokensInteractive({
     message: `AuthenticateOps.getTokensInteractive: start`,
     state,
   });
+  // the probe of the deployment type would answer only that it cannot tell
+  enforcePqcRequirement(state);
   try {
     if (!state.getHost()) {
       throw new FrodoError(`No host specified`);

@@ -20,15 +20,22 @@ import {
   InsufficientScopeError,
 } from '../ops/RequiredScopesOps';
 import Constants from '../shared/Constants';
+import { isPqcRequired } from '../shared/PqcPolicy';
 import StateImpl, { AmCredentialOverride, State } from '../shared/State';
 import { getUserAgent } from '../shared/Version';
 import { curlirizeMessage, printMessage } from '../utils/Console';
 import { attachSafeSerialization } from '../utils/ErrorSerializationUtils';
 import { sleep } from '../utils/FrodoUtils';
+import { createHttpsAgent, tlsOptions } from '../utils/HttpsAgentUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
-import { ProxyAgent, ProxyAgentOptions } from '../utils/ProxyAgentUtils';
+import {
+  assertPqcTarget,
+  enforcePqcRequirement,
+  pqcRefusalOf,
+} from '../utils/PqcUtils';
+import { ProxyAgent } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
 import { redirectGuard } from '../utils/RedirectGuard';
 import {
@@ -101,7 +108,7 @@ const scheduling: 'fifo' | 'lifo' = 'lifo';
 
 const userAgent = getUserAgent();
 const transactionId = `frodo-${randomUUID()}`;
-let httpAgent, httpsAgent, httpsInsecureAgent;
+let httpAgent, httpsAgent, httpsInsecureAgent, httpsPqcAgent;
 
 /**
  * Helper method to create the shared agent for requests to http: targets
@@ -136,9 +143,26 @@ function getHttpAgent(): ProxyAgent {
     ...agentOptions,
     keepAlive: false,
     httpAgent: new HttpAgent(agentOptions),
+    // the requirement for post-quantum TLS refuses plain HTTP: here, where
+    // every request is decided, a redirect to an http: address included
+    checkRequest: (url, proxy) => {
+      if (isPqcRequired()) assertPqcTarget(url, proxy);
+    },
   });
   return httpAgent;
 }
+
+/**
+ * The shared pool settings of the agents for https: targets
+ */
+const httpsPoolOptions = {
+  maxSockets,
+  maxFreeSockets,
+  timeout,
+  keepAlive,
+  keepAliveMsecs,
+  scheduling,
+};
 
 /**
  * Helper method to create properly configured httpsAgent
@@ -153,36 +177,29 @@ function getHttpsAgent(
   } else {
     if (httpsAgent && shareAgent) return httpsAgent;
   }
-  const options: ProxyAgentOptions = {
-    rejectUnauthorized: !allowInsecureConnection,
-  };
-  const agent = new ProxyAgent({
-    ...options,
-    maxSockets,
-    maxFreeSockets,
-    timeout,
-    keepAlive,
-    keepAliveMsecs,
-    scheduling,
+  const agent = createHttpsAgent({
+    ...tlsOptions(allowInsecureConnection, false),
+    ...httpsPoolOptions,
   });
-  if (allowInsecureConnection) {
-    // Also inject rejectUnauthorized:false into the per-connection options that
-    // agent-base passes through addRequest. This is required when routing via a
-    // proxy (HTTPS_PROXY): https-proxy-agent creates the TLS tunnel to the
-    // target using tls.connect({...opts, socket}) where opts are the
-    // per-request connection options — NOT the agent constructor options.
-    // Without this, the target TLS still enforces certificate validation even
-    // when rejectUnauthorized:false is set on the ProxyAgent constructor.
-    const agentAny = agent as any;
-    const origAddRequest = agentAny.addRequest.bind(agentAny);
-    agentAny.addRequest = (req: any, opts: any) =>
-      origAddRequest(req, { ...opts, rejectUnauthorized: false });
-  }
   if (shareAgent) {
     if (allowInsecureConnection) httpsInsecureAgent = agent;
     else httpsAgent = agent;
   }
   return agent;
+}
+
+/**
+ * The shared agent of the requests that are made while post-quantum TLS is
+ * required. It is a pool of its own, so that no connection that was made
+ * without the requirement is used again while it holds.
+ * @returns {ProxyAgent} the agent
+ */
+function getPqcHttpsAgent(): ProxyAgent {
+  httpsPqcAgent ??= createHttpsAgent({
+    ...tlsOptions(false, true),
+    ...httpsPoolOptions,
+  });
+  return httpsPqcAgent;
 }
 
 /**
@@ -228,6 +245,18 @@ function createAxiosInstance(
     });
   }
 
+  // While post-quantum TLS is required, every request is refused when the
+  // connection cannot meet it, and goes out over the agents of the library,
+  // whatever the configuration names: an instance that was made before the
+  // requirement, or with an agent of the caller, is held to it too.
+  axiosInstance.interceptors.request.use((config) => {
+    if (!state.getRequirePqc()) return config;
+    enforcePqcRequirement(state);
+    config.httpAgent = getHttpAgent();
+    config.httpsAgent = getPqcHttpsAgent();
+    return config;
+  });
+
   // a write that carries the mask of a hidden secret keeps the stored value, or is not sent. It is registered here, so that
   // it runs after the path guard and the credential, which the generators register later
   attachMaskedWrite(axiosInstance);
@@ -266,7 +295,10 @@ function createAxiosInstance(
       // the proxy the agent chose for this very request, see ProxyFailureUtils
       attachProxyFailure(error);
       await attachNameResolutionDiagnosis(error);
-      return Promise.reject(error);
+      // a request that the requirement for post-quantum TLS ended says so
+      return Promise.reject(
+        state.getRequirePqc() ? pqcRefusalOf(error) : error
+      );
     }
   );
 
