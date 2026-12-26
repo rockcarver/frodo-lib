@@ -4191,10 +4191,12 @@ releases missed):
   `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
   `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
   put `${NAME}` in the place of a value with a quote, a backslash or a line
-  break too. Before, the value stayed in the export. Give the value as it is: one
-  that you escaped by hand is no longer found. The exports of configuration
-  entities look at strings and member names only, so a number or a boolean that
-  equals a value stays (before, the export failed for it).
+  break too. Before, the value stayed in the export. A value that you escaped by
+  hand (`ab\"cd` for `ab"cd`) is still found. **Change such a value to the value
+  itself:** an import puts it in as it is (see above), so an escaped one arrives
+  with its backslashes. The exports of configuration entities look at strings and
+  member names only, so a number or a boolean that equals a value stays (before,
+  the export failed for it).
 
 - **A remote SAML2 provider whose metadata names another entity id is
   refused.** The server creates the provider of the metadata, so

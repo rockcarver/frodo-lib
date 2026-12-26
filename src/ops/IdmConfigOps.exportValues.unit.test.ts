@@ -123,6 +123,60 @@ describe('the values of the state in an export of IDM configuration', () => {
   });
 });
 
+/**
+ * Values as a person wrote them who escaped them by hand, as JSON writes them, so that the export found them before it
+ * looked at what a string holds: `ab\"cd` for `ab"cd`.
+ */
+const BY_HAND = {
+  API_KEY: 'ab\\"cd',
+  PATH_VALUE: 'C:\\\\zion\\\\neo',
+  PEM: 'line one\\nline two\\ttab',
+  // JSON does not write an `A` so: this stands for its own six characters only
+  CODE: '\\u0041',
+};
+
+describe('a value of the state that was escaped by hand', () => {
+  const entity = {
+    _id: 'zion',
+    apiKey: 'ab"cd',
+    path: 'run C:\\zion\\neo now',
+    pem: 'line one\nline two\ttab',
+    // a string that holds the text of the value itself
+    literal: 'ab\\"cd',
+    'ab"cd': 'n',
+    letter: 'A',
+    code: '\\u0041',
+  };
+  const named = {
+    _id: 'zion',
+    apiKey: '${API_KEY}',
+    path: 'run ${PATH_VALUE} now',
+    pem: '${PEM}',
+    literal: '${API_KEY}',
+    '${API_KEY}': 'n',
+    letter: 'A',
+    code: '${CODE}',
+  };
+
+  it('is still found by an export of a config entity', async () => {
+    const tenant = tenantHolding(entity);
+    tenant.state.setEnvs(BY_HAND, true);
+
+    const exported = await exportConfigEntity({
+      entityId: 'zion',
+      state: tenant.state,
+    });
+
+    expect(exported.idm.zion).toEqual(named);
+  });
+
+  it('is still found by `substituteEnvParams` in a JSON text', () => {
+    expect(
+      JSON.parse(substituteEnvParams(JSON.stringify(entity), BY_HAND as any))
+    ).toEqual(named);
+  });
+});
+
 describe('`substituteEnvParams`', () => {
   const reader = VALUES as any;
 

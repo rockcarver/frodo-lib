@@ -457,13 +457,13 @@ export function fillHeldNames(
 const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
 
 /**
- * Put `${NAME}` in the place of the values in a piece of text, one name after the other. An empty value names nothing.
+ * Put `${NAME}` in the place of texts in a text, one after the other. An empty one names nothing.
  * @param {string} text the text
- * @param {Record<string, string>} values the values by name
+ * @param {[string, string][]} sought each name with a text that it takes the place of
  * @returns {string} the text with the names
  */
-function namedIn(text: string, values: Record<string, string>): string {
-  return Object.entries(values).reduce(
+function namedIn(text: string, sought: [string, string][]): string {
+  return sought.reduce(
     (named, [name, value]) =>
       String(value) === ''
         ? named
@@ -473,9 +473,29 @@ function namedIn(text: string, values: Record<string, string>): string {
 }
 
 /**
+ * The texts that a value is looked for as in what a string of a JSON text holds: the value as it is and, for a value that is
+ * written as JSON writes a string (escaped by hand, `ab\"cd`), also the text that it stands for. An export found such a
+ * value in the JSON text, so it is still found. Only what JSON writes that way counts: `\u0041` is not an `A`.
+ * @param {string} value the value
+ * @returns {string[]} the value, and what it stands for when that is another text
+ */
+function textsOf(value: string): string[] {
+  let meant: unknown;
+  try {
+    meant = JSON.parse(`"${value}"`);
+  } catch {
+    return [value];
+  }
+  return meant !== value && asJsonStringContent(meant as string) === value
+    ? [value, meant as string]
+    : [value];
+}
+
+/**
  * Put `${NAME}` in the place of the values in the strings and member names of a JSON text. A value is looked for in what a
- * string holds, so a value with a quote, a backslash or a line break is found although JSON writes it otherwise. Nothing
- * outside a string is replaced: a placeholder there would not be JSON.
+ * string holds, so a value with a quote, a backslash or a line break is found although JSON writes it otherwise, and a value
+ * that is given as JSON writes it is found too (`textsOf`). Nothing outside a string is replaced: a placeholder there would
+ * not be JSON.
  * @param {string} json the text, which is JSON
  * @param {Record<string, string>} values the values by name
  * @returns {string} the text with the names; a string that holds no value stays as it is written
@@ -484,9 +504,12 @@ export function nameValuesInStrings(
   json: string,
   values: Record<string, string>
 ): string {
+  const sought = Object.entries(values).flatMap(([name, value]) =>
+    textsOf(String(value)).map((text): [string, string] => [name, text])
+  );
   return json.replace(JSON_STRING, (token) => {
     const held = JSON.parse(token) as string;
-    const named = namedIn(held, values);
+    const named = namedIn(held, sought);
     return named === held ? token : JSON.stringify(named);
   });
 }
@@ -506,13 +529,15 @@ export function nameHeldValues(
   try {
     JSON.parse(text);
   } catch {
-    return namedIn(text, values);
+    return namedIn(text, Object.entries(values));
   }
   return text
     .split(new RegExp(`(${JSON_STRING.source})`))
     .map((piece, at) =>
       // the pieces at the odd places are the strings
-      at % 2 === 1 ? nameValuesInStrings(piece, values) : namedIn(piece, values)
+      at % 2 === 1
+        ? nameValuesInStrings(piece, values)
+        : namedIn(piece, Object.entries(values))
     )
     .join('');
 }
