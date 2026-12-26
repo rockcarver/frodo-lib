@@ -8,8 +8,10 @@
  * `OPERATION_NOT_AVAILABLE` instead of answering an empty list, and the caller that wants to go on without the thing
  * (an export, a collector of references) says so and goes through {@link isOperationNotAvailable}.
  *
- * This file has no imports, so that the utilities and the ops layer can both use it.
+ * This file imports nothing but the helper that removes the user information of a URL, so that the utilities and the
+ * ops layer can both use it.
  */
+import { removeUserInfo } from './SensitiveDataUtils';
 
 /** The text of the answer, exactly as the platform writes it (with the final dot). */
 export const OPERATION_NOT_AVAILABLE_MESSAGE =
@@ -99,8 +101,9 @@ export function findFailedRequest(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const config = (error as { config?: { url?: string; method?: string } })
     .config;
+  // the line is printed, so a user name and a password that were typed into the host are no part of it
   if (config?.url)
-    return `${(config.method ?? 'get').toUpperCase()} ${config.url}`;
+    return `${(config.method ?? 'get').toUpperCase()} ${removeUserInfo(String(config.url))}`;
   const { originalErrors } = error as { originalErrors?: unknown };
   if (!Array.isArray(originalErrors)) return undefined;
   for (const originalError of originalErrors) {

@@ -138,6 +138,34 @@ by the ruleset's bypass: the Release job authenticates with the org-wide
 the admin bypass admits. The GitHub Actions app cannot be a bypass actor —
 `GITHUB_TOKEN` pushes to `main` are rejected by the required status checks.
 
+## Lockfile refresh (scheduled)
+
+`lockfile-refresh.yml` is not part of the pipeline: it runs every week and by
+hand. It moves `package-lock.json` to the newest versions that the ranges of
+`package.json` allow and that are at least 7 days old, and opens one pull
+request from the branch `automated/lockfile-refresh`, or updates it. Dependabot
+moves only what `package.json` names, so a package further down the tree
+otherwise stays where it is until something else moves it.
+
+- `package.json` is not changed and nothing is forced. A version that came to
+  `main` within the last 7 days is left as it is, so that it is not moved back.
+  A new version that is younger than 7 days fails the run.
+- The branch is pushed and the pull request opened with `FRODO_CI_PAT`, because
+  what `GITHUB_TOKEN` pushes starts no checks. The token needs
+  `Contents` and `Pull requests` (read and write). Only the job that runs no
+  npm gets it.
+- It is never merged automatically
+  ([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
+- A commit of a person on the open pull request stops the updates of it until
+  it is merged or closed.
+- The pull request brings dependency versions that nobody has looked at yet,
+  and its checks run them. Like those of a Dependabot pull request they get **no
+  secret and a token that only reads**: no job of `pipeline.yml` that runs for a
+  pull request refers to a secret, and `Build`, `Test` and the cross-platform
+  jobs have `contents: read` and no `id-token` on every run.
+  `src/pipelineWorkflow.test.ts` fails when that stops being true. Do not
+  dispatch the pipeline on the branch: a dispatched run is not a pull request.
+
 ## Jobs
 
 ### Detect code changes

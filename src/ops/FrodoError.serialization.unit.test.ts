@@ -343,18 +343,16 @@ describe('a FrodoError that wraps the error of a failed request', () => {
     expect(view.combinedMessage.length).toBeLessThan(4100);
   });
 
-  test('13e: a URL without a scheme in the combined message is written with its user info replaced, in the text of the error and in its view', () => {
+  test('13e: a URL without a scheme in the combined message is written without its user info, in the text of the error and in its view', () => {
     const url = `//admin:${MARKER_C}@host.example.com/path`;
     const error = new FrodoError('Error', failure({ url }));
-    // the text of the error says the URL as the view does
+    // the text of the error is printed and passed on: no user name and no password
     expect(error.getCombinedMessage()).toContain(
-      'URL: //admin:<redacted>@host.example.com/path'
+      'URL: //host.example.com/path'
     );
     expect(error.getCombinedMessage()).not.toContain(MARKER_C);
     const view = JSON.parse(JSON.stringify(error));
-    expect(view.combinedMessage).toContain(
-      'URL: //admin:<redacted>@host.example.com/path'
-    );
+    expect(view.combinedMessage).toContain('URL: //host.example.com/path');
     expect(view.combinedMessage).not.toContain(MARKER_C);
     expectNoMarker(error, [MARKER_C], TEXT_FORMS);
   });

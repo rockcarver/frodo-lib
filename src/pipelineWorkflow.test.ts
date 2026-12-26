@@ -1620,3 +1620,60 @@ describe('the concurrency of pipeline.yml', () => {
     expect(new Set(groups).size).toBe(3);
   });
 });
+
+/*
+ * The pull request of the lockfile refresh (lockfile-refresh.yml) brings
+ * dependency versions that nobody has looked at yet, and CI runs them. Its run
+ * gets what a Dependabot pull request gets: no secret and a token that only
+ * reads. A secret that a job refers to is sent to its runner whatever the
+ * condition of a step, so no job of a pull request refers to one at all.
+ * PIPELINE.md, "Lockfile refresh".
+ */
+describe('the jobs that run for a pull request', () => {
+  const ids = WORKFLOW.slice(WORKFLOW.indexOf('\njobs:\n'))
+    .split('\n')
+    .filter((l) => /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l))
+    .map((l) => l.trim().slice(0, -1));
+  const forPullRequests = ids.filter(
+    (id) =>
+      !(jobField(id, 'if') ?? '').includes(
+        "github.event_name == 'workflow_dispatch'"
+      )
+  );
+  /** A job without its comment lines: what GitHub reads. */
+  const code = (id: string) =>
+    job(id)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+
+  test('are the checks and no release job', () => {
+    expect(forPullRequests).toEqual([
+      'changes',
+      'guidance',
+      'build',
+      'test',
+      'test-gate',
+      'test-cross-platform',
+      'test-cross-platform-macos-arm',
+      'test-cross-platform-macos-intel',
+      'test-cross-platform-gate',
+    ]);
+  });
+
+  test('refer to no secret', () => {
+    expect(
+      forPullRequests.filter((id) => /\bsecrets\s*[.[]/.test(code(id)))
+    ).toEqual([]);
+  });
+
+  test('run npm only with a token that reads', () => {
+    const npmJobs = forPullRequests.filter((id) =>
+      /\bnpm (ci|i|run|test)\b|\bnpx /.test(code(id))
+    );
+    expect(npmJobs.length).toBeGreaterThan(4);
+    const readsOnly = (id: string) =>
+      /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(code(id));
+    expect(npmJobs.filter((id) => !readsOnly(id))).toEqual([]);
+  });
+});

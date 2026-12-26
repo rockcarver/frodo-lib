@@ -1281,9 +1281,10 @@ describe('the value of a name, as the fill of a file takes it', () => {
 });
 
 describe('the module stays pure', () => {
-  it('imports nothing but the state and the types of the engine: no file system, no output', () => {
+  it('imports nothing but the state, the credential variables and the types of the engine: no file system, no output', () => {
     expect(importSpecifiersOf('src/ops/internal/AgentKeySets.ts')).toEqual([
       '../../shared/State',
+      '../../utils/CredentialVariables',
       './FileSetEngine',
     ]);
   });

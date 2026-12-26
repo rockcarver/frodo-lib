@@ -26,6 +26,7 @@ import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
 import {
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   ownMemberOf,
@@ -1460,7 +1461,8 @@ export async function pullSecretMappingsConfig(options: {
     // the selection counts only when the options hold it themselves, and what it is is checked by the engine
     select: selectionOf(options) as ObjectSelector | undefined,
     realm,
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) => readSecretMappingsOfRealm({ realm: visit, state }),
     specOf: secretMappingsSpecOf,
     keepRev: true,

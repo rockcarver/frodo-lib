@@ -52,8 +52,10 @@ import {
 import {
   fileOfObject,
   inRealm,
+  listedRealm,
+  noFolderSentence,
+  noFolderWords,
   ownMemberOf,
-  ownNameOf,
   ownPlainMember,
   readFileSetJson,
   realmFolderIfName,
@@ -1618,7 +1620,7 @@ function notARealm(realm: unknown): PullFinding {
   return {
     kind: 'refused',
     ...(typeof realm === 'string' ? { id: realm } : {}),
-    message: 'it is not the name of a realm: a request is never sent for it',
+    message: noFolderWords(realm),
   };
 }
 
@@ -1751,7 +1753,7 @@ export async function pullPolicySetsConfig(options: {
     visits = realmsOfSelection(names);
   } else {
     try {
-      visits = (await getRealms({ state })).map((entry) => ownNameOf(entry));
+      visits = (await getRealms({ state })).map((entry) => listedRealm(entry));
     } catch (error) {
       return {
         fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -2174,7 +2176,7 @@ export async function mergePolicySetsConfig(options: {
   } else {
     visits =
       names === undefined
-        ? await realmsOfTree(reader, 'folder-name')
+        ? await realmsOfTree(reader, 'folder-name', state)
         : realmsOfSelection(names);
   }
   const results: PolicySetsFiles[] = [];
@@ -2190,12 +2192,7 @@ export async function mergePolicySetsConfig(options: {
   for (const visit of visits) {
     const realmFolder = realmFolderIfName(visit);
     if (realmFolder === undefined || visit === Constants.DEFAULT_REALM_KEY) {
-      results.push(
-        unread(
-          visit,
-          'It is not the name of a realm: a request is never sent for it.'
-        )
-      );
+      results.push(unread(visit, noFolderSentence(visit)));
       continue;
     }
     if (isShared(realmFolder)) {

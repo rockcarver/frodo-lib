@@ -1024,6 +1024,31 @@ describe('the pull', () => {
     expect(result.fileSet.ownedFolders).toEqual(['realms/bravo/journeys']);
   });
 
+  it('names every node of the tree that the tenant does not have, in the order of their ids, and not only the one whose answer came first', async () => {
+    const { tree, nodes } = ENTITIES.alpha.Login;
+    const ids = Object.keys(tree.nodes).reverse();
+    const tenant = pullTenant(
+      ENTITIES,
+      Object.fromEntries(
+        ids.map((id) => [
+          GET_NODE('alpha', nodes[id]._type._id, id),
+          failing(404),
+        ])
+      )
+    );
+
+    const result = await pullJourneys({ realm: 'alpha', state: tenant.state });
+
+    expect(ids.length).toBeGreaterThan(1);
+    expect(result.findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'alpha/Login',
+        message: `nodes of the journey could not be read (HTTP 404): ${[...ids].sort().join(', ')}`,
+      },
+    ]);
+  });
+
   it('names every node of a page node that cannot be read, in the order of their ids', async () => {
     const login = ENTITIES.alpha.Login;
     const inner = Object.keys(login.innerNodes).reverse();

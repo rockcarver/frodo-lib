@@ -14651,7 +14651,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -121012,7 +121012,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -216673,7 +216673,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -281999,7 +281999,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",

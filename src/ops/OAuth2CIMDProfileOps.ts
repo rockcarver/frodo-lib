@@ -39,6 +39,7 @@ import {
 } from './internal/AgentKeySets';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
 import {
+  listedRealm,
   mergeAndWriteRealmList,
   mergeRealmList,
   readAndSplitRealmList,
@@ -1363,7 +1364,8 @@ export async function pullCimdProfilesConfig({
   return readAndSplitRealmList({
     realm,
     selectedRealms: select === undefined ? undefined : Object.keys(select),
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => listedRealm(r) as string),
     readRealm: (visit) =>
       readCimdProfilesOfRealm({ realm: visit, select, state }),
     specOf: cimdProfilesSpecOf,

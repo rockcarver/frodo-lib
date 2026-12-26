@@ -14,6 +14,7 @@ import {
   printableAnswerOf,
   readAnswerPrintably,
 } from '../utils/RequestOutputUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -276,7 +277,7 @@ export class FrodoError extends Error {
               : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url
-              ? `\n${indent}  URL: ${maskRequestUrl(String((originalError as AxiosError).config.url)).url}`
+              ? `\n${indent}  URL: ${maskRequestUrl(removeUserInfo(String((originalError as AxiosError).config.url))).url}`
               : '';
             combinedMessage += (originalError as AxiosError).response?.status
               ? `\n${indent}  Status: ${(originalError as AxiosError).response.status}`
