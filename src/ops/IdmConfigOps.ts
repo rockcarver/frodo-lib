@@ -47,6 +47,7 @@ import {
   listedIdOf,
 } from '../utils/RequestPathUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
+import { STOCK_REFERENCES } from '../utils/secrets/SecretPlaces';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   builtInConfigEntityReason,
@@ -2656,15 +2657,6 @@ const CONNECTOR_SERVERS_ENTITY_ID = 'provisioner.openicf.connectorinfoprovider';
 /** The path of the file of the connector servers in a file set. */
 const CONNECTOR_SERVERS_PATH =
   'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
-
-/**
- * The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server of the IDM
- * (`rsFilter.clientSecret` of the IDM authentication configuration). The default is the word `password`, which every
- * installation of the product has and which is not a secret of anyone, so the configuration that holds it is not a secret in
- * the clear; any other default is. Only the text as it stands is one: another default, another name, another case and any
- * text around it are not.
- */
-const STOCK_REFERENCES: readonly string[] = ['&{rs.client.secret|password}'];
 
 /**
  * The members of the config entity of the connector servers that hold a list of objects: the remote connector servers, the

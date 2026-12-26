@@ -1,11 +1,10 @@
 import { hash } from 'node:crypto';
 import { types } from 'node:util';
 import {
-  isSensitiveName,
-  normalizeName,
-  redactUrl,
-} from '../../utils/SensitiveDataUtils';
-import { isSecretMemberName } from '../internal/SecretReferences';
+  isBaselineSecretName,
+  isBaselineSecretParameter,
+} from '../../utils/secrets/SecretNames';
+import { redactUrl } from '../../utils/SensitiveDataUtils';
 import { boundedSecurityText, securityOwnMember } from './Safety';
 
 /*
@@ -31,24 +30,14 @@ export const SECURITY_READ_COMBINED_KEY = '*';
 
 /** What is digested in the place of a secret, so that a digest says that there is one and nothing of what it is. */
 const SECRET = '"<secret>"';
-/** The members of a node that hold a secret and that the rules for names do not cover: the signing key of the persistent cookie nodes. */
-const NODE_SECRET_MEMBERS: ReadonlySet<string> = new Set(['hmacsigningkey']);
-
-/** Whether the name of a member of a configuration is that of a secret, by every rule that the library has for one. */
-const namesSecret = (name: string): boolean =>
-  // the encrypted attributes, which a write of a node leaves out
-  name.includes('-encrypted') ||
-  isSensitiveName(name) ||
-  isSecretMemberName(name) ||
-  NODE_SECRET_MEMBERS.has(normalizeName(name));
-
 /** Whether a member holds a secret: a text, a number, a list or an object under the name of one. A switch, nothing and an empty text are none. */
 const holdsSecret = (name: string, value: unknown): boolean =>
   (typeof value === 'number' ||
     typeof value === 'object' ||
     (typeof value === 'string' && value !== '')) &&
   value !== null &&
-  namesSecret(name);
+  // the names are frozen: a digest is compared with the one of an earlier scan
+  isBaselineSecretName(name);
 
 /** What the writer throws for a value that cannot be read as data. */
 const UNREADABLE = Symbol('unreadable');
@@ -82,7 +71,9 @@ function write(
   if (typeof value === 'string')
     // a password or a token inside an address is a secret too
     return JSON.stringify(
-      writing.configuration && value.includes('://') ? redactUrl(value) : value
+      writing.configuration && value.includes('://')
+        ? redactUrl(value, isBaselineSecretParameter)
+        : value
     );
   if (typeof value === 'number') return JSON.stringify(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';

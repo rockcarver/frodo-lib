@@ -2,6 +2,11 @@ import { State } from '../shared/State';
 import { decode, encode, isBase64Encoded } from './Base64Utils';
 import { redactRecordedSecrets } from './RecordingSecrets';
 import {
+  BEARER_HEADER_VALUE,
+  FORM_ASSERTION,
+  SCRIPT_SECRET_VARIABLE,
+} from './secrets/SecretShapes';
+import {
   isSensitiveHeaderName,
   redactBody,
   REDACTED,
@@ -188,7 +193,7 @@ function obfuscateHeader(header: { name: string; value: string }): void {
         header.value = encode('username:password');
       } else {
         header.value = header.value.replace(
-          /Bearer .+/,
+          BEARER_HEADER_VALUE,
           'Bearer <bearer token>'
         );
       }
@@ -226,7 +231,7 @@ function obfuscateData(data: { mimeType: string; text: any }): void {
     // Form data content
   } else if (data.mimeType.startsWith('application/x-www-form-urlencoded')) {
     data.text = data.text.replace(
-      /assertion=.+?&/,
+      FORM_ASSERTION,
       'assertion=<assertion jwt token>&'
     );
   }
@@ -250,10 +255,7 @@ function obfuscateJsonString(json: string): string {
           try {
             const isEncoded = isBase64Encoded(obj.script);
             let script = isEncoded ? decode(obj.script) : obj.script;
-            script = script.replace(
-              /(var .*?(?:Sid|sid|Secret|secret|PhoneNumberFrom) = (?:"|'))(.*?)((?:"|'))/g,
-              '$1<secret>$3'
-            );
+            script = script.replace(SCRIPT_SECRET_VARIABLE, '$1<secret>$3');
             obj.script = isEncoded ? encode(script) : script;
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
           } catch (error) {

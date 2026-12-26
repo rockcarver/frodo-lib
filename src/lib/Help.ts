@@ -10967,4 +10967,34 @@ export const helpMetadata: MethodHelpDoc[] = [
     ],
     returns: "{boolean} - Returns true if v1 === v2, false otherwise.",
   },
+  {
+    typeName: "Secrets",
+    methodName: "maskSecrets",
+    signature: "maskSecrets(value: unknown): unknown",
+    description: "A value as a person or a log may read it: the values of members whose names say that they are secrets, and what is a secret by its shape (a password of a URL, a token, a private key), are replaced by `<redacted>`, in a text as in an object, and an error is written as a plain object with its secrets replaced. The value is never changed; one that holds no secret is handed back as it is, and one that cannot be read (it holds itself, for example) becomes `<redacted>`. The names are the broad list: a value that is hidden by mistake does no harm in what is only read, so do not write the result back.",
+    params: [
+      { name: "value", type: "unknown", description: "the value", required: true },
+    ],
+    returns: "{unknown} the value without its secrets",
+  },
+  {
+    typeName: "Secrets",
+    methodName: "maskSecretText",
+    signature: "maskSecretText(text: string): string",
+    description: "A text as a person or a log may read it, by the rules of {@link Secrets.maskSecrets}: `password=...`, `\"clientSecret\":\"...\"`, `Authorization: Bearer ...`, tokens, private keys and the like are replaced by `<redacted>`, and the rest stays.",
+    params: [
+      { name: "text", type: "string", description: "the text", required: true },
+    ],
+    returns: "{string} the text without its secrets",
+  },
+  {
+    typeName: "Secrets",
+    methodName: "maskRecordingSecrets",
+    signature: "maskRecordingSecrets(entry: unknown): string[]",
+    description: "Replace, in place, every secret of one entry of a HAR recording: in the headers, the cookies, the URL, the query, the redirect URL and the bodies of the request and of the response. It is the rule that record mode applies, for the check of committed recordings.",
+    params: [
+      { name: "entry", type: "unknown", description: "an entry of the `log.entries` of a HAR document", required: true },
+    ],
+    returns: "{string[]} where something was replaced, and what kind; never a value. Empty for an entry that holds no secret",
+  },
 ];

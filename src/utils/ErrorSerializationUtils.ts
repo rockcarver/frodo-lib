@@ -1,5 +1,12 @@
 import { inspect, type InspectOptions } from 'util';
 import {
+  CALLBACK_INPUT_NAME,
+  HEADER_PLACEHOLDER,
+  MARKUP_SECRET,
+  PASSWORD_CALLBACK_TYPE,
+  PRESENCE_MARKER,
+} from './secrets/SecretShapes';
+import {
   hideByPlace,
   holdsSecretKeySet,
   isSensitiveHeaderName,
@@ -11,7 +18,6 @@ import {
   redactHeaderValue,
   redactUrl,
   removeUserInfo,
-  SECRET_NAME_ENDINGS,
 } from './SensitiveDataUtils';
 
 /**
@@ -215,16 +221,6 @@ function decodeEncodings(text: string): string {
   }
   return result;
 }
-
-/**
- * An XML element or an HTML field that holds a credential: `<password>`, `<dbPassword>`,
- * `<input type="password">`. The names of the elements are read as the names of a text: a word
- * that ends in a word of a secret, or one of the other names.
- */
-const MARKUP_SECRET = new RegExp(
-  `<\\s*(?:[\\w:.-]*?(?:${SECRET_NAME_ENDINGS.join('|')})|pass|passphrase|api_?key|(?:access_?|refresh_?|id_?)token|token|credentials?)(?=[\\s/>])|\\btype\\s*=\\s*["']?password\\b`,
-  'i'
-);
 
 /**
  * A text that starts like JSON: after blanks (and a byte order mark), an opening
@@ -826,9 +822,6 @@ const VIEW_RULES: StructureRules = {
   text: (value) => value,
 };
 
-/** A value that is only the name of a value that is filled in later, with or without the scheme of a header. */
-const HEADER_REFERENCE = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
-
 /** Whether a value is a map of header names to values. */
 function isHeaderMap(value: unknown): value is Record<string, unknown> {
   return isObject(value) && !Array.isArray(value);
@@ -849,7 +842,7 @@ function hideHeaderValues(
       name,
       isSomething(value) &&
         value !== '' &&
-        !(typeof value === 'string' && HEADER_REFERENCE.test(value))
+        !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value))
         ? rules.replace(value)
         : value
     );
@@ -898,7 +891,7 @@ export function redactStructure(
   }
   const callback =
     typeof redacted.type === 'string' &&
-    /passwordcallback$/i.test(redacted.type);
+    PASSWORD_CALLBACK_TYPE.test(redacted.type);
   const keys = Object.keys(redacted);
   // an object that names a sensitive field and holds its value: `{"name":"x-api-key","value":"..."}`
   const named =
@@ -924,7 +917,7 @@ export function redactStructure(
       setOwn(result, key, (rules.replaceKeySet ?? rules.replace)(item));
     } else if (
       isSomething(item) &&
-      ((callback && /^idtoken\d+$/i.test(key)) ||
+      ((callback && CALLBACK_INPUT_NAME.test(key)) ||
         (named && VALUE_KEYS.has(normalizeName(key))))
     ) {
       setOwn(result, key, rules.replace(item));
@@ -951,9 +944,6 @@ export function redactStructure(
   return result;
 }
 
-/** A value that only says that something is there, or that it was replaced already: it holds nothing. */
-const MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
-
 /**
  * How a debug message is read as structure: like the view of an error, but a
  * marker that stands at a sensitive name stays, and every other string is read
@@ -963,7 +953,7 @@ const DEBUG_RULES: StructureRules = {
   ...VIEW_RULES,
   prepare: (value) => value,
   replace: (value) =>
-    typeof value === 'string' && MARKER.test(value) ? value : REDACTED,
+    typeof value === 'string' && PRESENCE_MARKER.test(value) ? value : REDACTED,
   text: redactCredentials,
 };
 

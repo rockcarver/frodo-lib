@@ -38,6 +38,8 @@ import {
   redactStructure,
   type StructureRules,
 } from './ErrorSerializationUtils';
+import { SECRET_ENDPOINTS } from './secrets/SecretPlaces';
+import { CREDENTIALS_NAME, HEADER_PLACEHOLDER } from './secrets/SecretShapes';
 import {
   holdsSecretMember,
   isSensitiveFieldName,
@@ -54,10 +56,7 @@ import {
   SENSITIVE_HEADER_NAMES,
 } from './SensitiveDataUtils';
 
-/** The endpoints whose requests and answers are read as holding secret values, whatever their members are called. */
-export const SECRET_ENDPOINTS: readonly RegExp[] = [
-  /\/environment\/secrets(?=[/?#]|$)/,
-];
+export { SECRET_ENDPOINTS };
 
 /** How many characters of a longer value are enough to know it in an answer. */
 export const PART_LENGTH = 12;
@@ -103,9 +102,6 @@ const VALUE_MEMBERS = [
   'example',
   'examples',
 ];
-
-/** A value that is filled in later, with or without the scheme of a header: `&{esv.name}`, `Bearer ${token}`. */
-const PLACEHOLDER = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
 
 /** A form of a few short names: `a=1&b=2`. */
 const FORM = /^[\w.[\]%-]{1,64}=(?!=)[^\s&]+(?:&[\w.[\]%-]{1,64}=[^\s&]*)*$/;
@@ -210,7 +206,7 @@ function isPatchOfSecret(value: Record<string, unknown>): boolean {
 
 /** Whether a value is only the name of a value that is filled in later. */
 function isPlaceholder(value: unknown): boolean {
-  return typeof value === 'string' && PLACEHOLDER.test(value);
+  return typeof value === 'string' && HEADER_PLACEHOLDER.test(value);
 }
 
 /**
@@ -237,7 +233,7 @@ function replaceValue(
       : hide(walk, value);
   }
   // what `credentials` holds is one, whatever its members are called
-  if (/credentials?$/.test(normalizeName(name))) return hide(walk, value);
+  if (CREDENTIALS_NAME.test(normalizeName(name))) return hide(walk, value);
   const written = redactStructure(value, rules, 1) as Record<string, unknown>;
   for (const member of VALUE_MEMBERS) {
     if (
@@ -356,7 +352,11 @@ function hideQuotedMembers(text: string): string {
           ? value.length - quote.length
           : value.length;
       const inner = value.slice(quote.length, end);
-      if (inner === '' || inner === REDACTED || PLACEHOLDER.test(inner)) {
+      if (
+        inner === '' ||
+        inner === REDACTED ||
+        HEADER_PLACEHOLDER.test(inner)
+      ) {
         return match;
       }
       return `${start}${quote || '"'}${REDACTED}${quote || '"'}`;

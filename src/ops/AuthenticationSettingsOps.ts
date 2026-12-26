@@ -8,6 +8,8 @@ import { debugMessage } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { SHARED_SECRET_PLACES } from '../utils/secrets/SecretPlaces';
+import { SECRET_REFERENCE } from '../utils/secrets/SecretShapes';
 import { FrodoError } from './FrodoError';
 import { listedRealm } from './internal/FileSetEngine';
 import {
@@ -301,19 +303,6 @@ export const authenticationSettingsConfigType: ConfigTypeDescriptor = {
   pull: pullAuthenticationSettingsConfig,
   push: pushAuthenticationSettingsConfig,
 };
-
-/**
- * What a shared secret may be when it is a text: a reference to a secret, `&{`, a name of one or more letters, digits, dots,
- * hyphens and underscores, and `}`, and nothing else (no space, no bar, no brace, nothing before or after). A default
- * (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
- */
-const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
-
-/** The places of the settings that hold a shared secret, each as the names of its members from the top. */
-const SHARED_SECRET_PLACES: readonly (readonly string[])[] = [
-  ['security', 'sharedSecret'],
-  ['defaults', 'security', 'sharedSecret'],
-];
 
 /** Whether a value is a JSON object: not `null`, not a list. */
 const isObject = (value: unknown): value is Record<string, unknown> =>
