@@ -33,6 +33,7 @@ import {
   assignFileNames,
   fileOfObject,
   isSelected,
+  listFolderAsSpelled,
   ownMemberOf,
   ownNameOf,
   parseAsWritten,
@@ -826,7 +827,7 @@ export async function mergeObjectFolders(options: {
   assertBounded(spec.type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(spec.folder);
+    entries = await listFolderAsSpelled(reader, spec.folder);
   } catch (error) {
     // a reader on a remote store fails with the error of its request, which holds its headers (a bearer token) and its body
     throw new FrodoError(

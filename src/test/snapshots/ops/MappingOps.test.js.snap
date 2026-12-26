@@ -10,7 +10,6 @@ exports[`MappingOps createMapping() 1: Should create sync mapping 1`] = `
   "policies": [],
   "properties": [],
   "source": "managed/bravo_user",
-  "syncAfter": [],
   "target": "managed/bravo_user",
 }
 `;
@@ -932,7 +931,6 @@ exports[`MappingOps importFirstMapping() 1: Should import first sync mapping 1`]
   "policies": [],
   "properties": [],
   "source": "managed/bravo_user",
-  "syncAfter": [],
   "target": "managed/bravo_user",
 }
 `;
@@ -962,7 +960,6 @@ exports[`MappingOps importMapping() 1: Should import sync mapping 1`] = `
   "policies": [],
   "properties": [],
   "source": "managed/bravo_user",
-  "syncAfter": [],
   "target": "managed/bravo_user",
 }
 `;
@@ -1005,7 +1002,6 @@ exports[`MappingOps importMappings() 1: Should import mappings 1`] = `
     "policies": [],
     "properties": [],
     "source": "managed/bravo_user",
-    "syncAfter": [],
     "target": "managed/bravo_user",
   },
 ]
@@ -2636,7 +2632,6 @@ exports[`MappingOps updateMapping() 1: Should update sync mapping 1`] = `
   "policies": [],
   "properties": [],
   "source": "managed/bravo_user",
-  "syncAfter": [],
   "target": "managed/bravo_user",
 }
 `;

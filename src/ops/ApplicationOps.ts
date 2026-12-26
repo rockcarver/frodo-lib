@@ -110,6 +110,7 @@ import {
   inRealm,
   isCloudRootRealm,
   listedRealm,
+  listFolderAsSpelled,
   mergeList,
   noFolderSentence,
   ownMemberOf,
@@ -5527,7 +5528,7 @@ function filesOfPush(reader: FileSetReader, state: State): FilesOfPush {
     async list(path) {
       if (!listings.has(path)) {
         try {
-          listings.set(path, await reader.listDirectory(path));
+          listings.set(path, await listFolderAsSpelled(reader, path));
         } catch (error) {
           throw new FrodoError(
             `Error listing the folder ${path}`,
@@ -6023,13 +6024,7 @@ async function scriptFilesOfApplication({
     if (seen.has(id)) return;
     seen.add(id);
     const { file, script } = scripts.get(id);
-    // `require( 'x' )` is the same call as `require('x')`: the scan for the libraries takes no blanks, so they are taken out
-    const lines = [
-      (script.script as string).replace(
-        /require\(\s*(['"][^'"]+['"])\s*\)/g,
-        'require($1)'
-      ),
-    ];
+    const lines = [script.script as string];
     for (const name of getLibraryScriptNames({ ...script, script: lines })) {
       if (idByName.has(name)) visit(idByName.get(name));
     }

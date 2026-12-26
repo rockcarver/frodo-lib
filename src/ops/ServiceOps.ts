@@ -46,6 +46,7 @@ import {
   isSelected,
   isSelectedEntry,
   listedRealm,
+  listFolderAsSpelled,
   mergeSingleton,
   noFolderSentence,
   noFolderWords,
@@ -1840,7 +1841,7 @@ async function readServicesOfRealmFolder({
   const folder = `realms/${realmFolder}/services`;
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(folder);
+    entries = await listFolderAsSpelled(reader, folder);
   } catch (error) {
     // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
     throw withoutRequest(error);

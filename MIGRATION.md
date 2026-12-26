@@ -1082,8 +1082,7 @@ releases missed):
   reads every id before it deletes any, and a failed read deletes nothing.**
   below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
-  not on the `frodo` facade) now returns the organizations that it reads. It
-  read every page and returned an empty array.
+  never on the `frodo` facade) is removed. Nothing called it.
 - Every `delete*` function of the `frodo` facade that puts an id or a name into
   the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
   secret and the versions that it deletes, is covered by the request path guard
@@ -4161,6 +4160,91 @@ releases missed):
   did not make also leaves out the values of its request that the answer repeats.
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
+
+- **A full export keeps the services that it can read.** When
+  `frodo.config.exportFullConfiguration` has a result callback and a service of
+  a realm cannot be read, only that service is left out and reported. Before,
+  every service of the realm was left out.
+
+- **A full import writes the SAML2 providers before the circles of trust.**
+  `frodo.config.importFullConfiguration` imported the circles first and left
+  every member out that the realm did not hold yet, so a realm without the
+  providers got circles without members.
+
+- **The import and the removal of one part of an IDM config entity no longer
+  fill `${NAME}` into what the tenant holds.**
+  `frodo.idm.config.importSubConfigEntity` fills only the object that is passed
+  in, and `removeSubConfigEntity` fills nothing: every other part is written
+  back as the tenant holds it. Before, a literal `${NAME}` of the tenant was
+  filled with a value of the state, and a value of the state that equals a bare
+  `true` or a number made the call fail. `removeSubConfigEntity` takes the name
+  as the tenant holds it, not a `${NAME}`.
+
+- **The value of a placeholder inside a JSON string follows one rule on every
+  import path.** `frodo.utils.readJsonFile`, `frodo.utils.unSubstituteEnvParams`
+  (on a JSON text), `frodo.idm.config.importConfigEntities` and
+  `importSubConfigEntity`: a value that is the content of a JSON string is read
+  as escaped, as before (`ab\"cd` or `line1\nline2` from an env file). Every
+  other value is now taken as it is (`ab"cd`, a line break, `C:\zion`): before,
+  it failed the import, changed the value or added a member. A backslash that is
+  to stay one has to be written twice where the value reads as escaped
+  (`C:\\temp`). `unSubstituteEnvParams` and the two imports also no longer
+  read a filled value again for another name.
+
+- **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
+  does.** A placeholder without quotes takes a value that is one JSON value,
+  where a value stands, and a member name cannot hold a placeholder: the file is
+  refused. Before, `${NAME}` with the value `1, "b": 2` added a member, and a
+  value could name one. To migrate, put the quotes around the placeholder, or
+  give one JSON value.
+
+- **An export looks for the text that a value of the state stands for, by the
+  same rule.** `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
+  `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
+  put `${NAME}` in the place of a value with a quote, a backslash or a line
+  break too, and take a longer value before a shorter one that it holds, so what
+  was exported comes back as it was. A value that is read as escaped and that a
+  text holds as it is written (`C:\temp`) is left there, with a warning that
+  names the variable. The exports of configuration entities look at strings and
+  member names only, so a number or a boolean that equals a value stays (before,
+  the export failed for it). `substituteEnvParams` looks outside strings as
+  before.
+
+- **A remote SAML2 provider whose metadata names another entity id is
+  refused.** The server creates the provider of the metadata, so
+  `createSaml2Provider`, `importSaml2Provider`, `importSaml2Providers`,
+  `pushSaml2ProvidersConfig` and the imports that use them (applications,
+  journeys, full import) now write nothing for such a provider and report it.
+  Before, the other provider was created. To migrate, make `entityId` and the
+  `entityID` of the metadata the same.
+
+- **`require( 'x' )` with blanks is a library script reference everywhere.**
+  Pulls, journey and script exports with their dependencies, and
+  `frodo.script.getLibraryScriptNames` now read it, so such a library script is
+  included. As for `require('x')`, a reference to a library script that the
+  tenant does not hold fails the export that needs it.
+
+- **Legacy mapping writes keep what the tenant stores, and write no derived
+  member.** `updateMapping`, `createMapping`, the mapping imports,
+  `updateSyncMappings` and `deleteMappings` of `frodo.idm.mapping` write every
+  entry of the `sync` configuration that the call is not about as it was read,
+  in its place, and keep its other properties. The mappings that a call or
+  `pushConnectorMappingsConfig` writes (with or without `replaceAll`) go without
+  their `_id` (`sync/<name>`) and their `syncAfter`: the library derives the two
+  when it reads a mapping, and the order of the entries is the order of the
+  mappings. Before, they were stored in the tenant, and a delete dropped null
+  entries. A `syncAfter` that the tenant stored on an entry that is written is
+  gone with it. `deleteMappings` of every mapping writes nothing where there is
+  no `sync` configuration. The mapping that `updateMapping`, `createMapping` and
+  the mapping imports return for a legacy mapping is the entry as the tenant
+  answers it, with its `_id`: it has no `syncAfter` of the library's any more.
+
+- **A file-set push reports a folder that is spelled otherwise.** When a
+  folder that a push reads is not there, but a folder is there whose name a file
+  system that ignores case or Unicode form takes for it (`esvs/Variables` for
+  `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
+  both. Before, the files were left out without a word. Rename the folder. The
+  first folder of a path cannot be looked up through a reader.
 
 **Deprecation**:
 
