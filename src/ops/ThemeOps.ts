@@ -974,7 +974,7 @@ export const themesConfigType: ConfigTypeDescriptor = {
   importOrder: 220,
   pull: pullThemesConfig,
   push: pushThemesConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /**

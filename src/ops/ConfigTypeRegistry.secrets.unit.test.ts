@@ -59,6 +59,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'a resource type, a policy set and a policy with made-up values were read on a development tenant on 2026-12-26, and every value came back as set',
   },
+  themes: {
+    rule: 'none',
+    evidence:
+      'a theme with made-up values was read on a development tenant on 2026-12-26 and every value came back as set; the one secret-like name is the flag `accountSecurity.subsections.password`',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

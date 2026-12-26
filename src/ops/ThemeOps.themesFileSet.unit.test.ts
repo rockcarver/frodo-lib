@@ -167,7 +167,7 @@ describe('the descriptor', () => {
       importOrder: 220,
       pull: pullThemesConfig,
       push: pushThemesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 });
