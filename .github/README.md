@@ -73,6 +73,10 @@ version, with replacements — is maintained in the
   longer resets it; see the [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two).
 - **5.x** deprecates the `./types/*` deep-import subpath (see
   [Using the library](#using-the-library)).
+- **5.0.0** widens the type of a token signing key from `JwkRsa` to
+  `JwkPrivate` (RSA, EC, Ed25519 or ML-DSA) and signs with the algorithm of the
+  key; an RSA key signs as before; see the
+  [Behavior changes](../MIGRATION.md#upgrading-to-5x) in the migration guide.
 - **5.x** journey imports now validate structural references by default; see
   [Behavior changes](../MIGRATION.md#upgrading-to-5x) in the migration guide
   for batch behavior, opt-outs, and the validation API.

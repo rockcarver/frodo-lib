@@ -3928,6 +3928,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
   'idm.system.testConnectorServers': { mutating: false, riskClass: 'low' },
 
+  'info.getTlsInfo': {
+    operationType: 'read',
+    objectType: 'Info',
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reads what TLS negotiates for the connection to the tenant: protocol version, cipher suite and key exchange group (X25519MLKEM768 is post-quantum). One HEAD request without a credential.',
+  },
   'info.getInfo': {
     operationType: 'read',
     objectType: 'Info',
