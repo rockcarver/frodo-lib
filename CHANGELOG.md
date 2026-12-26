@@ -10,6 +10,22 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-96] - 2026-12-26
+
+### Changed
+- Enhanced secret management by consolidating secret definitions into a single module, `src/utils/secrets`, which now handles secret names, shapes, places, and path exceptions. This module is publicly available as `frodo.utils.secrets` (#1486).
+- Improved handling of credentials by ensuring they are excluded from output and recordings. This includes preventing the exchange of a chosen sign-in for another credential and keeping user information from hosts out of token caches and error messages (#1484).
+- Updated the handling of sub-realms to address them by their path during pulls and pushes, ensuring consistent theme function behavior across realms (#1474).
+
+### Fixed
+- Resolved multiple data bugs affecting push, import, and export paths, addressing issues where operations could fail or produce incorrect results (#1485).
+- Corrected the reading and naming of placeholder values to align with file-set push operations, ensuring consistent behavior across import paths (#1485).
+- Ensured that all secrets, including tokens, session values, passwords, client secrets, API keys, and private keys, are excluded from recordings and debug output (#1482).
+- Fixed the handling of SAML2 metadata to reject entries with incorrect entity IDs, ensuring accurate metadata processing (#1485).
+- Addressed issues with journey node readability by naming unreadable nodes and removing flaky tests from the pipeline (#1479).
+- Improved the handling of escaped placeholder values, ensuring they are correctly read and written in both directions (#1485).
+- Ensured that credentials are not included in pushed files and remain securely on their own server (#1484).
+
 ## [v5.0.0-95] - 2026-12-25
 
 ### Added
@@ -3521,6 +3537,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-96]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-95...v5.0.0-96
 [v5.0.0-95]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-94...v5.0.0-95
 [v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94
 [v5.0.0-93]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-92...v5.0.0-93
