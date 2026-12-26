@@ -2228,12 +2228,10 @@ export function splitList(
     }
     // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
     const left = select !== undefined && !keptSelectedIds.has(entry.id);
-    // a step after the overrides, and the rule for secrets, can give names that depend on the objects before (the references and
-    // the variables of the secrets), so they are run for every object, and the file of a selected one is the file that the split
-    // of the whole list makes
-    if (left && afterOverrides === undefined && type.secrets !== 'replace') {
-      return [];
-    }
+    // a step after the overrides can give names that depend on the objects before (the references of the secrets), so it is run
+    // for every object, and the file of a selected one is the file that the split of the whole list makes. The variables of the
+    // rule for secrets depend on their own object alone
+    if (left && afterOverrides === undefined) return [];
     const told: string[] = [];
     let made: { file: VirtualFile; notices: string[] };
     try {

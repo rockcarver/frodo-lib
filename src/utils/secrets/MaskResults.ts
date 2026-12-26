@@ -165,7 +165,7 @@ function namesSecret(name: string, value: unknown): boolean {
  * @param {string} parent the name of the member that holds the object
  * @returns {string | undefined} the name of that member, if the object is such a pair
  */
-function headerPairName(
+export function headerPairName(
   object: Record<string, unknown>,
   parent: string
 ): string | undefined {

@@ -1,7 +1,8 @@
 /**
  * The places where a value is a secret although its name does not say so, and the places where a name says so and the value is
- * none, in this one place (see `index.ts` of this folder). Data and pure questions only: nothing is imported.
+ * none, in this one place (see `index.ts` of this folder). Data and pure questions only: it imports the names and nothing else.
  */
+import { normalizeName, SECRET_NAME_ENDINGS } from './SecretNames';
 
 /** The members, as `normalizeName` writes their names, that hold a JSON Web Key Set. */
 export const KEY_SET_FIELD_NAMES: ReadonlySet<string> = new Set([
@@ -181,6 +182,21 @@ export function isLabel(holder: object, parent: string, name: string): boolean {
     return 'storetype' in holder || 'file' in holder;
   }
   return parent === 'overrides' && /^[A-Z]/.test(name);
+}
+
+/**
+ * Whether a member is the value that a mapping gives a password when the source has none: the `default` of an entry whose
+ * `target` is called like a secret (`password`, `__PASSWORD__`, `userPassword`, `unicodePwd`).
+ * @param {object} holder the object that has the member
+ * @param {string} name the name of the member
+ * @returns {boolean} true if the value is a secret
+ */
+export function isSecretMappingDefault(holder: object, name: string): boolean {
+  if (name !== 'default' || !Object.hasOwn(holder, 'target')) return false;
+  const { target } = holder as { target?: unknown };
+  if (typeof target !== 'string') return false;
+  const compared = normalizeName(target);
+  return SECRET_NAME_ENDINGS.some((ending) => compared.endsWith(ending));
 }
 
 /** The lists whose entries name an attribute with their `key`: the attribute maps of a SAML entity. */

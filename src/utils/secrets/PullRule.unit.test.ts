@@ -186,6 +186,81 @@ describe('PullRule - by the shape of a value', () => {
     ).toBe('jwks');
   });
 
+  test.each([
+    [
+      'a private member below a member of a key',
+      { keys: [{ kty: 'RSA', jwk: { d: 'bWFkZS11cA' } }] },
+    ],
+    [
+      'a key whose type is a list',
+      { keys: [{ kty: ['RSA'], d: 'bWFkZS11cA' }] },
+    ],
+    [
+      'a private member beside the keys',
+      { keys: [{ kty: 'RSA', n: 'bWFkZS11cA' }], d: 'bWFkZS11cA' },
+    ],
+    [
+      'one private member spelled well and one not',
+      { keys: [{ kty: 'RSA', d: 'bWFkZS11cA', D: 'bWFkZS11cA' }] },
+    ],
+    [
+      'a key that is a text beside a key that is an object',
+      {
+        keys: [PRIVATE_JWK, '{"kty":"oct","k":"short"}', { jwk: PRIVATE_JWK }],
+      },
+    ],
+    [
+      'a list of keys with a private member that no key holds',
+      [{ d: 'bWFkZS11cA' }],
+    ],
+    [
+      'a wrapped key set of objects with a member below a member',
+      {
+        inherited: false,
+        value: { keys: [{ kty: 'RSA', x: { d: 'bWFkZS11cA' } }] },
+      },
+    ],
+  ])(
+    'a key set object with private material that cannot be told apart cannot be written: %s',
+    (_, jwks) => {
+      expect(refusedAt({ jwks })).toMatch(/^jwks/);
+    }
+  );
+
+  test('the private members of a key set of objects get a variable, one by one', () => {
+    expect(
+      placesOf({
+        jwkSet: {
+          keys: [PRIVATE_JWK, { kty: 'oct', k: 'x', key_ops: ['sign'] }],
+        },
+      })
+    ).toEqual(['jwkSet.keys.0.d', 'jwkSet.keys.1.k']);
+    expect(placesOf({ jwks: [PRIVATE_JWK] })).toEqual(['jwks.0.d']);
+    expect(placesOf({ jwkSet: PRIVATE_JWK })).toEqual(['jwkSet.d']);
+  });
+
+  test('a key set that AM holds as a text in a wrapper gets a variable for the text', () => {
+    expect(
+      placesOf({
+        jwkSet: {
+          inherited: false,
+          value: JSON.stringify({ keys: [PRIVATE_JWK] }),
+        },
+      })
+    ).toEqual(['jwkSet.value']);
+    expect(
+      placesOf({ jwks: { inherited: false, value: 'cut off {' } })
+    ).toEqual(['jwks.value']);
+    expect(
+      placesOf({
+        jwkSet: {
+          inherited: false,
+          value: JSON.stringify({ keys: [{ kty: 'RSA' }] }),
+        },
+      })
+    ).toEqual([]);
+  });
+
   test('the password of an address: a variable for the whole address, none inside a text', () => {
     expect(placesOf({ url: 'https://zion:canary@example.com/x' })).toEqual([
       'url',
@@ -206,11 +281,122 @@ describe('PullRule - by the shape of a value', () => {
     expect(placesOf(data)).toHaveLength(1);
   });
 
+  test('a very wide object and a very large base64 text are read without running out of the stack', () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 200_000 }, (_, at) => [`member${at}`, 'zion'])
+    );
+    const large = 'A'.repeat(16 * 1024 * 1024);
+
+    expect(placesOf({ wide, password: 'zion-canary' })).toEqual(['password']);
+    expect(placesOf({ note: large })).toEqual([]);
+    expect(placesOf({ note: `LS0tLS1CRUdJTi${large}` })).toEqual([]);
+  });
+
   test('a value that holds itself ends the walk', () => {
     const data: Record<string, unknown> = { password: 'zion-canary' };
     data.self = data;
 
     expect(placesOf(data)).toEqual(['password']);
+  });
+});
+
+describe('PullRule - by the place of a value', () => {
+  test('the names that are secrets in a result of an AI tool are secrets in a file too', () => {
+    expect(
+      placesOf({
+        userpassword: { inherited: false, value: 'zion-canary' },
+        smtpPassword: 'zion-canary',
+        sharedSecret: 'zion-canary',
+        authzToken: 'zion-canary',
+        hmacSigningKey: 'zion-canary',
+      })
+    ).toEqual([
+      'authzToken',
+      'hmacSigningKey',
+      'sharedSecret',
+      'smtpPassword',
+      'userpassword.value',
+    ]);
+  });
+
+  test('a header that carries a credential, in a map of headers or beside its name', () => {
+    expect(
+      placesOf({
+        headers: {
+          Authorization: 'Bearer zion-canary',
+          'x-api-key': 'zion-canary',
+          'x-zion-token': '&{esv.zion}',
+          'content-type': 'application/json',
+        },
+        list: [
+          { name: 'Authorization', value: 'Basic zion-canary' },
+          { key: 'x-api-key', value: 'zion-canary' },
+          { header: 'accept', value: 'application/json' },
+        ],
+      })
+    ).toEqual([
+      'headers.Authorization',
+      'headers.x-api-key',
+      'list.0.value',
+      'list.1.value',
+    ]);
+  });
+
+  test('the key of the encryption of a property and the key of a SAML map name something', () => {
+    expect(
+      placesOf({
+        properties: {
+          userName: { encryption: { key: 'openidm-sym-default' } },
+        },
+        identityProvider: { authnContexts: [{ key: 'zion', value: 'x' }] },
+      })
+    ).toEqual([]);
+    expect(placesOf({ settings: { key: 'zion-canary' } })).toEqual([
+      'settings.key',
+    ]);
+  });
+
+  test('the definition of a property is no secret, and the value that it gives a secret is one', () => {
+    expect(
+      placesOf({
+        properties: {
+          password: { type: 'string', title: 'Password' },
+          userPassword: { type: 'string', title: 'Password', viewable: false },
+          clientSecret: {
+            type: 'STRING',
+            title: 'Secret',
+            defaultValue: 'zion-canary',
+          },
+          apiKey: { type: 'string', default: 'zion-canary' },
+          userName: { type: 'string', default: 'zion' },
+        },
+      })
+    ).toEqual([
+      'properties.apiKey.default',
+      'properties.clientSecret.defaultValue',
+    ]);
+  });
+
+  test('the value that a mapping gives a password when the source has none', () => {
+    expect(
+      placesOf({
+        properties: [
+          {
+            target: '__PASSWORD__',
+            source: 'password',
+            default: 'zion-canary',
+          },
+          { target: 'userPassword', default: 'zion-canary' },
+          { target: 'unicodePwd', default: 'zion-canary' },
+          { target: 'mail', default: 'zion@example.com' },
+          { target: 'password', default: '&{esv.zion}' },
+        ],
+      })
+    ).toEqual([
+      'properties.0.default',
+      'properties.1.default',
+      'properties.2.default',
+    ]);
   });
 });
 
@@ -236,10 +422,10 @@ describe('PullRule - the names of the variables', () => {
       name({
         type: 'scripts',
         realm: 'alpha',
-        name: 'Zion-HR',
+        name: 'zionhr',
         path: ['list', 0, 'client_secret'],
       })
-    ).toBe('SCRIPTS_ALPHA_ZION_HR_LIST_0_CLIENT_SECRET');
+    ).toBe('SCRIPTS_ALPHA_ZIONHR_LIST_0_CLIENT_SECRET');
   });
 
   test('a name that a variable cannot say as it is ends with a checksum of the exact name', () => {
@@ -265,12 +451,56 @@ describe('PullRule - the names of the variables', () => {
     const names = createVariableNames();
     const parts = { type: 'scripts', realm: 'alpha', path: ['password'] };
 
-    expect(name({ ...parts, name: 'a-b' }, names)).toBe(
-      'SCRIPTS_ALPHA_A_B_PASSWORD'
+    const given = ['job', 'Job', 'a-b', 'a.b', 'a_b'].map((object) =>
+      name({ ...parts, name: object }, names)
     );
-    expect(name({ ...parts, name: 'A-B' }, names)).toMatch(
-      /^SCRIPTS_ALPHA_A_B_PASSWORD_[0-9A-F]{8}$/
-    );
+
+    expect(new Set(given).size).toBe(given.length);
+    expect(given[0]).toBe('SCRIPTS_ALPHA_JOB_PASSWORD');
+    expect(given[1]).toMatch(/^SCRIPTS_ALPHA_JOB_PASSWORD_[0-9A-F]{8}$/);
+  });
+
+  test.each([
+    [
+      { name: 'a', path: ['b', 'password'] },
+      { name: 'a-b', path: ['password'] },
+    ],
+    [
+      { name: 'job', path: ['password'] },
+      { name: 'Job', path: ['password'] },
+    ],
+    [
+      { name: 'a', path: ['b-password'] },
+      { name: 'a_b', path: ['password'] },
+    ],
+  ])(
+    'the name depends on its own object alone, never on what else is pulled: %j and %j',
+    (first, second) => {
+      // a value that a person keeps for a variable must never go to another object
+      const parts = { type: 'schedules', realm: 'alpha' };
+      const together = createVariableNames();
+      const both = [first, second].map((object) =>
+        name({ ...parts, ...object }, together)
+      );
+      const alone = [first, second].map((object) =>
+        name({ ...parts, ...object })
+      );
+
+      expect(both).toEqual(alone);
+      expect(both[0]).not.toBe(both[1]);
+    }
+  );
+
+  test('the same place of the same object is the same variable, when two files hold the object', () => {
+    const names = createVariableNames();
+    const parts = {
+      type: 'journeys',
+      realm: 'alpha',
+      name: 'node-1',
+      path: ['password'],
+    };
+
+    expect(name(parts, names)).toBe(name(parts, names));
   });
 
   test('a long name is cut and ends with a checksum', () => {
