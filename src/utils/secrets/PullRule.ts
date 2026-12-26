@@ -122,22 +122,55 @@ function shapeOf(text: string): Shape {
 const holdsNothing = (text: string): boolean =>
   text === '' || WHOLE_REFERENCE.test(text) || STOCK_REFERENCES.includes(text);
 
-/** Whether the member holds a secret by its name or by the place where it stands. */
-function isSecretMember(holder: object, path: SecretPath): boolean {
-  const name = String(path.at(-1));
+/**
+ * One value that the walk has still to look at: what it is called, the step of what holds it, and whether it stands at or below a
+ * name of a secret. A place is told by the chain of the steps, so that the walk of a deep object costs its size and not the
+ * square of its depth.
+ */
+type Step = {
+  value: unknown;
+  name?: string | number;
+  above?: Step;
+  secret: boolean;
+};
+
+/** The last names of the place of a step, from the top of them down, at most `length` of them. */
+function lastOf(step: Step, length: number): SecretPath {
+  const names: SecretPath = [];
+  for (let next = step; next.above && names.length < length;) {
+    names.push(next.name);
+    next = next.above;
+  }
+  return names.reverse();
+}
+
+/** The place of a step, from the top. */
+const pathOf = (step: Step): SecretPath => lastOf(step, Infinity);
+
+/** Whether the member of a step holds a secret by its name or by the place where it stands. */
+function isSecretMember(holder: object, step: Step): boolean {
+  const name = String(step.name);
   if (
-    SHARED_SECRET_PLACES.some((place) =>
-      place.every(
-        (member, index) => path[path.length - place.length + index] === member
-      )
-    )
+    SHARED_SECRET_PLACES.some((place) => {
+      const last = lastOf(step, place.length);
+      return (
+        last.length === place.length &&
+        place.every((member, index) => last[index] === member)
+      );
+    })
   ) {
     return true;
   }
   if (!isSecretMemberName(name)) return false;
-  const above = path.slice(0, -1).filter((step) => typeof step === 'string');
-  const parent = (above.at(-1) as string | undefined) ?? '';
-  return !(isLabel(holder, parent, name) || isAttributeMapKey(path));
+  // the name of the member that holds the object: the entries of a list have that of the list
+  let parent = '';
+  for (let next = step.above; next?.above; next = next.above) {
+    if (typeof next.name === 'string') {
+      parent = next.name;
+      break;
+    }
+  }
+  return !(isLabel(holder, parent, name) || isAttributeMapKey(lastOf(step, 3)));
 }
 
 /** Whether a member of a key set, at any depth, is one that only a private or a symmetric key has. */
@@ -156,15 +189,14 @@ function hasPrivateMember(value: object): boolean {
   return false;
 }
 
-/** One value that the walk has still to look at. */
-type Step = { value: unknown; path: SecretPath; secret: boolean };
-
 /** The members of an object, or the entries of a list, as steps of the walk, in the order that the walk takes them. */
-function stepsOf(holder: object, { path, secret }: Step): Step[] {
+function stepsOf(holder: object, above: Step): Step[] {
+  const { secret } = above;
   if (Array.isArray(holder)) {
     return entryPlacesOf(holder).map((place) => ({
       value: holder[place],
-      path: [...path, place],
+      name: place,
+      above,
       secret,
     }));
   }
@@ -172,15 +204,17 @@ function stepsOf(holder: object, { path, secret }: Step): Step[] {
   return Object.keys(holder)
     .sort()
     .map((name) => {
-      const at = [...path, name];
-      return {
+      const step: Step = {
         value: (holder as Record<string, unknown>)[name],
-        path: at,
-        secret:
-          secret ||
-          (isJwk && SECRET_JWK_MEMBERS.includes(name)) ||
-          isSecretMember(holder, at),
+        name,
+        above,
+        secret: false,
       };
+      step.secret =
+        secret ||
+        (isJwk && SECRET_JWK_MEMBERS.includes(name)) ||
+        isSecretMember(holder, step);
+      return step;
     });
 }
 
@@ -210,21 +244,20 @@ export function findPulledSecrets(
   // the objects that were walked, and whether each was walked below a name of a secret: one that is reached that way after it
   // was reached another way is walked again, so that the way it was first reached does not decide
   const seen = new Map<object, boolean>();
-  const stack: Step[] = [{ value: data, path: [], secret: false }];
+  const stack: Step[] = [{ value: data, secret: false }];
   for (let step = stack.pop(); step; step = stack.pop()) {
-    const { value, path, secret } = step;
+    const { value, name, secret } = step;
     const refused = (reason: string): PulledSecrets => ({
-      refused: { path, reason },
+      refused: { path: pathOf(step), reason },
     });
     if (typeof value === 'string') {
       const text = escaped && value.startsWith('\\${') ? value.slice(1) : value;
       if (holdsNothing(text)) continue;
       const shape = shapeOf(text);
-      const member = path.at(-1);
       const isKeySet =
-        typeof member === 'string' && holdsSecretKeySet(member, text);
+        typeof name === 'string' && holdsSecretKeySet(name, text);
       if (secret || isKeySet || shape.kind === 'whole') {
-        places.push(path);
+        places.push(pathOf(step));
       } else if (shape.kind === 'inside') {
         return refused(
           `holds ${shape.what} inside a text, which no variable can stand for`
@@ -255,7 +288,6 @@ export function findPulledSecrets(
         'holds a private key in its lines, which no variable can stand for'
       );
     }
-    const name = path.at(-1);
     if (
       isObject(value) &&
       typeof name === 'string' &&

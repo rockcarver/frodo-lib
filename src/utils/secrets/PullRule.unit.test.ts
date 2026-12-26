@@ -199,7 +199,7 @@ describe('PullRule - by the shape of a value', () => {
     expect(placesOf({ url: 'https://zion@example.com:8443/x' })).toEqual([]);
   });
 
-  test('a deep object is read without running out of the stack', () => {
+  test('a deep object is read without running out of the stack, at a cost of its size', () => {
     let data: Record<string, unknown> = { password: 'zion-canary' };
     for (let level = 0; level < 100000; level += 1) data = { inner: data };
 
