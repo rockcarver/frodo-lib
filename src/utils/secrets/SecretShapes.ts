@@ -29,6 +29,13 @@ export const BRACED_PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
 export const HEADER_PLACEHOLDER =
   /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
 
+/**
+ * A value of a header that is filled in later, with its scheme: `Bearer ${token}`, `Basic &{esv.name}`. It holds no secret. A
+ * reference with a default is none, because the default is a value in the clear.
+ */
+export const SCHEME_AND_REFERENCE =
+  /^(?:bearer|basic|digest|token) +[&$]\{[A-Za-z0-9._-]+\}$/i;
+
 /** A value that only says that something is there, or that it was replaced already: it holds nothing. */
 export const PRESENCE_MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
 

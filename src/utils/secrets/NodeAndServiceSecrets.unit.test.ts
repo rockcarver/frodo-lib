@@ -124,6 +124,27 @@ describe('the secrets of nodes and services', () => {
     expect(placesOf({ signingKey: CANARY })).toEqual(['signingKey']);
   });
 
+  test('a header of a REST node with a credential is a secret, and one that is filled in later is none', () => {
+    const clear = { headersMap: { Authorization: `Bearer ${CANARY}` } };
+    const later = {
+      headersMap: {
+        Authorization: 'Bearer ${token}',
+        'x-api-key': '&{esv.zion.key}',
+        'x-auth-token': 'Token ${nodeState.token}',
+      },
+    };
+
+    expect(placesOf(clear)).toEqual(['headersMap.Authorization']);
+    expect(maskToolResult(clear).data).toEqual({
+      headersMap: { Authorization: MASKED_VALUE },
+    });
+    expect(placesOf(later)).toEqual([]);
+    expect(maskToolResult(later).data).toBe(later);
+    expect(
+      placesOf({ headersMap: { Authorization: 'Bearer ${token|zion}' } })
+    ).toEqual(['headersMap.Authorization']);
+  });
+
   test('the definition of a property of a custom node is no secret, and its default is one', () => {
     const definition = {
       properties: {

@@ -130,7 +130,7 @@ const DECLARED: Readonly<
   'custom-nodes': {
     rule: 'replace',
     evidence:
-      'the recorded answers and the test exports change no file; the definitions of properties stay and a default of a secret one gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+      'the definitions of properties stay and a default of a secret one gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`); in the recorded answers that is the default of a `signingkey` property, and nothing else changes',
   },
   scripts: {
     rule: 'replace',

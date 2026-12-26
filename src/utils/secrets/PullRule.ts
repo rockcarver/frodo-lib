@@ -38,6 +38,7 @@ import {
   KEY_CONTENT,
   PEM_IN_BASE64,
   PRIVATE_KEY_BEGIN,
+  SCHEME_AND_REFERENCE,
   URL_PASSWORD,
   WHOLE_REFERENCE,
 } from './SecretShapes';
@@ -129,9 +130,15 @@ function shapeOf(text: string): Shape {
   return NO_SECRET;
 }
 
-/** Whether a text that stands where a secret is holds none: nothing, or only the name of a value that is filled in later. */
+/**
+ * Whether a text that stands where a secret is holds none: nothing, or only the name of a value that is filled in later, with
+ * or without the scheme of a header.
+ */
 const holdsNothing = (text: string): boolean =>
-  text === '' || WHOLE_REFERENCE.test(text) || STOCK_REFERENCES.includes(text);
+  text === '' ||
+  WHOLE_REFERENCE.test(text) ||
+  SCHEME_AND_REFERENCE.test(text) ||
+  STOCK_REFERENCES.includes(text);
 
 /**
  * One value that the walk has still to look at: what it is called, the step of what holds it, and whether it stands at or below a
@@ -353,7 +360,8 @@ export function findPulledSecrets(
       refused: { path: pathOf(step), reason },
     });
     if (typeof value === 'string') {
-      const text = escaped && value.startsWith('\\${') ? value.slice(1) : value;
+      // as the tenant holds it: the `${` of a file are escaped
+      const text = escaped ? value.replaceAll('\\${', '${') : value;
       if (holdsNothing(text)) continue;
       const shape = shapeOf(text);
       const isKeySet =

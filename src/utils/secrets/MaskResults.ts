@@ -19,6 +19,7 @@ import { isResultSecretName } from './SecretNames';
 import {
   isAttributeMapKey,
   isEntryName,
+  isHeaderMapName,
   isLabel,
   isPropertyDefinition,
   isSharedSecretPlace,
@@ -31,6 +32,7 @@ import {
   FILE_PRIVATE_KEY_MEMBER,
   PRESENCE_MARKER,
   REFERENCE_USER_INFO,
+  SCHEME_AND_REFERENCE,
   URL_WITH_USER_INFO,
   WHOLE_REFERENCE,
 } from './SecretShapes';
@@ -107,6 +109,7 @@ function holdsNothing(text: string): boolean {
     text === '' ||
     text === MASKED_VALUE ||
     WHOLE_REFERENCE.test(text) ||
+    SCHEME_AND_REFERENCE.test(text) ||
     PRESENCE_MARKER.test(text) ||
     STOCK_REFERENCES.includes(text)
   );
@@ -245,7 +248,7 @@ function maskObject(
           (isExporter && name === 'headers') ||
           (defines && SCHEMA_VALUE_MEMBERS.has(name)) ||
           // a header that carries a credential, in a map of headers or beside its name
-          (parent === 'headers' && isSensitiveHeaderName(name)) ||
+          (isHeaderMapName(String(parent)) && isSensitiveHeaderName(name)) ||
           (pair !== undefined && name === 'value') ||
           // the name of the header of such a pair is no secret, although it is called `key`
           (name !== pair && isSecretMember(object, path, value, provider));
