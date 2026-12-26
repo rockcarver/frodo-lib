@@ -189,10 +189,8 @@ export const FIRST_SECRET_MEMBER_NAMES: readonly string[] = [
 ];
 
 /**
- * The names of {@link SECRET_MEMBER_NAMES} that were added to the first ones, whose value is a secret only when it is or holds
- * a text or a number. A pull that refuses an object for a secret takes a boolean and a list or an object that holds no text
- * and no number at them, and refuses any value of one of the first names that is not nothing, a reference or an encrypted
- * value.
+ * The names of {@link SECRET_MEMBER_NAMES} that were added to the first ones: the confidential properties of connectors, and
+ * the passwords of a proxy, a store, a key and a certificate.
  */
 export const ADDED_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   // passwords of a proxy, a store, a key and a certificate

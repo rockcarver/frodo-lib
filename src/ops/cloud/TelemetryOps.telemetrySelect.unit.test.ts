@@ -53,7 +53,7 @@ const splunk = (id: unknown, more: Record<string, unknown> = {}) => ({
 
 const answer = () => ({
   otlp: [otlp('zion-a'), otlp('zion-b'), otlp('both'), otlp('a/b'), null],
-  splunk: [splunk('matrix'), splunk('both'), splunk('t', { token: CLEAR })],
+  splunk: [splunk('matrix'), splunk('both'), splunk('t', { token: 1234 })],
 });
 
 const tenantOf = (data: unknown = answer(), scope = SCOPE) =>

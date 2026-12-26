@@ -264,12 +264,11 @@ describe('splitConnectorDefinitionsConfig', () => {
     });
   });
 
-  it('leaves a reference without a default, null, an empty text, a number, a boolean and a member that is absent as they are, and says nothing', () => {
+  it('leaves a reference without a default, null, an empty text, a boolean and a member that is absent as they are, and says nothing', () => {
     const properties = {
       password: '&{esv.zion.password}',
       key: null,
       secret: '',
-      sharedKey: 7,
       clientSecret: false,
     };
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
@@ -355,7 +354,23 @@ describe('splitConnectorDefinitionsConfig', () => {
     );
   });
 
-  it('counts the names only below the properties of the connector: the schema of a property that is called password, and a member of the connector itself, are not secrets', () => {
+  it('gives the connector no file when a member that is called like a secret holds a number, which no variable can stand for', () => {
+    const { fileSet, findings } = splitConnectorDefinitionsConfig([
+      connector('zion', { sharedKey: 7 }),
+    ]);
+
+    expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'provisioner.openicf/zion',
+        message:
+          'No file is written for it: the value of configurationProperties.sharedKey is a number, and a variable cannot stand for a secret that is a number.',
+      },
+    ]);
+  });
+
+  it('counts the names of the references only below the properties of the connector: the schema of a property that is called password is no secret, and a member of the connector itself gets a variable', () => {
     const schema = {
       __ACCOUNT__: {
         properties: { password: { nativeName: 'password', type: 'string' } },
@@ -369,10 +384,17 @@ describe('splitConnectorDefinitionsConfig', () => {
       ),
     ]);
 
-    expect(findings).toEqual([]);
+    expect(findings).toEqual([
+      {
+        kind: 'notice',
+        id: 'provisioner.openicf/zion',
+        message:
+          'The value of password is not written: the file has ${CONNECTOR_DEFINITIONS_ZION_PASSWORD} in its place, and a push fills it from the variable of that name.',
+      },
+    ]);
     expect(dataOf(fileSet)).toMatchObject({
       objectTypes: schema,
-      password: 'not-a-property',
+      password: '${CONNECTOR_DEFINITIONS_ZION_PASSWORD}',
     });
   });
 
@@ -1089,7 +1111,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 });

@@ -6,6 +6,7 @@
  * The rule of a pull for the secrets of one object (`PullRule.ts`): where a variable goes, and when an object cannot be written.
  * Every value here is made up.
  */
+import { maskToolResult } from './MaskResults';
 import {
   createVariableNames,
   findPulledSecrets,
@@ -82,6 +83,61 @@ describe('PullRule - at a name of a secret', () => {
   test('a placeholder that the file escaped is the reference that the tenant holds', () => {
     expect(placesOf({ password: '\\${ZION}' }, true)).toEqual([]);
     expect(placesOf({ password: '\\${ZION}' }, false)).toEqual(['password']);
+  });
+
+  test('in the data of a file, a placeholder that the pull or an override put there stays, whatever its name', () => {
+    const data = {
+      password: '${ZION PASSWORD}',
+      secret: '${BASE64:ZION}',
+      headers: { 'x!api-key': '${TELEMETRY_HEADER_OTLP_ZION_X!API_KEY}' },
+    };
+
+    expect(placesOf(data, true)).toEqual([]);
+    // the same text as a tenant holds it, which a file escapes, is a value in the clear
+    expect(placesOf({ password: '\\${ZION PASSWORD}' }, true)).toEqual([
+      'password',
+    ]);
+    expect(placesOf({ password: '${ZION PASSWORD}' })).toEqual(['password']);
+    // more than one placeholder, or text beside one, is not a placeholder
+    expect(
+      placesOf(
+        { password: '${ZION}${ZION}', secret: 'x${ZION PASSWORD}' },
+        true
+      )
+    ).toEqual(['password', 'secret']);
+  });
+
+  test('the key of the single sign-on of an application is an id and no secret, and a `key` anywhere else is one', () => {
+    const record = {
+      ssoEntities: { key: 'zion-made-up-id', idpLocation: 'x' },
+    };
+
+    expect(placesOf(record)).toEqual([]);
+    expect(maskToolResult(record).data).toBe(record);
+    expect(placesOf({ key: 'zion-made-up-id' })).toEqual(['key']);
+    expect(placesOf({ other: { key: 'zion-made-up-id' } })).toEqual([
+      'other.key',
+    ]);
+    // a value that is a secret by its shape is one there too
+    expect(
+      placesOf({ ssoEntities: { key: 'https://zion:canary@example.com' } })
+    ).toEqual(['ssoEntities.key']);
+  });
+
+  test('the settings of a property in the user interface of an application are its definition', () => {
+    expect(
+      placesOf({
+        uiConfig: {
+          objectTypes: {
+            User: {
+              properties: {
+                __PASSWORD__: { order: 3, userSpecific: false },
+              },
+            },
+          },
+        },
+      })
+    ).toEqual([]);
   });
 
   test('every text below such a member gets a variable', () => {
