@@ -344,8 +344,15 @@ function importsOf(
   return imports;
 }
 
-/** Whether what a function does reaches the step, through the functions of `src/ops` that it names. */
-function reachesStep(file: string, name: string): boolean {
+/**
+ * Whether what a function does reaches one of the functions that apply the rule, through the functions of `src/ops` that it
+ * names. Default: the step of the engine.
+ */
+function reachesStep(
+  file: string,
+  name: string,
+  steps: string[] = [STEP]
+): boolean {
   const seen = new Set<string>();
   const left = [{ file, name }];
   while (left.length > 0) {
@@ -369,7 +376,7 @@ function reachesStep(file: string, name: string): boolean {
       ts.forEachChild(node, visit);
     };
     visit(body);
-    if (next.name === STEP) return true;
+    if (steps.includes(next.name)) return true;
   }
   return false;
 }
@@ -413,6 +420,22 @@ describe('the secrets of the configuration types', () => {
         Object.entries(DECLARED).map(([key, { rule }]) => [key, rule])
       )
     );
+  });
+
+  test('no export and no import runs the rule: what a classic export writes and what an import takes are not touched by it', () => {
+    const rule = [STEP, 'applySecretRule', 'findPulledSecrets'];
+    const classic = [...SOURCES].flatMap(([file, source]) =>
+      [...functionsOf(source).keys()]
+        .filter((name) => /^(export|import)[A-Z]/.test(name))
+        .map((name) => ({ file, name }))
+    );
+
+    const runs = classic
+      .filter(({ file, name }) => reachesStep(file, name, rule))
+      .map(({ name }) => name);
+
+    expect(classic.length).toBeGreaterThan(100);
+    expect(runs).toEqual([]);
   });
 
   test('every pull makes its files through the step of the engine', () => {
