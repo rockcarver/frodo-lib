@@ -167,12 +167,12 @@ describe('a scan that names no component', () => {
     const report = await scan({ realm: 'alpha' });
     expect(report.environment).toMatchObject({
       realms: ['/alpha'],
-      components: ['am', 'idm'],
+      components: ['am', 'idm', 'cloud'],
     });
     // the baseline that the run makes names the components too: a scan that names none covered all of them
     expect(report.nextBaseline.environment).toMatchObject({
       realms: ['/alpha'],
-      components: ['am', 'idm'],
+      components: ['am', 'idm', 'cloud'],
     });
     expect(tenant.count('GET', '/realm-config/authentication')).toBe(1);
     expect(idmRequests()).toHaveLength(1);
@@ -413,7 +413,7 @@ describe('components that cannot be used', () => {
   it('reads the components that the caller gave, never one that a polluted prototype holds', async () => {
     await withPollutedPrototypes({ components: ['idm'] }, async () => {
       const report = await scan({ realm: 'alpha' });
-      expect(report.environment.components).toEqual(['am', 'idm']);
+      expect(report.environment.components).toEqual(['am', 'idm', 'cloud']);
       expect(amRequests().length).toBeGreaterThan(0);
     });
     expect(types.isProxy(FIXED)).toBe(false);

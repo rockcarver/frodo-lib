@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.22",
+  "version": "2026.12.26",
   "minimumVersions": {
-    "lib": "5.0.0-72",
+    "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 23,
+  "checks": 29,
   "files": {
-    "catalogue.json": "48e53903e148b39c046ee452dd3f149f4ac999ea7febf404676a1f1b5f6976ca",
+    "catalogue.json": "7e23155b15ece045e0e6b9efb67bda71b8ec1b23ac630dfc358640ff88ad49f3",
     "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "ad136f04a93a8653147c13e7577a7b4d0a59a4afd1e657cf6927640dd38a91bf",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
@@ -32,8 +32,16 @@
     "checks/journeys/journey.session-gate-unverifiable.json": "59ad0f2e05a4a26c13e939f6e905f929726faced26c7b517c5df9a36145707cd",
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
-    "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515",
-    "guides.json": "52f76c769eb0ceeddf40d5a8a4ef19adbbc4483a5e686c8c3e7fb10e3378b385"
+    "policy.defaults.json": "1988b6e11a00a6d4a33ac7a4b3194e201ac809d3ce31305bda0923c09bc2140e",
+    "guides.json": "74cec3976dca12548f761ff6e985ad90e0b8ac54c4b44cd5e493324a12add2e7",
+    "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "ea9b361695127902cf161f0f16500f7145ca34c7a4d6765425e427e3805ede1c",
+    "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
+    "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
+    "checks/oauth2-clients/oauth2.client.encryption-rsa1-5.json": "8cc4c2418c3d5410246e9ef6c8e19ccc390b9d175b889f5ccd1e91572bca33b0",
+    "checks/oauth2-clients/oauth2.client.jwks-uri-not-https.json": "1ea3aa79cbaf6f637def15ed3c30cb680f5f1043e093246df3c3b2027b512dee",
+    "checks/idm-access/idm.access-policy-wildcard.json": "abe37b150c23f8453078b7e591eb18870ff7d6b0daa6d084777e492fb3125e5f",
+    "profiles/nist.json": "8e10e77c43874a46cc23d7d9a4cb9c350e4cbd6b4f7ca753a95c42508f2ff2e6",
+    "profiles/pqc-strict.json": "9ad928336db71c13fe60a983f251ec6d15f7534bdc9bace580f78a3955451a27"
   },
   "history": [
     {
@@ -55,6 +63,11 @@
       "version": "2026.12.22",
       "note": "adds the journey check of an email link that is not bound to the subject (23 checks)",
       "checks": 23
+    },
+    {
+      "version": "2026.12.26",
+      "note": "adds the profiles nist and pqc-strict, three dated post-quantum inventory checks, the RSA1_5 and client keys over HTTP checks of OAuth 2.0 and the Identity Management access rule check (29 checks)",
+      "checks": 29
     }
   ]
 }

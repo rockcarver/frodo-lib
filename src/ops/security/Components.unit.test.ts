@@ -74,11 +74,13 @@ describe('the component of a source', () => {
 });
 
 describe('the words that are a component', () => {
-  it.each(['am', 'idm'])('knows %s, with its label', (word) => {
+  it.each([
+    ['am', 'AM'],
+    ['idm', 'IDM'],
+    ['cloud', 'Cloud Environment'],
+  ])('knows %s, with its label %s', (word, label) => {
     expect(isSecurityComponent(word)).toBe(true);
-    expect(securityComponentLabel(word as 'am' | 'idm')).toBe(
-      word.toUpperCase()
-    );
+    expect(securityComponentLabel(word as 'am')).toBe(label);
   });
 
   it.each([

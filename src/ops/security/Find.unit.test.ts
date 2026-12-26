@@ -509,8 +509,11 @@ describe('what it reads', () => {
       expect(names.has(forbidden)).toBe(false);
     expect(Object.keys(result).sort()).toEqual([
       'coverage',
+      'evaluatedOn',
       'findings',
       'located',
+      'preview',
+      'profile',
       'scope',
       'status',
     ]);

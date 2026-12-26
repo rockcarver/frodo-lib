@@ -82,5 +82,25 @@
   "node:identity-store": {
     "title": "Identity Store Decision node",
     "url": "https://docs.pingidentity.com/auth-node-ref/latest/cloud/identity-store-decision.html"
+  },
+  "aic:client-side-tokens": {
+    "title": "Advanced Identity Cloud — Client-side tokens",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-oauth2/client-side-tokens.html"
+  },
+  "aic:secret-labels": {
+    "title": "Advanced Identity Cloud — Secret labels",
+    "url": "https://docs.pingidentity.com/pingoneaic/am-reference/secret-id-mappings.html"
+  },
+  "ping:PingIDM-SECADV202607": {
+    "title": "Ping Identity security advisory PingIDM-SECADV202607 (CVE-2026-80325; support login required)",
+    "url": "https://support.pingidentity.com/s/article/PingIDM-SECADV202607"
+  },
+  "idm:changed-functionality": {
+    "title": "PingIDM 8.1 — Changed functionality: default access to the policy endpoint",
+    "url": "https://docs.pingidentity.com/pingidm/8.1/release-notes/changed-functionality.html"
+  },
+  "idm:authorization-and-roles": {
+    "title": "PingIDM 8.1 — Authorization and roles",
+    "url": "https://docs.pingidentity.com/pingidm/8.1/auth-guide/authorization-and-roles.html"
   }
 }

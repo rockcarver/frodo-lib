@@ -84,6 +84,7 @@ export const SECURITY_SUPPORTED = {
     'foreach',
     'assert',
   ],
+  features: ['schedule'],
 };
 
 type DataObject = Record<string, unknown>;
@@ -237,30 +238,78 @@ export function deepMergeSecurityPolicy(
   return output;
 }
 
+/** The most entries of a list of a policy, and the most characters of one. */
+const POLICY_LIST_MAX_ITEMS = 500;
+const POLICY_TEXT_MAX_LENGTH = 200;
+
+/** Whether a value is a list of different, non-empty texts within the bounds. */
+function isPolicyList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= POLICY_LIST_MAX_ITEMS &&
+    value.every(
+      (item) =>
+        typeof item === 'string' &&
+        item !== '' &&
+        item.length <= POLICY_TEXT_MAX_LENGTH
+    ) &&
+    new Set(value).size === value.length
+  );
+}
+
 /**
- * Compare a policy with the defaults it overrides: a value whose default is a
- * number, text or boolean must have the same type (a number must be finite),
- * and a section must stay a section.
+ * Compare a policy with the defaults it overrides, strictly: a value whose
+ * default is a number, text or boolean must have the same type (a number must
+ * be finite), a list must be a list of at most 500 different, non-empty texts
+ * of at most 200 characters, a section must stay a section, and a section of
+ * the library takes no key of its own. At the top, a key that the defaults do
+ * not have is refused unless it is the namespace of a layer of the call, where
+ * a customer keeps keys of their own.
  *
  * @param policy - The merged policy.
  * @param defaults - The shipped defaults.
- * @param prefix - The dotted path of the section; callers leave it out.
- * @returns One problem for each value of the wrong type.
+ * @param options - The namespaces of the layers, and whether a key that is not a key of the policy is named (a call that writes says nothing that its caller wrote); `prefix` is left out by callers.
+ * @returns One problem for each value that cannot be used.
  */
 export function securityPolicyProblems(
   policy: DataObject,
   defaults: DataObject,
-  prefix = ''
+  {
+    namespaces = new Set<string>(),
+    nameKeys = true,
+    prefix = '',
+  }: {
+    namespaces?: ReadonlySet<string>;
+    nameKeys?: boolean;
+    prefix?: string;
+  } = {}
 ): string[] {
   const problems: string[] = [];
+  for (const key of Object.keys(policy)) {
+    if (Object.hasOwn(defaults, key)) continue;
+    if (prefix === '' && namespaces.has(key)) continue;
+    problems.push(
+      `${nameKeys ? `policy ${prefix}${key}` : 'a key of the policy'} is not a key of the policy; a key of your own stands under the namespace of your layer`
+    );
+  }
   for (const [key, expected] of Object.entries(defaults)) {
     const actual = policy[key];
     const name = `${prefix}${key}`;
     if (isObject(expected)) {
       if (isObject(actual))
-        problems.push(...securityPolicyProblems(actual, expected, `${name}.`));
+        problems.push(
+          ...securityPolicyProblems(actual, expected, {
+            nameKeys,
+            prefix: `${name}.`,
+          })
+        );
       else if (actual !== undefined)
         problems.push(`policy ${name} must be an object`);
+    } else if (Array.isArray(expected)) {
+      if (!isPolicyList(actual))
+        problems.push(
+          `policy ${name} must be a list of texts: at most ${POLICY_LIST_MAX_ITEMS} different, non-empty texts of at most ${POLICY_TEXT_MAX_LENGTH} characters`
+        );
     } else if (typeof expected === 'number') {
       if (typeof actual !== 'number' || !Number.isFinite(actual))
         problems.push(`policy ${name} must be a number`);
@@ -425,6 +474,10 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
   const capabilities: SecurityCapability[] = [
     { kind: 'sources', name: check.read },
     { kind: 'evaluate', name: check.evaluate?.type },
+    // a library without the feature would read the check without its dates
+    ...(securityOwnMember(check, 'schedule') !== undefined
+      ? [{ kind: 'features', name: 'schedule' } as const]
+      : []),
   ];
   if (check.evaluate?.type === 'property')
     collectPredicateCapabilities(check.evaluate, capabilities);
@@ -1124,6 +1177,34 @@ function securityGoneSubjects(gone: unknown): Map<string, Set<string>> {
   return wanted;
 }
 
+/**
+ * The dates of a finding of a check: its schedule, since when its risk holds and
+ * the next day on which it rises, as the loader worked them out. The evaluator
+ * has no clock.
+ */
+function findingScheduleOf(
+  check: SecurityCheck
+): Pick<SecurityFinding, 'schedule'> {
+  const dates = securityOwnMember(
+    check,
+    'riskDates'
+  ) as SecurityCheck['riskDates'];
+  const name = securityOwnMember(
+    check,
+    'schedule'
+  ) as SecurityCheck['schedule'];
+  if (!dates || !name) return {};
+  const since = securityOwnText(dates, 'since');
+  const next = dates.rises[0];
+  return {
+    schedule: {
+      name,
+      ...(since === undefined ? {} : { since }),
+      ...(next === undefined ? {} : { next: { ...next } }),
+    },
+  };
+}
+
 /** Evaluate checks against caller-supplied source data, reading each source once. */
 export async function runSecurityChecks({
   checks,
@@ -1342,6 +1423,7 @@ export async function runSecurityChecks({
       ...(check.riskOverriddenBy
         ? { riskOverriddenBy: check.riskOverriddenBy }
         : {}),
+      ...findingScheduleOf(check),
       title: fill(check.title, context, true, component),
       name: check.name,
       explanation: check.explanation,

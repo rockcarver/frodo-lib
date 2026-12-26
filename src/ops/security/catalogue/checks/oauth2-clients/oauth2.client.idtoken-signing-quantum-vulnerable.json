@@ -1,0 +1,118 @@
+{
+  "id": "oauth2.client.idtoken-signing-quantum-vulnerable",
+  "family": "OA2",
+  "title": "OIDC client \"{element._id}\" receives ID tokens signed with a quantum-vulnerable algorithm",
+  "name": "Quantum-vulnerable ID token signatures",
+  "schedule": "signatures",
+  "risk": "info",
+  "explanation": "The ID tokens of this OpenID Connect client are signed with an RSA or elliptic-curve algorithm. A future quantum computer that breaks these algorithms could forge ID tokens that the client trusts.",
+  "riskRationale": "An ID token lives for a short time, so a token signed today is not at risk later: this is the inventory of clients that have to migrate. One finding per client is expected. The dates of the profile raise the risk.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:secret-labels"
+  ],
+  "claims": [],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "coreOAuth2ClientConfig.scopes",
+          "op": "anyMatches",
+          "value": "^openid(\\||$)"
+        },
+        {
+          "path": "signEncOAuth2ClientConfig.idTokenSignedResponseAlg",
+          "op": "in",
+          "value": "${policy.crypto.jws.quantumVulnerable}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "signEncOAuth2ClientConfig.idTokenSignedResponseAlg"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Sign the ID tokens of a confidential client with an HMAC algorithm and a long random client secret, or move to a post-quantum signature algorithm when the platform offers one.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:secret-labels",
+          "am:client-registration"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "an OIDC client with RS256",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "idTokenSignedResponseAlg": "RS256"
+          },
+          "coreOAuth2ClientConfig": {
+            "scopes": [
+              "openid"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "an OIDC client with HS256",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "idTokenSignedResponseAlg": "HS256"
+          },
+          "coreOAuth2ClientConfig": {
+            "scopes": [
+              "openid"
+            ]
+          }
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "not an OIDC client",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "idTokenSignedResponseAlg": "RS256"
+          },
+          "coreOAuth2ClientConfig": {
+            "scopes": [
+              "profile"
+            ]
+          }
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

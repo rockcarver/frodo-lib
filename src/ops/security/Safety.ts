@@ -49,12 +49,27 @@ export const SAFE_SECURITY_PATHS: Record<
     'security.keyAlias',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
-  'oauth2-provider': new Set(['advancedOAuth2Config.codeVerifierEnforced']),
+  'oauth2-provider': new Set([
+    'advancedOAuth2Config.codeVerifierEnforced',
+    'advancedOAuth2Config.tokenSigningAlgorithm',
+    'coreOAuth2Config.statelessTokensEnabled',
+  ]),
+  // algorithm names, their switches and the address of a client's keys; never a key
   'oauth2-clients': new Set([
     'advancedOAuth2ClientConfig.grantTypes',
     'coreOAuth2ClientConfig.redirectionUris',
     'coreOAuth2ClientConfig.scopes',
+    'signEncOAuth2ClientConfig.authorizationResponseEncryptionAlgorithm',
+    'signEncOAuth2ClientConfig.idTokenEncryptionAlgorithm',
     'signEncOAuth2ClientConfig.idTokenEncryptionEnabled',
+    'signEncOAuth2ClientConfig.idTokenSignedResponseAlg',
+    'signEncOAuth2ClientConfig.jwksUri',
+    'signEncOAuth2ClientConfig.publicKeyLocation',
+    'signEncOAuth2ClientConfig.requestParameterEncryptedAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat',
+    'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.userinfoResponseFormat',
   ]),
   'password-policy': new Set([
     'minPasswordLength',

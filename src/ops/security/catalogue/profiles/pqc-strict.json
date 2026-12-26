@@ -1,0 +1,18 @@
+{
+  "kind": "profile",
+  "schema": 1,
+  "profile": "pqc-strict",
+  "title": "Strict post-quantum migration",
+  "basis": "A profile of this library, nowhere less strict than nist: transport and encryption are exposed to harvest-now, decrypt-later and are high today; signatures are high from 2031-01-01, when NIST IR 8547 starts to deprecate the quantum-vulnerable algorithms.",
+  "requires": {
+    "lib": "5.0.0-98"
+  },
+  "schedules": {
+    "transport": [{ "risk": "high" }],
+    "signatures": [
+      { "risk": "medium" },
+      { "from": "2031-01-01", "risk": "high" }
+    ],
+    "encryption": [{ "risk": "high" }]
+  }
+}

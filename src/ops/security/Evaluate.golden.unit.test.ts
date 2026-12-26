@@ -828,6 +828,54 @@ const GOLDEN: Record<string, string> = {
     'd9508cd162af8f143c45',
   'password.min-length: a parameter on its maximum': '5e768624a39627cfb45a',
   'password.min-length: a parameter on its minimum': '196716336716db959645',
+  'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
+    'd842d5911ce58e4fa4c4',
+  'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
+    '4fae543f2def4edddcf0',
+  'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
+    '4e1d3cd7b4e11e8fb5ec',
+  'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':
+    '4e1d3cd7b4e11e8fb5ec',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with RS256':
+    'a53d893375a50714b914',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with HS256':
+    'dc597ddc2e575686d7c5',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: not an OIDC client':
+    'dc597ddc2e575686d7c5',
+  'oauth2.client.encryption-quantum-vulnerable: an encrypted ID token':
+    '83209ae02e38d58c71f5',
+  'oauth2.client.encryption-quantum-vulnerable: encryption that is off':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-quantum-vulnerable: userinfo that is JSON':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-quantum-vulnerable: encrypted introspection':
+    '0271ad7c785cddac3241',
+  'oauth2.client.encryption-quantum-vulnerable: another algorithm':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-rsa1-5: an encrypted ID token':
+    '3a1cf7a464835379e8b5',
+  'oauth2.client.encryption-rsa1-5: encryption that is off':
+    '69d8b7a9fb537083b23f',
+  'oauth2.client.encryption-rsa1-5: userinfo that is JSON':
+    '69d8b7a9fb537083b23f',
+  'oauth2.client.encryption-rsa1-5: encrypted introspection':
+    '1cde49ed0f05a37a7299',
+  'oauth2.client.encryption-rsa1-5: another algorithm': '69d8b7a9fb537083b23f',
+  'oauth2.client.jwks-uri-not-https: keys over http': '3209d8fb5a20cc9e66a6',
+  'oauth2.client.jwks-uri-not-https: an upper-case scheme':
+    '99973bf17c4fe0c97e62',
+  'oauth2.client.jwks-uri-not-https: keys over https': '164e5f957fb54bc1d573',
+  'oauth2.client.jwks-uri-not-https: keys not loaded from an address':
+    '164e5f957fb54bc1d573',
+  'idm.access-policy-wildcard: the default rule of every authenticated user':
+    'a31df9da85674f07e2b2',
+  'idm.access-policy-wildcard: the default rule of the provisioning role':
+    '59991c193014403ffd7f',
+  'idm.access-policy-wildcard: narrowed to managed objects':
+    'a26f2c34c4496dda550e',
+  'idm.access-policy-wildcard: the rule of the administrator':
+    'a26f2c34c4496dda550e',
+  'idm.access-policy-wildcard: read only': 'a26f2c34c4496dda550e',
 };
 
 describe('what a scan produces does not change', () => {
