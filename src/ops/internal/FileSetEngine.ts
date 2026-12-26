@@ -34,6 +34,8 @@ import {
 } from '../../utils/FileSetUtils';
 import { cloneDeep, mergeDeep } from '../../utils/JsonUtils';
 import { isRequestSegment } from '../../utils/RequestPathUtils';
+import { createVariableNames } from '../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
 import { FrodoError } from '../FrodoError';
 import {
   type ConfigTypeDescriptor,
@@ -49,6 +51,12 @@ import {
   noteEsvNamesWrittenInFile,
   resetEsvNamesWrittenInFiles,
 } from './EsvPlaceholderPrecondition';
+import {
+  applySecretRule,
+  assertSecretsStayInObject,
+  SecretRefusal,
+  type SecretsOfObject,
+} from './SecretRuleStep';
 
 /**
  * The parts of a pull to a file set and a push from one that do not depend on the configuration type: which realms to
@@ -576,6 +584,7 @@ function parseFileSetText(
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {(data: unknown) => void} asWritten Optional. Told the data of the file as it is written, before its placeholders are filled (see {@link parseAsWritten}), once the filled file was read
  * @returns {Promise<object | undefined>} the data of the file, or undefined when the file does not exist
  * @throws {FrodoError} if the file cannot be read ("Error reading file"), the reader gives something that is not text ("The reader did not return text for"), or its text cannot be used (see {@link parseFileSetText}: a placeholder has no value, a value without quotes is not one JSON value, the text is not JSON once the placeholders are filled, a member name holds a placeholder or is written twice); no message holds a value
  */
@@ -583,14 +592,19 @@ export async function readFileSetJson({
   reader,
   path,
   state,
+  asWritten,
 }: {
   reader: FileSetReader;
   path: string;
   state: State;
+  asWritten?: (data: unknown) => void;
 }): Promise<object | undefined> {
   const content = await readFileSetContent(reader, path);
   if (content === undefined) return undefined;
-  return parseFileSetText(textOfContent(content, path), path, state);
+  const text = textOfContent(content, path);
+  const data = parseFileSetText(text, path, state);
+  asWritten?.(parseAsWritten(text));
+  return data;
 }
 
 /**
@@ -600,21 +614,26 @@ export async function readFileSetJson({
  * properties are kept unless `keepModifiedProperties` is false: the defaults are the rules of the agent files, and a type
  * whose files follow other rules passes what differs. Without overrides the object is escaped as it is. With overrides they
  * are merged in after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push
- * to fill; the two options apply to the merged object. The object and the overrides are not changed.
+ * to fill; the two options apply to the merged object. The object and the overrides are not changed. Then the rule of the type
+ * for secrets is applied (see `SecretRuleStep.ts`): every file that the engines write for an object goes through this function.
  * @param {string} path the path of the file in the file set
  * @param {object} object the object to write, which is JSON data
  * @param {Record<string, unknown> | undefined} overrides the overrides of the object, if it has any
  * @param {boolean} keepRev true to keep the `_rev` keys. Default: false
  * @param {boolean} keepModifiedProperties false to leave out the modified properties (`lastModifiedBy`, `lastModifiedDate`, `modified`, `modifiedDate`, `lastChangeDate`, `lastChangedBy`, `lastChanged`, `createdBy`, `creationDate`, `createdDate`, `lastUpdated`, `updatedBy`, `updatedByFullName`) at every depth. Default: true, the rule of the agent files; {@link splitSingleton} has the opposite default (false, the rule of the files of the single-object types), so a type that writes a file with this function passes the option it means
+ * @param {TypeSecrets} type the type of the object, whose rule for secrets is applied; the other members of {@link SecretsOfObject} say what the rule names variables after. Default name: the path without `.json`
  * @returns {VirtualFile} the file
+ * @throws {SecretRefusal} if the rule of the type keeps the object out of a file set
  */
-export function fileOfObject(parameters: {
-  path: string;
-  object: object;
-  overrides?: Record<string, unknown>;
-  keepRev?: boolean;
-  keepModifiedProperties?: boolean;
-}): VirtualFile {
+export function fileOfObject(
+  parameters: {
+    path: string;
+    object: object;
+    overrides?: Record<string, unknown>;
+    keepRev?: boolean;
+    keepModifiedProperties?: boolean;
+  } & SecretsOfObject
+): VirtualFile {
   return fileAndNoticesOfObject({ ...parameters, id: '' }).file;
 }
 
@@ -663,6 +682,11 @@ function fileAndNoticesOfObject({
   afterOverrides,
   keepRev = false,
   keepModifiedProperties = true,
+  type,
+  realm,
+  name = path.replace(/\.json$/, ''),
+  names,
+  tell,
 }: {
   path: string;
   id: string;
@@ -671,11 +695,13 @@ function fileAndNoticesOfObject({
   afterOverrides?: AfterOverrides;
   keepRev?: boolean;
   keepModifiedProperties?: boolean;
-}): { file: VirtualFile; notices: string[] } {
+} & SecretsOfObject): { file: VirtualFile; notices: string[] } {
   const escaped = escapePlaceholders(object) as Record<string, unknown>;
   const data =
     overrides === undefined ? escaped : applyOverrides(escaped, overrides);
   const notices = afterOverrides?.({ id, data }) ?? [];
+  // the rule is the last word: it sees what an override and the step of the type put in
+  applySecretRule(data, { type, realm, name, names, tell });
   return {
     file: {
       path,
@@ -786,29 +812,93 @@ export type SingletonSpec = {
 /**
  * Split the one object of a type into a file set of one file. The file is written by the rules of the files of a
  * single-object type: `_rev` and the modified properties are left out unless the type keeps them, the keys are in order,
- * every `${` is escaped and the text ends with a newline. The object is not changed.
+ * every `${` is escaped and the text ends with a newline. The object is not changed. The rule of the type for secrets is applied;
+ * what it replaced is not told (a pull that has to tell uses {@link splitSingletonWithFindings}).
  * @param {object} object the object, as the tenant has it
  * @param {string} path the path of the file in the file set; the folder it lies in is owned by the set (none for a file at the root)
  * @param {boolean} keepRev true if the file keeps the `_rev` keys. Default: false
  * @param {boolean} keepModifiedProperties true if the file keeps the modified properties. Default: false, the rule of the files of the single-object types; {@link fileOfObject} has the opposite default (true, the rule of the agent files), because the files of the types that call it first were written that way
+ * @param {TypeSecrets} type the type of the object, whose rule for secrets is applied
  * @returns {VirtualFileSet} the file set
  * @throws {Error} if the path is not a path of a file set
+ * @throws {SecretRefusal} if the rule of the type keeps the object out of a file set
  */
 export function splitSingleton({
   object,
   path,
   keepRev = false,
   keepModifiedProperties = false,
+  type,
 }: {
   object: object;
   path: string;
   keepRev?: boolean;
   keepModifiedProperties?: boolean;
+  type: SecretsOfObject['type'];
 }): VirtualFileSet {
   return buildFileSet({
-    files: [fileOfObject({ path, object, keepRev, keepModifiedProperties })],
+    files: [
+      fileOfObject({
+        path,
+        object,
+        keepRev,
+        keepModifiedProperties,
+        type,
+        name: '',
+        tell: () => undefined,
+      }),
+    ],
     ownedFolders: ownedFoldersOf(path),
   });
+}
+
+/**
+ * {@link splitSingleton} for a pull, which says what the rule of the type for secrets did: a finding of the kind `notice` for
+ * each variable, and, when the rule keeps the object out of a file set, no file, no owned folder and one `refused` finding. A type
+ * whose rule is not `replace` gives the file set of {@link splitSingleton} and no finding.
+ * @param {string} id the id of the object, for the findings
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitSingletonWithFindings({
+  id,
+  object,
+  path,
+  keepRev = false,
+  keepModifiedProperties = false,
+  type,
+}: {
+  id: string;
+  object: object;
+  path: string;
+  keepRev?: boolean;
+  keepModifiedProperties?: boolean;
+  type: SecretsOfObject['type'];
+}): PullResult {
+  const findings: PullFinding[] = [];
+  try {
+    const file = fileOfObject({
+      path,
+      object,
+      keepRev,
+      keepModifiedProperties,
+      type,
+      name: '',
+      tell: (message) => findings.push({ kind: 'notice', id, message }),
+    });
+    return {
+      fileSet: buildFileSet({
+        files: [file],
+        ownedFolders: ownedFoldersOf(path),
+      }),
+      findings,
+    };
+  } catch (error) {
+    if (!(error instanceof SecretRefusal)) throw error;
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [{ kind: 'refused', id, message: error.message }],
+    };
+  }
 }
 
 /**
@@ -1680,7 +1770,7 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
  * to the split, the merge and the push.
  * @property {string} folder the folder of the type in the file set; the set owns it
  * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. A push takes the id as the file holds it once its placeholders are filled (a placeholder can make it), and it is that id that is checked. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
- * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type has one source
+ * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type, and the rule for secrets, have one source
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
  * @property {boolean} anyCaseJsonEnding Optional. For a push of a type whose files are read whatever the letter case of the ending `.json`: two names of one folder that differ in the letter case of the ending only are both errors, so that neither is picked without a word. Default: false: only names that end in `.json`
  * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
@@ -1689,7 +1779,7 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
 export type ListSpec = {
   folder: string;
   idPrefix: string | null;
-  type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
+  type: Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>;
   nameOf?: (name: string) => string;
   companions?: ListCompanions;
   anyCaseJsonEnding?: boolean;
@@ -1987,7 +2077,10 @@ function clashOfPaths(
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects. The type plans each object first (before any name is made): an entry that it says is not an object of the type is a `not-of-type` finding and one that it refuses is a `refused` finding, and neither takes a name; of two objects whose files are the same file on a file system that ignores case or Unicode form (the one whose id sorts first keeps its files) the other is a `collision` finding and writes no file at all, not even its JSON. The folders that the type names are owned besides the folder of the objects. Default: none, and an object is its one file
  * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. The split runs on every entry of the answer, so that the file names and the collisions are decided as they are for the whole list, and the result keeps only what is about the selected objects: their files, the findings whose `id` is one of theirs, the `collision` findings whose `firstId` is one of theirs (another object has the file name of a selected one), and the entries that have no usable id and whose name the selection names. Each finding that is about an object that has a name gets that name as its `name`. An id that the answer holds twice stands for the entry that comes first, the one that is kept: a selection that names only a later entry with that id gives no file, and the findings about the id carry the name of the entry that it names. The file set still owns the folders that it owns for the whole list: a caller that selects says whether it keeps them. Default: none, and nothing of this applies
- * @returns {PullResult} the file set, and the findings
+ * @param {string} realm Optional. The folder of the realm of the list, which the variables of secrets are named after
+ * @param {string} objectGroup Optional. The group of the list in its realm, which the variables of secrets are named after too
+ * @param {ReferenceNamer} names Optional. The namer of the variables of secrets, shared by the lists of one pull. Default: one for this list
+ * @returns {PullResult} the file set, and the findings. An object that the rule of its type for secrets keeps out of the set is a `refused` finding and no file, and each variable that the rule wrote is a `notice` finding
  * @throws {FrodoError} if the type is unbounded
  * @throws {Error} if the folder is not a path of a file set, or the name function gives a name that is not one
  */
@@ -1999,6 +2092,9 @@ export function splitList(
     overridesFor?: (id: string) => Record<string, unknown> | undefined;
     afterOverrides?: AfterOverrides;
     select?: ObjectSelector;
+    realm?: string;
+    objectGroup?: string;
+    names?: ReferenceNamer;
   }
 ): PullResult {
   const {
@@ -2012,6 +2108,9 @@ export function splitList(
     overridesFor,
     afterOverrides,
     companions,
+    realm,
+    objectGroup,
+    names = createVariableNames(),
   } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
@@ -2136,19 +2235,43 @@ export function splitList(
     // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
     const left = select !== undefined && !keptSelectedIds.has(entry.id);
     // a step after the overrides can give names that depend on the objects before (the references of the secrets), so it is run
-    // for every object, and the file of a selected one is the file that the split of the whole list makes
+    // for every object, and the file of a selected one is the file that the split of the whole list makes. The variables of the
+    // rule for secrets depend on their own object alone
     if (left && afterOverrides === undefined) return [];
-    const { file, notices } = fileAndNoticesOfObject({
-      path,
-      id: entry.id,
-      object: plan ? plan.object : entry.object,
-      overrides: overridesFor?.(entry.id),
-      afterOverrides,
-      keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
-      keepModifiedProperties,
-    });
+    const told: string[] = [];
+    let made: { file: VirtualFile; notices: string[] };
+    try {
+      if (plan) {
+        assertSecretsStayInObject({
+          type,
+          before: entry.object,
+          after: plan.object,
+          texts: plan.files.map(({ text }) => text),
+        });
+      }
+      const objectName = entry.id.slice(prefixLength);
+      made = fileAndNoticesOfObject({
+        path,
+        id: entry.id,
+        object: plan ? plan.object : entry.object,
+        overrides: overridesFor?.(entry.id),
+        afterOverrides,
+        keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
+        keepModifiedProperties,
+        type,
+        realm,
+        name: objectGroup ? `${objectGroup}-${objectName}` : objectName,
+        names,
+        tell: (message) => told.push(message),
+      });
+    } catch (error) {
+      if (!(error instanceof SecretRefusal)) throw error;
+      others.push({ kind: 'refused', id: entry.id, message: error.message });
+      return [];
+    }
+    const { file, notices } = made;
     if (left) return [];
-    for (const message of notices) {
+    for (const message of [...notices, ...told]) {
       others.push({ kind: 'notice', id: entry.id, message });
     }
     return [
@@ -2941,6 +3064,8 @@ export function splitRealmList(options: {
   const visited = new Set<string>();
   const folderOfVisited = new Map<string, string>();
   const firstOfFolder = new Map<string, string>();
+  // one namer for the variables of the pull, so that two realms or groups never share one
+  const names = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -3019,6 +3144,9 @@ export function splitRealmList(options: {
               group: list.group,
             })),
         select,
+        realm: realmFolder,
+        objectGroup: list.group,
+        names,
       });
       files.push(...result.fileSet.files);
       ownedFolders.push(...result.fileSet.ownedFolders);

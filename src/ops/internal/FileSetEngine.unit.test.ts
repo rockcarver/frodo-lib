@@ -60,6 +60,9 @@ import {
 
 const host = 'https://openam-matrix.example.com/am';
 
+/** A type whose files are written as the tenant has its objects. */
+const TOYS = { key: 'toys', secrets: 'none' as const };
+
 /** A state of a deployment type. */
 const stateOf = (deployment: 'cloud' | 'forgeops' | 'classic'): State => {
   const state = StateImpl({ host });
@@ -1165,7 +1168,11 @@ describe('fileOfObject', () => {
 
   it('gives the path as it was given and the text of the object, keys sorted, two spaces, a newline at the end', () => {
     expect(
-      fileOfObject({ path: 'a/x.json', object: { b: 1, a: { d: 1, c: 2 } } })
+      fileOfObject({
+        type: TOYS,
+        path: 'a/x.json',
+        object: { b: 1, a: { d: 1, c: 2 } },
+      })
     ).toEqual({
       path: 'a/x.json',
       content: '{\n  "a": {\n    "c": 2,\n    "d": 1\n  },\n  "b": 1\n}\n',
@@ -1174,6 +1181,7 @@ describe('fileOfObject', () => {
 
   it('leaves `_rev` out at every depth and keeps the modified properties', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: {
         _id: 'x',
@@ -1194,6 +1202,7 @@ describe('fileOfObject', () => {
 
   it('writes no metadata of an export', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: {
         meta: {
@@ -1209,6 +1218,7 @@ describe('fileOfObject', () => {
 
   it('keeps a `meta` that is data of the object', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { meta: { owner: 'someone' }, a: 1 },
     });
@@ -1218,6 +1228,7 @@ describe('fileOfObject', () => {
 
   it('escapes every `${`, so that a push reads it as text and not as a placeholder', async () => {
     const file = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { script: 'return "${notAPlaceholder}";', list: ['${a}'] },
     });
@@ -1235,6 +1246,7 @@ describe('fileOfObject', () => {
     const state = stateOf('cloud');
     state.setEnv('MADE_UP', 'a-value-of-the-state');
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { a: '${MADE_UP}' },
     });
@@ -1245,6 +1257,7 @@ describe('fileOfObject', () => {
 
   it('merges the overrides after the escaping, and writes them as they are', async () => {
     const file = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { a: '${literal}', b: 1, nested: { c: 1, d: 2 } },
       overrides: { b: '${FILLED_ON_PUSH}', nested: { c: 9 } },
@@ -1267,16 +1280,24 @@ describe('fileOfObject', () => {
     const overrides = { a: { c: 2 } };
     const before = JSON.stringify([object, overrides]);
 
-    fileOfObject({ path: 'x.json', object, overrides });
+    fileOfObject({ type: TOYS, path: 'x.json', object, overrides });
 
     expect(JSON.stringify([object, overrides])).toBe(before);
   });
 
   it('gives the same file for the same object, whatever the order of its keys', () => {
     expect(
-      fileOfObject({ path: 'x.json', object: { a: 1, b: { c: 1, d: 2 } } })
+      fileOfObject({
+        type: TOYS,
+        path: 'x.json',
+        object: { a: 1, b: { c: 1, d: 2 } },
+      })
     ).toEqual(
-      fileOfObject({ path: 'x.json', object: { b: { d: 2, c: 1 }, a: 1 } })
+      fileOfObject({
+        type: TOYS,
+        path: 'x.json',
+        object: { b: { d: 2, c: 1 }, a: 1 },
+      })
     );
   });
 
@@ -1294,10 +1315,11 @@ describe('fileOfObject', () => {
 
     it('keeps `_rev` at every depth with `keepRev`, and leaves it out by default', () => {
       const keep = JSON.parse(
-        fileOfObject({ path: 'x.json', object, keepRev: true }).content
+        fileOfObject({ type: TOYS, path: 'x.json', object, keepRev: true })
+          .content
       );
       const leave = JSON.parse(
-        fileOfObject({ path: 'x.json', object }).content
+        fileOfObject({ type: TOYS, path: 'x.json', object }).content
       );
 
       expect(keep._rev).toBe('7');
@@ -1308,10 +1330,16 @@ describe('fileOfObject', () => {
 
     it('leaves the modified properties out with `keepModifiedProperties: false`, and keeps them by default', () => {
       const leave = JSON.parse(
-        fileOfObject({ path: 'x.json', object, keepModifiedProperties: false })
-          .content
+        fileOfObject({
+          type: TOYS,
+          path: 'x.json',
+          object,
+          keepModifiedProperties: false,
+        }).content
       );
-      const keep = JSON.parse(fileOfObject({ path: 'x.json', object }).content);
+      const keep = JSON.parse(
+        fileOfObject({ type: TOYS, path: 'x.json', object }).content
+      );
 
       // `lastChanged` (with what is nested in it), `createdBy` and `modifiedDate` are modified properties; `createDate` is not
       expect(Object.keys(leave).sort()).toEqual(['_id', 'createDate', 'text']);
@@ -1328,16 +1356,18 @@ describe('fileOfObject', () => {
     it('gives the same file with the defaults written out as with no options', () => {
       expect(
         fileOfObject({
+          type: TOYS,
           path: 'x.json',
           object,
           keepRev: false,
           keepModifiedProperties: true,
         })
-      ).toEqual(fileOfObject({ path: 'x.json', object }));
+      ).toEqual(fileOfObject({ type: TOYS, path: 'x.json', object }));
     });
 
     it('does not take away what the file always has: the escaping, the order of the keys and the newline', () => {
       const { content } = fileOfObject({
+        type: TOYS,
         path: 'x.json',
         object,
         keepRev: true,
@@ -1351,6 +1381,7 @@ describe('fileOfObject', () => {
 
     it('applies to the overrides that are merged in as well', () => {
       const { content } = fileOfObject({
+        type: TOYS,
         path: 'x.json',
         object: { _id: 'x' },
         overrides: { modifiedDate: 'today', _rev: '9', kept: 1 },
@@ -1782,7 +1813,7 @@ describe('splitSingleton', () => {
   };
 
   it('gives one file at the path, with the keys in order, the modified properties and `_rev` left out, and `${` escaped', () => {
-    expect(splitSingleton({ object, path: 'dir/x.json' })).toEqual({
+    expect(splitSingleton({ type: TOYS, object, path: 'dir/x.json' })).toEqual({
       files: [
         {
           path: 'dir/x.json',
@@ -1796,6 +1827,7 @@ describe('splitSingleton', () => {
 
   it('keeps `_rev` when the type keeps it, and the modified properties when it keeps them', () => {
     const file = splitSingleton({
+      type: TOYS,
       object,
       path: 'dir/x.json',
       keepRev: true,
@@ -1809,7 +1841,9 @@ describe('splitSingleton', () => {
   });
 
   it('owns no folder for a file at the root of the set, and gives the file its whole name', () => {
-    expect(splitSingleton({ object, path: 'x.json' })).toMatchObject({
+    expect(
+      splitSingleton({ type: TOYS, object, path: 'x.json' })
+    ).toMatchObject({
       files: [{ path: 'x.json' }],
       ownedFolders: [],
     });
@@ -1818,7 +1852,9 @@ describe('splitSingleton', () => {
   it('refuses a path that is not a path of a file set, and does not change the object', () => {
     const before = JSON.stringify(object);
 
-    expect(() => splitSingleton({ object, path: '../x.json' })).toThrow();
+    expect(() =>
+      splitSingleton({ type: TOYS, object, path: '../x.json' })
+    ).toThrow();
     expect(JSON.stringify(object)).toBe(before);
   });
 });
@@ -2132,7 +2168,7 @@ describe('a pull then a push of a text that holds `${`', () => {
       }
       const object = { _id: 'the-id', text, list: [text], [`k ${text}`]: 1 };
 
-      const set = splitSingleton({ object, path: 'dir/x.json' });
+      const set = splitSingleton({ type: TOYS, object, path: 'dir/x.json' });
       const merged = await mergeSingleton({
         reader: createMemoryFileSetReader(set),
         path: 'dir/x.json',
@@ -2146,6 +2182,7 @@ describe('a pull then a push of a text that holds `${`', () => {
 
   it('gives back the text of a file that holds no complete placeholder anywhere, which a resolver that stops at once would give with the backslashes', async () => {
     const set = splitSingleton({
+      type: TOYS,
       object: { _id: 'the-id', text: 'open ${ never closed' },
       path: 'dir/x.json',
     });
@@ -2431,7 +2468,8 @@ describe('the module stays pure', () => {
     // reaches the file system, for the functions that the engine does not call. `EsvPlaceholderPrecondition` is the one that
     // reaches the tenant (the lists of the ESVs), for the check before a write, and it reaches it only for an object that
     // names an ESV; it imports no module of the file system. `ErrorSerializationUtils` gives the copy of an error without its
-    // request the answer as a message may say it
+    // request the answer as a message may say it. `SecretRuleStep` and the two modules of the rules for secrets are the step of
+    // a pull for the secrets of an object, which is pure and imports no module of the file system
     expect([...imports].sort()).toEqual([
       '../../shared/Constants',
       '../../shared/State',
@@ -2442,9 +2480,12 @@ describe('the module stays pure', () => {
       '../../utils/FileSetUtils',
       '../../utils/JsonUtils',
       '../../utils/RequestPathUtils',
+      '../../utils/secrets/PullRule',
+      '../../utils/secrets/ReplaceSecrets',
       '../FrodoError',
       '../OpsTypes',
       './EsvPlaceholderPrecondition',
+      './SecretRuleStep',
     ]);
   });
 });

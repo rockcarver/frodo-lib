@@ -102,6 +102,8 @@ import {
   isAddressableTarget,
   listedIdOf,
 } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -159,6 +161,7 @@ import {
   type ReferenceSource,
 } from './internal/ReferenceLookup';
 import { assertMetadataNamesEntity } from './internal/SamlMetadata';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -563,7 +566,7 @@ export type Journey = {
    *
    * Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Everything is written as the tenant holds it: a journey that holds a secret in a node is not changed.
    *
-   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`.
+   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding.
    * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the journeys that this names (see above); every journey when it is left out
@@ -5425,6 +5428,7 @@ export const journeysConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullJourneys,
   push: pushJourneys,
+  secrets: 'replace',
 };
 
 /** What a pull of the journeys asks the export for: no dependencies, the coordinates of the nodes kept, no scripts as lists of lines. */
@@ -5586,12 +5590,21 @@ function journeyNodeTypeOf(node: unknown, id: string): string {
  * @returns {VirtualFile[]} the files
  * @throws {JourneyRefused} if the export cannot be turned into files; the message never holds an id
  */
-function filesOfJourney(
-  realmFolder: string,
-  id: string,
-  name: string,
-  journey: unknown
-): VirtualFile[] {
+function filesOfJourney({
+  realmFolder,
+  id,
+  name,
+  journey,
+  names,
+  tell,
+}: {
+  realmFolder: string;
+  id: string;
+  name: string;
+  journey: unknown;
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
+}): VirtualFile[] {
   if (!isJsonObject(journey)) {
     throw new JourneyRefused('its export is not an object');
   }
@@ -5612,14 +5625,24 @@ function filesOfJourney(
     }
   }
   const folder = `realms/${realmFolder}/journeys/${name}`;
-  const fileOf = (path: string, object: object): VirtualFile =>
+  // the variables of the secrets are named after the tree or the node of the file, which is the same in every journey
+  const fileOf = (
+    path: string,
+    object: object,
+    objectName: string
+  ): VirtualFile =>
     fileOfObject({
       path,
       object,
       keepRev: true,
       keepModifiedProperties: true,
+      type: journeysConfigType,
+      realm: realmFolder,
+      name: objectName,
+      names,
+      tell,
     });
-  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree)];
+  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree, id)];
   for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
     compareOrdinal(a, b)
   )) {
@@ -5630,7 +5653,9 @@ function filesOfJourney(
         journeyTextOf(treeNodes.get(nodeId), 'displayName')
       )
     );
-    files.push(fileOf(`${folder}/nodes/${nodeName}.json`, node as object));
+    files.push(
+      fileOf(`${folder}/nodes/${nodeName}.json`, node as object, nodeId)
+    );
     if (!JOURNEY_CONTAINER_NODE_TYPES.includes(type)) continue;
     const references = journeyMemberOf(node, 'nodes');
     if (!Array.isArray(references)) {
@@ -5658,7 +5683,11 @@ function filesOfJourney(
         journeyNodeStem(innerId, journeyTextOf(reference, 'displayName'))
       );
       files.push(
-        fileOf(`${folder}/nodes/${nodeName}/${innerName}.json`, inner as object)
+        fileOf(
+          `${folder}/nodes/${nodeName}/${innerName}.json`,
+          inner as object,
+          innerId
+        )
       );
     }
   }
@@ -5810,10 +5839,12 @@ function splitJourneysOfRealm({
   realmFolder,
   trees,
   failed,
+  names: variables,
 }: {
   realmFolder: string;
   trees: unknown;
   failed: JourneyFailure[];
+  names: ReferenceNamer;
 }): JourneysSplit {
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = failed.map((failure) =>
@@ -5879,19 +5910,32 @@ function splitJourneysOfRealm({
       complete = false;
       continue;
     }
+    const told: string[] = [];
     try {
-      files.push(...filesOfJourney(realmFolder, id, name, journey));
+      files.push(
+        ...filesOfJourney({
+          realmFolder,
+          id,
+          name,
+          journey,
+          names: variables,
+          tell: (message) => told.push(message),
+        })
+      );
     } catch (error) {
       findings.push({
         kind: 'refused',
         id: `${realmFolder}/${id}`,
         message:
-          error instanceof JourneyRefused
+          error instanceof JourneyRefused || error instanceof SecretRefusal
             ? error.message
             : 'its export cannot be read',
       });
       complete = false;
       continue;
+    }
+    for (const message of told) {
+      findings.push({ kind: 'notice', id: `${realmFolder}/${id}`, message });
     }
     const notice = validationNoticeOfJourney(realmFolder, id, journey);
     if (notice) findings.push(notice);
@@ -5920,6 +5964,8 @@ function splitJourneysOfRealms(
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
   const scriptsOfRealms = new Map<string, unknown[]>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -5961,6 +6007,7 @@ function splitJourneysOfRealms(
       realmFolder,
       trees: read.trees,
       failed: Array.isArray(failed) ? failed : [],
+      names: variables,
     });
     files.push(...result.files);
     // a pull that was given a selection owns no folder: the journeys that it left out are still there

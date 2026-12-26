@@ -1,4 +1,16 @@
 import { inspect, type InspectOptions } from 'util';
+import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
+import {
+  PLAIN_REQUEST_HEADERS,
+  SECRET_HEADER_WORD,
+} from './secrets/SecretNames';
+import {
+  CALLBACK_INPUT_NAME,
+  HEADER_PLACEHOLDER,
+  MARKUP_SECRET,
+  PASSWORD_CALLBACK_TYPE,
+  PRESENCE_MARKER,
+} from './secrets/SecretShapes';
 import {
   hideByPlace,
   holdsSecretKeySet,
@@ -11,7 +23,6 @@ import {
   redactHeaderValue,
   redactUrl,
   removeUserInfo,
-  SECRET_NAME_ENDINGS,
 } from './SensitiveDataUtils';
 
 /**
@@ -215,16 +226,6 @@ function decodeEncodings(text: string): string {
   }
   return result;
 }
-
-/**
- * An XML element or an HTML field that holds a credential: `<password>`, `<dbPassword>`,
- * `<input type="password">`. The names of the elements are read as the names of a text: a word
- * that ends in a word of a secret, or one of the other names.
- */
-const MARKUP_SECRET = new RegExp(
-  `<\\s*(?:[\\w:.-]*?(?:${SECRET_NAME_ENDINGS.join('|')})|pass|passphrase|api_?key|(?:access_?|refresh_?|id_?)token|token|credentials?)(?=[\\s/>])|\\btype\\s*=\\s*["']?password\\b`,
-  'i'
-);
 
 /**
  * A text that starts like JSON: after blanks (and a byte order mark), an opening
@@ -826,9 +827,6 @@ const VIEW_RULES: StructureRules = {
   text: (value) => value,
 };
 
-/** A value that is only the name of a value that is filled in later, with or without the scheme of a header. */
-const HEADER_REFERENCE = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
-
 /** Whether a value is a map of header names to values. */
 function isHeaderMap(value: unknown): value is Record<string, unknown> {
   return isObject(value) && !Array.isArray(value);
@@ -849,10 +847,35 @@ function hideHeaderValues(
       name,
       isSomething(value) &&
         value !== '' &&
-        !(typeof value === 'string' && HEADER_REFERENCE.test(value))
+        !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value))
         ? rules.replace(value)
         : value
     );
+  }
+  return result;
+}
+
+/**
+ * The headers that a member `headers` of a configuration holds, which the receiver of a request is sent: a value is hidden when
+ * the name of its header says that it holds a credential (`x-team-token`) and the library does not set that header itself. An
+ * empty value and the name of a value that is filled in later stay.
+ */
+function hideSettingHeaders(
+  headers: Record<string, unknown>,
+  written: unknown,
+  rules: StructureRules
+): unknown {
+  if (!isHeaderMap(written)) return written;
+  const result: Record<string, unknown> = { ...written };
+  for (const [name, value] of Object.entries(headers)) {
+    if (
+      isSomething(value) &&
+      !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value)) &&
+      !PLAIN_REQUEST_HEADERS.has(normalizeName(name)) &&
+      SECRET_HEADER_WORD.test(name)
+    ) {
+      setOwn(result, name, rules.replace(value));
+    }
   }
   return result;
 }
@@ -866,7 +889,9 @@ function hideHeaderValues(
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
  * name of the input of a callback that is a key included), and every header of an
  * object that has an `endpoint` beside its `headers`, such as a log exporter: the
- * receiver chooses the names of those headers, so no list knows them.
+ * receiver chooses the names of those headers, so no list knows them. In any other
+ * `headers` object a header whose name says that it holds a credential is replaced, and so is every private member of a JSON
+ * Web Key (an object with a `kty`), wherever the key stands.
  * @param {unknown} value a value read from JSON
  * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
@@ -898,7 +923,7 @@ export function redactStructure(
   }
   const callback =
     typeof redacted.type === 'string' &&
-    /passwordcallback$/i.test(redacted.type);
+    PASSWORD_CALLBACK_TYPE.test(redacted.type);
   const keys = Object.keys(redacted);
   // an object that names a sensitive field and holds its value: `{"name":"x-api-key","value":"..."}`
   const named =
@@ -909,11 +934,21 @@ export function redactStructure(
     ) ||
       rules.alsoNamed(redacted));
   const sendsTo = typeof redacted.endpoint === 'string';
+  const isJsonWebKey = typeof redacted.kty === 'string';
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
     if (sendsTo && normalizeName(key) === 'headers' && isHeaderMap(item)) {
       setOwn(result, key, hideHeaderValues(item, rules));
+    } else if (normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      const written = redactStructure(item, rules, depth + 1);
+      setOwn(result, key, hideSettingHeaders(item, written, rules));
+    } else if (
+      isJsonWebKey &&
+      isSomething(item) &&
+      SECRET_JWK_MEMBERS.includes(key)
+    ) {
+      setOwn(result, key, rules.replace(item));
     } else if (
       isSomething(item) &&
       (isSensitiveKey(key) || rules.alsoSensitive?.(key))
@@ -924,7 +959,7 @@ export function redactStructure(
       setOwn(result, key, (rules.replaceKeySet ?? rules.replace)(item));
     } else if (
       isSomething(item) &&
-      ((callback && /^idtoken\d+$/i.test(key)) ||
+      ((callback && CALLBACK_INPUT_NAME.test(key)) ||
         (named && VALUE_KEYS.has(normalizeName(key))))
     ) {
       setOwn(result, key, rules.replace(item));
@@ -951,9 +986,6 @@ export function redactStructure(
   return result;
 }
 
-/** A value that only says that something is there, or that it was replaced already: it holds nothing. */
-const MARKER = /^(?:<present>|\[present\]|<redacted>)$/;
-
 /**
  * How a debug message is read as structure: like the view of an error, but a
  * marker that stands at a sensitive name stays, and every other string is read
@@ -963,7 +995,7 @@ const DEBUG_RULES: StructureRules = {
   ...VIEW_RULES,
   prepare: (value) => value,
   replace: (value) =>
-    typeof value === 'string' && MARKER.test(value) ? value : REDACTED,
+    typeof value === 'string' && PRESENCE_MARKER.test(value) ? value : REDACTED,
   text: redactCredentials,
 };
 

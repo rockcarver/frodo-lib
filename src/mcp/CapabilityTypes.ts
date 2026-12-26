@@ -191,6 +191,16 @@ export type McpCapabilityDescriptor = {
    */
   largeResultHint?: string;
   /**
+   * The call makes a secret that the caller asks for, so its result is not masked and it takes no `<frodo:masked>` in
+   * its arguments. Set from {@link OperationCapabilityMeta.unmaskedResult} when declared; absent otherwise.
+   */
+  unmaskedResult?: boolean;
+  /**
+   * The result of the call is a secret as a whole, so that every text and number in it is masked unless the server shows
+   * secrets. Set from {@link OperationCapabilityMeta.secretResult} when declared; absent otherwise.
+   */
+  secretResult?: boolean;
+  /**
    * A credential beyond the standard AM/IDM bearer token this capability
    * requires. When set, the runtime verifies it's present on the dispatching
    * Frodo instance's state before invoking the descriptor, and fails fast with
@@ -343,6 +353,20 @@ export type OperationCapabilityMeta = {
    * Set it on the exact id of the capability, never on a module prefix: it would reach every capability under the prefix.
    */
   largeResultHint?: string;
+
+  /**
+   * The call makes a secret that the caller asks for (a new API key, a token, a private key), which the platform does not
+   * give again: its result is not masked, and it takes no `<frodo:masked>` in its arguments. Set it on the exact id of the
+   * capability, never on a module prefix.
+   */
+  unmaskedResult?: boolean;
+
+  /**
+   * The result of the call is a secret as a whole (a secret value, a decrypted value, the tokens of a login), whatever its
+   * members are called: every text and number in it is masked unless the server shows secrets. Set it on the exact id of the
+   * capability, never on a module prefix.
+   */
+  secretResult?: boolean;
 
   /** Explicit MCP-facing argument mode override for the capability. */
   argumentMode?: McpCapabilityArgumentMode;

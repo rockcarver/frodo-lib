@@ -70,6 +70,7 @@ describe('the descriptor', () => {
       importOrder: 1340,
       pull: pullSoftwarePublishersConfig,
       push: pushSoftwarePublishersConfig,
+      secrets: 'pending',
     });
   });
 });

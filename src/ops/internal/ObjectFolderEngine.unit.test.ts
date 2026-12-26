@@ -35,7 +35,7 @@ import {
 const TOY: ObjectFolderSpec = {
   folder: 'toys',
   idPrefix: 'toy/',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
   keepRev: true,
   missingFileFails: true,
   planOf: (entry, id) => {
@@ -507,7 +507,10 @@ describe('the split', () => {
   it('refuses a type that is unbounded, before it looks at an entry', () => {
     expect(() =>
       splitObjectFolders({
-        spec: { ...TOY, type: { key: 'toys', volume: 'unbounded' } },
+        spec: {
+          ...TOY,
+          type: { key: 'toys', volume: 'unbounded', secrets: 'none' as const },
+        },
         entries: [toy('a')],
       })
     ).toThrow(/unbounded/);
@@ -1087,7 +1090,10 @@ describe('the merge', () => {
     let listed = false;
     await expect(
       mergeObjectFolders({
-        spec: { ...TOY, type: { key: 'toys', volume: 'unbounded' } },
+        spec: {
+          ...TOY,
+          type: { key: 'toys', volume: 'unbounded', secrets: 'none' as const },
+        },
         reader: {
           listDirectory: async () => {
             listed = true;
@@ -1226,7 +1232,7 @@ describe('an object that is known by another member than `_id`', () => {
     folder: 'named',
     idPrefix: null,
     idProperty: 'name',
-    type: { key: 'named' },
+    type: { key: 'named', secrets: 'none' as const },
     keepRev: false,
     missingFileFails: true,
     planOf: (entry, id) => ({

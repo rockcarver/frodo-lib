@@ -43,6 +43,7 @@ import {
   type VirtualFile,
 } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
 import { FrodoError } from './FrodoError';
 import { withoutOperationalAttributes } from './internal/AgentFileShape';
 import {
@@ -71,6 +72,7 @@ import {
   type RealmObjectFailure,
 } from './internal/FileSetEngine';
 import { itemsOfPage } from './internal/OperationNotAvailable';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -1196,6 +1198,7 @@ export const policySetsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullPolicySetsConfig,
   push: pushPolicySetsConfig,
+  secrets: 'none',
 };
 
 /** What a pull read of one realm: the objects as the tenant answered them, and what it could not read. */
@@ -1376,7 +1379,7 @@ function fileNameIfAny(name: string): string | undefined {
 function splitPolicySetsOfRealm(
   realmFolder: string,
   read: PolicySetsOfRealm
-): { files: VirtualFile[]; findings: PullFinding[] } {
+): { files: VirtualFile[]; findings: PullFinding[]; notices: PullFinding[] } {
   const authorization = authorizationFolderOf(realmFolder);
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = (read.failed ?? []).map((failed) => ({
@@ -1386,6 +1389,10 @@ function splitPolicySetsOfRealm(
   }));
   // the files that objects have, by what a file system takes for one name
   const claimed = new Map<string, string>();
+  // one namer for the variables of the realm, whose names hold the realm
+  const variables = createVariableNames();
+  // what the rule for secrets said: the objects were written, so these do not keep a folder from being owned
+  const notices: PullFinding[] = [];
 
   /** The entries of one sort that have an id that can be used, in the order of the ids; the others are findings. */
   const candidatesOf = (
@@ -1444,6 +1451,7 @@ function splitPolicySetsOfRealm(
       return false;
     }
     let file: VirtualFile;
+    const told: string[] = [];
     try {
       assertFileSetPath(path);
       file = fileOfObject({
@@ -1451,14 +1459,25 @@ function splitPolicySetsOfRealm(
         object: object(),
         keepRev: true,
         keepModifiedProperties: true,
+        type: policySetsConfigType,
+        realm: realmFolder,
+        name: findingId.slice(realmFolder.length + 1),
+        names: variables,
+        tell: (message) => told.push(message),
       });
-    } catch {
+    } catch (error) {
       findings.push({
         kind: 'refused',
         id: findingId,
-        message: 'it cannot be written to a file',
+        message:
+          error instanceof SecretRefusal
+            ? error.message
+            : 'it cannot be written to a file',
       });
       return false;
+    }
+    for (const message of told) {
+      notices.push({ kind: 'notice', id: findingId, message });
     }
     files.push(file);
     seen.set(id.toLowerCase(), findingId);
@@ -1565,7 +1584,7 @@ function splitPolicySetsOfRealm(
       compareOrdinal(a.id ?? '', b.id ?? '') ||
       compareOrdinal(a.message, b.message)
   );
-  return { files, findings };
+  return { files, findings, notices };
 }
 
 /**
@@ -1604,7 +1623,7 @@ export function splitPolicySetsConfig({
     }
     const split = splitPolicySetsOfRealm(realmFolder, read);
     files.push(...split.files);
-    findings.push(...split.findings);
+    findings.push(...split.findings, ...split.notices);
     if (split.findings.length === 0) {
       const authorization = authorizationFolderOf(realmFolder);
       ownedFolders.push(

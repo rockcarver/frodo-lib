@@ -154,6 +154,7 @@ import JsonUtils, { Json } from '../utils/JsonUtils';
 import ScriptValidationUtils, {
   ScriptValidation,
 } from '../utils/ScriptValidationUtils';
+import SecretsUtils, { Secrets } from '../utils/secrets';
 import TerminalUtils, { Terminal } from '../utils/TerminalUtils';
 
 /**
@@ -303,6 +304,7 @@ export type Frodo = {
       crypto: FrodoCrypto;
       jose: Jose;
       json: Json;
+      secrets: Secrets;
       version: Version;
       terminal: Terminal;
     };
@@ -657,6 +659,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
       crypto: CryptoUtils(),
       jose: JoseOps(state),
       json: JsonUtils(),
+      secrets: SecretsUtils(),
       version: VersionUtils(state),
       terminal: TerminalUtils(),
     },

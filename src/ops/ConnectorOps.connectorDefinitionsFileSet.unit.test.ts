@@ -1089,6 +1089,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
+      secrets: 'pending',
     });
   });
 });

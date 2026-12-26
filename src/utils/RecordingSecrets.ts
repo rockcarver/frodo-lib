@@ -7,143 +7,72 @@
  * recordings (`src/recordingSecrets.test.ts`) fails on a recording in which it
  * still finds something.
  *
- * The names of secrets are those of `SensitiveDataUtils.ts`; only what a
- * recording needs beyond them is kept here.
+ * The names, shapes and places of secrets are those of `utils/secrets`; what a
+ * recording does with them is here.
  *
  * frodo-cli keeps a copy of these rules for the check of its own recordings
- * (`test/utils/recordingSecrets.mjs`): a change here is made there too.
+ * (`test/utils/recordingSecrets.mjs`) until it asks the library instead
+ * (`frodo.utils.secrets.maskRecordingSecrets`).
  */
 import zlib from 'zlib';
+import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
+import {
+  CODE_PARAMETER,
+  CREDENTIAL_HEADERS,
+  NORMALIZED_AUTHORIZATION_HEADERS,
+  NORMALIZED_COOKIE_HEADERS,
+  PLAIN_REQUEST_HEADERS,
+  SECRET_HEADER_WORD,
+  SECRET_PARAMETERS,
+} from './secrets/SecretNames';
+import {
+  isLabel,
+  SECRET_READ_SCRIPT,
+  VARIABLE_MEMBERS,
+  VARIABLES_PATH,
+} from './secrets/SecretPlaces';
+import {
+  AUTHORIZATION_PLACEHOLDER,
+  BEARER_IN_TEXT,
+  EMPTY_PEM_KEY,
+  JWK_MEMBER_IN_TEXT,
+  PARAMETER,
+  PASSWORD_CALLBACK_TYPE,
+  PEM_BEGIN,
+  PEM_END,
+  PEM_IN_BASE64,
+  RECORDED_AUTHORIZATION_SCHEME,
+  RECORDED_PLACEHOLDER,
+  SESSION_VALUE,
+  TOKEN_RUN,
+} from './secrets/SecretShapes';
 import {
   hideByPlace,
   isSensitiveFieldName,
   isSensitiveHeaderName,
   normalizeName,
   REDACTED,
+  redactEncodedParameters,
   redactUrlPasswords,
   SECRET_MEMBER_NAMES,
 } from './SensitiveDataUtils';
 
-// An AM session value, as it is or percent-encoded: a first part, then `.*`,
-// then a part that starts with `AAJTSQ`, up to the closing `*`. The lookbehind
-// lets a match start only at the start of a run of characters: without it every
-// position of a long run is tried again, which takes minutes on a large body.
-const SESSION_VALUE =
-  /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.(?:\*|%2A)AAJTSQ(?:[A-Za-z0-9+/=_.-]|%(?!2A)[0-9A-F]{2})*(?:\*|%2A)?/gi;
-
-// the characters of a JSON web token, its dots included
-const TOKEN_RUN = /[A-Za-z0-9_.-]+/g;
-
-// a bearer value written into a text, for one into a script
-const BEARER_IN_TEXT = /\b(bearer)[ \t]+[A-Za-z0-9._~+/=-]{16,}/gi;
-
-// a parameter of a URL, of its fragment or of a form
-const PARAMETER = /(^|[?&#])([A-Za-z0-9_.%-]{1,64})=([^&#\s"'<>\\]+)/g;
-
-/** Names, as {@link normalizeName} writes them, that the lists of the library lack. */
-const OTHER_SECRET_NAMES: ReadonlySet<string> = new Set([
-  'idtokenhint',
-  'clientassertion',
-  'ssotoken',
-  'amsterprivatekey',
-  'subscriptionkey',
-  'connectionstring',
-]);
-
-// `password1`, `secret2`: a numbered one of several
-const NUMBERED_SECRET_NAME = /(password|passwd|pwd|secret)[0-9]+$/;
-
-// the signature of a shared access link: a parameter of a URL only
-const SECRET_PARAMETERS: ReadonlySet<string> = new Set(['sig', 'sas']);
-
-// The one-time authorization code, spent or not. Only where a URL is one that a
-// sign-in redirects to, or in a posted form: elsewhere `code` names other things.
-const CODE_PARAMETER: ReadonlySet<string> = new Set(['code']);
-
-/** The request headers that the library sets and that hold no secret. */
-const PLAIN_REQUEST_HEADERS: ReadonlySet<string> = new Set(
-  [
-    'accept',
-    'accept-api-version',
-    'accept-encoding',
-    'accept-language',
-    'cache-control',
-    'connection',
-    'content-encoding',
-    'content-length',
-    'content-type',
-    'expect',
-    'host',
-    'if-match',
-    'if-none-match',
-    'origin',
-    'referer',
-    'transfer-encoding',
-    'user-agent',
-    'x-forgerock-transactionid',
-    // a name, and record mode replaces it
-    'x-openam-username',
-    'x-requested-with',
-    'x-xsrf-header',
-  ].map(normalizeName)
-);
-
-// a header of a setting whose name says that it holds a credential
-const SECRET_HEADER_WORD = /token|secret|key|auth|password|cookie|credential/i;
-
-/** Headers, as {@link normalizeName} writes their names, whose value is a token or a password. */
-const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set([
-  'authorization',
-  'proxyauthorization',
-  'xopenampassword',
-  'xopenidmpassword',
-  'xauthtoken',
-  'iplanetdirectorypro',
-]);
-
 // what stands for a value that code reads as base64
 const BASE64_REDACTED = Buffer.from(REDACTED).toString('base64');
 
-// what stands where a value was, or is filled in later: no value
-const PLACEHOLDER = /^(|true|false|null|redacted|<[^<>]*>|[&$]?\{[^{}]*\})$/i;
-
-// the value of an Authorization header that the recorder has written
-const AUTHORIZATION_PLACEHOLDER =
-  /^(?:(?:bearer|basic|digest|dpop|token) )?<[^<>]*>$/i;
-const AUTHORIZATION_SCHEME = /^(bearer|basic|digest|dpop|token)[ \t]+\S/i;
+// the value of a `Basic` header that the recorder has written
 const PLACEHOLDER_LOGIN = Buffer.from('username:password').toString('base64');
-
-// the start and the end of a PEM private key
-const PEM_BEGIN = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/g;
-const PEM_END = '-----END ';
-// a PEM file in base64
-const PEM_IN_BASE64 = /LS0tLS1CRUdJTi[A-Za-z0-9+/]{40,}={0,2}/g;
-const EMPTY_PEM_KEY =
-  /^\s*-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^A-Za-z0-9+/]*-----END [A-Z ]{0,30}PRIVATE KEY-----\s*$/;
-// the private members of a JSON web key, and one written into a text
-const JWK_PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'] as const;
-const JWK_MEMBER_IN_TEXT =
-  /(["'](?:d|p|q|dp|dq|qi)["'][ \t]*:[ \t]*["'])[A-Za-z0-9_-]{40,}/g;
 
 type Found = string[];
 
 const NONE: ReadonlySet<string> = new Set();
-
-// The value of an ESV variable is configuration and no secret: an answer about
-// variables keeps it, as a replayed push compares it with what it is given.
-const VARIABLE_MEMBERS: ReadonlySet<string> = new Set(['valuebase64']);
-const VARIABLES_PATH = /\/environment\/variables(\/|\?|$)/;
-
-// A script that reads the values of secrets back, or that decrypts them,
-// answers with the values, whatever their members are named.
-const SECRET_READ_SCRIPT = /identityServer\.getProperty|openidm\.decrypt/;
 
 /** Replaces every text of an answer of the script that reads secrets. */
 function redactEveryText(node: any, where: string, found: Found): void {
   if (!node || typeof node !== 'object') return;
   for (const [name, value] of Object.entries(node)) {
     if (typeof value === 'string') {
-      if (name !== '_id' && !PLACEHOLDER.test(value)) {
+      if (name !== '_id' && !RECORDED_PLACEHOLDER.test(value)) {
         node[name] = REDACTED;
         found.push(`${where}: value read by a script`);
       }
@@ -158,27 +87,13 @@ function isSecretName(name: string): boolean {
   return (
     isSensitiveFieldName(name) ||
     // `key` alone is a map of attributes or a list of settings far more often
-    (key !== 'key' && SECRET_MEMBER_NAMES.has(key)) ||
-    OTHER_SECRET_NAMES.has(key) ||
-    NUMBERED_SECRET_NAME.test(key)
+    (key !== 'key' && SECRET_MEMBER_NAMES.has(key))
   );
 }
 
-// Some members say password and hold none: `headerPassword` names a property,
-// the members of a `treeMapping` name journeys, a translated user interface has
-// its English words as the members of its `overrides`
-// (`"Password": "Mot de passe"`), and the passwords of a key store secret store
-// are the names of the secrets that hold them.
-function isLabel(holder: any, parent: string, name: string): boolean {
-  if (parent === 'treeMapping' || name === 'headerPassword') return true;
-  if (name === 'storePassword' || name === 'keyEntryPassword') {
-    return 'storetype' in holder || 'file' in holder;
-  }
-  return parent === 'overrides' && /^[A-Z]/.test(name);
-}
-
 function isValue(value: string): boolean {
-  if (PLACEHOLDER.test(value) || value === BASE64_REDACTED) return false;
+  if (RECORDED_PLACEHOLDER.test(value) || value === BASE64_REDACTED)
+    return false;
   // the two lines of a key with nothing of a key between them
   return !EMPTY_PEM_KEY.test(value.replace(/\\[rn]|<redacted>/g, ''));
 }
@@ -295,7 +210,7 @@ function redactShapes(
   );
   result = step(redactUrlPasswords(result), 'password of a URL', result);
   result = step(redactKeys(result), 'private key', result);
-  return result.replace(
+  result = result.replace(
     PARAMETER,
     (match, separator: string, name: string, value: string) => {
       if (
@@ -312,6 +227,18 @@ function redactShapes(
       if (value.startsWith('eyJ') && isLinkToken(value)) return match;
       found.push(`${where}: parameter ${name}`);
       return `${separator}${name}=${REDACTED}`;
+    }
+  );
+  // a parameter that a URL holds percent-encoded: a nested URL is one that a sign-in redirects to, so its code is hidden
+  return redactEncodedParameters(
+    result,
+    (name) =>
+      isSecretName(name) ||
+      SECRET_PARAMETERS.has(name) ||
+      CODE_PARAMETER.has(name),
+    (_value, name) => {
+      const kind = `${where}: parameter ${name}`;
+      if (!found.includes(kind)) found.push(kind);
     }
   );
 }
@@ -374,7 +301,7 @@ function redactMembers(
   if (!node || typeof node !== 'object') return;
   if (
     typeof node.type === 'string' &&
-    /passwordcallback$/i.test(node.type) &&
+    PASSWORD_CALLBACK_TYPE.test(node.type) &&
     Array.isArray(node.input)
   ) {
     for (const input of node.input) {
@@ -385,8 +312,13 @@ function redactMembers(
     }
   }
   if (typeof node.kty === 'string') {
-    for (const member of JWK_PRIVATE_MEMBERS) {
-      if (typeof node[member] === 'string' && !PLACEHOLDER.test(node[member])) {
+    for (const member of SECRET_JWK_MEMBERS) {
+      const value: unknown = node[member];
+      if (
+        value !== undefined &&
+        value !== null &&
+        !(typeof value === 'string' && RECORDED_PLACEHOLDER.test(value))
+      ) {
         node[member] = REDACTED;
         found.push(`${where}: private member of a JSON web key`);
       }
@@ -427,7 +359,8 @@ function redactMembers(
     }
     // the key of a remote connector server, a secret by its place
     node[name] = hideByPlace(name, node[name], node[name], (hidden) => {
-      if (typeof hidden === 'string' && PLACEHOLDER.test(hidden)) return hidden;
+      if (typeof hidden === 'string' && RECORDED_PLACEHOLDER.test(hidden))
+        return hidden;
       found.push(`${where}: key of a connector server`);
       return REDACTED;
     });
@@ -450,20 +383,21 @@ function redactString(
   text: string,
   where: string,
   found: Found,
-  plain: ReadonlySet<string> = NONE
+  plain: ReadonlySet<string> = NONE,
+  parameters: ReadonlySet<string> = NONE
 ): string {
   if (/^\s*[{[]/.test(text)) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      return redactShapes(text, where, found);
+      return redactShapes(text, where, found, parameters);
     }
     const before = found.length;
     redactMembers(parsed, where, found, '', plain);
     return found.length > before ? JSON.stringify(parsed) : text;
   }
-  return redactShapes(text, where, found);
+  return redactShapes(text, where, found, parameters);
 }
 
 function redactHeader(
@@ -484,30 +418,29 @@ function redactHeader(
   const value = header.value;
   if (CREDENTIAL_HEADERS.has(name)) {
     const written =
-      name.endsWith('authorization') &&
+      NORMALIZED_AUTHORIZATION_HEADERS.has(name) &&
       (AUTHORIZATION_PLACEHOLDER.test(value) || value === PLACEHOLDER_LOGIN);
-    if (!written && !PLACEHOLDER.test(value)) {
-      const scheme = AUTHORIZATION_SCHEME.exec(value);
+    if (!written && !RECORDED_PLACEHOLDER.test(value)) {
+      const scheme = RECORDED_AUTHORIZATION_SCHEME.exec(value);
       header.value = scheme ? `${scheme[1]} ${REDACTED}` : REDACTED;
       found.push(`${where} ${header.name.toLowerCase()}`);
     }
     return;
   }
   if (
-    name !== 'cookie' &&
-    name !== 'setcookie' &&
+    !NORMALIZED_COOKIE_HEADERS.has(name) &&
     (where.startsWith('request')
       ? !PLAIN_REQUEST_HEADERS.has(name)
       : isSensitiveHeaderName(header.name))
   ) {
-    if (!PLACEHOLDER.test(value)) {
+    if (!RECORDED_PLACEHOLDER.test(value)) {
       header.value = REDACTED;
       found.push(`${where} ${header.name.toLowerCase()}`);
     }
     return;
   }
   let result = value;
-  if (name === 'cookie' || name === 'setcookie') {
+  if (NORMALIZED_COOKIE_HEADERS.has(name)) {
     result = result.replace(
       /(iPlanetDirectoryPro=)([^;<"]+)/gi,
       (_match, start: string) => `${start}<cookie>`
@@ -516,7 +449,7 @@ function redactHeader(
   }
   const place = `${where} ${header.name.toLowerCase()}`;
   header.value =
-    name === 'location'
+    name === 'location' || name === 'referer'
       ? redactShapes(result, place, found, CODE_PARAMETER)
       : redactString(result, place, found);
 }
@@ -594,8 +527,18 @@ export function redactRecordedSecrets(entry: any): string[] {
   }
   for (const parameter of request?.queryString ?? []) {
     const name = String(parameter.name);
-    const value = redactString(String(parameter.value), 'request query', found);
-    if ((isSecretName(name) || CODE_PARAMETER.has(name)) && isValue(value)) {
+    // the list holds the values decoded: one that is a URL is read for its code too
+    const value = redactString(
+      String(parameter.value),
+      'request query',
+      found,
+      NONE,
+      CODE_PARAMETER
+    );
+    if (
+      (isSecretName(name) || CODE_PARAMETER.has(name.toLowerCase())) &&
+      isValue(value)
+    ) {
       parameter.value = REDACTED;
       found.push(`request query: parameter ${name}`);
     } else {
@@ -613,7 +556,7 @@ export function redactRecordedSecrets(entry: any): string[] {
       if (typeof cookie.value !== 'string') continue;
       if (
         /^iPlanetDirectoryPro$/i.test(cookie.name) &&
-        !PLACEHOLDER.test(cookie.value)
+        !RECORDED_PLACEHOLDER.test(cookie.value)
       ) {
         cookie.value = '<cookie>';
         found.push(`${side} cookie ${cookie.name}`);

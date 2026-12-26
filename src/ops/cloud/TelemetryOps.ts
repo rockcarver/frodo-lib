@@ -30,6 +30,8 @@ import {
   type VirtualFile,
 } from '../../utils/FileSetUtils';
 import { isPlainId } from '../../utils/RequestPathUtils';
+import { createVariableNames } from '../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
 import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import {
@@ -59,6 +61,7 @@ import {
   isEncryptedValue,
   SECRET_REFERENCE,
 } from '../internal/SecretReferences';
+import { SecretRefusal } from '../internal/SecretRuleStep';
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
@@ -483,6 +486,7 @@ export const telemetryConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullTelemetryConfig,
   push: pushTelemetryConfig,
+  secrets: 'pending',
 };
 
 /** Why a value of an exporter cannot be written: a sentence that holds no value and no name of the tenant. */
@@ -778,7 +782,8 @@ type CategorySplit = {
 function splitCategory(
   category: TelemetryExporterCategory,
   entries: unknown[],
-  missing: number
+  missing: number,
+  variables: ReferenceNamer
 ): CategorySplit {
   const noted: Noted[] = [];
   const note = (
@@ -870,17 +875,29 @@ function splitCategory(
       continue;
     }
     for (const placeholder of placeholders) owners.set(placeholder, id);
-    files.push({
-      id,
-      file: fileOfObject({
+    const told: string[] = [];
+    let file: VirtualFile;
+    try {
+      file = fileOfObject({
         path: `${TELEMETRY_FOLDER}/${category}/${name}.json`,
         object,
         overrides,
         keepModifiedProperties: false,
-      }),
-    });
+        type: telemetryConfigType,
+        name: `${category}.${id}`,
+        names: variables,
+        tell: (message) => told.push(message),
+      });
+    } catch (error) {
+      if (!(error instanceof SecretRefusal)) throw error;
+      note('refused', error.message, id);
+      continue;
+    }
+    for (const message of told) note('notice', message, id);
+    files.push({ id, file });
   }
-  return { files, noted, owned: noted.length === 0, ids: seen };
+  const owned = noted.every(({ finding }) => finding.kind === 'notice');
+  return { files, noted, owned, ids: seen };
 }
 
 /**
@@ -919,6 +936,8 @@ export function splitTelemetryConfig(options: {
   const noted: Noted[] = [];
   const ownedFolders: string[] = [];
   let found = false;
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const each of category === undefined
     ? TELEMETRY_CATEGORIES
     : [category]) {
@@ -936,7 +955,7 @@ export function splitTelemetryConfig(options: {
       });
       continue;
     }
-    const split = splitCategory(each, held.entries, held.missing);
+    const split = splitCategory(each, held.entries, held.missing, variables);
     found ||= wanted !== undefined && split.ids.has(wanted);
     files.push(
       ...split.files

@@ -1683,6 +1683,7 @@ export const saml2ProvidersConfigType: ConfigTypeDescriptor = {
   importOrder: 1380,
   pull: pullSaml2ProvidersConfig,
   push: pushSaml2ProvidersConfig,
+  secrets: 'pending',
 };
 
 /**

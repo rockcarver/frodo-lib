@@ -4655,6 +4655,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
+      secrets: 'replace',
     });
   });
 });

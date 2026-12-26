@@ -14,7 +14,7 @@ const META_KEY = 'meta';
 const REV_KEYS = ['_rev'];
 
 /** The keys that `serializeExportJson` removes unless `keepModifiedProperties` is set. */
-const MODIFIED_PROPERTY_KEYS = [
+export const MODIFIED_PROPERTY_KEYS = [
   'lastModifiedBy',
   'lastModifiedDate',
   'modified',
