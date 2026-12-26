@@ -694,7 +694,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1120,
       pull: pullInternalRolesConfig,
       push: pushInternalRolesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

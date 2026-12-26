@@ -709,7 +709,7 @@ describe('the descriptor of the type', () => {
       importOrder: 1120,
       pull: pullInternalRolesConfig,
       push: pushInternalRolesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     expect(internalRolesConfigType.importOrder).toBe(
       1000 + internalRolesConfigType.exportOrder
