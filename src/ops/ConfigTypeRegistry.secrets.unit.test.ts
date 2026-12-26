@@ -16,9 +16,12 @@ import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 
 /**
  * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
- * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked.
+ * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked,
+ * and a `replace` without one could change a file that a push needs.
  */
-const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
+const DECLARED: Readonly<
+  Record<string, { rule: 'none' | 'replace'; evidence: string }>
+> = {
   secrets: {
     rule: 'none',
     evidence:
@@ -108,6 +111,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     rule: 'none',
     evidence:
       'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  authn: {
+    rule: 'replace',
+    evidence:
+      'the one secret of the settings is the shared secret, which the file holds as a reference or a variable (`AuthenticationSettingsOps.settingsFileSet.unit.test.ts`); the recorded answers of a tenant change no file',
   },
 };
 

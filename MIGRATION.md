@@ -29,6 +29,29 @@ releases missed):
 - `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
 
 **Behavior changes**:
+- **A pull to a file set writes a variable in place of a secret.** For the types
+  below, a pull no longer writes a secret as the tenant answers it. Where an
+  object holds one (a member that is named like a secret, such as `password`,
+  `clientSecret`, `apiKey`, `privateKey` or `userpassword`; a header that carries
+  a credential; a private key; an address with a password), the file holds
+  `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
+  finding that names the place and the variable, never the value. A push fills the
+  variable with the value of that name, and fails for that object, with nothing
+  sent for it, when there is none. A reference (`&{...}`, `${...}`), an empty
+  value, a boolean and an encrypted value (`$crypto`) stay as they are. A secret
+  that no variable can stand for (a number, or a private key or an address with a
+  password inside a script) gives the object no file and a `refused` finding. The
+  variable is named after the object and the place alone; a realm or an object
+  name that is not lower-case letters and digits ends it with a checksum. What
+  counts as a secret is in `frodo.utils.secrets`
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear).
+
+  The types:
+  - `authn` (the authentication settings of a realm): a shared secret in the
+    clear, or a member named like a secret, gets a variable
+    (`${AUTHN_ALPHA_SECURITY_SHAREDSECRET}`), where the pull wrote no file for the
+    realm. A push still takes no secret that was written into a file as it is.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
@@ -1775,18 +1798,19 @@ releases missed):
   now a `notice` finding, where the command counted the realm as a failure and
   ended with an error unless failures were allowed: a command line that moves to
   the function skips such a realm with a message and exits with 0. A secret is
-  never written to a file or taken from one in the clear
+  never written to a file in the clear and none is taken from one that a person
+  wrote into it
   (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
-  secrets are never exported in the clear): the shared secret of the realm
-  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
-  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
-  realm whose settings hold anything else writes no file for that realm and gives
-  a `refused` finding that names the place and never the value, and a push of a
-  file that holds anything else (after its placeholders are filled) sends no
-  request for it and fails with an error that names the place, where the command
-  wrote and sent whatever the tenant or the file held (the answers of the
-  recordings of the command hold `null` or the reference, so their files are
-  unchanged). A push does not read the list of realms, it pushes the realm folders
+  secrets are never exported in the clear): where the shared secret of the realm
+  (`security.sharedSecret`) or of the defaults (`defaults.security.sharedSecret`)
+  is not absent, `null`, `&{name}` or `{ "$string": "&{name}" }`, a pull writes
+  the placeholder of a variable in its place and says so (a number gives the realm
+  no file and a `refused` finding), and a push of a file that holds a value in the
+  clear at one of the two places sends no request for it and fails with an error
+  that names the place, where the command wrote and sent whatever the tenant or
+  the file held (the answers of the recordings of the command hold `null` or the
+  reference, so their files are unchanged). A push does not read the list of
+  realms, it pushes the realm folders
   that the file set holds, in the order of the folders, and a file set without a
   `realms` folder gives no outcome and says nothing, where the command printed an
   error and ended with 1 (a named realm without its file still fails, as it did); a

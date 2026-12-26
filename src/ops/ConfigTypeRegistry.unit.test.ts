@@ -781,7 +781,7 @@ describe('the registry of configuration types', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
