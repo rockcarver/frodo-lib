@@ -53,6 +53,7 @@ import {
   fileOfObject,
   inRealm,
   listedRealm,
+  listFolderAsSpelled,
   noFolderSentence,
   noFolderWords,
   ownMemberOf,
@@ -1830,7 +1831,7 @@ async function listedIn(
   folder: string
 ): Promise<FileSetEntry[]> {
   try {
-    return (await reader.listDirectory(folder)) ?? [];
+    return (await listFolderAsSpelled(reader, folder)) ?? [];
   } catch (error) {
     // the error of a reader on a remote store holds its request, with its headers and its body
     throw new FrodoError(

@@ -6,7 +6,7 @@
  * What the pushes of file sets do with the value of a placeholder: a value whose placeholder stands inside a JSON string of a
  * file is the content of that string, character for character, and a placeholder that stands for a whole value (written
  * without quotes) is replaced as before. A file set push that goes through the import of an IDM config object does not fill
- * what it read a second time. The import that is not a file set push, and `readJsonFile`, are unchanged.
+ * what it read a second time. The import that is not a file set push, and `readJsonFile`, keep the same rule.
  *
  * Hermetic: made-up data, a tenant that is an axios adapter, a reader over memory.
  */
@@ -19,7 +19,10 @@ import {
   readerOf,
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
-import { readJsonFile } from '../utils/ExportImportUtils';
+import {
+  readJsonFile,
+  unSubstituteEnvParams,
+} from '../utils/ExportImportUtils';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { pushSecretsConfig, splitSecretsConfig } from './cloud/SecretsOps';
 import { pushTelemetryConfig } from './cloud/TelemetryOps';
@@ -523,38 +526,153 @@ describe('a file set push that goes through the IDM import', () => {
   });
 });
 
-/**
- * Today's known limit, not wanted behaviour: the paths that are not a push of a file set still put a value into the JSON text
- * as it is, so a value can add a member there. A follow-up fixes them, and these tests change with it.
- */
-describe('the known limit of the paths that are not file set pushes', () => {
-  it('`importConfigEntities` does not escape a value yet: a value with a quote fails the import', async () => {
-    const state = newState();
-    state.setEnv('NAME', 'say "hello"');
+/** The import paths that are not a push of a file set keep the same rule (https://github.com/rockcarver/frodo-lib/issues/1413). */
+describe('the paths that are not file set pushes', () => {
+  it('`importConfigEntities` puts a value with a quote into its string as it is', async () => {
+    const tenant = routedTenant({ 'PUT *': { data: {} } });
+    tenant.state.setEnv('NAME', 'say "hello"');
 
-    await expect(
-      importConfigEntities({
-        importData: { idm: { zion: { _id: 'zion', a: '${NAME}' } } },
-        options: { validate: false },
-        state,
-      })
-    ).rejects.toThrow('Error importing idm config entities');
+    await importConfigEntities({
+      importData: { idm: { zion: { _id: 'zion', a: '${NAME}' } } },
+      options: { validate: false },
+      state: tenant.state,
+    });
+
+    expect(tenant.requests()[0].body).toEqual({
+      _id: 'zion',
+      a: 'say "hello"',
+    });
   });
 
-  it('`readJsonFile` does not escape a value yet: a value can add a member', () => {
+  it('`readJsonFile` puts a value into its string as it is: it cannot add a member', () => {
     const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
     try {
       const filePath = join(folder, 'a.json');
-      writeFileSync(filePath, '{"a": "${NAME}"}');
+      writeFileSync(filePath, '{"a": "${NAME}", "n": ${NUMBER}}');
       const state = newState();
       state.setEnv('NAME', INJECTION);
+      state.setEnv('NUMBER', '5');
 
       expect(readJsonFile({ filePath, state })).toEqual({
-        a: 'x',
-        description: 'injected',
+        a: INJECTION,
+        n: 5,
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  it('`readJsonFile` puts a key set in as it is, and one that was escaped by hand is read as escaped', () => {
+    const keySet = JSON.stringify({ keys: [{ kty: 'RSA', kid: 'zion' }] });
+    const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
+    try {
+      const filePath = join(folder, 'a.json');
+      writeFileSync(
+        filePath,
+        '{"jwkSet": "${AS_IT_IS}", "other": { "jwkSet": "${BY_HAND}" }, "note": "${NOTE}"}'
+      );
+      const state = newState();
+      state.setEnv('AS_IT_IS', keySet);
+      state.setEnv('BY_HAND', JSON.stringify(keySet).slice(1, -1));
+      // the same rule everywhere: a value that is the content of a JSON string is read as escaped
+      state.setEnv('NOTE', '{\\"a\\":1}');
+
+      expect(readJsonFile({ filePath, state })).toEqual({
+        jwkSet: keySet,
+        other: { jwkSet: keySet },
+        note: '{"a":1}',
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
+      'a value without quotes that would add a member',
+      '{"a": ${NAME}}',
+      '1, "b": 2',
+      'holds a placeholder without quotes whose value is not one JSON value.',
+    ],
+    [
+      'a value without quotes that is a text without its quotes',
+      '{"a": ${NAME}}',
+      'zz-secret-word',
+      'holds a placeholder without quotes whose value is not one JSON value.',
+    ],
+    [
+      'a placeholder without quotes that follows a value',
+      '{"a": 1${NAME}}',
+      '0',
+      'holds a placeholder without quotes that does not stand where a value stands.',
+    ],
+    [
+      'a placeholder in the name of a member',
+      '{"${NAME}": 1}',
+      'zz-secret-word',
+      'holds a placeholder in the name of a member.',
+    ],
+    [
+      'a placeholder in the name of a member, written with an escape',
+      '{"\\u0024{NAME}": 1}',
+      'zz-secret-word',
+      'holds a placeholder in the name of a member.',
+    ],
+  ])(
+    '`readJsonFile` refuses %s, and names no value',
+    (_what, text, value, refusal) => {
+      const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
+      try {
+        const filePath = join(folder, 'a.json');
+        writeFileSync(filePath, text);
+        const state = newState();
+        state.setEnv('NAME', value);
+
+        expect(() => readJsonFile({ filePath, state })).toThrow(
+          new FrodoError(`The file ${filePath} ${refusal}`)
+        );
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('`readJsonFile` takes a whole object for a value without quotes, and an escaped placeholder in a name', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
+    try {
+      const filePath = join(folder, 'a.json');
+      writeFileSync(filePath, '{"\\\\${NAME}": ${NAME}}');
+      const state = newState();
+      state.setEnv('NAME', '{"b": 2}');
+
+      expect(readJsonFile({ filePath, state })).toEqual({
+        '${NAME}': { b: 2 },
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
+      'a JSON text: the content of the string, and a whole value as it is',
+      '{"a": "x ${NAME}", "b": ${NUMBER}, "c": "${OTHER}"}',
+      '{"a": "x say \\"hi\\" ${NUMBER}", "b": 5, "c": "${OTHER}"}',
+    ],
+    [
+      'a text that is not JSON: every value as it is',
+      'a = "${NAME}" ${NUMBER}',
+      'a = "say "hi" ${NUMBER}" 5',
+    ],
+  ])(
+    '`unSubstituteEnvParams` of %s, each value once',
+    (_what, text, filled) => {
+      expect(
+        unSubstituteEnvParams(text, {
+          NAME: 'say "hi" ${NUMBER}',
+          NUMBER: '5',
+        })
+      ).toBe(filled);
+    }
+  );
 });

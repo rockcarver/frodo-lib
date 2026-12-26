@@ -24,6 +24,7 @@ import {
 } from './Base64Utils';
 import {
   debugMessage,
+  printMessage,
   updateProgressIndicator,
   verboseMessage,
 } from './Console';
@@ -34,13 +35,20 @@ import {
 import {
   buildExportEnvelope,
   escapePlaceholders,
+  fillHeldNames,
   getTypedFilename,
+  isOneJsonValue,
   joinWorkingDirectory,
+  nameHeldValues,
   normalizeFilePath,
+  NOT_ONE_JSON_VALUE,
   parseExportJson,
+  placeholderRefusal,
+  readValue,
   resolvePlaceholders as resolvePlaceholdersInText,
   serializeExportJson,
   unescapePlaceholders,
+  valueLeftAsWritten,
   withTrailingNewline,
 } from './ExportFileFormatUtils';
 import { isEqualJson } from './JsonUtils';
@@ -71,6 +79,13 @@ export type ExportImport = {
   getTypedFilename(name: string, type: string, suffix?: string): string;
   getWorkingDirectory(mkdirs?: boolean): string;
   getFilePath(fileName: string, mkdirs?: boolean): string;
+  /**
+   * Read a JSON file and fill its `${NAME}` placeholders with the values of the state (`setEnv`, `setEnvs`) and, when the switch of the state for it is on, with the variables of the process. A value whose placeholder stands inside a string is put in as the content of that string: a value that is the content of a JSON string is read as escaped (`ab\\"cd`, `line1\\nline2`), and every other value is taken as it is (`ab"cd`, a line break). A placeholder without quotes stands for a whole value: its value is one JSON value, put in as it is, where a value stands. No member name may hold a placeholder. `\\${NAME}` is read as the text `${NAME}`.
+   * @param {string | number} filePath path or file descriptor of the file
+   * @param {boolean} resolvePlaceholders Optional. False reads the file as it is written. Default: true
+   * @returns {object} the parsed JSON
+   * @throws {FrodoError} if the file cannot be read, a placeholder has no value, the value of a placeholder without quotes is not one JSON value or does not stand where a value stands, a member name holds a placeholder, or the text is not JSON
+   */
   readJsonFile(
     filePath: string | number,
     resolvePlaceholders?: boolean
@@ -146,8 +161,20 @@ export type ExportImport = {
     }[]
   >;
 
+  /**
+   * Put `${KEY}` in the place of the values of the reader in a text, the longer values first. In a JSON text a value inside a string is looked for in what the string holds, as the text that the value stands for: a value that is the content of a JSON string is read as escaped (`line1\\nline2`), every other value is taken as it is, so a quote, a backslash or a line break is found. A value that is read as escaped and that a string holds as it is written is left, with a warning that names it. Outside a string of a JSON text every value is looked for as it is written, also a number and a part of a number, so a short value can leave a text that is no JSON. In a text that is not JSON every value is looked for as it is written.
+   * @param {string} input the text
+   * @param {Reader} reader the values by key
+   * @returns {string} the text with the placeholders
+   */
   substituteEnvParams(input: string, reader: Reader): string;
 
+  /**
+   * Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string (a value that is the content of a JSON string is read as escaped, every other value is taken as it is), and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.
+   * @param {string} input the text
+   * @param {Reader} reader the values by key
+   * @returns {string} the filled text
+   */
   unSubstituteEnvParams(input: string, reader: Reader): string;
   /*
    * Parse a URL into its components and make them easily accessible by name
@@ -272,7 +299,18 @@ export default (state: State): ExportImport => {
       return readFiles(directory);
     },
     substituteEnvParams(input: string, reader: Reader): string {
-      return substituteEnvParams(input, reader);
+      const left = new Set<string>();
+      const named = substituteEnvParams(input, reader, (name) =>
+        left.add(name)
+      );
+      for (const name of left) {
+        printMessage({
+          message: valueLeftAsWritten(name),
+          type: 'warn',
+          state,
+        });
+      }
+      return named;
     },
     unSubstituteEnvParams(input: string, reader: Reader): string {
       return unSubstituteEnvParams(input, reader);
@@ -919,11 +957,15 @@ export function notJson(error: unknown): FrodoError {
 }
 
 /**
- * Reads a JSON file and resolves any environment placeholders.
+ * Reads a JSON file and resolves any environment placeholders. A value whose placeholder stands inside a string is put in as
+ * the content of that string by the one rule of the imports (`readValue`): a value that is the content of a JSON string is
+ * read as escaped, and every other value is taken as it is. A placeholder without quotes stands for a whole value: its value
+ * is one JSON value, put in as it is, where a value stands. No member name may hold a placeholder. A push of a file set
+ * reads its files by the same rules.
  * @param {string | number} filePath path or file descriptor to the JSON file
  * @param {boolean} resolvePlaceholders optional boolen to ignore placeholders
  * @returns {object} the parsed JSON with placeholders resolved
- * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
+ * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, the value of a placeholder without quotes is not one JSON value, such a placeholder does not stand where a value stands, a member name holds a placeholder, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
  */
 export function readJsonFile({
   filePath,
@@ -940,11 +982,23 @@ export function readJsonFile({
   } catch (error) {
     throw new FrodoError(`Error reading file ${filePath}`, error);
   }
+  const written = content;
   if (resolvePlaceholders) {
-    content = replaceEnvSpecificValues({ content, state });
+    content = replaceEnvSpecificValues({
+      content,
+      state,
+      formatInString: (value) => readValue(value).content,
+      formatOutsideString: (value) => {
+        if (!isOneJsonValue(value)) {
+          throw new FrodoError(`The file ${filePath} ${NOT_ONE_JSON_VALUE}`);
+        }
+        return value;
+      },
+    });
   }
+  let data: object;
   try {
-    return parseExportJson(content);
+    data = parseExportJson(content);
   } catch (error) {
     // the error of the parser holds a window of the text. After the fill the text holds the values of the placeholders, so the
     // window is never kept; a file that was not filled holds what a person wrote into it, and the window is what helps them
@@ -953,6 +1007,11 @@ export function readJsonFile({
       resolvePlaceholders ? notJson(error) : error
     );
   }
+  const refusal = resolvePlaceholders ? placeholderRefusal(written) : undefined;
+  if (refusal !== undefined) {
+    throw new FrodoError(`The file ${filePath} ${refusal}`);
+  }
+  return data;
 }
 
 /**
@@ -996,7 +1055,7 @@ function noValueFor(name: string, state: State): string {
  * (`setEnv`, `setEnvs`); with `setUseProcessEnvironmentForPlaceholders(true)` a name that the state holds no value for is
  * filled from the environment of the process. A name with no value anywhere fails with an error that names it.
  * @param {string} content the raw file content to resolve placeholders in
- * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets have it. Default: none, and every value is put in as it is, as `readJsonFile` does
+ * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets have it and, by its own rule, `readJsonFile`. Default: none, and every value is put in as it is
  * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. The same for a placeholder outside a string (see `resolvePlaceholders`). Default: none
  * @returns {string} the content with all placeholders resolved and escaped placeholders unescaped
  */
@@ -1025,23 +1084,29 @@ export function replaceEnvSpecificValues({
   });
 }
 
-export function substituteEnvParams(input: string, reader: Reader): string {
-  Object.entries(reader).forEach(([key, value]) => {
-    // replaceall(value, `${key}`, input) semantics: on export, the env VALUE
-    // is replaced by its `${KEY}` placeholder.
-    input = input.replaceAll(value, `\${${key}}`);
-  });
-  return input;
+export function substituteEnvParams(
+  input: string,
+  reader: Reader,
+  onLeft?: (name: string) => void
+): string {
+  // replaceall(value, `${key}`, input) semantics: on export, the env VALUE is
+  // replaced by its `${KEY}` placeholder, in a JSON text as the text that the
+  // value stands for (see `nameHeldValues`)
+  return nameHeldValues(
+    input,
+    Object.fromEntries(Object.entries(reader)) as Record<string, string>,
+    onLeft
+  );
 }
 
 export function unSubstituteEnvParams(input: string, reader: Reader): string {
-  Object.entries(reader).forEach(([key, value]) => {
-    // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
-    // placeholder is replaced by the env VALUE, as it is: a function gives the
-    // replacement, so that `$$`, `$&` and `$1` of a value are not patterns.
-    input = input.replaceAll(`\${${key}}`, () => value);
-  });
-  return input;
+  // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
+  // placeholder is replaced by the env VALUE, once, and in a JSON text as the
+  // content of the string that it stands in (see `fillHeldNames`)
+  return fillHeldNames(
+    input,
+    Object.fromEntries(Object.entries(reader)) as Record<string, string>
+  );
 }
 
 /*

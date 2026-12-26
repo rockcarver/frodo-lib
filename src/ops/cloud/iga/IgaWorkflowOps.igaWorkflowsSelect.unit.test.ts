@@ -299,6 +299,8 @@ describe('the push of one workflow', () => {
     expect(asked.listed).toEqual([
       'iga/workflows',
       'iga/workflows/zion%2Fremove/steps',
+      // the workflow has no folder of steps: the folder above is looked at for one that is spelled otherwise
+      'iga/workflows/zion%2Fremove',
     ]);
     expect(bodyIds(tenant)).toEqual(['zionRemove']);
   });

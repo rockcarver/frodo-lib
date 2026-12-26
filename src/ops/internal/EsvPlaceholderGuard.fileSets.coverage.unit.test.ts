@@ -211,9 +211,10 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
   'ops/IdmConfigOps.ts#function updateConfigEntity': 'push and legacy import',
   'ops/MappingOps.ts#function deleteMapping': 'no file set',
   'ops/MappingOps.ts#function pushConnectorMappingsConfig': 'push',
-  'ops/MappingOps.ts#function updateLegacyMappings': 'legacy import',
   'ops/MappingOps.ts#function updateMapping': 'push and legacy import',
   'ops/MappingOps.ts#function writeLegacyMapping': 'push',
+  // the one writer of the legacy mappings of an import, an update and a delete
+  'ops/MappingOps.ts#function writeSyncMappings': 'legacy import',
   'ops/RemoteProxyOps.ts#function createRemoteProxy': 'legacy import',
   'ops/RemoteProxyOps.ts#function updateRemoteProxy': 'push and legacy import',
   'ops/ThemeOps.ts#function deleteTheme': 'no file set',
