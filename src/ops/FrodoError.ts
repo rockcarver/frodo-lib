@@ -156,6 +156,13 @@ export const FRODO_ERROR_CODES = [
    */
   'MASKED_VALUE_NOT_KEPT',
   /**
+   * A write carried a secret of an export that could not be opened (an encrypted `$frodoSecret` entry), and the value of the
+   * tenant could not be kept in its place: the object to be created cannot be created without it, the stored object could not
+   * be read, the tenant itself holds an encrypted entry there, or the request cannot be read. Raised before the write; nothing
+   * was sent. The message names the place and never a value. A `FrodoError` that wraps this one carries the code too.
+   */
+  'ENCRYPTED_SECRET_NOT_KEPT',
+  /**
    * Post-quantum TLS is required (`state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC`) and this runtime has no
    * X25519MLKEM768: it takes OpenSSL 3.5 (Node.js 22.20, 24.5 or 26). Nothing was sent.
    */
@@ -202,7 +209,8 @@ export class FrodoError extends Error {
    * for the condition underneath. There are two exceptions. A request that
    * failed because of its proxy carries `proxyFailure`, and the `FrodoError`
    * that wraps it is given that failure's code. A write that was not sent
-   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`) keeps its
+   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`), or a secret
+   * of an export that could not be opened (`ENCRYPTED_SECRET_NOT_KEPT`), keeps its
    * code through every `FrodoError` that wraps it, so that whoever gets the
    * error can tell that nothing was written.
    */
@@ -285,13 +293,18 @@ export class FrodoError extends Error {
       if (failure) this.code = failure.code;
     }
 
-    if (
-      !this.code &&
-      this.originalErrors.some(
-        (original) => (original as FrodoError)?.code === 'MASKED_VALUE_NOT_KEPT'
-      )
-    ) {
-      this.code = 'MASKED_VALUE_NOT_KEPT';
+    for (const code of [
+      'MASKED_VALUE_NOT_KEPT',
+      'ENCRYPTED_SECRET_NOT_KEPT',
+    ] as const) {
+      if (
+        !this.code &&
+        this.originalErrors.some(
+          (original) => (original as FrodoError)?.code === code
+        )
+      ) {
+        this.code = code;
+      }
     }
 
     // message = `${message}${this.originalErrors.length ? ` [${this.originalErrors.length} nested error(s)]` : ''}`;

@@ -6,7 +6,7 @@
  * A pull and then a push of the types whose rule for secrets is `replace` (core record 0032): the file holds a variable where
  * the object holds a secret, a push with the value of that variable sends what the push of the object itself would send, and
  * a push without the value fails. One block for each type. Every value is made up, and `CANARY` is the value that must reach
- * no file.
+ * no file. A classic export encrypts at least what a pull replaces.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +18,10 @@ import {
   type FileSetReader,
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
+import {
+  createSealer,
+  sealExportSecrets,
+} from '../utils/secrets/ExportSecrets';
 import {
   mergeAgentsConfig,
   mergeAiAgentsConfig,
@@ -116,6 +120,36 @@ const textOfRead = (read: unknown): string =>
 const REFERENCE = '&{esv.zion.reference}';
 
 /**
+ * Every place where the pull wrote a variable, or a reference of its own, holds a secret in the object that the tenant holds,
+ * so the classic export of it has to encrypt each of them (see `utils/secrets/ExportSecrets.ts`). The object is that of a file
+ * with `CANARY` in those places.
+ */
+function expectExportEncrypts(
+  files: VirtualFileSet,
+  referenced: VirtualFileSet
+): void {
+  const references = (set: VirtualFileSet) =>
+    set.files.flatMap(({ content }) => content.match(/&\{[^}]+\}/g) ?? []);
+  const own = new Set(references(files));
+  for (const reference of references(referenced)) own.delete(reference);
+  let checked = 0;
+  for (const { path, content } of files.files) {
+    if (!path.endsWith('.json')) continue;
+    let filled = content.replace(/(?<!\\)\$\{[A-Z0-9_]+\}/g, CANARY);
+    for (const reference of own) filled = filled.replaceAll(reference, CANARY);
+    if (!filled.includes(CANARY)) continue;
+    const object: unknown = JSON.parse(filled);
+    const data = path.startsWith('telemetry/')
+      ? { meta: {}, telemetry: { otlp: [object] } }
+      : object;
+    const exported = sealExportSecrets(data, () => createSealer('zion-key'));
+    expect(`${path}: ${JSON.stringify(exported.data)}`).not.toContain(CANARY);
+    checked += 1;
+  }
+  expect(checked).toBeGreaterThan(0);
+}
+
+/**
  * Split an object that holds `CANARY` at a secret place, push the files back with the value of each variable and without any,
  * and compare what a push reads with what it reads from the files of the same object with a reference in that place.
  */
@@ -135,6 +169,7 @@ async function roundTrip(
   );
   expect(variables.length).toBeGreaterThan(0);
   expect(text).not.toContain(CANARY);
+  expectExportEncrypts(files, fileSetOf(split(REFERENCE)));
 
   const filled = await merge({
     reader: createMemoryFileSetReader(files),

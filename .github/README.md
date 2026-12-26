@@ -58,6 +58,9 @@ version, with replacements — is maintained in the
   `isCustomNode`, `getNodeClassification`, `NodeClassificationType`,
   `NodeClassification`) — removed without replacement, as the product no
   longer classifies journeys or nodes.
+- **5.0.0** encrypts the secrets of a classic export: a caller that reads what
+  an `export*` function returns calls `frodo.utils.secrets.decryptSecrets`
+  (see the [Migration Guide](../MIGRATION.md)).
 - **5.0.0** removes function and constant exports from the package root.
   Use the `frodo.mcp`, `frodo.utils.terminal`, and
   `frodo.idm.managed.schema` facades; internal MCP helpers have no replacement.
@@ -210,11 +213,18 @@ against. The test matrix currently runs Node 22 (the latest 22.x), 24, and 26. f
 
 Platform passwords and secrets are configuration values that are stored encrypted as part of platform configuration. Examples are oauth2 client secrets or service account passwords.
 
-Frodo generally doesn't export platform passwords and secrets. The platform supports configuration placeholders and environment secrets and variables allowing administrators to separate the functional configuration from sensitive secrets and variable configuration values. `frodo` assumes administrators take full advantage of these capabilities so that there is no need or expectation that exports include passwords and secrets. However, where the APIs support it, administrators can seed import data with raw secrets and `frodo` will import them.
+Frodo never writes a secret in the clear. Most platform secrets are not returned by the tenant and so are not exported: the platform supports configuration placeholders and environment secrets and variables, which separate the functional configuration from sensitive values, and `frodo` assumes administrators take full advantage of them. Where the APIs support it, administrators can seed import data with raw secrets and `frodo` will import them.
+
+A secret that the tenant does return in the clear, for example some journey node settings or a private key set, is encrypted in an export with frodo's key, so that export and import move configuration without a secret store:
+
+- The key is `FRODO_EXPORT_KEY` when it is set, which is used for export files only, else frodo's master key (`FRODO_MASTER_KEY`, or the master key file, by default `~/.frodo/masterkey.key`). An export makes the master key file when there is none: back it up.
+- To move an export to another machine, set `FRODO_EXPORT_KEY` to the same value on both. Use a long random value, for example from `openssl rand -base64 32`: whoever has the file can try guesses of a short key.
+- An import without the key writes everything else and leaves the tenant's secrets as they are, with a warning. It never makes a key.
+- A pull writes a variable or a reference in place of a secret, which a push fills.
 
 ### Advanced Identity Cloud Environment Secrets And Variables (ESVs)
 
-Frodo supports exporting and importing of ESV secret values. To leave stuartship of secret values with the cloud environment where they belong, frodo always encrypts values using either encryption keys from the source environment (default) or the target environment. Frodo never exports secrets in the clear.
+Frodo supports exporting and importing of ESV secret values. (ESV secret values are encrypted by the tenant, not with frodo's key.) To leave stuartship of secret values with the cloud environment where they belong, frodo always encrypts values using either encryption keys from the source environment (default) or the target environment. Frodo never exports secrets in the clear.
 
 ## Installing
 

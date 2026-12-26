@@ -43,13 +43,70 @@ const _encrypt = new WeakMap();
  */
 export function secureMasterKeyFile(pathToMasterKey?: string): void {
   if (process.env[Constants.FRODO_MASTER_KEY_KEY]) return;
-  const masterKeyPath =
-    pathToMasterKey ||
-    process.env[Constants.FRODO_MASTER_KEY_PATH_KEY] ||
-    path.join(getFrodoHome(), 'masterkey.key');
+  const masterKeyPath = masterKeyFile(pathToMasterKey);
   if (fs.existsSync(masterKeyPath)) {
     secureExistingFileSync(masterKeyPath);
   }
+}
+
+/**
+ * Where the master key file is: the path that is given, else `FRODO_MASTER_KEY_PATH`, else `~/.frodo/masterkey.key`.
+ * @param {string} pathToMasterKey optional explicit master key path
+ * @returns {string} the path
+ */
+export function masterKeyFile(pathToMasterKey?: string): string {
+  return (
+    pathToMasterKey ||
+    process.env[Constants.FRODO_MASTER_KEY_PATH_KEY] ||
+    path.join(getFrodoHome(), 'masterkey.key')
+  );
+}
+
+/**
+ * Create the master key file, owner-only, when there is none, and tighten the permissions of one that is there. A master key
+ * that cannot be persisted is an error: it must not degrade into encryption under an empty key.
+ */
+function ensureMasterKeyFile(file: string): void {
+  if (!fs.existsSync(file)) {
+    const masterKey = crypto.randomBytes(32).toString('base64');
+    // the directory portion of the path may not exist yet (bare consumers, custom FRODO_MASTER_KEY_PATH); create it (and the
+    // key file, owner-only, 0700/0600) so a generated key can actually be persisted. A master key that cannot be persisted
+    // must not degrade into empty-key encryption: scrypt('', salt, 32) is recoverable by anyone, so let the failure
+    // propagate instead of silently encrypting.
+    // Of several processes that start together on a machine that has no key yet, exactly one creates the file and the others
+    // use its content: two keys must never be generated, because whatever the loser encrypts with its own key could not be
+    // decrypted later.
+    try {
+      createSecureFileExclusiveSync(file, masterKey);
+    } catch (writeError) {
+      throw new Error(
+        `Unable to create master key file ${file}: ${writeError.message}`,
+        { cause: writeError }
+      );
+    }
+  } else {
+    // self-heal an existing key file created by an older frodo version that didn't restrict permissions
+    secureExistingFileSync(file);
+  }
+}
+
+/**
+ * The content of the master key file, read at once; `FRODO_MASTER_KEY`, which outranks it, is not looked at. With `create` false
+ * the file is never made, and there is no key when there is none.
+ * @param {string} pathToMasterKey optional explicit master key path
+ * @param {boolean} create whether to create the file when there is none
+ * @returns {{ key: string, created: boolean, path: string } | undefined} the key, whether the file was created now and where it is
+ */
+export function readMasterKeyFile(
+  pathToMasterKey: string | undefined,
+  create: boolean
+): { key: string; created: boolean; path: string } | undefined {
+  const file = masterKeyFile(pathToMasterKey);
+  const exists = fs.existsSync(file);
+  if (!exists && !create) return undefined;
+  ensureMasterKeyFile(file);
+  const key = fs.readFileSync(file, 'utf8');
+  return key ? { key, created: !exists, path: file } : undefined;
 }
 
 class DataProtection {
@@ -62,42 +119,14 @@ class DataProtection {
     sessionKey?: string;
     state: State;
   }) {
-    const masterKeyPath = () =>
-      pathToMasterKey ||
-      process.env[Constants.FRODO_MASTER_KEY_PATH_KEY] ||
-      path.join(getFrodoHome(), 'masterkey.key');
+    const masterKeyPath = () => masterKeyFile(pathToMasterKey);
     // Generates a 256bit master key and base64-encodes it. This master key is used to derive the key for encryption. this key should be protected by an HSM or KMS
     _masterKey.set(this, async () => {
       if (!sessionKey) {
         try {
           if (process.env[Constants.FRODO_MASTER_KEY_KEY])
             return process.env[Constants.FRODO_MASTER_KEY_KEY];
-          if (!fs.existsSync(masterKeyPath())) {
-            const masterKey = crypto.randomBytes(32).toString('base64');
-            // the directory portion of the path may not exist yet (bare
-            // consumers, custom FRODO_MASTER_KEY_PATH); create it (and the
-            // key file, owner-only, 0700/0600) so a generated key can
-            // actually be persisted. A master key that cannot be persisted
-            // must not degrade into empty-key encryption: scrypt('', salt,
-            // 32) is recoverable by anyone, so let the failure propagate
-            // instead of silently encrypting.
-            // Of several processes that start together on a machine that has
-            // no key yet, exactly one creates the file and the others use its
-            // content: two keys must never be generated, because whatever the
-            // loser encrypts with its own key could not be decrypted later.
-            try {
-              createSecureFileExclusiveSync(masterKeyPath(), masterKey);
-            } catch (writeError) {
-              throw new Error(
-                `Unable to create master key file ${masterKeyPath()}: ${writeError.message}`,
-                { cause: writeError }
-              );
-            }
-          } else {
-            // self-heal an existing key file created by an older frodo
-            // version that didn't restrict permissions
-            secureExistingFileSync(masterKeyPath());
-          }
+          ensureMasterKeyFile(masterKeyPath());
           return await fsp.readFile(masterKeyPath(), 'utf8');
         } catch (err) {
           printMessage({ message: err.message, type: 'error', state });

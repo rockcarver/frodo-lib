@@ -4579,7 +4579,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
 
   // The rules for secrets work on a value that the caller already holds: a call of an
-  // agent would send the value to get it back, so none of them is a tool.
+  // agent would send the value to get it back, so none of them is a tool. That holds above all
+  // for `decryptSecrets`: the secrets of an export are never opened for an agent (record 0039).
   'utils.secrets': {
     excluded: true,
   },
