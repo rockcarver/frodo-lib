@@ -548,6 +548,54 @@ describe('security evidence values', () => {
       expect([text, safeSecurityEvidenceValue(text)]).toEqual([text, expected]);
   });
 
+  it('masks a secret that is written as name=value or as a quoted member, and keeps a name with a colon', () => {
+    // built from parts so that no line reads like a credential
+    const value = ['made', 'up', 'value'].join('-');
+    for (const [text, masked] of [
+      [`password=${value}`, 'password=***'],
+      [
+        `https://h/cb?client_secret=${value}&x=1`,
+        'https://h/cb?client_secret=***&x=1',
+      ],
+      [`DB_PASSWORD="${value} and more"`, 'DB_PASSWORD="***"'],
+      [`{"clientSecret":"${value}","a":1}`, '{"clientSecret":"***","a":1}'],
+      [`{\\"apiKey\\": \\"${value}\\"}`, '{\\"apiKey\\": \\"***\\"}'],
+      [`'secret': '${value}'`, "'secret': '***'"],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
+    // only a whole reference is filled in later
+    for (const [text, masked] of [
+      [['password=&{esv.x|', 'made-up}'].join(''), 'password=***'],
+      [['password={SSHA}', 'bWFkZS11cA=='].join(''), 'password=***'],
+      [['{"password":"&{name|', 'made-up}"}'].join(''), '{"password":"***"}'],
+      [['{password=', 'made-up}'].join(''), '{password=***}'],
+      ['secret=${A} and more', 'secret=${A} and more'],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
+    for (const plain of [
+      'Reset Password: Journey',
+      'password=${NAME}',
+      'password=&{esv.name}',
+      '{"password":""}',
+      '{"password":"&{esv.name}"}',
+      'passwordPolicy=strict',
+      'the "password" of a user',
+    ])
+      expect(safeSecurityEvidenceValue(plain)).toBe(plain);
+  });
+
+  it('masks a PEM private key, and keeps a text that only names its first line', () => {
+    const key = [
+      '-----BEGIN PRIVATE KEY-----',
+      'MADEUPMADEUPMADEUPMADEUPMADEUP',
+      '-----END PRIVATE KEY-----',
+    ].join('\n');
+    expect(safeSecurityEvidenceValue(`a ${key} b`)).toBe('a *** b');
+    expect(safeSecurityPlanValue({ k: key })).toEqual({ k: '***' });
+    const names = "replace('-----BEGIN PRIVATE KEY-----', '')";
+    expect(safeSecurityEvidenceValue(names)).toBe(names);
+  });
+
   it('counts the underscore as a character of a token, so that the credentials of the usual services are masked', () => {
     // built from parts so that no line reads like a credential
     const github = ['ghp', '1234567890abcdefABCD'].join('_');

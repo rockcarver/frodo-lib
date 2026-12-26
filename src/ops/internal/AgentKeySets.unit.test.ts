@@ -1286,7 +1286,6 @@ describe('the module stays pure', () => {
       '../../shared/State',
       '../../utils/CredentialVariables',
       '../../utils/secrets/KeySets',
-      '../../utils/secrets/SecretPlaces',
       './FileSetEngine',
       '../../utils/secrets/KeySets',
     ]);

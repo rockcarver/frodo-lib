@@ -4,7 +4,7 @@
  * file and prints nothing.
  */
 import { normalizeName } from './SecretNames';
-import { KEY_SET_FIELD_NAMES } from './SecretPlaces';
+import { KEY_SET_FIELD_NAMES, KEY_SET_FIELDS } from './SecretPlaces';
 import { WHOLE_REFERENCE } from './SecretShapes';
 
 /** The members of a JWK (RFC 7517 and 7518) that only a private or a symmetric key has. */
@@ -227,4 +227,64 @@ export function holdsSecretKeySet(name: string, value: unknown): boolean {
   if (typeof value === 'string' && WHOLE_REFERENCE.test(value)) return false;
   const state = keySetState(value);
   return state === 'secret' || state === 'unreadable';
+}
+
+/**
+ * The name of the variable that holds the key set of an object: the id in upper case with `-` as `_`, every other character that a
+ * variable name cannot have as `_`, and `_JWKSET`.
+ * @param {string} id the id of the object
+ * @returns {string} the name of the variable, for example `ZION_ISSUER_JWKSET`
+ */
+export function keySetVariable(id: string): string {
+  return `${id
+    .toUpperCase()
+    .replace(/-/g, '_')
+    .replace(/[^A-Z0-9_]/g, '_')}_JWKSET`;
+}
+
+/** A key set that was not written, and the variable that stands for it. */
+export interface RedactedKeySet {
+  /** The property that held the key set, for example `jwkSet`. */
+  field: string;
+  /** The name of the variable the file refers to, for example `ZION_ISSUER_JWKSET`. */
+  variable: string;
+  /** Why it was not written: it holds private or secret key material, or it is not a key set that could be read. Default: secret. */
+  reason?: 'secret' | 'unreadable';
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Replace every key set of an object that holds private or secret key material, or that is a text that is not a key set that could be
+ * read (see {@link keySetState}), with the placeholder of its variable, in place. A key set with public keys only, one that is unset,
+ * and one that already is a placeholder (an override may have put one there) are not touched. A key set with one private key among
+ * public ones is replaced as a whole: half of a secret is not written either.
+ * @param {Record<string, unknown>} config the object in the plain shape, after the overrides were merged; it is changed
+ * @param {string} id the id of the object, which names the variable
+ * @param {string} variable Optional. The variable of the first key set, for a type that has its own convention for the names of its variables. Default: the one that the id names
+ * @returns {RedactedKeySet[]} what was replaced, none if the object holds no private key material
+ */
+export function redactKeySets(
+  config: Record<string, unknown>,
+  id: string,
+  variable: string = keySetVariable(id)
+): RedactedKeySet[] {
+  const redacted: RedactedKeySet[] = [];
+  for (const path of KEY_SET_FIELDS) {
+    let holder: unknown = config;
+    for (const step of path.slice(0, -1)) {
+      holder = isRecord(holder) ? holder[step] : undefined;
+    }
+    const field = path[path.length - 1];
+    if (!isRecord(holder)) continue;
+    const state = keySetState(holder[field]);
+    if (state !== 'secret' && state !== 'unreadable') continue;
+    // an object has its key set in one place; a second one gets a variable of its own, never the same
+    const name =
+      redacted.length === 0 ? variable : `${variable}_${redacted.length + 1}`;
+    holder[field] = `\${${name}}`;
+    redacted.push({ field: path.join('.'), variable: name, reason: state });
+  }
+  return redacted;
 }

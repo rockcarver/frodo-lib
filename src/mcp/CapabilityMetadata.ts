@@ -2956,6 +2956,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   // operationType 'special' by default even though several are plain reads. These
   // entries give the true CRUD identity explicitly instead of renaming the
   // underlying LogOps methods.
+  'cloud.log.createLogApiKey': { unmaskedResult: true },
   'cloud.log.getLogSources': {
     operationType: 'list',
     objectType: 'LogSource',
@@ -3176,18 +3177,21 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   // newly-reachable operations is a separate follow-up, not covered here.
 
   'admin.executeRfc7523AuthZGrantFlow': {
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
       'Executes a live RFC 7523 JWT-bearer authorization grant against the tenant, obtaining a real access token. Treat as credential issuance.',
   },
   'admin.generateRfc7523AuthZGrantArtefacts': {
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
       'Generates local JWT-bearer grant artefacts (assertions/keys). Previously documented as "no tenant call", but with options.save:true it actually calls updateOAuth2Client and updateOAuth2TrustedJwtIssuer, provisioning a real OAuth2 client scoped fr:am:*,fr:idm:*,openid — tenant-wide, admin-equivalent access. Treat as credential/trust-anchor issuance, not local-only artefact generation.',
   },
   'admin.generateRfc7523ClientAuthNArtefacts': {
+    unmaskedResult: true,
     mutating: true,
     riskClass: 'critical',
     notes:
@@ -3719,6 +3723,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
 
   'cloud.wsfed.generateSigningKeyPair': {
+    unmaskedResult: true,
     mutating: true,
     destructive: true,
     riskClass: 'high',
@@ -3726,13 +3731,17 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Generates and persists a new WS-Fed signing key pair; can supersede/invalidate prior signatures.',
   },
 
+  'cloud.secret.readSecretValue': { secretResult: true },
+  'cloud.secret.readSecretValues': { secretResult: true },
   'idm.crypto.decrypt': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:
       'Decryption oracle — treat as a secret-disclosure risk even though it does not mutate state.',
   },
   'idm.crypto.decryptMap': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:
@@ -3943,6 +3952,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
 
   'login.getTokens': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     // credentialOverride is in the TSDoc of the method and is not an argument
@@ -3952,6 +3962,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Returns live bearer/session tokens for the current identity. Kept in the inventory at critical risk rather than excluded; only reachable under policies that do not deny critical risk (e.g. admin).',
   },
   'login.getTokensInteractive': {
+    secretResult: true,
     mutating: false,
     riskClass: 'critical',
     notes:
@@ -4049,9 +4060,18 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
-  'oauth2oidc.endpoint.accessToken': { mutating: true },
-  'oauth2oidc.endpoint.accessTokenRfc7523AuthZGrant': { mutating: true },
-  'oauth2oidc.endpoint.clientCredentialsGrant': { mutating: true },
+  'oauth2oidc.endpoint.accessToken': {
+    mutating: true,
+    unmaskedResult: true,
+  },
+  'oauth2oidc.endpoint.accessTokenRfc7523AuthZGrant': {
+    mutating: true,
+    unmaskedResult: true,
+  },
+  'oauth2oidc.endpoint.clientCredentialsGrant': {
+    mutating: true,
+    unmaskedResult: true,
+  },
   'oauth2oidc.endpoint.getTokenInfo': { mutating: false },
   'oauth2oidc.endpoint.authorize': {
     mutating: true,
@@ -4612,7 +4632,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
+  'utils.jose.createJwks': { unmaskedResult: true },
+  'utils.jose.createSignedJwtToken': { unmaskedResult: true },
   'utils.jose.createJwkRsa': {
+    unmaskedResult: true,
     riskClass: 'critical',
     // Generates and returns a brand-new RSA private key (the full JwkRsa,
     // including d/p/q/dp/dq/qi) — not caught by the generic sensitive-name
