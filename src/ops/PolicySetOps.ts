@@ -1196,7 +1196,7 @@ export const policySetsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullPolicySetsConfig,
   push: pushPolicySetsConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /** What a pull read of one realm: the objects as the tenant answered them, and what it could not read. */

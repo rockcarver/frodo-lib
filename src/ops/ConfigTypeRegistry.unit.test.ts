@@ -1274,7 +1274,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullPolicySetsConfig,
       push: pushPolicySetsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     // a dynamic type is imported after every static one, at 1000 plus its place in an export
     expect(policySetsConfigType.importOrder).toBe(
