@@ -137,6 +137,11 @@ const DECLARED: Readonly<
     evidence:
       'a script holds no member for a secret; one whose text holds a private key or an address with a password gets no file, and no script of the recorded answers or the test exports does (`ConfigTypeRegistry.secretSteps.unit.test.ts`)',
   },
+  agents: {
+    rule: 'replace',
+    evidence:
+      'the password of an agent is `userpassword`, which the recorded answers hold as `null`; a value in the clear gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`), and a private key set keeps its variable of its own',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

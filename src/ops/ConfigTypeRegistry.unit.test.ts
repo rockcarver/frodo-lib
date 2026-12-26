@@ -953,7 +953,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

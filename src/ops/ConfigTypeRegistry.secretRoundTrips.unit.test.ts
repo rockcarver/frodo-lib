@@ -18,6 +18,7 @@ import {
   type FileSetReader,
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
+import { mergeAgentsConfig, splitAgentsConfig } from './AgentOps';
 import {
   mergeAuditConfig,
   mergeEmailProviderConfig,
@@ -135,5 +136,20 @@ describe('custom-nodes', () => {
       };
       return splitCustomNodesConfig(nodes);
     }, mergeCustomNodesConfig);
+  });
+});
+
+describe('agents', () => {
+  test('the password of an agent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const agents =
+        golden<Record<string, Record<string, Record<string, unknown>[]>>>(
+          'agents'
+        );
+      Object.assign(agents.alpha.WebAgent[0].globalWebAgentConfig as object, {
+        userpassword: { inherited: false, value: secret },
+      });
+      return splitAgentsConfig({ agents });
+    }, mergeAgentsConfig);
   });
 });

@@ -64,6 +64,9 @@ releases missed):
     password gets no file and a `refused` finding (no variable can stand inside a
     script). This also applies to the scripts that the journeys and the
     applications pull.
+  - `agents`: the password of an agent (`userpassword`) that the tenant answers
+    in the clear gets a variable. A private key set keeps the variable that it had
+    (`${<ID>_JWKSET}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
