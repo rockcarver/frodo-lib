@@ -1,4 +1,5 @@
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
+import { holdsKeptSecret, keepBeforeDelete } from '../api/KeptSecretWrite';
 import {
   deleteServiceNextDescendent as _deleteServiceNextDescendent,
   getListOfServices as _getListOfServices,
@@ -665,6 +666,31 @@ export async function getFullServices({
   return fullServiceData.filter((data) => !!data); // make sure to filter out any undefined objects
 }
 
+/** A service as the tenant holds it, with its descendents, or undefined when it holds none. */
+async function readStoredService({
+  serviceId,
+  globalConfig,
+  state,
+}: {
+  serviceId: string;
+  globalConfig: boolean;
+  state: State;
+}): Promise<FullService | undefined> {
+  let service: AmServiceSkeleton;
+  try {
+    service = await getService({ serviceId, globalConfig, state });
+  } catch (error) {
+    if (getFailedResponse(error)?.status === 404) return undefined;
+    throw error;
+  }
+  const nextDescendents = await getServiceDescendents({
+    serviceId,
+    globalConfig,
+    state,
+  });
+  return { ...service, nextDescendents };
+}
+
 /**
  * Saves a service including descendents. The service entry is written with its own `enabled` switch as it holds it (an entry that has none is written without it, none is added). `_rev`, `location` and `nextDescendents` are not part of the entry's own write; each next descendent is written on its own, with its own `enabled`.
  * @param {string} serviceId the service id / name
@@ -690,14 +716,35 @@ export async function putFullService({
       message: `ServiceOps.putFullService: start, serviceId=${serviceId}, globalConfig=${globalConfig}`,
       state,
     });
-    const fullServiceDataCopy = cloneDeep(fullServiceData);
-    const nextDescendents = fullServiceDataCopy.nextDescendents;
-    const transportType = fullServiceDataCopy.transportType;
+    let fullServiceDataCopy = cloneDeep(fullServiceData);
+    let nextDescendents = fullServiceDataCopy.nextDescendents;
 
     // the entry keeps its own `enabled` switch when it has one (frodo-lib#1152);
     // each next descendent is written with its own PUT below, the revision is the server's
     delete fullServiceDataCopy.nextDescendents;
     delete fullServiceDataCopy._rev;
+
+    // a clean import deletes the service before it writes it, so the stored values of secrets of an export that could not be
+    // opened are taken first
+    if (clean && holdsKeptSecret({ ...fullServiceDataCopy, nextDescendents })) {
+      const stored = await readStoredService({
+        serviceId,
+        globalConfig,
+        state,
+      });
+      const kept = keepBeforeDelete(
+        { ...fullServiceDataCopy, nextDescendents },
+        stored,
+        `service ${serviceId}`,
+        state
+      ) as FullService | undefined;
+      // left as it is: the file changes where a secret of the tenant would be sent
+      if (kept === undefined) return stored;
+      nextDescendents = kept.nextDescendents;
+      delete kept.nextDescendents;
+      fullServiceDataCopy = kept;
+    }
+    const transportType = fullServiceDataCopy.transportType;
 
     if (clean) {
       try {
