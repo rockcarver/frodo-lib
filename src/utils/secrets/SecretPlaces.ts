@@ -34,6 +34,63 @@ export const SHARED_SECRET_PLACES: readonly (readonly string[])[] = [
   ['defaults', 'security', 'sharedSecret'],
 ];
 
+/**
+ * Whether a member holds a shared secret by where it stands: the path ends at a place of {@link SHARED_SECRET_PLACES}, whatever
+ * stands around the authentication settings.
+ * @param {(string | number)[]} path where the member is, from the top
+ * @returns {boolean} true if the member holds a shared secret
+ */
+export function isSharedSecretPlace(path: (string | number)[]): boolean {
+  return SHARED_SECRET_PLACES.some((place) =>
+    place.every(
+      (name, index) => path[path.length - place.length + index] === name
+    )
+  );
+}
+
+/**
+ * Whether a member called `key` names something and holds no secret: in a SAML entity provider it names an entry of a map
+ * (attributes, name id values, authentication contexts), and the `key` of the `encryption` of a managed object property names
+ * the key that encrypts it.
+ * @param {string} name the name of the member
+ * @param {string} parent the name of the member that holds the object of the member
+ * @param {boolean} provider true if the member stands in a SAML entity provider
+ * @returns {boolean} true if the value is a name and no secret
+ */
+export function isEntryName(
+  name: string,
+  parent: string,
+  provider: boolean
+): boolean {
+  return name === 'key' && (provider || parent === 'encryption');
+}
+
+/** The members of which the definition of a property has at least one. */
+const DEFINITION_MEMBERS: readonly string[] = ['type', 'title', 'displayName'];
+
+/** The members of the definition of a property that give it a value. */
+export const SCHEMA_VALUE_MEMBERS: ReadonlySet<string> = new Set([
+  'default',
+  'defaultValue',
+]);
+
+/**
+ * Whether a member of `properties` is the definition of a property and holds no value of it: an object with a `type`, a
+ * `title` or a `displayName` and no `value`, as the schema of a managed object, of a connector object type or of a node, and a
+ * connector mapping, have for `password`.
+ * @param {unknown} parent the name of the member that holds the object of the member
+ * @param {unknown} value the value of the member
+ * @returns {boolean} true if it is a definition
+ */
+export function isPropertyDefinition(parent: unknown, value: unknown): boolean {
+  if (parent !== 'properties') return false;
+  if (value === null || typeof value !== 'object') return false;
+  return (
+    !Object.hasOwn(value, 'value') &&
+    DEFINITION_MEMBERS.some((name) => Object.hasOwn(value, name))
+  );
+}
+
 /** The members of a connection profile that hold a secret in the clear, each with the member that holds it encrypted. */
 export const CONNECTION_PROFILE_SECRET_MEMBERS: readonly (readonly [
   string,

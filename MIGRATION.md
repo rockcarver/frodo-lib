@@ -148,6 +148,24 @@ releases missed):
   numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
   shows the curl output unmasked. The digests of a security baseline do not
   change.
+- **The results of MCP tools show secrets as `<frodo:masked>`.** The MCP tool
+  runtime (`frodo.mcp.createToolRuntime`, `createService`) replaces in every
+  result the value of a member whose name says that it is a secret, the headers
+  of a log exporter, private keys, and the same inside a JSON text such as the
+  content of a file of a file set. `null`, a reference (`&{esv.name}`,
+  `${NAME}`) and an encrypted value (`$crypto`) stay, and the calls that make a
+  new secret (a log API key, a token, a private key) return it. What to change: a
+  client that needs the values starts the server with
+  `state.setShowSecretsInToolResults(true)`. No tool can set it. The functions of
+  the library outside the MCP tool runtime answer as before.
+- **A write that carries `<frodo:masked>` keeps the stored value, or nothing is
+  sent.** Every `PUT` of the library that holds it reads the object at the same
+  address and sends the stored value in its place. A request that creates an
+  object, a `POST` or a `PATCH`, an object with no stored value at that place, an
+  entry of a list that cannot be matched and a `<frodo:masked>` inside a longer
+  text are refused with the new error code `MASKED_VALUE_NOT_KEPT` before
+  anything is written. This holds for every caller, so the text `<frodo:masked>`
+  itself can no longer be stored in a tenant.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

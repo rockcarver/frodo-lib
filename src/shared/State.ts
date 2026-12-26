@@ -175,6 +175,21 @@ export type State = {
    */
   getAllowUnresolvedEsvPlaceholders(): boolean;
   /**
+   * Show the values of secrets in the results of the tools of the MCP server. While it is off, the MCP tool runtime puts
+   * `<frodo:masked>` in the place of every secret of a result (a value that a member name or its place says is one, and
+   * a private key), and a write that carries `<frodo:masked>` keeps the stored value of the same object or sends
+   * nothing. It changes what the MCP tool runtime answers and nothing else of the library. Off by default and not
+   * persisted: the state does not read it from the environment, a connection profile or a file, and no tool of the MCP
+   * server can set it, so the person who starts the server decides.
+   * @param {boolean} show true to show secrets in the results of MCP tools
+   */
+  setShowSecretsInToolResults(show: boolean): void;
+  /**
+   * Whether the results of the MCP tools show secrets (see `setShowSecretsInToolResults`).
+   * @returns {boolean} true if `setShowSecretsInToolResults(true)` was called
+   */
+  getShowSecretsInToolResults(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
@@ -665,6 +680,12 @@ export default (initialState: StateInterface): State => {
     },
     getAllowUnresolvedEsvPlaceholders() {
       return state.allowUnresolvedEsvPlaceholders === true;
+    },
+    setShowSecretsInToolResults(show: boolean) {
+      state.showSecretsInToolResults = show;
+    },
+    getShowSecretsInToolResults() {
+      return state.showSecretsInToolResults === true;
     },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
@@ -1204,6 +1225,8 @@ export interface StateInterface {
   airGapped?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
+  // show secrets in the results of MCP tools (off by default, never read from the environment)
+  showSecretsInToolResults?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication

@@ -146,6 +146,13 @@ export const FRODO_ERROR_CODES = [
    * message says what may differ.
    */
   'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN',
+  /**
+   * A write carried `<frodo:masked>`, the mask that stands in a result of an MCP tool for a secret, and the stored value
+   * that it stands for could not be told: the request creates an object, the stored object has no value at that place or
+   * could not be read, an entry of a list cannot be matched, or the mask stands inside a longer text. Raised before the
+   * write; nothing was sent. The message names the place and never a value.
+   */
+  'MASKED_VALUE_NOT_KEPT',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

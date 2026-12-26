@@ -269,7 +269,26 @@ export const FORM_ASSERTION = /assertion=.+?&/;
 export const SCRIPT_SECRET_VARIABLE =
   /(var .*?(?:Sid|sid|Secret|secret|PhoneNumberFrom) = (?:"|'))(.*?)((?:"|'))/g;
 
+/** A text that can be base64 as a whole. */
+export const BASE64_TEXT = /^[A-Za-z0-9+/\r\n]+={0,2}$/;
+
 // What a report on the security of a tenant masks in a text.
+
+/**
+ * `name=value` of a secret, as an address, a form or a line of a setting writes it. A `name: value` is not read: a report
+ * shows names that people typed, and `Reset Password: Journey` holds no secret. A value that is filled in later, or that is
+ * masked already, is none.
+ */
+export const REPORT_NAMED_SECRET = new RegExp(
+  `${NAME_START}(${NAME_IN_TEXT}=)(?!["']?(?:\\*\\*\\*|<redacted>|[&$]?\\{))("[^"\\\\]*(?:\\\\[\\s\\S][^"\\\\]*)*"?|'[^'\\\\]*(?:\\\\[\\s\\S][^'\\\\]*)*'?|[^\\s"'&,;}\\]\\)<>#]+)`,
+  'gi'
+);
+
+/** A quoted member of a JSON text whose name is that of a secret, with its quoted value, also as a text in a string writes it. */
+export const REPORT_QUOTED_SECRET = new RegExp(
+  `(\\\\?["'](?:${NAME_IN_TEXT})\\\\?["']\\s*:\\s*)(${QUOTED_VALUE})`,
+  'gi'
+);
 
 /** `Bearer` or `Basic` and what follows. */
 export const REPORT_AUTHORIZATION_VALUE = /\b(Bearer|Basic)(\s+)([^\s"',;]+)/gi;
