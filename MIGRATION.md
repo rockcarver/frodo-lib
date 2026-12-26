@@ -63,6 +63,44 @@ releases missed):
   finding its file set owns the folder `org-privileges`. A caller that removes
   what an owned folder holds and the set does not removes a file of that name
   that an earlier pull wrote.
+- **The user information of a host is not stored or written any more.** A host
+  may be typed with it (`https://user:password@host/am`). `frodo.cache` keys a
+  cached session by the host without it and keeps that host, so
+  `listCachedSessions` returns it without user information, and
+  `deleteHostTokens` finds the sessions with or without it. An entry that an
+  earlier version wrote with user information is removed when the cache starts
+  or is purged, and the next login writes a new one. The text of an error
+  (`getCombinedMessage`, `toString`), the lines that name a failed request and
+  the messages of the connection profiles leave the user name and the password
+  out; `JSON.stringify` and `inspect` of an error keep the user name of a URL
+  and replace the password, as before. What to change: an application that
+  compares `session.host` with a host it holds compares both without user
+  information.
+- **The environment is never read for Frodo's own credential variables.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
+  `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
+  `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
+  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
+  `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
+  holds for the variable that the value of a secret is looked up in on import.
+  To migrate, hand the value over under another variable name, or put it into
+  the state yourself (`setEnv`), which is used as before.
+- **A redirect to another server takes no credential along.** When a tenant
+  API answers with a redirect to another host or port (from `https` to `http`
+  too), a read is followed with no header that says who is asking. A request
+  that writes or signs in is refused instead of followed, except where the HTTP
+  client turns it into a read: a `POST` answered with 301, 302 or 303, and any
+  request answered with 303, is followed as a `GET` without its body and
+  without credentials, and that answer is taken as the answer of the request. A
+  redirect within the same server, and one from `http` to `https` on the
+  default ports, behaves as before.
+- **A file with a secret in it is readable by its owner only.** `saveToFile`,
+  `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
+  on a file whose text holds private key material, an encrypted value or the
+  value of a secret, also on a file that was there before. A job that reads
+  such a file as another user has to change the mode itself.
 - **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
@@ -74,6 +112,35 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **`--curlirize` output and error views hide the headers of an exporter.** In a
+  body that has an `endpoint` beside its `headers` (a log exporter), every header
+  value is written as `<redacted>`; the names and values that only name another
+  value (`&{esv.name}`) stay. What is sent does not change, and
+  `setCurlirizeSecrets(true)` shows the curl output unmasked.
+- **A chosen sign-in is not exchanged for another credential.** After a forced
+  user login, a `credentialOverride`, the browser or a preference of the
+  connection profile, a call that needs more rights fails; it does not go on to
+  the service account of the environment or to another credential, and a token
+  refresh logs in with the chosen credential again. The error of the call says
+  that a held credential was not used. What to change: choose a credential that
+  has the rights, or choose none.
+- **A saved preference is honoured when the environment holds a service
+  account.** A connection profile whose preferred sign-in is the user, the
+  Amster key or the browser is loaded and used, where `FRODO_SA_ID` or
+  `FRODO_SA_JWK` logged in as the service account before. A service account
+  that the caller puts into the state, a `credentialOverride` and a forced user
+  login still come first. What to change: where a job has to use the service
+  account of its environment, override the credential (`svcacct`) or remove the
+  preference from the profile.
+- **Debug output masks credentials.** What the debug handler receives has the
+  values of sensitive names and what is a credential by its shape replaced by
+  `<redacted>`, in a text and in an object, and the login no longer writes the
+  session token or the answer of the authentication. There is no switch to show
+  them. A debug handler of your own also receives an error as a plain object
+  with its `name` and `message` (the view that an error gives when it is
+  serialized), without the stack and not as an `Error` instance, and the text
+  `<redacted>` for an object that cannot be serialized (one that holds itself,
+  for example).
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

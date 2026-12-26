@@ -30,6 +30,7 @@ import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
 import { ProxyAgent, ProxyAgentOptions } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
+import { redirectGuard } from '../utils/RedirectGuard';
 import {
   answerWithoutRequestValues,
   maskAnswer,
@@ -203,7 +204,11 @@ function createAxiosInstance(
   state: State,
   requestConfig: AxiosRequestConfig
 ): AxiosInstance {
-  const axiosInstance = axios.create(requestConfig);
+  const axiosInstance = axios.create({
+    ...requestConfig,
+    // a redirect takes no credential and no body of a write to another server
+    beforeRedirect: redirectGuard(requestConfig.beforeRedirect),
+  });
 
   // The request side of curlirize is registered before any other request
   // interceptor of this instance. axios runs request interceptors in the reverse
@@ -539,7 +544,7 @@ function attachCredentialInterceptor(
           throw error;
         }
         const escalate = state.getPrivilegeEscalationHandler();
-        const escalated = escalate ? await escalate() : false;
+        const escalated = escalate ? await escalate(error) : false;
         if (!escalated) {
           throw error;
         }

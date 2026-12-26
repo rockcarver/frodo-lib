@@ -29,6 +29,7 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../../utils/Console';
+import { readProcessEnvironment } from '../../utils/CredentialVariables';
 import {
   getMetadata,
   getResult,
@@ -36,6 +37,7 @@ import {
 } from '../../utils/ExportImportUtils';
 import { shownInMessage } from '../../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
+import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
@@ -726,7 +728,7 @@ async function decryptExternalValue({
     return decryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to source encryption environment ${external.state.getHost()}`,
+      `Error connecting to source encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }
@@ -791,7 +793,7 @@ async function encryptExternalValue({
     return encryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to target encryption environment ${external.state.getHost()}`,
+      `Error connecting to target encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }
@@ -936,8 +938,9 @@ async function resolveSecretValue({
   try {
     if (includeActiveValues) {
       const secretEnvName = '' + secretData._id.replaceAll('-', '_');
-      if (process.env[secretEnvName]) {
-        secretValue = process.env[secretEnvName];
+      const fromEnvironment = readProcessEnvironment(secretEnvName);
+      if (fromEnvironment) {
+        secretValue = fromEnvironment;
       } else if (isEncrypted(secretData.activeValue)) {
         if (source) {
           secretValue = await decryptExternalValue({
@@ -985,8 +988,9 @@ async function resolveSecretValues({
       for (const secret of secrets) {
         let secretValue = 'placeholder secret value';
         const secretEnvName = '' + secret._id.replaceAll('-', '_');
-        if (process.env[secretEnvName]) {
-          secretValue = process.env[secretEnvName];
+        const fromEnvironment = readProcessEnvironment(secretEnvName);
+        if (fromEnvironment) {
+          secretValue = fromEnvironment;
         } else if (secret.activeValue) {
           secretValue = secret.activeValue;
         }
