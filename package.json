@@ -143,7 +143,7 @@
     "pluralize": "^8.0.0",
     "prettier": "3.10.2",
     "properties-reader": "^3.0.1",
-    "proxy-from-env": "^1.1.0",
+    "proxy-from-env": "^2.1.0",
     "qs": "^6.16.0",
     "reflect-metadata": "0.2.2",
     "rimraf": "^6.0.1",
