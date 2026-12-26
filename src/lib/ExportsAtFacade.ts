@@ -38,7 +38,7 @@ export const WRAPPED = Symbol('secrets of exports and imports');
 
 type Func = (...args: unknown[]) => unknown;
 
-/** The keys that a warning about the key was given for, so that it is said once for each in a process. */
+/** The ids of the keys that a warning about the key was given for, so that it is said once for each in a process. */
 const explained = new Set<string>();
 
 const plural = (count: number, word: string) =>
@@ -56,6 +56,7 @@ function keyInWords(key: ExportKey): string {
 function sayEncrypted(
   counts: Map<string, number>,
   key: ExportKey,
+  keyId: string,
   state: State
 ): void {
   const warn = (message: string) =>
@@ -74,8 +75,8 @@ function sayEncrypted(
       `A new master key file was made at ${key.path}. Back it up: without it the encrypted secrets of this export cannot be recovered.`
     );
   }
-  if (!explained.has(key.key)) {
-    explained.add(key.key);
+  if (!explained.has(keyId)) {
+    explained.add(keyId);
     warn(
       'Only that key opens them: an import without it leaves the secrets of the tenant as they are. Keep the key, above all on a machine that is thrown away.'
     );
@@ -85,10 +86,12 @@ function sayEncrypted(
 /** Encrypts the values of one call of an export function, and says at the end what was encrypted. */
 function sealing(state: State) {
   let key: ExportKey;
+  let keyId: string;
   const fromCallbacks = new Map<string, number>();
   const sealer = () => {
     const made = exportSealer(state);
     key = made.key;
+    keyId = made.sealer.keyId;
     return made.sealer;
   };
   const seal = <T>(data: T, document = false) => {
@@ -113,7 +116,7 @@ function sealing(state: State) {
     returned<T>(data: T): T {
       const sealed = seal(data, true);
       const counts = sealed.counts.size > 0 ? sealed.counts : fromCallbacks;
-      if (counts.size > 0) sayEncrypted(counts, key, state);
+      if (counts.size > 0) sayEncrypted(counts, key, keyId, state);
       return sealed.data;
     },
   };

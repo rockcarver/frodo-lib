@@ -188,7 +188,7 @@ function tell(object: string, outcome: KeptForImport, state: State): void {
       ? `kept the value of the tenant at ${places(outcome.kept)}`
       : '',
     left.length > 0
-      ? `left out ${places(left)}, where the tenant has no value that could be kept`
+      ? `left out ${places(left)}: the tenant has no value there, or it cannot be told which of its values belongs there`
       : '',
   ]
     .filter(Boolean)

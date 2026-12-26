@@ -253,7 +253,10 @@ function placesOfObject(
   for (const path of places) found.push({ path: [...at, ...path], section });
 }
 
-/** The places of a value that does not have the shape of its section: its name is judged with it. */
+/**
+ * The places of a value that does not have the shape of its section: its name is judged with it. `at` is where the object that
+ * holds the member stands, so a place below the name of the member is a place below `at`.
+ */
 function placesOfMember(
   name: string,
   value: unknown,
@@ -263,7 +266,7 @@ function placesOfMember(
   const inner: Found[] = [];
   placesOfObject({ [name]: value }, [], name, inner);
   for (const { path, section } of inner) {
-    found.push({ path: [...at, ...path.slice(1)], section });
+    found.push({ path: [...at, ...path], section });
   }
 }
 

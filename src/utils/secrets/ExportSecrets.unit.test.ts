@@ -91,15 +91,18 @@ describe('the entry of an encrypted value', () => {
     );
   });
 
-  test('every value gets its own initialization vector', () => {
-    const data = sealed({
-      meta,
-      idm: { zion: { password: CANARY, secret: CANARY } },
-    });
-    const values = Object.values(data.idm.zion).map(
-      (entry) => (entry as unknown as Entry).$frodoSecret.value
+  test('every value gets its own initialization vector, also the same value again', () => {
+    const one = createSealer(KEY);
+    const [first, second] = [1, 2].map(() =>
+      Buffer.from(
+        (one.seal(CANARY, 'password') as unknown as Entry).$frodoSecret
+          .value as string,
+        'base64'
+      )
     );
-    expect(values[0]).not.toBe(values[1]);
+    // one salt and so one AES key for one sealer: the initialization vector must never repeat
+    expect(first.subarray(0, 16)).toEqual(second.subarray(0, 16));
+    expect(first.subarray(16, 28)).not.toEqual(second.subarray(16, 28));
   });
 
   test('encrypting an encrypted export changes nothing', () => {
@@ -211,6 +214,45 @@ describe('an export is walked object by object', () => {
       idm: { secret: { _id: 'secret', enabled: true, name: 'zion' } },
     };
     expect(sealed(data)).toBe(data);
+  });
+
+  test.each([
+    [
+      'a section that is no map of objects',
+      { zion: { host: 'zion', password: CANARY } },
+      (data: any) => data.zion.password,
+    ],
+    [
+      'such a section beside a member of the same name at the top',
+      { password: 'zion-decoy', zion: { password: CANARY } },
+      (data: any) => data.zion.password,
+    ],
+    [
+      'a section of the settings of one server',
+      {
+        'amconfig.header.encryption': {
+          'am.encryption.pwd': CANARY,
+          'am.encryption.class': 'zion',
+        },
+      },
+      (data: any) => data['amconfig.header.encryption']['am.encryption.pwd'],
+    ],
+    [
+      'a section that is a list',
+      { zion: [{ password: CANARY }] },
+      (data: any) => data.zion[0].password,
+    ],
+    [
+      'a category of telemetry exporters that is no list',
+      { telemetry: { otlp: { headers: { Authorization: CANARY } } } },
+      (data: any) => data.telemetry.otlp.headers.Authorization,
+    ],
+  ])('the secret of %s is encrypted where it stands', (_n, section, at) => {
+    const data = { meta, ...section };
+    const result = sealed(data);
+    isEntry(at(result));
+    expect(JSON.stringify(result)).not.toContain(CANARY);
+    expect(JSON.stringify(opened(result).data)).toBe(JSON.stringify(data));
   });
 
   test('every header of a telemetry exporter is a secret', () => {
@@ -368,6 +410,19 @@ describe('what cannot be opened', () => {
     expect(JSON.stringify(result)).not.toContain(CANARY);
   });
 
+  test.each([
+    ['the list flag of a list is dropped', ['a', 'b'].map((l) => l + CANARY)],
+    ['a value that is no list says that it is one', CANARY],
+  ])('%s', (_name, value) => {
+    const entry = createSealer(KEY).seal(value, 'password') as unknown as Entry;
+    if (Array.isArray(value)) delete entry.$frodoSecret.list;
+    else entry.$frodoSecret.list = true;
+    expect(openExportSecrets({ password: entry }, opener)).toMatchObject({
+      opened: 0,
+      unopened: [{ path: ['password'], why: 'altered' }],
+    });
+  });
+
   test('a value that was moved to another member', () => {
     const moved = data();
     const zion = moved.idm.zion as Record<string, unknown>;
@@ -425,6 +480,16 @@ describe('what cannot be opened', () => {
     expect(
       openExportSecrets({ idm: { zion: { password: value } } }, opener)
     ).toEqual({ malformed: ['idm', 'zion', 'password'] });
+  });
+
+  test('a member beside an entry that is right in itself makes it none', () => {
+    const entry = createSealer(KEY).seal(CANARY, 'password');
+    expect(openExportSecrets({ password: entry }, opener)).toMatchObject({
+      opened: 1,
+    });
+    expect(
+      openExportSecrets({ password: { ...entry, other: 1 } }, opener)
+    ).toEqual({ malformed: ['password'] });
   });
 
   test('data without entries is handed back, and no key is asked for', () => {

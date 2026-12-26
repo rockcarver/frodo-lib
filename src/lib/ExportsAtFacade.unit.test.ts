@@ -146,6 +146,25 @@ describe('an export', () => {
     });
   });
 
+  test('takes FRODO_EXPORT_KEY before the master key', async () => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    process.env.FRODO_MASTER_KEY = 'matrix-master-key';
+    tenant({ data: provider() });
+    const exported =
+      await instance.idm.config.exportConfigEntity('external.email');
+    delete process.env.FRODO_MASTER_KEY;
+    expect(instance.utils.secrets.decryptSecrets(exported)).toMatchObject({
+      idm: { 'external.email': provider() },
+    });
+    // the master key alone does not open it
+    delete process.env.FRODO_EXPORT_KEY;
+    process.env.FRODO_MASTER_KEY = 'matrix-master-key';
+    expect(() => instance.utils.secrets.decryptSecrets(exported)).toThrow(
+      'other key'
+    );
+  });
+
   test('hands encrypted objects to its callbacks', async () => {
     const { instance } = connection();
     process.env.FRODO_EXPORT_KEY = 'zion-export-key';
