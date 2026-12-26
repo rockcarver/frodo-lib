@@ -4122,6 +4122,12 @@ releases missed):
   Before, the other provider was created. To migrate, make `entityId` and the
   `entityID` of the metadata the same.
 
+- **`require( 'x' )` with blanks is a library script reference everywhere.**
+  Pulls, journey and script exports with their dependencies, and
+  `frodo.script.getLibraryScriptNames` now read it, so such a library script is
+  included. As for `require('x')`, a reference to a library script that the
+  tenant does not hold fails the export that needs it.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

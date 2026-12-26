@@ -6023,13 +6023,7 @@ async function scriptFilesOfApplication({
     if (seen.has(id)) return;
     seen.add(id);
     const { file, script } = scripts.get(id);
-    // `require( 'x' )` is the same call as `require('x')`: the scan for the libraries takes no blanks, so they are taken out
-    const lines = [
-      (script.script as string).replace(
-        /require\(\s*(['"][^'"]+['"])\s*\)/g,
-        'require($1)'
-      ),
-    ];
+    const lines = [script.script as string];
     for (const name of getLibraryScriptNames({ ...script, script: lines })) {
       if (idByName.has(name)) visit(idByName.get(name));
     }
