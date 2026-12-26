@@ -4143,14 +4143,18 @@ releases missed):
   included. As for `require('x')`, a reference to a library script that the
   tenant does not hold fails the export that needs it.
 
-- **Legacy mapping writes keep what the tenant stores.** `updateMapping`,
-  `createMapping`, the mapping imports, `updateSyncMappings` and
-  `deleteMappings` of `frodo.idm.mapping` write every entry of the `sync`
-  configuration that the call is not about as it was read, in its place, and
-  keep its other properties. Before, every entry was written with a derived
-  `_id` and `syncAfter` (which replaced a stored `syncAfter`), and a delete
-  dropped null entries. `deleteMappings` of every mapping writes nothing where
-  there is no `sync` configuration.
+- **Legacy mapping writes keep what the tenant stores, and write no derived
+  member.** `updateMapping`, `createMapping`, the mapping imports,
+  `updateSyncMappings` and `deleteMappings` of `frodo.idm.mapping` write every
+  entry of the `sync` configuration that the call is not about as it was read,
+  in its place, and keep its other properties. The mappings that a call or
+  `pushConnectorMappingsConfig` writes (with or without `replaceAll`) go without
+  their `_id` (`sync/<name>`) and their `syncAfter`: the library derives the two
+  when it reads a mapping, and the order of the entries is the order of the
+  mappings. Before, they were stored in the tenant, and a delete dropped null
+  entries. A `syncAfter` that the tenant stored on an entry that is written is
+  gone with it. `deleteMappings` of every mapping writes nothing where there is
+  no `sync` configuration.
 
 - **A file-set push reports a folder that is spelled otherwise.** When a
   folder that a push reads is not there, but a folder is there whose name a file

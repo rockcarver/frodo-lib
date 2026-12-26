@@ -41,8 +41,8 @@ import { MappingSkeleton } from './MappingOps';
 const ctx = autoSetupPolly();
 
 /**
- * The recorded write of the `sync` configuration holds the `syncAfter` that the library derived, also for the entries that it
- * writes as they are stored now (https://github.com/rockcarver/frodo-lib/issues/1185). Until the cases below are recorded
+ * The recorded write of the `sync` configuration holds the `_id` and the `syncAfter` that the library derived, which it does
+ * not write any more (https://github.com/rockcarver/frodo-lib/issues/1185). Until the cases below are recorded
  * again, this answers that one write as the recording did, with what was sent; `MappingOps.unit.test.ts` holds the bodies.
  */
 function answerTheWriteOfSync() {

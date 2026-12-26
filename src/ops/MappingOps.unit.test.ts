@@ -51,6 +51,7 @@ const {
   default: MappingOps,
   deleteMapping,
   deleteMappings,
+  importMappings,
   readMappings,
   updateLegacyMappings,
   updateMapping,
@@ -727,4 +728,52 @@ describe('the writers of the sync configuration', () => {
 
     expect(writtenText()).toEqual(expected([beta, zeta]));
   });
+
+  // a mapping as `readMappings` and an export give it
+  const asRead = {
+    ...beta,
+    _id: 'sync/beta',
+    syncAfter: ['zeta', 'alpha'],
+  };
+
+  test.each([
+    [
+      'updateMapping',
+      () =>
+        updateMapping({
+          mappingId: 'sync/beta',
+          mappingData: structuredClone(asRead) as any,
+          state,
+        }),
+    ],
+    [
+      'updateLegacyMappings',
+      () =>
+        updateLegacyMappings({
+          mappings: [zeta, structuredClone(asRead)] as any,
+          state,
+        }),
+    ],
+    [
+      'importMappings',
+      () =>
+        importMappings({
+          importData: {
+            mapping: {},
+            sync: { _id: 'sync', mappings: [structuredClone(asRead)] },
+          } as any,
+          state,
+        }),
+    ],
+  ])(
+    '%s writes neither the `_id` nor the `syncAfter` that the library derives',
+    async (_name, write) => {
+      await write();
+
+      const entry = written()[0].mappings.find(
+        (it: any) => it?.name === 'beta'
+      );
+      expect(entry).toEqual(beta);
+    }
+  );
 });
