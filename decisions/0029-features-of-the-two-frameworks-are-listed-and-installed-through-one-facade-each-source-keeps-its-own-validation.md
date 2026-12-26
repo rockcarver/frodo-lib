@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-17
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -8,6 +8,7 @@ applies-to:
   - src/ops/cloud/EnvFeatureOps.ts
   - src/api/cloud/EnvFeatureApi.ts
   - src/utils/FeatureIdUtils.ts
+seal: sha256-g1:1a6f879fe97ec4253a50e525ab97904aeb8597f67e7cce2f09baeee9c10a1f90
 ---
 
 # Features of the two frameworks are listed and installed through one facade; each source keeps its own validation

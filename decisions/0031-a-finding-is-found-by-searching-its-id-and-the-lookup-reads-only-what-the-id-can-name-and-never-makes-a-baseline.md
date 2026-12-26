@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-19
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1327
+seal: sha256-g1:76e7ceb361f3fcba48d20db9ca72fa94b20765c2cf724e8918da3680c53225bb
 ---
 
 # A finding is found by searching its id, and the lookup reads only what the id can name and never makes a baseline
