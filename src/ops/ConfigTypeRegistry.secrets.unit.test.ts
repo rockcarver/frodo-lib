@@ -104,6 +104,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'read on a development tenant on 2026-12-26: no member has a secret name',
   },
+  'cookie-domains': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

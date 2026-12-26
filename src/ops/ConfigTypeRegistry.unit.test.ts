@@ -626,7 +626,7 @@ describe('the registry of configuration types', () => {
       importOrder: 60,
       pull: pullCookieDomainsConfig,
       push: pushCookieDomainsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

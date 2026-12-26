@@ -221,5 +221,5 @@ export const cookieDomainsConfigType: ConfigTypeDescriptor = {
   importOrder: 60,
   pull: pullCookieDomainsConfig,
   push: pushCookieDomainsConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
