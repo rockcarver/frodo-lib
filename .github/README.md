@@ -58,6 +58,9 @@ version, with replacements — is maintained in the
   `isCustomNode`, `getNodeClassification`, `NodeClassificationType`,
   `NodeClassification`) — removed without replacement, as the product no
   longer classifies journeys or nodes.
+- **5.0.0** encrypts the secrets of a classic export: a caller that reads what
+  an `export*` function returns calls `frodo.utils.secrets.decryptSecrets`
+  (see the [Migration Guide](../MIGRATION.md)).
 - **5.0.0** removes function and constant exports from the package root.
   Use the `frodo.mcp`, `frodo.utils.terminal`, and
   `frodo.idm.managed.schema` facades; internal MCP helpers have no replacement.
