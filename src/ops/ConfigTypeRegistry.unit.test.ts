@@ -798,7 +798,7 @@ describe('the registry of configuration types', () => {
       importOrder: 240,
       pull: pullSecretMappingsConfig,
       push: pushSecretMappingsConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 
