@@ -762,7 +762,7 @@ describe('the registry of configuration types', () => {
       importOrder: 170,
       pull: pullPasswordPolicyConfig,
       push: pushPasswordPolicyConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

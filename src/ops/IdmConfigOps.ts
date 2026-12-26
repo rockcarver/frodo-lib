@@ -4184,7 +4184,7 @@ export const passwordPolicyConfigType: ConfigTypeDescriptor = {
   importOrder: 170,
   pull: pullPasswordPolicyConfig,
   push: pushPasswordPolicyConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 /**
