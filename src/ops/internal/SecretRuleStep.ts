@@ -1,7 +1,10 @@
 import {
   createVariableNames,
   findPulledSecrets,
+  namePlaces,
   secretVariableName,
+  type NamedPlace,
+  type NamedPlaces,
   type PulledSecrets,
   type SecretPath,
 } from '../../utils/secrets/PullRule';
@@ -44,16 +47,29 @@ export class SecretRefusal extends FrodoError {
   }
 }
 
+/** The refusal of an object, which says the place and why. */
+const refusalOf = ({ path, reason }: { path: SecretPath; reason: string }) =>
+  new SecretRefusal(`the value of ${describePlace(path)} ${reason}`);
+
 /** The places of a rule that refused nothing; a refusal is thrown. */
 function placesOrRefusal(found: PulledSecrets): SecretPath[] {
   // own members only: a changed `Object.prototype` refuses nothing and names no place
   if (!Object.hasOwn(found, 'places')) {
-    const { refused } = found as Extract<PulledSecrets, { refused: unknown }>;
-    throw new SecretRefusal(
-      `the value of ${describePlace(refused.path)} ${refused.reason}`
+    throw refusalOf(
+      (found as Extract<PulledSecrets, { refused: unknown }>).refused
     );
   }
   return (found as Extract<PulledSecrets, { places: unknown }>).places;
+}
+
+/** The names of the places for the variables; a list entry that cannot be named is a refusal. */
+function namedOrRefusal(found: NamedPlaces): NamedPlace[] {
+  if (!Object.hasOwn(found, 'named')) {
+    throw refusalOf(
+      (found as Extract<NamedPlaces, { refused: unknown }>).refused
+    );
+  }
+  return (found as Extract<NamedPlaces, { named: unknown }>).named;
 }
 
 /** The object or list that holds the value of a place. */
@@ -81,9 +97,16 @@ export function applySecretRule(data: object, of: SecretsOfObject): void {
       'it holds a secret, and this pull cannot say that it wrote a variable in its place'
     );
   }
-  for (const path of places) {
+  // named before a value is replaced: an entry of a list is named by what it holds
+  const named = namedOrRefusal(namePlaces(data, places));
+  for (const [index, path] of places.entries()) {
     const variable = secretVariableName(
-      { type: type.key, realm, name, path },
+      {
+        type: type.key,
+        realm,
+        name,
+        ...named[index],
+      },
       names
     );
     holderAt(data, path)[path.at(-1)] = `\${${variable}}`;

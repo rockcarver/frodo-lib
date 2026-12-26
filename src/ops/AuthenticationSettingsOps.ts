@@ -382,7 +382,8 @@ function holdsNoClearSecret(value: unknown): boolean {
   if (typeof value === 'string') {
     return (
       value === '' ||
-      WHOLE_REFERENCE.test(value) ||
+      // a reference, a variable, or a `${NAME}` that the tenant holds, which a pull writes escaped (`\\${NAME}`)
+      WHOLE_REFERENCE.test(value.startsWith('\\$') ? value.slice(1) : value) ||
       STOCK_REFERENCES.includes(value)
     );
   }

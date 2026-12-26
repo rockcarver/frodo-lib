@@ -265,6 +265,7 @@ const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'subscriptionkey',
   'userpassword',
   'webhooksecret',
+  'hmackey',
   // members of nodes that the platform returns in the clear
   'basicauthnpassword',
   'iproovapisecret',
@@ -297,16 +298,62 @@ const RESULT_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether the name of a member is one of {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or without `_` and `-`. An
- * object called `id_token` is what a request for claims asks of an ID token, and no token; a `signingKey` that holds the name
- * of an ESV (`esv....`) names the key and does not hold it.
+ * The ends of compound names of a key that is a secret, beside {@link SECRET_NAME_ENDINGS}, in the form that
+ * {@link normalizeName} writes: `dvAPIKey`, `signingPrivateKey`, `awsSecretKey`, `awsSecretAccessKey`. The end `key` alone says
+ * nothing.
+ */
+const KEY_ENDINGS: readonly string[] = [
+  'apikey',
+  'privatekey',
+  'secretkey',
+  'secretaccesskey',
+];
+
+/** A text that is a flag, as some settings are written. */
+const FLAG_TEXT = /^(true|false)$/i;
+
+/**
+ * Whether a value is one that a compound name of a secret can hold: a text that is no flag, a list of such texts, or the wrapper
+ * that AM puts around one (`{ inherited, value }`). A number, a flag or an object under such a name is a setting.
+ */
+function holdsTexts(value: unknown): boolean {
+  if (typeof value === 'string') return !FLAG_TEXT.test(value);
+  if (Array.isArray(value)) {
+    return value.every((entry) => typeof entry === 'string');
+  }
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.hasOwn(value, 'value') &&
+    Object.keys(value).every(
+      (name) => name === 'inherited' || name === 'value'
+    ) &&
+    holdsTexts((value as { value: unknown }).value)
+  );
+}
+
+/**
+ * Whether the name of a member says that it holds a secret, besides the names of {@link SECRET_MEMBER_NAMES}: it is one of
+ * {@link RESULT_SECRET_MEMBER_NAMES}, in any case, with or without `_` and `-`, or it ends in one of the words of
+ * {@link SECRET_NAME_ENDINGS}, also numbered (`dbPassword`, `ssl.keystore.password`, `signingSecret`, `password2`), or in the
+ * name of a key that is a secret (`dvAPIKey`, `signingPrivateKey`), and holds a text (see `holdsTexts`). An object called `id_token` is what a request for claims asks of an ID token, and no token; a
+ * `signingKey` that holds the name of an ESV (`esv....`) names the key and does not hold it.
  * @param {string} name the name of the member
- * @param {unknown} value the value of the member
+ * @param {unknown} value the value of the member; an empty text to ask about the name alone
  * @returns {boolean} true if the value is a secret by that name
  */
 export function isResultSecretName(name: string, value: unknown): boolean {
   const compared = name.toLowerCase().replace(/[_-]/g, '');
-  if (!RESULT_SECRET_MEMBER_NAMES.has(compared)) return false;
+  if (!RESULT_SECRET_MEMBER_NAMES.has(compared)) {
+    const word = normalizeName(name);
+    return (
+      ([...SECRET_NAME_ENDINGS, ...KEY_ENDINGS].some((ending) =>
+        word.endsWith(ending)
+      ) ||
+        NUMBERED_SECRET_NAME.test(word)) &&
+      holdsTexts(value)
+    );
+  }
   if (compared === 'idtoken') {
     return value === null || typeof value !== 'object';
   }
@@ -421,6 +468,20 @@ export function endsInPassword(name: string): boolean {
 /** A header of a setting whose name says that it holds a credential. */
 export const SECRET_HEADER_WORD =
   /token|secret|key|auth|password|cookie|credential/i;
+
+/**
+ * Whether the name of a header of a setting says that its value is a credential, by the words that the views of errors and the
+ * recorder hide ({@link SECRET_HEADER_WORD}), but for the headers that the library sets itself and that hold none. It is the
+ * test for the headers that an object keeps by their names: there a word such as `key` or `token` says a credential.
+ * @param {string} name the name of the header
+ * @returns {boolean} true if it does
+ */
+export function isSettingSecretHeader(name: string): boolean {
+  return (
+    SECRET_HEADER_WORD.test(name) &&
+    !PLAIN_REQUEST_HEADERS.has(normalizeName(name))
+  );
+}
 
 /** Headers, as {@link normalizeName} writes their names, whose value is a token or a password. */
 export const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set([

@@ -145,6 +145,92 @@ describe('the secrets of nodes and services', () => {
     ).toEqual(['headersMap.Authorization']);
   });
 
+  test.each([
+    'X-Access-Token',
+    'X-Auth-Key',
+    'Private-Token',
+    'x-team-token',
+    'Cookie',
+  ])(
+    'the header %s is a credential in a map and in a list of headers',
+    (header) => {
+      const map = { headers: { [header]: CANARY } };
+      const list = { headers: [{ name: header, value: CANARY }] };
+
+      expect(placesOf(map)).toEqual([`headers.${header}`]);
+      expect(placesOf(list)).toEqual(['headers.0.value']);
+      expect(maskToolResult(map).data).toEqual({
+        headers: { [header]: MASKED_VALUE },
+      });
+      expect(maskToolResult(list).data).toEqual({
+        headers: [{ name: header, value: MASKED_VALUE }],
+      });
+    }
+  );
+
+  test('a header that the library sets itself is none, and outside headers a word of a key says nothing', () => {
+    const value = {
+      headers: {
+        'x-forgerock-transactionid': 'zion',
+        'x-xsrf-header': 'zion',
+        'content-type': 'application/json',
+      },
+      settings: [{ name: 'primaryKey', value: 'zion' }],
+    };
+
+    expect(placesOf(value)).toEqual([]);
+    expect(maskToolResult(value).data).toBe(value);
+  });
+
+  test.each([
+    'dbPassword',
+    'ssl.keystore.password',
+    'java.naming.security.credentials',
+    'signingSecret',
+    'smtp_passwd',
+    'unicodePwd',
+    'keyPassphrase',
+    'password2',
+    'hmacKey',
+    'clientIdWorkerSecret',
+    'p1APISecret',
+    'dvAPIKey',
+    'signingPrivateKey',
+    'awsSecretKey',
+    'aws_secret_access_key',
+  ])('the compound name %s is a secret', (name) => {
+    expect(placesOf({ [name]: CANARY })).toEqual([name]);
+    expect(maskToolResult({ [name]: CANARY }).data).toEqual({
+      [name]: MASKED_VALUE,
+    });
+  });
+
+  test('a setting under a compound name is no secret, and refuses nothing', () => {
+    const value = {
+      enableResetPassword: true,
+      maximumCharactersOfPassword: 64,
+      bindCredentials: { length: 3 },
+      resetPasswordUrl: 'https://zion.example.com',
+      passwordPolicy: 'zion',
+      forgotPassword: 'false',
+      apiKeyId: 'zion',
+      sortKey: 'zion',
+    };
+
+    expect(placesOf(value)).toEqual([]);
+    expect(maskToolResult(value).data).toBe(value);
+  });
+
+  test('the default of a property with a compound name is a secret', () => {
+    const value = {
+      properties: {
+        dbPassword: { type: 'string', title: 'Password', default: CANARY },
+      },
+    };
+
+    expect(placesOf(value)).toEqual(['properties.dbPassword.default']);
+  });
+
   test('the definition of a property of a custom node is no secret, and its default is one', () => {
     const definition = {
       properties: {

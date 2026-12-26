@@ -15,7 +15,7 @@ import {
 } from '../SensitiveDataUtils';
 import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
 import { isSecretMemberName } from './ReplaceSecrets';
-import { isResultSecretName } from './SecretNames';
+import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
   isAttributeMapKey,
   isEntryName,
@@ -173,11 +173,14 @@ export function headerPairName(
   parent: string
 ): string | undefined {
   if (!Object.hasOwn(object, 'value')) return undefined;
+  // the headers of a list of headers are told by the words of a setting too
+  const listed = isHeaderMapName(parent);
   return ['name', 'key', 'header'].find((member) => {
     const header = Object.hasOwn(object, member) ? object[member] : undefined;
     return (
       typeof header === 'string' &&
-      isSensitiveHeaderName(header) &&
+      (isSensitiveHeaderName(header) ||
+        (listed && isSettingSecretHeader(header))) &&
       !isLabel(object, parent, header)
     );
   });
@@ -228,7 +231,7 @@ function maskObject(
   const defines =
     schema === 'properties' &&
     typeof property === 'string' &&
-    namesSecret(property, object) &&
+    namesSecret(property, '') &&
     isPropertyDefinition(schema, object);
   const parent = place.path.findLast((step) => typeof step === 'string') ?? '';
   const pair = headerPairName(object, String(parent));
@@ -248,7 +251,8 @@ function maskObject(
           (isExporter && name === 'headers') ||
           (defines && SCHEMA_VALUE_MEMBERS.has(name)) ||
           // a header that carries a credential, in a map of headers or beside its name
-          (isHeaderMapName(String(parent)) && isSensitiveHeaderName(name)) ||
+          (isHeaderMapName(String(parent)) &&
+            (isSensitiveHeaderName(name) || isSettingSecretHeader(name))) ||
           (pair !== undefined && name === 'value') ||
           // the name of the header of such a pair is no secret, although it is called `key`
           (name !== pair && isSecretMember(object, path, value, provider));

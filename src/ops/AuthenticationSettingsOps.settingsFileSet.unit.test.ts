@@ -1206,22 +1206,24 @@ describe('the push', () => {
       expect(everythingOf(unset.outcomes[0].error)).toContain('SAMPLE_SECRET');
     });
 
-    it('refuses a text that only looks like a placeholder, which a person wrote with `\\${`', async () => {
+    it('sends a `${NAME}` that the tenant holds, which a pull wrote escaped, as the text that it is', async () => {
       const tenant = routedTenant({ 'PUT *': { data: {} } });
+      const [file] = splitAuthenticationSettingsConfig({
+        settings: {
+          alpha: { _id: '', security: { sharedSecret: '${TENANT_NAME}' } },
+        },
+      }).fileSet.files;
+      expect(file.content).toContain('\\\\${TENANT_NAME}');
 
       const outcomes = await pushAuthenticationSettingsConfig({
-        reader: readerOf({
-          [ALPHA]: JSON.stringify({
-            security: { sharedSecret: '\\${NOT_A_PLACEHOLDER}' },
-          }),
-        }),
+        reader: readerOf({ [ALPHA]: file.content }),
         state: tenant.state,
       });
 
-      expect(tenant.seen()).toEqual([]);
-      expect(outcomes[0].error?.message).toContain(
-        SENTENCE('security.sharedSecret')
-      );
+      expect(outcomes).toEqual([{ id: 'alpha' }]);
+      expect(tenant.requests().map(({ body }) => body)).toEqual([
+        { _id: '', security: { sharedSecret: '${TENANT_NAME}' } },
+      ]);
     });
   });
 });

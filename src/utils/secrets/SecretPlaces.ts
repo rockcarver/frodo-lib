@@ -29,6 +29,22 @@ export const SECRET_ENTRY_MEMBERS: ReadonlyMap<
   ReadonlySet<string>
 > = new Map([['remoteconnectorservers', new Set(['key'])]]);
 
+/**
+ * The members that tell the entries of a list apart, in the order they are looked for, each as the names from the entry: the id
+ * or the name of an object (also the name of the handler of an audit configuration), the id of a key, the target of a mapping,
+ * the name of a header. A variable names an entry by one of these, never by where the entry stands.
+ */
+export const ENTRY_IDENTITIES: readonly (readonly string[])[] = [
+  ['_id'],
+  ['id'],
+  ['name'],
+  ['kid'],
+  ['config', 'name'],
+  ['target'],
+  ['header'],
+  ['key'],
+];
+
 /** The places of the authentication settings that hold a shared secret, each as the names of its members from the top. */
 export const SHARED_SECRET_PLACES: readonly (readonly string[])[] = [
   ['security', 'sharedSecret'],

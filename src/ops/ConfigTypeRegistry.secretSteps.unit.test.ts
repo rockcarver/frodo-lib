@@ -324,8 +324,25 @@ describe('every pull says what the rule for secrets wrote a variable for', () =>
     >[];
     portal.record.password = CANARY;
     portal.client.clientSecret = CANARY;
+    // the mappings of an application follow the rule of the connector mappings, and their notices are kept
+    const hr = (
+      input.applications.alpha as unknown as {
+        record: { name: string };
+        mappings?: { properties?: object[] }[];
+      }[]
+    ).find(({ record }) => record.name === 'Zion HR');
+    hr.mappings[0].properties = [
+      ...(hr.mappings[0].properties ?? []),
+      { target: 'password', default: CANARY },
+    ];
 
     const result = splitApplicationsConfig(input);
+
+    expect(
+      result.findings.filter(({ message }) => message.startsWith('mappings: '))
+    ).toEqual([
+      expect.objectContaining({ kind: 'notice', id: 'alpha/Zion HR' }),
+    ]);
 
     expect(contentOf(result, /Zion Portal\/application\.json$/)).toContain(
       '${APPLICATIONS_ALPHA_'

@@ -220,6 +220,22 @@ describe('PullRule - by the shape of a value', () => {
         value: { keys: [{ kty: 'RSA', x: { d: 'bWFkZS11cA' } }] },
       },
     ],
+    [
+      'a key with its private member and another below a member of it',
+      { keys: [{ kty: 'RSA', d: 'bWFkZS11cA', jwk: { d: 'bWFkZS11cA' } }] },
+    ],
+    [
+      'a private member beside the keys of a private key',
+      { keys: [{ kty: 'RSA', d: 'bWFkZS11cA' }], d: 'bWFkZS11cA' },
+    ],
+    [
+      'a private key with a key in a text of one of its members',
+      { keys: [{ kty: 'RSA', d: 'bWFkZS11cA', note: '{"d":"bWFkZS11cA"}' }] },
+    ],
+    [
+      'a set of keys with a key in a text and no private member',
+      { keys: [{ kty: 'RSA', note: '{"d":"bWFkZS11cA"}' }] },
+    ],
   ])(
     'a key set object with private material that cannot be told apart cannot be written: %s',
     (_, jwks) => {

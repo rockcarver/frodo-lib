@@ -6,8 +6,9 @@
  * engines of the file sets apply it for the types whose rule says so (core record 0032, every pull of a type says what it does
  * about secrets).
  */
+import { MODIFIED_PROPERTY_KEYS } from '../ExportFileFormatUtils';
 import { isSensitiveHeaderName } from '../SensitiveDataUtils';
-import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
+import { holdsSecretKeySet, keySetState, SECRET_JWK_MEMBERS } from './KeySets';
 import { headerPairName } from './MaskResults';
 import {
   checksumOf,
@@ -19,8 +20,9 @@ import {
   isSecretMemberName,
   type ReferenceNamer,
 } from './ReplaceSecrets';
-import { isResultSecretName } from './SecretNames';
+import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
+  ENTRY_IDENTITIES,
   isAttributeMapKey,
   isEntryName,
   isHeaderMapName,
@@ -187,7 +189,12 @@ const namesSecret = (name: string, value: unknown): boolean =>
 function isSecretByPlace(holder: object, step: Step): boolean {
   const name = String(step.name);
   const parent = parentOf(step);
-  if (isHeaderMapName(parent) && isSensitiveHeaderName(name)) return true;
+  if (
+    isHeaderMapName(parent) &&
+    (isSensitiveHeaderName(name) || isSettingSecretHeader(name))
+  ) {
+    return true;
+  }
   if (
     name === 'value' &&
     headerPairName(holder as Record<string, unknown>, parent) !== undefined
@@ -201,7 +208,7 @@ function isSecretByPlace(holder: object, step: Step): boolean {
     SCHEMA_VALUE_MEMBERS.has(name) &&
     typeof definition?.name === 'string' &&
     definition.above?.name === 'properties' &&
-    namesSecret(definition.name, holder) &&
+    namesSecret(definition.name, '') &&
     isPropertyDefinition('properties', holder)
   );
 }
@@ -251,41 +258,36 @@ function unwrappedKeySet(value: unknown): unknown {
   return inner;
 }
 
-/** A value of a member of a key that the walk can judge: a text, a number, a boolean or a list of texts. */
-const isPlainKeyValue = (value: unknown): boolean =>
-  typeof value !== 'object' ||
-  value === null ||
-  (Array.isArray(value) && value.every((entry) => typeof entry === 'string'));
-
 /**
  * Whether the private material of a key set can be replaced member by member: it is a key, a list of keys or `{ keys }`, every
- * key is an object with a text `kty` whose members hold texts, numbers, booleans or lists of texts, and at least one private
- * member is there, spelled as RFC 7517 writes it. A private member anywhere else would be written as it is.
+ * key is an object with a text `kty`, and what is left of it without the private members of its keys holds no key material,
+ * nowhere and in no spelling (`D`, a member beside `keys`, a private member below another member or inside a text). Anything
+ * else would be written as it is.
  */
 function holdsKeysToSplit(value: unknown): boolean {
+  const listed =
+    isObject(value) &&
+    Object.hasOwn(value, 'keys') &&
+    Array.isArray(value.keys);
   const keys = Array.isArray(value)
     ? value
-    : isObject(value) &&
-        Object.hasOwn(value, 'keys') &&
-        Array.isArray(value.keys)
-      ? Object.keys(value).length === 1
-        ? value.keys
-        : undefined
+    : listed
+      ? ((value as Record<string, unknown>).keys as unknown[])
       : [value];
-  if (keys === undefined) return false;
-  let found = false;
-  for (const key of keys) {
-    if (!isObject(key) || typeof key.kty !== 'string') return false;
-    for (const [name, member] of Object.entries(key)) {
-      const secret = SECRET_JWK_MEMBERS.includes(name);
-      if (!secret && SECRET_JWK_MEMBERS.includes(name.toLowerCase())) {
-        return false;
-      }
-      if (!isPlainKeyValue(member)) return false;
-      found ||= secret;
-    }
-  }
-  return found;
+  const isKey = (key: unknown): key is Record<string, unknown> =>
+    isObject(key) && Object.hasOwn(key, 'kty') && typeof key.kty === 'string';
+  if (!keys.every(isKey)) return false;
+  const rest = keys.map((key) =>
+    Object.fromEntries(
+      Object.entries(key as Record<string, unknown>).filter(
+        ([name]) => !SECRET_JWK_MEMBERS.includes(name)
+      )
+    )
+  );
+  return (
+    keySetState(listed ? { ...(value as object), keys: rest } : rest) ===
+    'public'
+  );
 }
 
 /** The members of an object, or the entries of a list, as steps of the walk, in the order that the walk takes them. */
@@ -460,6 +462,151 @@ const CHECKSUM_LENGTH = 8;
 /** A realm or an object name that the words of a variable say exactly: no other one gives the same words. */
 const SAID_AS_IT_IS = /^[a-z0-9]+$/;
 
+/** What tells the entries of a list apart is not looked at in these: they change although the entry is the same. */
+const NOT_OF_AN_ENTRY: ReadonlySet<string> = new Set([
+  '_rev',
+  ...MODIFIED_PROPERTY_KEYS,
+]);
+
+/**
+ * The place of a secret as its variable names it: an entry of a list is named by what tells it apart, not by where it stands.
+ * `said` is false when a name of an entry cannot be written in a variable as it is, so that the variable has to end with a
+ * checksum.
+ */
+export type NamedPlace = { path: SecretPath; said: boolean };
+
+/** The places as their variables name them, in the order given, or the entry of a list that nothing tells apart from another. */
+export type NamedPlaces =
+  { named: NamedPlace[] } | { refused: { path: SecretPath; reason: string } };
+
+/**
+ * Name the places of the secrets of an object for their variables. A value that a person keeps for a variable must never go to
+ * another entry of a list when one is added, removed or moved (another handler sends it to another server), so the place of an
+ * entry is replaced
+ * - by the text that tells the entry apart (see `ENTRY_IDENTITIES`), when no other entry of the list has it and it is no
+ *   secret itself;
+ * - else by the checksum of all that the entry holds besides its secrets and its dates.
+ * An entry that is a text is named by where it stands. Two secrets that get one name stand in entries that nothing tells apart:
+ * the object cannot be written.
+ * @param {unknown} data the object in which the places were found
+ * @param {SecretPath[]} places the places of its secrets
+ * @returns {NamedPlaces} the named places, or why the object cannot be written
+ */
+export function namePlaces(data: unknown, places: SecretPath[]): NamedPlaces {
+  const secrets = new Set(places.map((path) => JSON.stringify(path)));
+
+  // the text that tells an entry apart, and that is no secret
+  const identityOf = (entry: unknown, at: SecretPath): string | undefined => {
+    for (const members of ENTRY_IDENTITIES) {
+      let value = entry;
+      for (const member of members) {
+        value =
+          isObject(value) && Object.hasOwn(value, member)
+            ? value[member]
+            : undefined;
+      }
+      if (
+        typeof value === 'string' &&
+        value !== '' &&
+        !secrets.has(JSON.stringify([...at, ...members]))
+      ) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+
+  // what an entry holds besides its secrets and its dates, written so that the order of its members does not count
+  const restOf = (value: unknown, at: SecretPath): unknown => {
+    if (secrets.has(JSON.stringify(at))) return null;
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) {
+      return value.map((entry, place) => restOf(entry, [...at, place]));
+    }
+    if (Object.hasOwn(value, '$crypto')) return null;
+    return Object.keys(value)
+      .filter((name) => !NOT_OF_AN_ENTRY.has(name))
+      .sort()
+      .map((name) => [
+        name,
+        restOf((value as Record<string, unknown>)[name], [...at, name]),
+      ]);
+  };
+
+  // the texts that tell the entries of a list apart, and how many entries have each; read once for each list
+  const lists = new Map<
+    unknown[],
+    { texts: (string | undefined)[]; counts: Map<string, number> }
+  >();
+  const identitiesOf = (list: unknown[], at: SecretPath) => {
+    let found = lists.get(list);
+    if (!found) {
+      const texts = list.map((entry, place) =>
+        identityOf(entry, [...at, place])
+      );
+      const counts = new Map<string, number>();
+      for (const text of texts) {
+        if (text !== undefined) counts.set(text, (counts.get(text) ?? 0) + 1);
+      }
+      found = { texts, counts };
+      lists.set(list, found);
+    }
+    return found;
+  };
+  const checksums = new Map<unknown, string>();
+
+  const named: NamedPlace[] = [];
+  const taken = new Set<string>();
+  for (const path of places) {
+    const refused: NamedPlaces = {
+      refused: {
+        path,
+        reason:
+          'stands in an entry of a list that nothing tells apart from another, so no variable can say which entry it is for',
+      },
+    };
+    const names: SecretPath = [];
+    let said = true;
+    let value = data;
+    for (let step = 0; step < path.length; step += 1) {
+      const member = path[step];
+      const next = (value as Record<string | number, unknown>)[member];
+      if (!Array.isArray(value) || next === null || typeof next !== 'object') {
+        names.push(member);
+      } else {
+        const at = path.slice(0, step);
+        const { texts, counts } = identitiesOf(value, at);
+        const text = texts[member as number];
+        if (text !== undefined && counts.get(text) === 1) {
+          names.push(text);
+          said &&= SAID_AS_IT_IS.test(text);
+        } else {
+          let checksum = checksums.get(next);
+          if (checksum === undefined) {
+            try {
+              checksum = checksumOf(
+                JSON.stringify(restOf(next, [...at, member])),
+                CHECKSUM_LENGTH
+              ).toUpperCase();
+            } catch {
+              // too deep to be read as a whole
+              return refused;
+            }
+            checksums.set(next, checksum);
+          }
+          names.push(checksum);
+        }
+      }
+      value = next;
+    }
+    const whole = JSON.stringify(names);
+    if (taken.has(whole)) return refused;
+    taken.add(whole);
+    named.push({ path: names, said });
+  }
+  return { named };
+}
+
 /**
  * The name of the variable that stands for a secret of an object, `<TYPE>_<REALM>_<OBJECT>_<MEMBER>` (no realm for a type that
  * lives once for the tenant, no object for a type that has one). The name depends on the object and the place alone, never on
@@ -473,7 +620,8 @@ const SAID_AS_IT_IS = /^[a-z0-9]+$/;
  * @param {string} parts.type the key of the type
  * @param {string} parts.realm Optional. The folder of the realm of the object
  * @param {string} parts.name Optional. The name of the object; none for the one object of a type
- * @param {SecretPath} parts.path the place of the secret in the object
+ * @param {SecretPath} parts.path the place of the secret in the object, as {@link namePlaces} names it
+ * @param {boolean} parts.said Optional. False when the path holds a name that the words of a variable do not say as it is
  * @param {ReferenceNamer} names the namer of the pull
  * @returns {string} the name of the variable
  */
@@ -483,12 +631,20 @@ export function secretVariableName(
     realm,
     name,
     path,
-  }: { type: string; realm?: string; name?: string; path: SecretPath },
+    said = true,
+  }: {
+    type: string;
+    realm?: string;
+    name?: string;
+    path: SecretPath;
+    said?: boolean;
+  },
   names: ReferenceNamer
 ): string {
   const parts = [type, realm ?? '', name ?? '', ...path.map(String)];
   const exact = JSON.stringify(parts);
   const readable =
+    said &&
     (!realm || SAID_AS_IT_IS.test(realm)) &&
     (!name || SAID_AS_IT_IS.test(name)) &&
     path.every((member) => /^[A-Za-z0-9_-]+$/.test(String(member)));
