@@ -73,6 +73,14 @@ function objectOf(url: string): string {
   }
 }
 
+/** The object, with its name where its address says only an id, so that a person can find it. */
+function namedObject(url: string, body: unknown): string {
+  const name = (body as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && name !== '' && !url.endsWith(`/${name}`)
+    ? `${objectOf(url)} ("${shownInMessage(name)}")`
+    : objectOf(url);
+}
+
 const places = (paths: (string | number)[][]): string =>
   paths.map(placeInWords).join(', ');
 
@@ -321,7 +329,7 @@ async function bodyToSend(
     const count = unopenedOutcome();
     if (count) count.left += outcome.left.length;
     warn(
-      `${objectOf(url)}: an encrypted secret of the export cannot be opened: the object is new and is sent without ${places(outcome.left)}.`,
+      `${namedObject(url, body)}: an encrypted secret of the export cannot be opened: the object is new and is sent without ${places(outcome.left)}.`,
       state
     );
     return asSent(outcome.body);
@@ -330,13 +338,13 @@ async function bodyToSend(
     const count = unopenedOutcome();
     if (count) count.unchanged += 1;
     warn(
-      `${objectOf(url)} is left unchanged: an encrypted secret of the export cannot be opened, and the file changes where the tenant's value would be sent (${placeInWords(outcome.moved)}).`,
+      `${namedObject(url, body)} is left unchanged: an encrypted secret of the export cannot be opened, and the file changes where the tenant's value would be sent (${placeInWords(outcome.moved)}).`,
       state
     );
     answerWith(config, stored);
     return asSent(outcome.body);
   }
-  tell(objectOf(url), outcome, state);
+  tell(namedObject(url, body), outcome, state);
   return asSent(outcome.body);
 }
 

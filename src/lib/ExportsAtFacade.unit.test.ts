@@ -237,24 +237,31 @@ describe('an import', () => {
     expect(requests.writes()).toEqual([provider()]);
   });
 
-  test('without a key keeps the value of the tenant, warns, and makes no key', async () => {
-    const exported = await exportedWith('zion-export-key');
-    const { instance, keyFile, warnings } = connection();
-    const stored = {
-      ...provider(),
-      auth: { username: 'zion', password: { $crypto: { type: 'x' } } },
-    };
-    const requests = tenant({ data: stored }, { data: {} });
-    await instance.idm.config.importConfigEntities(exported);
-    expect(requests.writes()).toEqual([stored]);
-    expect(existsSync(keyFile)).toBe(false);
-    expect(warnings).toEqual([
-      expect.stringContaining('1 encrypted secret cannot be opened'),
-      expect.stringContaining('kept the value of the tenant'),
-      'Secrets that could not be opened: 1 value of the tenant kept, 0 values left out, 0 objects left unchanged.',
-    ]);
-    expect(warnings.join()).not.toContain(CANARY);
-  });
+  test.each([
+    ['without a key', undefined],
+    ['with another key', 'matrix-key'],
+  ])(
+    '%s keeps the value of the tenant, warns, and makes no key',
+    async (_n, key) => {
+      const exported = await exportedWith('zion-export-key');
+      const { instance, keyFile, warnings } = connection();
+      if (key) process.env.FRODO_EXPORT_KEY = key;
+      const stored = {
+        ...provider(),
+        auth: { username: 'zion', password: { $crypto: { type: 'x' } } },
+      };
+      const requests = tenant({ data: stored }, { data: {} });
+      await instance.idm.config.importConfigEntities(exported);
+      expect(requests.writes()).toEqual([stored]);
+      expect(existsSync(keyFile)).toBe(false);
+      expect(warnings).toEqual([
+        expect.stringContaining('1 encrypted secret cannot be opened'),
+        expect.stringContaining('kept the value of the tenant'),
+        'Secrets that could not be opened: 1 value of the tenant kept, 0 values left out, 0 objects left unchanged.',
+      ]);
+      expect(warnings.join()).not.toContain(CANARY);
+    }
+  );
 
   test('without a key, of a file that names another host, leaves the object as it is', async () => {
     const exported = await exportedWith('zion-export-key');
