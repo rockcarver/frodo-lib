@@ -4,7 +4,7 @@ import {
   isBaselineSecretName,
   isBaselineSecretParameter,
 } from '../../utils/secrets/SecretNames';
-import { redactUrl } from '../../utils/SensitiveDataUtils';
+import { redactUrl, type ParameterRules } from '../../utils/SensitiveDataUtils';
 import { boundedSecurityText, securityOwnMember } from './Safety';
 
 /*
@@ -27,6 +27,12 @@ const MAX_LIST = 1_000_000;
 export const SECURITY_READ_MAX_KEYS = 1_000;
 /** The key of the one digest that stands for a map of more keys than that. */
 export const SECURITY_READ_COMBINED_KEY = '*';
+
+/** Which parameters of an address are left out of a digest: the ones of the first digests, so that a digest does not move. */
+const BASELINE_URL_RULES: ParameterRules = {
+  isSecretName: isBaselineSecretParameter,
+  encoded: false,
+};
 
 /** What is digested in the place of a secret, so that a digest says that there is one and nothing of what it is. */
 const SECRET = '"<secret>"';
@@ -72,7 +78,7 @@ function write(
     // a password or a token inside an address is a secret too
     return JSON.stringify(
       writing.configuration && value.includes('://')
-        ? redactUrl(value, isBaselineSecretParameter)
+        ? redactUrl(value, BASELINE_URL_RULES)
         : value
     );
   if (typeof value === 'number') return JSON.stringify(value);

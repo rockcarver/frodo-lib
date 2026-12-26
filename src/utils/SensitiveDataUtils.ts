@@ -12,6 +12,7 @@
 import { holdsSecretKeySet } from './secrets/KeySets';
 import {
   normalizeName,
+  NUMBERED_SECRET_NAME,
   SECRET_NAME_ENDINGS,
   SENSITIVE_FIELD_NAMES,
   SENSITIVE_FORM_FIELD_NAMES,
@@ -25,17 +26,22 @@ import {
   BRACED_PLACEHOLDER,
   CALLBACK_INPUT,
   CALLBACK_VALUE,
+  ENCODED_PARAMETER,
+  ENCODED_VALUE_END,
   FLAG_VALUE,
+  JWK_MEMBER_IN_TEXT,
   KEY_CONTENT,
   MIN_TOKEN_HEADER_LENGTH,
   MIN_TOKEN_PART_LENGTH,
   NAMED_VALUE,
   PASSWORD_CALLBACK,
   PASSWORD_CALLBACK_TYPE,
+  PEM_IN_BASE64,
   PRINTED_AUTHORIZATION_SCHEME,
   PRIVATE_KEY,
   PRIVATE_KEY_BEGIN,
   PRIVATE_KEY_END,
+  SESSION_VALUE,
   TOKEN_RUN,
   URL_PASSWORD,
 } from './secrets/SecretShapes';
@@ -59,7 +65,10 @@ export const REDACTED = '<redacted>';
  * @returns {boolean} true if the name is the name of a secret
  */
 function endsInSecretWord(key: string): boolean {
-  return SECRET_NAME_ENDINGS.some((ending) => key.endsWith(ending));
+  return (
+    SECRET_NAME_ENDINGS.some((ending) => key.endsWith(ending)) ||
+    NUMBERED_SECRET_NAME.test(key)
+  );
 }
 
 const normalizedLists = new WeakMap<
@@ -198,15 +207,16 @@ export function redactHeaderValue(name: string, value: unknown): string {
  * value itself) and the value of every
  * sensitive name in the query and in the fragment (`?access_token=<redacted>`).
  * The user info ends at the last `@` of the authority, as a URL parser reads it.
- * Everything else is kept as it is, also a URL that cannot be parsed.
+ * A parameter of a URL that the URL holds percent-encoded is read as well (see
+ * {@link redactEncodedParameters}). Everything else is kept as it is, also a URL
+ * that cannot be parsed.
  * @param {string} url the URL, absolute or relative
- * @param {(field: string) => boolean} isSecretName Optional. Whether the value of a parameter of that name, in lower case, is
- * a credential. Default: {@link isSecretParameterName}
+ * @param {ParameterRules} rules Optional. Which parameters are credentials
  * @returns {string} the URL to print
  */
 export function redactUrl(
   url: string,
-  isSecretName: (field: string) => boolean = isSecretParameterName
+  rules: ParameterRules = PARAMETER_RULES
 ): string {
   let text = String(url);
   text = text.replace(
@@ -219,7 +229,7 @@ export function redactUrl(
     }
   );
   const redactPart = (part: string) =>
-    redactForm(part, undefined, isSecretName).data as string;
+    redactForm(part, undefined, rules).data as string;
   const hash = text.indexOf('#');
   const fragment = hash === -1 ? undefined : text.slice(hash + 1);
   if (hash !== -1) text = text.slice(0, hash);
@@ -598,21 +608,84 @@ export function isSecretParameterName(field: string): boolean {
   );
 }
 
+/** Which parameters of a URL or a form are credentials. */
+export type ParameterRules = {
+  /** whether the value of a parameter of that name, decoded and in lower case, is one */
+  isSecretName: (field: string) => boolean;
+  /** whether a parameter that stands percent-encoded inside a value is read too */
+  encoded: boolean;
+};
+
+const PARAMETER_RULES: ParameterRules = {
+  isSecretName: isSecretParameterName,
+  encoded: true,
+};
+
+/**
+ * Replaces the values of the sensitive parameters that a text holds percent-encoded, as the URL of a redirect does that another
+ * URL carries (`goto=%2Fcb%3Fcode%3Dabc`), also encoded again. Each value is replaced up to the next `&` or `#` that is encoded
+ * as often or less often. The time grows with the length of the text: a value that was read is not read again.
+ * @param {string} text the text
+ * @param {(field: string) => boolean} isSecretName Optional. Whether the value of a parameter of that name, in lower case, is a credential. Default: {@link isSecretParameterName}
+ * @param {(value: string, name: string) => void} onSecret told every value that is replaced, as it is written and decoded once, with the name of its parameter
+ * @returns {string} the text with these values replaced
+ */
+export function redactEncodedParameters(
+  text: string,
+  isSecretName: (field: string) => boolean = isSecretParameterName,
+  onSecret?: (value: string, name: string) => void
+): string {
+  if (!text.includes('%')) return text;
+  let written = '';
+  let kept = 0;
+  const start = new RegExp(ENCODED_PARAMETER);
+  for (let found = start.exec(text); found; found = start.exec(text)) {
+    const [, repeated, name] = found;
+    if (!isSecretName(name.toLowerCase())) continue;
+    const from = start.lastIndex;
+    const stop = new RegExp(ENCODED_VALUE_END[repeated.length / 2]);
+    stop.lastIndex = from;
+    const to = stop.exec(text)?.index ?? text.length;
+    if (to === from) continue;
+    const value = text.slice(from, to);
+    onSecret?.(value, name);
+    onSecret?.(decode(value), name);
+    written += text.slice(kept, from) + REDACTED;
+    kept = to;
+    start.lastIndex = to;
+  }
+  return written + text.slice(kept);
+}
+
+/** `<redacted>` for a PEM file in base64 that holds a private key, the text itself for one that holds none. */
+function replacePemInBase64(
+  encoded: string,
+  onSecret?: (value: string) => void
+): string {
+  if (
+    !Buffer.from(encoded, 'base64').toString('latin1').includes('PRIVATE KEY')
+  ) {
+    return encoded;
+  }
+  onSecret?.(encoded);
+  return REDACTED;
+}
+
 /**
  * Replaces the values of the sensitive names of a form-encoded text (a body, the
  * query of a URL).
  * @param {string} data the text
  * @param {(value: string) => void} onSecret told every value that is replaced, as it is written and decoded
- * @param {(field: string) => boolean} isSecretName Optional. Whether the value of a parameter of that name, in lower case, is a credential. Default: {@link isSecretParameterName}
+ * @param {ParameterRules} rules Optional. Which parameters are credentials
  * @returns {RedactedBody} the text and whether it held a credential
  */
 export function redactForm(
   data: string,
   onSecret?: (value: string) => void,
-  isSecretName: (field: string) => boolean = isSecretParameterName
+  { isSecretName, encoded }: ParameterRules = PARAMETER_RULES
 ): RedactedBody {
   let found = false;
-  const redacted = data.replace(
+  let redacted = data.replace(
     /(^|&)([^=&]+)=([^&]*)/g,
     (match, separator: string, name: string, value: string) => {
       const field = decode(name).toLowerCase();
@@ -633,6 +706,12 @@ export function redactForm(
       return match;
     }
   );
+  if (encoded) {
+    redacted = redactEncodedParameters(redacted, isSecretName, (value) => {
+      found = true;
+      onSecret?.(value);
+    });
+  }
   return { data: found ? redacted : data, found };
 }
 
@@ -826,9 +905,11 @@ export function redactUrlPasswords(
 
 /**
  * Replaces what is a credential by its shape alone, whatever it is called and
- * wherever it stands: a PEM private key, a JSON web token, a `Basic` login and
- * the password of a URL. A text that holds none of these is returned as it is,
- * which {@link redactCredentials}, that also reads names, does not promise.
+ * wherever it stands: a PEM private key (also in base64), a private member of a
+ * JSON Web Key, a session value, a JSON web token, a `Basic` login, the password
+ * of a URL, and the value of a sensitive parameter that stands percent-encoded in
+ * a URL. A text that holds none of these is returned as it is, which
+ * {@link redactCredentials}, that also reads names, does not promise.
  * @param {string} text the text
  * @param {(value: string) => void} onSecret told every value that is replaced
  * @returns {string} the text with these values replaced
@@ -837,20 +918,31 @@ export function redactByShape(
   text: string,
   onSecret: (value: string) => void = () => {}
 ): string {
+  const shaped = redactEncodedParameters(
+    redactPrivateKeys(text, onSecret)
+      .replace(SESSION_VALUE, (value) => {
+        onSecret(value);
+        return REDACTED;
+      })
+      .replace(JWK_MEMBER_IN_TEXT, (match, start: string) => {
+        onSecret(match.slice(start.length));
+        return `${start}${REDACTED}`;
+      })
+      .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value, onSecret)),
+    isSecretParameterName,
+    onSecret
+  );
   return redactJsonWebTokens(
     redactUrlPasswords(
-      redactPrivateKeys(text, onSecret).replace(
-        BASIC_VALUE,
-        (match, scheme: string, encoded: string) => {
-          const written = replaceBasicValue(match, scheme, encoded);
-          if (written !== match) {
-            const login = Buffer.from(encoded, 'base64').toString('utf8');
-            onSecret(encoded);
-            onSecret(login.slice(login.indexOf(':') + 1));
-          }
-          return written;
+      shaped.replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
+        const written = replaceBasicValue(match, scheme, encoded);
+        if (written !== match) {
+          const login = Buffer.from(encoded, 'base64').toString('utf8');
+          onSecret(encoded);
+          onSecret(login.slice(login.indexOf(':') + 1));
         }
-      ),
+        return written;
+      }),
       onSecret
     ),
     onSecret
@@ -896,8 +988,13 @@ export function redactCredentials(text: string): string {
 }
 
 function redactAll(text: string): string {
+  const shaped = text
+    .replace(PRIVATE_KEY, REDACTED)
+    .replace(SESSION_VALUE, REDACTED)
+    .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`)
+    .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value));
   const redacted = redactJsonWebTokens(
-    scrubUrls(text.replace(PRIVATE_KEY, REDACTED))
+    redactEncodedParameters(scrubUrls(shaped))
       .replace(BEARER_VALUE, `$1 ${REDACTED}`)
       .replace(BASIC_VALUE, replaceBasicValue)
   )

@@ -141,6 +141,13 @@ releases missed):
   serialized), without the stack and not as an `Error` instance, and the text
   `<redacted>` for an object that cannot be serialized (one that holds itself,
   for example).
+- **Debug output, curl output and error views write `<redacted>` in more
+  places.** They use one set of rules for what is a secret, the set that the
+  recordings of the tests are checked with (`frodo.utils.secrets`), so a value
+  that a log reader saw before can be hidden now, for example a device code, a
+  numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
+  shows the curl output unmasked. The digests of a security baseline do not
+  change.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request

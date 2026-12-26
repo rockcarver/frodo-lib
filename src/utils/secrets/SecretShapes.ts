@@ -76,7 +76,7 @@ export const NAME_START = '(?:(?<![\\w-])|(?<=\\\\[nrt]))';
  * or one of the names of the lists (with the hyphens of a flag in front). The part in front of the ending is one word (letters,
  * digits, `_` and `-`, so that a dot ends it), which keeps the expression linear.
  */
-export const NAME_IN_TEXT = `(?:[A-Za-z0-9_-]*?(?:${SECRET_NAME_ENDINGS.map(escapeRegExp).join('|')})|-{0,2}(?:${NAMES_IN_TEXT}))`;
+export const NAME_IN_TEXT = `(?:[A-Za-z0-9_-]*?(?:${SECRET_NAME_ENDINGS.map(escapeRegExp).join('|')})[0-9]*|-{0,2}(?:${NAMES_IN_TEXT}))`;
 
 /**
  * `name: value`, `name=value` and `"name":"value"` for a sensitive name, also as
@@ -172,6 +172,22 @@ export const BEFORE_THE_KEY =
 
 /** The start of the key itself. */
 export const KEY_CONTENT = /[A-Za-z0-9+/]{16}/y;
+
+/**
+ * The start of a parameter of a URL that stands, percent-encoded, inside another URL or text: `goto=%2Fcb%3Fcode%3Dx`, also
+ * encoded again (`%253Fcode%253Dx`, up to four times). The first group is what the encoding was repeated with (`25` for each
+ * time after the first), the second one the name; the value follows.
+ */
+export const ENCODED_PARAMETER =
+  /%((?:25){0,3})(?:3F|26|23)([A-Za-z0-9_.-]{1,64})(?:%\1(?:3D)|=)/gi;
+
+/**
+ * Where the value of an {@link ENCODED_PARAMETER} ends, by how often the encoding was repeated: at a `&` or a `#` that is
+ * encoded as often or less often, and at what ends a URL in a text.
+ */
+export const ENCODED_VALUE_END: readonly RegExp[] = [0, 1, 2, 3].map(
+  (times) => new RegExp(`[&#\\s"'<>\\\\]|%(?:25){0,${times}}(?:26|23)`, 'gi')
+);
 
 /** The password of the user info of a URL, wherever the URL stands in a text. */
 export const URL_PASSWORD =

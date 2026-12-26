@@ -11,15 +11,14 @@
  * recording does with them is here.
  *
  * frodo-cli keeps a copy of these rules for the check of its own recordings
- * (`test/utils/recordingSecrets.mjs`): a change here is made there too.
+ * (`test/utils/recordingSecrets.mjs`) until it asks the library instead
+ * (`frodo.utils.secrets.maskRecordingSecrets`).
  */
 import zlib from 'zlib';
-import { RECORDED_JWK_MEMBERS } from './secrets/KeySets';
+import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
 import {
   CODE_PARAMETER,
   CREDENTIAL_HEADERS,
-  NUMBERED_SECRET_NAME,
-  OTHER_SECRET_NAMES,
   PLAIN_REQUEST_HEADERS,
   SECRET_HEADER_WORD,
   SECRET_PARAMETERS,
@@ -51,6 +50,7 @@ import {
   isSensitiveHeaderName,
   normalizeName,
   REDACTED,
+  redactEncodedParameters,
   redactUrlPasswords,
   SECRET_MEMBER_NAMES,
 } from './SensitiveDataUtils';
@@ -85,9 +85,7 @@ function isSecretName(name: string): boolean {
   return (
     isSensitiveFieldName(name) ||
     // `key` alone is a map of attributes or a list of settings far more often
-    (key !== 'key' && SECRET_MEMBER_NAMES.has(key)) ||
-    OTHER_SECRET_NAMES.has(key) ||
-    NUMBERED_SECRET_NAME.test(key)
+    (key !== 'key' && SECRET_MEMBER_NAMES.has(key))
   );
 }
 
@@ -210,7 +208,7 @@ function redactShapes(
   );
   result = step(redactUrlPasswords(result), 'password of a URL', result);
   result = step(redactKeys(result), 'private key', result);
-  return result.replace(
+  result = result.replace(
     PARAMETER,
     (match, separator: string, name: string, value: string) => {
       if (
@@ -227,6 +225,18 @@ function redactShapes(
       if (value.startsWith('eyJ') && isLinkToken(value)) return match;
       found.push(`${where}: parameter ${name}`);
       return `${separator}${name}=${REDACTED}`;
+    }
+  );
+  // a parameter that a URL holds percent-encoded: a nested URL is one that a sign-in redirects to, so its code is hidden
+  return redactEncodedParameters(
+    result,
+    (name) =>
+      isSecretName(name) ||
+      SECRET_PARAMETERS.has(name) ||
+      CODE_PARAMETER.has(name),
+    (_value, name) => {
+      const kind = `${where}: parameter ${name}`;
+      if (!found.includes(kind)) found.push(kind);
     }
   );
 }
@@ -300,10 +310,12 @@ function redactMembers(
     }
   }
   if (typeof node.kty === 'string') {
-    for (const member of RECORDED_JWK_MEMBERS) {
+    for (const member of SECRET_JWK_MEMBERS) {
+      const value: unknown = node[member];
       if (
-        typeof node[member] === 'string' &&
-        !RECORDED_PLACEHOLDER.test(node[member])
+        value !== undefined &&
+        value !== null &&
+        !(typeof value === 'string' && RECORDED_PLACEHOLDER.test(value))
       ) {
         node[member] = REDACTED;
         found.push(`${where}: private member of a JSON web key`);
@@ -369,20 +381,21 @@ function redactString(
   text: string,
   where: string,
   found: Found,
-  plain: ReadonlySet<string> = NONE
+  plain: ReadonlySet<string> = NONE,
+  parameters: ReadonlySet<string> = NONE
 ): string {
   if (/^\s*[{[]/.test(text)) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      return redactShapes(text, where, found);
+      return redactShapes(text, where, found, parameters);
     }
     const before = found.length;
     redactMembers(parsed, where, found, '', plain);
     return found.length > before ? JSON.stringify(parsed) : text;
   }
-  return redactShapes(text, where, found);
+  return redactShapes(text, where, found, parameters);
 }
 
 function redactHeader(
@@ -435,7 +448,7 @@ function redactHeader(
   }
   const place = `${where} ${header.name.toLowerCase()}`;
   header.value =
-    name === 'location'
+    name === 'location' || name === 'referer'
       ? redactShapes(result, place, found, CODE_PARAMETER)
       : redactString(result, place, found);
 }
@@ -513,8 +526,18 @@ export function redactRecordedSecrets(entry: any): string[] {
   }
   for (const parameter of request?.queryString ?? []) {
     const name = String(parameter.name);
-    const value = redactString(String(parameter.value), 'request query', found);
-    if ((isSecretName(name) || CODE_PARAMETER.has(name)) && isValue(value)) {
+    // the list holds the values decoded: one that is a URL is read for its code too
+    const value = redactString(
+      String(parameter.value),
+      'request query',
+      found,
+      NONE,
+      CODE_PARAMETER
+    );
+    if (
+      (isSecretName(name) || CODE_PARAMETER.has(name.toLowerCase())) &&
+      isValue(value)
+    ) {
       parameter.value = REDACTED;
       found.push(`request query: parameter ${name}`);
     } else {

@@ -155,6 +155,16 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   'jwt_key',
   'jwt_pem',
   'tools_inventory_url',
+  // credentials of a sign-in that are no member of the list above: the one-time grant of the device flow, the hint and the
+  // assertion of a client, the session token of another product
+  'device_code',
+  'id_token_hint',
+  'client_assertion',
+  'sso_token',
+  'amster_private_key',
+  // keys and addresses that give access by themselves
+  'subscription_key',
+  'connection_string',
 ];
 
 /** The names of {@link SECRET_MEMBER_NAMES} that hold a secret whatever their value is. */
@@ -241,32 +251,26 @@ export const SECRET_NAME_ENDINGS: readonly string[] = [
   'credentials',
 ];
 
+/** The signature of a shared access link: a parameter of a URL or a form only, as a member it names other things. */
+export const SECRET_PARAMETERS: ReadonlySet<string> = new Set(['sig', 'sas']);
+
 /**
  * Names that are sensitive only in a form-encoded body (and in the query of a
- * URL): the authorization code of the code grant. As a JSON property it is too
- * common a name (a country code, a status code) to hide.
+ * URL): the authorization code of the code grant, and {@link SECRET_PARAMETERS}.
+ * As a JSON property `code` is too common a name (a country code, a status code)
+ * to hide.
  */
-export const SENSITIVE_FORM_FIELD_NAMES: readonly string[] = ['code'];
-
-/** Names of a secret that the lists for a request do not have: recordings hide them too. They are written as {@link normalizeName} writes them. */
-export const OTHER_SECRET_NAMES: ReadonlySet<string> = new Set([
-  'idtokenhint',
-  'clientassertion',
-  'ssotoken',
-  'amsterprivatekey',
-  'subscriptionkey',
-  'connectionstring',
-]);
+export const SENSITIVE_FORM_FIELD_NAMES: readonly string[] = [
+  'code',
+  ...SECRET_PARAMETERS,
+];
 
 /** `password1`, `secret2`: a numbered one of several. */
 export const NUMBERED_SECRET_NAME = /(password|passwd|pwd|secret)[0-9]+$/;
 
-/** The signature of a shared access link: a parameter of a URL only. */
-export const SECRET_PARAMETERS: ReadonlySet<string> = new Set(['sig', 'sas']);
-
 /**
- * The one-time authorization code, spent or not. In a recording it is hidden only where a URL is one that a sign-in redirects
- * to, or in a posted form: elsewhere `code` names other things.
+ * The one-time authorization code, spent or not. In a recording it is hidden where a URL is one that a sign-in redirects to
+ * (also a URL that another one carries percent-encoded), and in a posted form: elsewhere `code` names other things.
  */
 export const CODE_PARAMETER: ReadonlySet<string> = new Set(['code']);
 

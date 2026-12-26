@@ -1,4 +1,9 @@
 import { inspect, type InspectOptions } from 'util';
+import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
+import {
+  PLAIN_REQUEST_HEADERS,
+  SECRET_HEADER_WORD,
+} from './secrets/SecretNames';
 import {
   CALLBACK_INPUT_NAME,
   HEADER_PLACEHOLDER,
@@ -851,6 +856,31 @@ function hideHeaderValues(
 }
 
 /**
+ * The headers that a member `headers` of a configuration holds, which the receiver of a request is sent: a value is hidden when
+ * the name of its header says that it holds a credential (`x-team-token`) and the library does not set that header itself. An
+ * empty value and the name of a value that is filled in later stay.
+ */
+function hideSettingHeaders(
+  headers: Record<string, unknown>,
+  written: unknown,
+  rules: StructureRules
+): unknown {
+  if (!isHeaderMap(written)) return written;
+  const result: Record<string, unknown> = { ...written };
+  for (const [name, value] of Object.entries(headers)) {
+    if (
+      isSomething(value) &&
+      !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value)) &&
+      !PLAIN_REQUEST_HEADERS.has(normalizeName(name)) &&
+      SECRET_HEADER_WORD.test(name)
+    ) {
+      setOwn(result, name, rules.replace(value));
+    }
+  }
+  return result;
+}
+
+/**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
  * string that holds a JSON text), and so is a key set that holds private or secret
@@ -859,7 +889,9 @@ function hideHeaderValues(
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
  * name of the input of a callback that is a key included), and every header of an
  * object that has an `endpoint` beside its `headers`, such as a log exporter: the
- * receiver chooses the names of those headers, so no list knows them.
+ * receiver chooses the names of those headers, so no list knows them. In any other
+ * `headers` object a header whose name says that it holds a credential is replaced, and so is every private member of a JSON
+ * Web Key (an object with a `kty`), wherever the key stands.
  * @param {unknown} value a value read from JSON
  * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
@@ -902,11 +934,21 @@ export function redactStructure(
     ) ||
       rules.alsoNamed(redacted));
   const sendsTo = typeof redacted.endpoint === 'string';
+  const isJsonWebKey = typeof redacted.kty === 'string';
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
     if (sendsTo && normalizeName(key) === 'headers' && isHeaderMap(item)) {
       setOwn(result, key, hideHeaderValues(item, rules));
+    } else if (normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      const written = redactStructure(item, rules, depth + 1);
+      setOwn(result, key, hideSettingHeaders(item, written, rules));
+    } else if (
+      isJsonWebKey &&
+      isSomething(item) &&
+      SECRET_JWK_MEMBERS.includes(key)
+    ) {
+      setOwn(result, key, rules.replace(item));
     } else if (
       isSomething(item) &&
       (isSensitiveKey(key) || rules.alsoSensitive?.(key))

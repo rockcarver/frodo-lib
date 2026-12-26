@@ -7,20 +7,6 @@ import { normalizeName } from './SecretNames';
 import { KEY_SET_FIELD_NAMES } from './SecretPlaces';
 import { WHOLE_REFERENCE } from './SecretShapes';
 
-/**
- * The private members of a JSON Web Key that a recording hides: those of {@link SECRET_JWK_MEMBERS} but `oth`, which is a list
- * and never stands without them.
- */
-export const RECORDED_JWK_MEMBERS = [
-  'd',
-  'p',
-  'q',
-  'dp',
-  'dq',
-  'qi',
-  'k',
-] as const;
-
 /** The members of a JWK (RFC 7517 and 7518) that only a private or a symmetric key has. */
 export const SECRET_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 
