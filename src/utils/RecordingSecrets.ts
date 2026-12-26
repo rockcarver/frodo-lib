@@ -56,6 +56,10 @@ const NUMBERED_SECRET_NAME = /(password|passwd|pwd|secret)[0-9]+$/;
 // the signature of a shared access link: a parameter of a URL only
 const SECRET_PARAMETERS: ReadonlySet<string> = new Set(['sig', 'sas']);
 
+// The one-time authorization code, spent or not. Only where a URL is one that a
+// sign-in redirects to, or in a posted form: elsewhere `code` names other things.
+const CODE_PARAMETER: ReadonlySet<string> = new Set(['code']);
+
 /** The request headers that the library sets and that hold no secret. */
 const PLAIN_REQUEST_HEADERS: ReadonlySet<string> = new Set(
   [
@@ -264,7 +268,12 @@ function isLinkToken(value: string): boolean {
   return !!header && !header.enc && !!claims && claims.exp === undefined;
 }
 
-function redactShapes(text: string, where: string, found: Found): string {
+function redactShapes(
+  text: string,
+  where: string,
+  found: Found,
+  parameters: ReadonlySet<string> = NONE
+): string {
   const step = (next: string, kind: string, previous: string) => {
     if (next !== previous) found.push(`${where}: ${kind}`);
     return next;
@@ -290,7 +299,11 @@ function redactShapes(text: string, where: string, found: Found): string {
     PARAMETER,
     (match, separator: string, name: string, value: string) => {
       if (
-        !(isSecretName(name) || SECRET_PARAMETERS.has(name.toLowerCase())) ||
+        !(
+          isSecretName(name) ||
+          SECRET_PARAMETERS.has(name.toLowerCase()) ||
+          parameters.has(name.toLowerCase())
+        ) ||
         !isValue(value)
       ) {
         return match;
@@ -501,11 +514,11 @@ function redactHeader(
     );
     if (result !== value) found.push(`${where} ${header.name.toLowerCase()}`);
   }
-  header.value = redactString(
-    result,
-    `${where} ${header.name.toLowerCase()}`,
-    found
-  );
+  const place = `${where} ${header.name.toLowerCase()}`;
+  header.value =
+    name === 'location'
+      ? redactShapes(result, place, found, CODE_PARAMETER)
+      : redactString(result, place, found);
 }
 
 /**
@@ -572,12 +585,17 @@ export function redactRecordedSecrets(entry: any): string[] {
   const response = entry?.response;
 
   if (typeof request?.url === 'string') {
-    request.url = redactShapes(request.url, 'request url', found);
+    request.url = redactShapes(
+      request.url,
+      'request url',
+      found,
+      CODE_PARAMETER
+    );
   }
   for (const parameter of request?.queryString ?? []) {
     const name = String(parameter.name);
     const value = redactString(String(parameter.value), 'request query', found);
-    if (isSecretName(name) && isValue(value)) {
+    if ((isSecretName(name) || CODE_PARAMETER.has(name)) && isValue(value)) {
       parameter.value = REDACTED;
       found.push(`request query: parameter ${name}`);
     } else {
@@ -605,11 +623,17 @@ export function redactRecordedSecrets(entry: any): string[] {
     }
   }
   if (typeof request?.postData?.text === 'string') {
-    request.postData.text = redactString(
-      request.postData.text,
-      'request body',
-      found
+    const form = String(request.postData.mimeType).startsWith(
+      'application/x-www-form-urlencoded'
     );
+    request.postData.text = form
+      ? redactShapes(
+          request.postData.text,
+          'request body',
+          found,
+          CODE_PARAMETER
+        )
+      : redactString(request.postData.text, 'request body', found);
   }
   for (const parameter of request?.postData?.params ?? []) {
     if (typeof parameter.value === 'string') {
@@ -620,7 +644,8 @@ export function redactRecordedSecrets(entry: any): string[] {
     response.redirectURL = redactShapes(
       response.redirectURL,
       'response redirect URL',
-      found
+      found,
+      CODE_PARAMETER
     );
   }
   if (typeof response?.content?.text === 'string') {

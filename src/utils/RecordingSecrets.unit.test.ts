@@ -331,6 +331,26 @@ describe('what a recording never holds', () => {
     expect(recorded.response.content.text).toBe(text);
   });
 
+  test('15: the authorization code of a redirect and of a posted form', () => {
+    const to = 'https://am.example.com/cb?code=secret-code&iss=x&client_id=cli';
+    const recorded = entry(
+      {
+        url: 'https://am.example.com/callback?code=secret-code',
+        queryString: [{ name: 'code', value: 'secret-code' }],
+        postData: {
+          mimeType: form,
+          text: 'code=secret-code&grant_type=authorization_code',
+        },
+      },
+      { headers: [header('location', to)], redirectURL: to }
+    );
+    expectNothingLeft(recorded);
+    // the rest of the redirect stays, so that a replayed sign-in still reads it
+    expect(recorded.response.redirectURL).toContain(
+      '/cb?code=<redacted>&iss=x&client_id=cli'
+    );
+  });
+
   test('10: keeps what is no secret', () => {
     const picture = `https://cdn.example.com/logo.png?token=${part({ alg: 'HS256' })}.${part({ sub: 'x', aud: 'y' })}.c2ln`;
     const body = JSON.stringify({
