@@ -2428,7 +2428,7 @@ export const uiConfigType: ConfigTypeDescriptor = {
   importOrder: 230,
   pull: pullUiConfig,
   push: pushUiConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 // ── The access configuration ────────────────────────────────────────────────────────────────────────────────────────

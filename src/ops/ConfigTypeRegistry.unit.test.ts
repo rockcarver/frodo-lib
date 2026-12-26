@@ -728,7 +728,7 @@ describe('the registry of configuration types', () => {
       importOrder: 230,
       pull: pullUiConfig,
       push: pushUiConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

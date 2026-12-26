@@ -74,6 +74,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'read on a development tenant on 2026-12-26: no member has a secret name; `customAuthz` is script text that a person types, written as it is',
   },
+  'ui-config': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: the secret-like names are the flag `passwordReset` and the link `passwordResetLink`',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
