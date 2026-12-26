@@ -23,6 +23,7 @@ import { isResultSecretName } from './SecretNames';
 import {
   isAttributeMapKey,
   isEntryName,
+  isHeaderMapName,
   isLabel,
   isPropertyDefinition,
   isSecretMappingDefault,
@@ -179,7 +180,7 @@ const namesSecret = (name: string, value: unknown): boolean =>
 function isSecretByPlace(holder: object, step: Step): boolean {
   const name = String(step.name);
   const parent = parentOf(step);
-  if (parent === 'headers' && isSensitiveHeaderName(name)) return true;
+  if (isHeaderMapName(parent) && isSensitiveHeaderName(name)) return true;
   if (
     name === 'value' &&
     headerPairName(holder as Record<string, unknown>, parent) !== undefined
@@ -319,7 +320,7 @@ function stepsOf(holder: object, above: Step): Step[] {
  * Find the secrets of an object that a pull writes. A value is one that a variable has to stand for when
  * - it is a text at a member whose name holds a secret (the narrow list and the names that the results of the AI tools hide,
  *   by the whole name), at the shared secret of the authentication settings, at a private member of a JWK, at a header that
- *   carries a credential (in a map of `headers`, or as the `value` beside its name), at the default that the definition of a
+ *   carries a credential (in a map of headers, or as the `value` beside its name), at the default that the definition of a
  *   property with such a name or a mapping of one gives it, or anywhere below such a member, and it is not empty, a whole
  *   reference (`&{name}` or `${name}`) or the stock reference of ForgeOps; or
  * - it is, as a whole, a private key (PEM, also in base64, or a JWK as a JSON text), a key set (`jwkSet`, `jwks`) that holds

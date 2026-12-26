@@ -328,6 +328,7 @@ describe('PullRule - by the place of a value', () => {
           'x-zion-token': '&{esv.zion}',
           'content-type': 'application/json',
         },
+        headersMap: { Authorization: 'Bearer zion-canary', accept: 'x' },
         list: [
           { name: 'Authorization', value: 'Basic zion-canary' },
           { key: 'x-api-key', value: 'zion-canary' },
@@ -337,6 +338,7 @@ describe('PullRule - by the place of a value', () => {
     ).toEqual([
       'headers.Authorization',
       'headers.x-api-key',
+      'headersMap.Authorization',
       'list.0.value',
       'list.1.value',
     ]);

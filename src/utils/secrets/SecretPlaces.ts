@@ -185,6 +185,15 @@ export function isLabel(holder: object, parent: string, name: string): boolean {
 }
 
 /**
+ * Whether the name of a member says that it holds headers by their names: `headers`, and the `headersMap` of a REST node.
+ * @param {string} name the name of the member
+ * @returns {boolean} true if it holds headers
+ */
+export function isHeaderMapName(name: string): boolean {
+  return /headers(map)?$/.test(normalizeName(name));
+}
+
+/**
  * Whether a member is the value that a mapping gives a password when the source has none: the `default` of an entry whose
  * `target` is called like a secret (`password`, `__PASSWORD__`, `userPassword`, `unicodePwd`).
  * @param {object} holder the object that has the member
