@@ -52,6 +52,10 @@ import {
   mergeRemoteProxiesConfig,
   splitRemoteProxiesConfig,
 } from './RemoteProxyOps';
+import {
+  mergeSaml2ProvidersConfig,
+  splitSaml2ProvidersConfig,
+} from './Saml2Ops';
 import { mergeServicesConfig, splitServicesConfig } from './ServiceOps';
 
 const CANARY = 'zion-canary-value';
@@ -333,6 +337,41 @@ describe('remote-proxies', () => {
     expect(text).toContain('&{esv.remote.proxy.matrix.password}');
     expect(text).toMatch(
       /"adminPassword": "\$\{REMOTE_PROXIES_MATRIX_ADMINPASSWORD\}"/
+    );
+  });
+});
+
+describe('saml-providers', () => {
+  test('a secret that the references of a provider do not cover gets a variable, and the references keep their names', async () => {
+    const providers = (secret: string) => {
+      const byRealm =
+        golden<Record<string, { config: Record<string, object> }[]>>(
+          'saml-providers'
+        );
+      Object.assign(byRealm.alpha[0].config.identityProvider, {
+        basicAuthentication: {
+          enabled: true,
+          userName: 'zion',
+          password: 'zion-provider-password',
+        },
+        basicAuthPassword: secret,
+      });
+      return byRealm;
+    };
+    await roundTrip(
+      (secret) =>
+        splitSaml2ProvidersConfig({ providers: providers(secret) as never }),
+      mergeSaml2ProvidersConfig
+    );
+
+    const text = splitSaml2ProvidersConfig({
+      providers: providers(CANARY) as never,
+    })
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toMatch(/"password": "&\{esv\.saml\.provider\.alpha\./);
+    expect(text).toMatch(
+      /"basicAuthPassword": "\$\{SAML_PROVIDERS_[A-Z0-9_]+\}"/
     );
   });
 });

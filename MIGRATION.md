@@ -123,6 +123,11 @@ releases missed):
     with the same names. A secret that no reference stands for, such as a member
     `adminPassword` or an address with a password, gets a variable
     (`${REMOTE_PROXIES_...}`).
+  - `saml-providers`: the references `&{esv.saml.provider...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `basicAuthPassword` or an address with a password, gets a variable
+    (`${SAML_PROVIDERS_...}`). The providers of an application follow the same
+    rule.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

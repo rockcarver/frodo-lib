@@ -1206,7 +1206,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1380,
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 
