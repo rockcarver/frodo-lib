@@ -1076,7 +1076,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullScriptsConfig,
       push: pushScriptsConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

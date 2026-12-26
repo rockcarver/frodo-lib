@@ -60,6 +60,10 @@ releases missed):
   - `custom-nodes`: the default value of a property that is named like a secret
     gets a variable; a node type whose script holds a private key or an address
     with a password gets no file.
+  - `scripts`: a script whose text holds a private key or an address with a
+    password gets no file and a `refused` finding (no variable can stand inside a
+    script). This also applies to the scripts that the journeys and the
+    applications pull.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant

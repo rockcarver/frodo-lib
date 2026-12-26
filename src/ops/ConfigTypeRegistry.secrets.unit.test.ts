@@ -132,6 +132,11 @@ const DECLARED: Readonly<
     evidence:
       'the recorded answers and the test exports change no file; the definitions of properties stay and a default of a secret one gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  scripts: {
+    rule: 'replace',
+    evidence:
+      'a script holds no member for a secret; one whose text holds a private key or an address with a password gets no file, and no script of the recorded answers or the test exports does (`ConfigTypeRegistry.secretSteps.unit.test.ts`)',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
