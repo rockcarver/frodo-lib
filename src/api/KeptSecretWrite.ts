@@ -41,6 +41,13 @@ import { readJsonContainer, writeJsonLike } from '../utils/secrets/MaskResults';
 /** The methods that write nothing. */
 const READS: ReadonlySet<string> = new Set(['get', 'head', 'options']);
 
+/** The words of a field that name no member of an object. */
+const NO_MEMBER: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 /** The members that hold the whole text of a script, without which an object has no use. */
 const SOURCE_MEMBERS: ReadonlySet<string> = new Set(['script', 'source']);
 
@@ -196,6 +203,7 @@ function applied(stored: unknown, operations: Operation[]): unknown {
     const steps = String(field ?? '')
       .split('/')
       .filter(Boolean);
+    if (steps.some((step) => NO_MEMBER.has(step))) continue;
     const last = steps.pop();
     if (last === undefined) continue;
     let holder = copy;
@@ -205,7 +213,6 @@ function applied(stored: unknown, operations: Operation[]): unknown {
       if (holder === null || typeof holder !== 'object') break;
     }
     if (holder === null || typeof holder !== 'object') continue;
-    if (['__proto__', 'constructor', 'prototype'].includes(last)) continue;
     if (operation === 'remove') delete holder[last];
     else holder[last] = value;
   }
