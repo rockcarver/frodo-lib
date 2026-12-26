@@ -747,6 +747,7 @@ export const variablesConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullVariablesConfig,
   push: pushVariablesConfig,
+  secrets: 'none',
 };
 
 /**

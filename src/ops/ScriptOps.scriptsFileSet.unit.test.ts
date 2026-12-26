@@ -183,6 +183,7 @@ describe('the descriptor', () => {
       volume: 'bounded',
       pull: pullScriptsConfig,
       push: pushScriptsConfig,
+      secrets: 'pending',
     });
   });
 });

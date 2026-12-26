@@ -87,6 +87,10 @@ import {
   type ObjectReference,
 } from '../../internal/ObjectFolderEngine';
 import {
+  assertSecretsStayInObject,
+  SecretRefusal,
+} from '../../internal/SecretRuleStep';
+import {
   ConfigTypeDescriptor,
   ExportMetaData,
   ObjectSelector,
@@ -1553,6 +1557,7 @@ const jsonFileOf = (path: string, object: object): VirtualFile =>
     object,
     keepRev: true,
     keepModifiedProperties: false,
+    type: igaWorkflowsConfigType,
   });
 
 /**
@@ -1625,6 +1630,13 @@ function filesOfStep(
         );
       }
       data.scriptTask = { ...task, script: { file: `${stepName}.js` } };
+      // before the script is cut out: its file holds no variable
+      assertSecretsStayInObject({
+        type: igaWorkflowsConfigType,
+        before: step,
+        after: data,
+        texts: [script],
+      });
       files.push({
         path: `${folder}/${stepName}.js`,
         content: withTrailingNewline(script),
@@ -1780,7 +1792,7 @@ export function splitIgaWorkflowsConfig(options: {
         kind: 'refused',
         id,
         message:
-          error instanceof ObjectFolderRefusal
+          error instanceof ObjectFolderRefusal || error instanceof SecretRefusal
             ? error.message
             : 'it cannot be written to a file',
       });
@@ -2170,4 +2182,5 @@ export const igaWorkflowsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullIgaWorkflowsConfig,
   push: pushIgaWorkflowsConfig,
+  secrets: 'pending',
 };

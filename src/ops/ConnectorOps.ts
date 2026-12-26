@@ -1985,6 +1985,7 @@ export const connectorDefinitionsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullConnectorDefinitionsConfig,
   push: pushConnectorDefinitionsConfig,
+  secrets: 'pending',
 };
 
 /**

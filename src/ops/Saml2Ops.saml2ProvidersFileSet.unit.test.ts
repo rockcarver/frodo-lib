@@ -252,6 +252,7 @@ describe('the descriptor and the facade', () => {
       importOrder: 1380,
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
+      secrets: 'pending',
     });
   });
 

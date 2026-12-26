@@ -1973,6 +1973,9 @@ export async function removeOrphanedNodes({
 /** The folder of the custom nodes in a file set: a folder for each node is below it. */
 const CUSTOM_NODES_FOLDER = 'custom-nodes/nodes';
 
+/** The type of the custom nodes, which the spec and the descriptor share. */
+const CUSTOM_NODES_TYPE = { key: 'custom-nodes', secrets: 'pending' } as const;
+
 /** What the engine for a folder for each object is told about the custom nodes. */
 const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
   // a selection names a custom node by its `_id`, and by its display name
@@ -1983,7 +1986,7 @@ const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
   folder: CUSTOM_NODES_FOLDER,
   // the id of a custom node is made by the tenant (`<uuid>-1`): any one name
   idPrefix: '',
-  type: { key: 'custom-nodes' },
+  type: CUSTOM_NODES_TYPE,
   // the command line never kept `_rev` of a custom node
   keepRev: false,
   missingFileFails: true,
@@ -2114,7 +2117,7 @@ export async function pushCustomNodesConfig(options: {
  * the list of static types that the full static pull and push share (the 9th), in tens.
  */
 export const customNodesConfigType: ConfigTypeDescriptor = {
-  key: 'custom-nodes',
+  ...CUSTOM_NODES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops', 'classic'],

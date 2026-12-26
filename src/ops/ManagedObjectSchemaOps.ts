@@ -2885,6 +2885,7 @@ export const managedObjectsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullManagedObjectsConfig,
   push: pushManagedObjectsConfig,
+  secrets: 'pending',
 };
 
 /**
@@ -3185,6 +3186,7 @@ function managedObjectsSpec(
                 object: body,
                 keepRev: false,
                 keepModifiedProperties: false,
+                type: managedObjectsConfigType,
               }).content,
             });
           }

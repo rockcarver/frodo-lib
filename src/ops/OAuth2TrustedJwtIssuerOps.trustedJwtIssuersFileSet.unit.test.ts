@@ -70,6 +70,7 @@ describe('the descriptor', () => {
       importOrder: 1330,
       pull: pullTrustedJwtIssuersConfig,
       push: pushTrustedJwtIssuersConfig,
+      secrets: 'pending',
     });
   });
 });

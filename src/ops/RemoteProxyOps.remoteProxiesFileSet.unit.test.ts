@@ -1028,6 +1028,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
+      secrets: 'pending',
     });
   });
 });

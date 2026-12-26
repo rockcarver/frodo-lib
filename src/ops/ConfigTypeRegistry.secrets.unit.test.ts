@@ -1,0 +1,310 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only -- src/ops/ConfigTypeRegistry.secrets
+ *
+ * What the pull of each configuration type does about secrets (core record 0032): every descriptor says it, a type is declared
+ * to hold none only with evidence, and every pull makes its files through the step of the engine that applies the rule. The last
+ * two tests read the sources of `src/ops`: they are tripwires for the ordinary ways to write a pull that skips the step, not a
+ * proof. They cannot see a file whose content is made in a module outside `src/ops`, or put together under other names.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
+
+/**
+ * The types whose rule is not `pending`, and the evidence that each was declared with. A type is added here in the commit that
+ * declares it, with what was checked: a `none` without a check would let a pull write a secret without anyone having looked.
+ */
+const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
+  secrets: {
+    rule: 'none',
+    evidence:
+      'its pull writes a fixed set of members (`_id`, `description`, `encoding`, `useInPlaceholders`, the number and the status of each version) and a variable for every value: `cloud/SecretsOps.secretsFileSet.unit.test.ts`, never holds a value',
+  },
+  variables: {
+    rule: 'none',
+    evidence:
+      'its pull writes a fixed set of members (`_id`, `description`, `expressionType`) and a variable for the value: `cloud/VariablesOps.variablesFileSet.unit.test.ts`, a file holds no value',
+  },
+  'email-templates': {
+    rule: 'none',
+    evidence:
+      'a template with made-up values in its members was read on a development tenant on 2026-12-26, and every value came back as set',
+  },
+  locales: {
+    rule: 'none',
+    evidence:
+      'a translation with made-up values was read on a development tenant on 2026-12-26 and every value came back as set; the one secret-like name is the label `login.overrides.Password`',
+  },
+  'internal-roles': {
+    rule: 'none',
+    evidence:
+      'a role with made-up values was read on a development tenant on 2026-12-26, and every value came back as set',
+  },
+  'saml-circles-of-trust': {
+    rule: 'none',
+    evidence:
+      'a circle of trust with a made-up value was read on a development tenant on 2026-12-26 and it came back as set; the schema has no password property',
+  },
+  cors: {
+    rule: 'none',
+    evidence:
+      'a configuration with made-up values was read on a development tenant on 2026-12-26 and every value came back as set; the schema has no password property (`allowCredentials` is a flag)',
+  },
+  'authz-policies': {
+    rule: 'none',
+    evidence:
+      'a resource type, a policy set and a policy with made-up values were read on a development tenant on 2026-12-26, and every value came back as set',
+  },
+  themes: {
+    rule: 'none',
+    evidence:
+      'a theme with made-up values was read on a development tenant on 2026-12-26 and every value came back as set; the one secret-like name is the flag `accountSecurity.subsections.password`',
+  },
+  'secret-mappings': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: `secretId` and `aliases` are names, and the schema has no password property',
+  },
+  'access-config': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name; `customAuthz` is script text that a person types, written as it is',
+  },
+  'ui-config': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: the secret-like names are the flag `passwordReset` and the link `passwordResetLink`',
+  },
+  kba: {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  'terms-and-conditions': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  'password-policy': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: the members are settings of the password policy only',
+  },
+  'org-privileges': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  csp: {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+  'cookie-domains': {
+    rule: 'none',
+    evidence:
+      'read on a development tenant on 2026-12-26: no member has a secret name',
+  },
+};
+
+/** The function of the engine that every file of an object goes through, and that applies the rule of its type. */
+const STEP = 'fileAndNoticesOfObject';
+
+/**
+ * Where `src/ops` makes the content of a file itself, by file: how often it writes an object literal with `path` and `content`,
+ * and how often it calls `serializeExportJson`, and why none of them is an object that skips the step.
+ */
+const OWN_CONTENT: Readonly<Record<string, { count: number; why: string }>> = {
+  'ApplicationOps.ts': {
+    count: 6,
+    why: 'the applications: their record, their client with its own rules for secrets, and the files of the objects that other types split',
+  },
+  'IdmConfigOps.ts': {
+    count: 1,
+    why: 'the texts of the terms and conditions, which are checked before they are cut out',
+  },
+  'internal/FileSetEngine.ts': {
+    count: 3,
+    why: 'the step itself, and the companion texts of a list, which are checked before they are cut out',
+  },
+  'internal/ObjectFolderEngine.ts': {
+    count: 1,
+    why: 'the companion texts of a folder for each object, which are checked before they are cut out',
+  },
+  'cloud/iga/IgaWorkflowOps.ts': {
+    count: 1,
+    why: 'the script of a step, which is checked before it is cut out',
+  },
+};
+
+/** The folder `src/ops`. */
+const OPS = fileURLToPath(new URL('.', import.meta.url));
+
+/** The files of `src/ops` that are not tests, as their paths from it. */
+function sourceFiles(folder = OPS): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return path.endsWith('.ts') && !path.endsWith('.test.ts')
+      ? [relative(OPS, path).split(sep).join('/')]
+      : [];
+  });
+}
+
+const SOURCES = new Map(
+  sourceFiles().map((file) => [
+    file,
+    ts.createSourceFile(
+      file,
+      readFileSync(join(OPS, file), 'utf8'),
+      ts.ScriptTarget.Latest,
+      true
+    ),
+  ])
+);
+
+/** The functions that a file declares, by name. */
+function functionsOf(source: ts.SourceFile): Map<string, ts.Node> {
+  const functions = new Map<string, ts.Node>();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      functions.set(statement.name.text, statement);
+    } else if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const { initializer } = declaration;
+        if (
+          initializer &&
+          (ts.isArrowFunction(initializer) ||
+            ts.isFunctionExpression(initializer) ||
+            ts.isObjectLiteralExpression(initializer))
+        ) {
+          functions.set(declaration.name.getText(), initializer);
+        }
+      }
+    }
+  }
+  return functions;
+}
+
+/** What a file imports from another file of `src/ops`, by the name that it gives it. */
+function importsOf(
+  file: string,
+  source: ts.SourceFile
+): Map<string, { file: string; name: string }> {
+  const imports = new Map<string, { file: string; name: string }>();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const specifier = (statement.moduleSpecifier as ts.StringLiteral).text;
+    if (!specifier.startsWith('.')) continue;
+    const target = `${relative(OPS, resolve(OPS, dirname(file), specifier))
+      .split(sep)
+      .join('/')}.ts`;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      imports.set(element.name.text, {
+        file: target,
+        name: (element.propertyName ?? element.name).text,
+      });
+    }
+  }
+  return imports;
+}
+
+/** Whether what a function does reaches the step, through the functions of `src/ops` that it names. */
+function reachesStep(file: string, name: string): boolean {
+  const seen = new Set<string>();
+  const left = [{ file, name }];
+  while (left.length > 0) {
+    const next = left.pop();
+    const key = `${next.file}:${next.name}`;
+    const source = SOURCES.get(next.file);
+    if (seen.has(key) || !source) continue;
+    seen.add(key);
+    const functions = functionsOf(source);
+    const body = functions.get(next.name);
+    if (!body) continue;
+    const imports = importsOf(next.file, source);
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node)) {
+        if (functions.has(node.text)) {
+          left.push({ file: next.file, name: node.text });
+        } else if (imports.has(node.text)) {
+          left.push(imports.get(node.text));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(body);
+    if (next.name === STEP) return true;
+  }
+  return false;
+}
+
+/** How often a file writes an object literal with `path` and `content`, or calls `serializeExportJson`. */
+function contentSitesOf(source: ts.SourceFile): number {
+  let sites = 0;
+  const visit = (node: ts.Node) => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const names = node.properties.map((property) => property.name?.getText());
+      if (names.includes('path') && names.includes('content')) sites += 1;
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.getText() === 'serializeExportJson'
+    ) {
+      sites += 1;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return sites;
+}
+
+describe('the secrets of the configuration types', () => {
+  test('every type says what its pull does about secrets, and each that is declared is listed with its evidence', () => {
+    for (const type of ConfigTypeRegistry) {
+      expect(['none', 'pending', 'replace']).toContain(type.secrets);
+    }
+    expect(
+      Object.fromEntries(
+        ConfigTypeRegistry.filter((type) => type.secrets !== 'pending').map(
+          (type) => [type.key, type.secrets]
+        )
+      )
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(DECLARED).map(([key, { rule }]) => [key, rule])
+      )
+    );
+  });
+
+  test('every pull makes its files through the step of the engine', () => {
+    const skips = ConfigTypeRegistry.filter((type) => {
+      const files = [...SOURCES].filter(([, source]) =>
+        functionsOf(source).has(type.pull.name)
+      );
+      return !files.some(([file]) => reachesStep(file, type.pull.name));
+    }).map((type) => type.key);
+
+    expect(skips).toEqual([]);
+  });
+
+  test('a file whose content is made by hand is one that is listed with its reason', () => {
+    const own = Object.fromEntries(
+      [...SOURCES]
+        .map(([file, source]) => [file, contentSitesOf(source)] as const)
+        .filter(([, count]) => count > 0)
+    );
+
+    expect(own).toEqual(
+      Object.fromEntries(
+        Object.entries(OWN_CONTENT).map(([file, { count }]) => [file, count])
+      )
+    );
+  });
+});

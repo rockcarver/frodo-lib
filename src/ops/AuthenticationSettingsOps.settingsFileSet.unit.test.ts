@@ -183,6 +183,7 @@ describe('the descriptor', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
+      secrets: 'pending',
     });
   });
 });
