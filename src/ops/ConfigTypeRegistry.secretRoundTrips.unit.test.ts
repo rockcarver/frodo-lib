@@ -48,6 +48,10 @@ import {
 } from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import { type PullResult } from './OpsTypes';
+import {
+  mergeRemoteProxiesConfig,
+  splitRemoteProxiesConfig,
+} from './RemoteProxyOps';
 import { mergeServicesConfig, splitServicesConfig } from './ServiceOps';
 
 const CANARY = 'zion-canary-value';
@@ -307,6 +311,28 @@ describe('connector-definitions', () => {
     );
     expect(text).toMatch(
       /"adminPassword": "\$\{CONNECTOR_DEFINITIONS_[A-Z0-9_]+_CONFIGURATIONPROPERTIES_ADMINPASSWORD\}"/
+    );
+  });
+});
+
+describe('remote-proxies', () => {
+  test('a secret that the references of a proxy do not cover gets a variable, and the references keep their names', async () => {
+    const proxies = (secret: string) => {
+      const entries = golden<Record<string, unknown>[]>('remote-proxies');
+      Object.assign(entries[1], { adminPassword: secret });
+      return entries;
+    };
+    await roundTrip(
+      (secret) => splitRemoteProxiesConfig(proxies(secret)),
+      mergeRemoteProxiesConfig
+    );
+
+    const text = splitRemoteProxiesConfig(proxies(CANARY))
+      .fileSet.files.map(({ content }) => content)
+      .join('');
+    expect(text).toContain('&{esv.remote.proxy.matrix.password}');
+    expect(text).toMatch(
+      /"adminPassword": "\$\{REMOTE_PROXIES_MATRIX_ADMINPASSWORD\}"/
     );
   });
 });

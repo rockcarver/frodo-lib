@@ -172,6 +172,11 @@ const DECLARED: Readonly<
     evidence:
       'the references of the connector pull stay as they were; the rule finds nothing else in the recorded answers and the test exports, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
   },
+  'remote-proxies': {
+    rule: 'replace',
+    evidence:
+      'the references of the proxy pull stay as they were; the rule finds nothing else in the recorded answers, and a secret that the references do not cover gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`)',
+  },
   journeys: {
     rule: 'replace',
     evidence:

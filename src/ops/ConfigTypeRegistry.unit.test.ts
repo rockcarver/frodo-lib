@@ -1094,7 +1094,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 

@@ -119,6 +119,10 @@ releases missed):
     `adminPassword` of the properties of a connector, or an address with a
     password, gets a variable (`${CONNECTOR_DEFINITIONS_...}`). The connectors
     of an application (`pullApplicationsConfig`) follow the same rule.
+  - `remote-proxies`: the references `&{esv.remote.proxy...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `adminPassword` or an address with a password, gets a variable
+    (`${REMOTE_PROXIES_...}`).
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
