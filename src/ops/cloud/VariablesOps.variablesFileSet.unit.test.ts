@@ -2525,7 +2525,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullVariablesConfig,
       push: pushVariablesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 });

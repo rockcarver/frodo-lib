@@ -24,6 +24,11 @@ const DECLARED: Readonly<Record<string, { rule: 'none'; evidence: string }>> = {
     evidence:
       'its pull writes a fixed set of members (`_id`, `description`, `encoding`, `useInPlaceholders`, the number and the status of each version) and a variable for every value: `cloud/SecretsOps.secretsFileSet.unit.test.ts`, never holds a value',
   },
+  variables: {
+    rule: 'none',
+    evidence:
+      'its pull writes a fixed set of members (`_id`, `description`, `expressionType`) and a variable for the value: `cloud/VariablesOps.variablesFileSet.unit.test.ts`, a file holds no value',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

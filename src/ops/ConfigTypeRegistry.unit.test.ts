@@ -1137,7 +1137,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullVariablesConfig,
       push: pushVariablesConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
     expect(variablesConfigType.exportOrder).toBeGreaterThan(
       uiConfigType.exportOrder
