@@ -44,6 +44,7 @@ import {
 } from './MappingOps';
 import { mergeCustomNodesConfig, splitCustomNodesConfig } from './NodeOps';
 import { type PullResult } from './OpsTypes';
+import { mergeServicesConfig, splitServicesConfig } from './ServiceOps';
 
 const CANARY = 'zion-canary-value';
 
@@ -260,5 +261,19 @@ describe('journeys', () => {
       });
       return splitJourneys({ journeys });
     }, mergeJourneys);
+  });
+});
+
+describe('services', () => {
+  test('the secret of a next descendent gets a variable', async () => {
+    await roundTrip((secret) => {
+      const services =
+        golden<Record<string, { nextDescendents?: object[] }[]>>('services');
+      const providers = services.alpha.find(
+        (service) => service.nextDescendents?.length > 0
+      );
+      Object.assign(providers.nextDescendents[0], { clientSecret: secret });
+      return splitServicesConfig({ services });
+    }, mergeServicesConfig);
   });
 });

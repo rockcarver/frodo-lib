@@ -172,6 +172,11 @@ const DECLARED: Readonly<
     evidence:
       'the node schemas of a development tenant were read on 2026-12-26 and made-up values set on nodes: the members that come back in the clear and those marked as passwords are in the lists, and the labels and purposes of secrets are not (`utils/secrets/NodeAndServiceSecrets.unit.test.ts`)',
   },
+  services: {
+    rule: 'replace',
+    evidence:
+      'the schemas of the services of a development tenant were read on 2026-12-26 and every property that is marked as a password is in the lists (`utils/secrets/NodeAndServiceSecrets.unit.test.ts`); the schemas of six service types could not be read',
+  },
 };
 
 /** The function of the engine that every file of an object goes through, and that applies the rule of its type. */

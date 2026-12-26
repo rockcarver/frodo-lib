@@ -202,7 +202,7 @@ describe('the descriptor', () => {
       importOrder: 270,
       pull: pullServicesConfig,
       push: pushServicesConfig,
-      secrets: 'pending',
+      secrets: 'replace',
     });
   });
 });

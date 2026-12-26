@@ -89,6 +89,9 @@ releases missed):
     partner nodes answer them) gets a variable. A member that the platform marks
     as a password is answered as `null` and stays. A journey with a node that
     holds a secret that no variable can stand for gets no file.
+  - `services`: a secret of a service or of one of its next descendents that the
+    tenant answers in the clear gets a variable. A member that the platform marks
+    as a password is not answered, or as `null`, and stays.
 
 - **The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
