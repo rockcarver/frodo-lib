@@ -541,7 +541,7 @@ describe('the registry of configuration types', () => {
       importOrder: 130,
       pull: pullKbaConfig,
       push: pushKbaConfig,
-      secrets: 'pending',
+      secrets: 'none',
     });
   });
 

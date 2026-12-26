@@ -2098,7 +2098,7 @@ export const kbaConfigType: ConfigTypeDescriptor = {
   importOrder: 130,
   pull: pullKbaConfig,
   push: pushKbaConfig,
-  secrets: 'pending',
+  secrets: 'none',
 };
 
 // ── The audit configuration ─────────────────────────────────────────────────────────────────────────────────────────
