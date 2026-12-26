@@ -15,7 +15,7 @@ import {
   autoSetupPolly,
   setupPollyRecordingContext,
 } from '../../utils/AutoSetupPolly';
-import { defaultMatchRequestsBy } from '../../utils/PollyUtils';
+import { orderedMatchRequestsBy } from '../../utils/PollyUtils';
 import {
   stageEmailTemplate,
   template1,
@@ -24,8 +24,7 @@ import {
   template4,
 } from './EmailTemplateSetup';
 import { getTestEvent, oldEventIds, stageEvent } from './IgaEventSetup';
-import { stageRequestForm } from './IgaRequestFormSetup';
-import { stageRequestType } from './IgaRequestTypeSetup';
+import { stageRequestForm, stageRequestType } from './SharedSetup';
 
 export function getTestWorkflow(
   id: string,
@@ -1221,6 +1220,14 @@ export const workflowRequestType6: RequestTypeSkeleton = {
   },
 };
 
+export const workflowRequestType7: RequestTypeSkeleton = {
+  id: 'e47e3dea-74e4-402e-bd44-c63e9b78986d',
+  displayName: 'test_workflow_request_type_7',
+  workflow: {
+    id: workflow1.id,
+  },
+};
+
 const formId1 = 'fa1a5e72-d803-4879-bc2a-07a5da3d8ee9';
 
 const workflowAssignment1: RequestFormAssignment = {
@@ -1295,6 +1302,27 @@ export const workflowRequestForm2: RequestFormSkeleton = {
   ],
 };
 
+const formId3 = '70d16c36-e727-4aa3-9c1d-478007a343c5';
+
+const workflowRequestForm3: RequestFormSkeleton = {
+  id: formId3,
+  name: 'test_workflow_request_form_3',
+  type: 'request',
+  description: 'This is a test request form',
+  categories: {
+    applicationType: null,
+    objectType: null,
+    operation: 'create',
+  },
+  form: {},
+  assignments: [
+    {
+      formId: formId3,
+      objectId: 'requestType/' + workflowRequestType7.id,
+    },
+  ],
+};
+
 const allEvents = [workflowEvent1, workflowEvent2, workflowEvent3];
 
 export async function stageWorkflow(
@@ -1345,7 +1373,7 @@ export async function stageWorkflow(
 
 export function setup() {
   // We need order to be true for workflows because on import all we need to read all workflows twice, once before import, once after, so order is important
-  const ctx = autoSetupPolly({ ...defaultMatchRequestsBy(), order: true });
+  const ctx = autoSetupPolly(orderedMatchRequestsBy());
 
   beforeEach(async () => {
     if (process.env.FRODO_POLLY_MODE === 'record') {
@@ -1386,8 +1414,10 @@ export function setup() {
       await stageWorkflow(workflow11, true);
       await stageWorkflow(workflow13, true);
       await stageRequestType(workflowRequestType5, true);
+      await stageRequestType(workflowRequestType7, true);
       await stageRequestForm(workflowRequestForm1, true);
       await stageRequestForm(workflowRequestForm2, true);
+      await stageRequestForm(workflowRequestForm3, true);
       await stageEvent(workflowEvent1, true);
       await stageEvent(workflowEvent2);
       await stageEvent(workflowEvent3, true);
@@ -1412,7 +1442,9 @@ export function setup() {
       await stageEvent(workflowEvent3);
       await stageRequestForm(workflowRequestForm1);
       await stageRequestForm(workflowRequestForm2);
+      await stageRequestForm(workflowRequestForm3);
       await stageRequestType(workflowRequestType5);
+      await stageRequestType(workflowRequestType7);
       await stageWorkflow(workflow1);
       await stageWorkflow(workflow2);
       await stageWorkflow(workflow3);

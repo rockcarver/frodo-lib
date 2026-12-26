@@ -3915,18 +3915,27 @@ exports[`IgaRequestFormOps importRequestForms() 2: Import by ID with no deps 1`]
   {
     "assignments": [
       {
-        "formId": "9bf59529-5a61-4a37-9053-fda20df22e26",
+        "formId": "f4c87f56-6964-4897-be12-a74484e673b6",
         "metadata": {
-          "createdDate": "2026-04-27T19:46:12.404614126Z",
-          "modifiedDate": "2026-04-27T19:46:12.40461608Z",
+          "createdDate": "2026-12-16T22:28:48.28356332Z",
+          "modifiedDate": "2026-12-16T22:46:00.063Z",
         },
         "objectId": "requestType/5f80166a-d551-47f2-8110-8bc0e093d2cc",
+      },
+      {
+        "formId": "f4c87f56-6964-4897-be12-a74484e673b6",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:49.179896089Z",
+          "modifiedDate": "2026-12-16T22:46:00.894Z",
+        },
+        "objectId": "requestType/11596a32-86a0-4561-a17e-1272abd98075",
       },
     ],
     "categories": {
       "applicationType": null,
       "objectType": null,
       "operation": "create",
+      "requestType": "d10e3312-458a-44cb-8224-ff0a68544393",
     },
     "description": "This is a test request form",
     "form": {
@@ -4221,10 +4230,10 @@ exports[`IgaRequestFormOps importRequestForms() 2: Import by ID with no deps 1`]
         },
       ],
     },
-    "id": "9bf59529-5a61-4a37-9053-fda20df22e26",
+    "id": "f4c87f56-6964-4897-be12-a74484e673b6",
     "metadata": {
-      "createdDate": "2026-04-27T19:46:11.480907618Z",
-      "modifiedDate": "2026-04-27T19:46:11.480910074Z",
+      "createdDate": "2026-12-16T22:45:59.053675964Z",
+      "modifiedDate": "2026-12-16T22:45:59.053677715Z",
     },
     "name": "test_request_form_2",
     "type": "request",
@@ -4235,21 +4244,29 @@ exports[`IgaRequestFormOps importRequestForms() 2: Import by ID with no deps 1`]
 exports[`IgaRequestFormOps importRequestForms() 3: Import by Name with deps 1`] = `
 [
   {
-    "_rev": 1,
     "assignments": [
       {
-        "formId": "9bf59529-5a61-4a37-9053-fda20df22e26",
+        "formId": "0a3f35b6-b309-4c17-a22a-216131b5377a",
         "metadata": {
-          "createdDate": "2026-04-27T19:46:12.404614126Z",
-          "modifiedDate": "2026-04-27T19:46:16.412Z",
+          "createdDate": "2026-12-16T22:28:48.28356332Z",
+          "modifiedDate": "2026-12-16T22:46:03.963Z",
         },
         "objectId": "requestType/5f80166a-d551-47f2-8110-8bc0e093d2cc",
+      },
+      {
+        "formId": "0a3f35b6-b309-4c17-a22a-216131b5377a",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:49.179896089Z",
+          "modifiedDate": "2026-12-16T22:46:04.898Z",
+        },
+        "objectId": "requestType/11596a32-86a0-4561-a17e-1272abd98075",
       },
     ],
     "categories": {
       "applicationType": null,
       "objectType": null,
       "operation": "create",
+      "requestType": "d10e3312-458a-44cb-8224-ff0a68544393",
     },
     "description": "This is a test request form",
     "form": {
@@ -4544,10 +4561,10 @@ exports[`IgaRequestFormOps importRequestForms() 3: Import by Name with deps 1`] 
         },
       ],
     },
-    "id": "9bf59529-5a61-4a37-9053-fda20df22e26",
+    "id": "0a3f35b6-b309-4c17-a22a-216131b5377a",
     "metadata": {
-      "createdDate": "2026-04-27T19:46:11.480907618Z",
-      "modifiedDate": "2026-04-27T19:46:15.407Z",
+      "createdDate": "2026-12-16T22:46:02.83209463Z",
+      "modifiedDate": "2026-12-16T22:46:02.83209696Z",
     },
     "name": "test_request_form_2",
     "type": "request",
@@ -4558,21 +4575,29 @@ exports[`IgaRequestFormOps importRequestForms() 3: Import by Name with deps 1`] 
 exports[`IgaRequestFormOps importRequestForms() 4: Import all 1`] = `
 [
   {
-    "_rev": 2,
     "assignments": [
       {
-        "formId": "9bf59529-5a61-4a37-9053-fda20df22e26",
+        "formId": "617165a7-b102-4a50-9a8e-3c2130ec90d5",
         "metadata": {
-          "createdDate": "2026-04-27T19:46:12.404614126Z",
-          "modifiedDate": "2026-04-27T19:46:19.459Z",
+          "createdDate": "2026-12-16T22:28:48.28356332Z",
+          "modifiedDate": "2026-12-16T22:46:07.989Z",
         },
         "objectId": "requestType/5f80166a-d551-47f2-8110-8bc0e093d2cc",
+      },
+      {
+        "formId": "617165a7-b102-4a50-9a8e-3c2130ec90d5",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:49.179896089Z",
+          "modifiedDate": "2026-12-16T22:46:08.966Z",
+        },
+        "objectId": "requestType/11596a32-86a0-4561-a17e-1272abd98075",
       },
     ],
     "categories": {
       "applicationType": null,
       "objectType": null,
       "operation": "create",
+      "requestType": "d10e3312-458a-44cb-8224-ff0a68544393",
     },
     "description": "This is a test request form",
     "form": {
@@ -4867,10 +4892,10 @@ exports[`IgaRequestFormOps importRequestForms() 4: Import all 1`] = `
         },
       ],
     },
-    "id": "9bf59529-5a61-4a37-9053-fda20df22e26",
+    "id": "617165a7-b102-4a50-9a8e-3c2130ec90d5",
     "metadata": {
-      "createdDate": "2026-04-27T19:46:11.480907618Z",
-      "modifiedDate": "2026-04-27T19:46:18.436Z",
+      "createdDate": "2026-12-16T22:46:06.844485432Z",
+      "modifiedDate": "2026-12-16T22:46:06.844487092Z",
     },
     "name": "test_request_form_2",
     "type": "request",
@@ -4878,10 +4903,10 @@ exports[`IgaRequestFormOps importRequestForms() 4: Import all 1`] = `
   {
     "assignments": [
       {
-        "formId": "099c4fd6-ec45-4024-9cee-a9980ca012e3",
+        "formId": "29f2ff3d-732e-4937-9842-1f85aaf65b38",
         "metadata": {
-          "createdDate": "2026-04-27T19:46:21.442059672Z",
-          "modifiedDate": "2026-04-27T19:46:21.442061189Z",
+          "createdDate": "2026-12-16T22:28:59.386934738Z",
+          "modifiedDate": "2026-12-16T22:46:11.043Z",
         },
         "objectId": "lcm/user/delete",
       },
@@ -4894,10 +4919,10 @@ exports[`IgaRequestFormOps importRequestForms() 4: Import all 1`] = `
     },
     "description": "This is a test lcm request form",
     "form": {},
-    "id": "099c4fd6-ec45-4024-9cee-a9980ca012e3",
+    "id": "29f2ff3d-732e-4937-9842-1f85aaf65b38",
     "metadata": {
-      "createdDate": "2026-04-27T19:46:20.590646456Z",
-      "modifiedDate": "2026-04-27T19:46:20.590648751Z",
+      "createdDate": "2026-12-16T22:46:10.235700354Z",
+      "modifiedDate": "2026-12-16T22:46:10.235702054Z",
     },
     "name": "test_request_form_3",
     "type": "lcmRequest",
@@ -4914,11 +4939,402 @@ exports[`IgaRequestFormOps importRequestForms() 4: Import all 1`] = `
     "form": {},
     "id": "78a3f767-d4e6-4014-9c38-ad6f3b81cb4c",
     "metadata": {
-      "createdDate": "2026-04-27T19:45:46.387210855Z",
-      "modifiedDate": "2026-04-27T19:46:22.57Z",
+      "createdDate": "2026-12-16T22:45:28.576919442Z",
+      "modifiedDate": "2026-12-16T22:46:12.254Z",
     },
     "name": "test_request_form_4",
     "type": "applicationRequest",
+  },
+]
+`;
+
+exports[`IgaRequestFormOps importRequestForms() 5: Import all changed templates 1`] = `
+[
+  {
+    "assignments": [
+      {
+        "formId": "a899e895-e01d-405c-b851-9c4f58f957ef",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:48.28356332Z",
+          "modifiedDate": "2026-12-16T22:46:16.363Z",
+        },
+        "objectId": "requestType/5f80166a-d551-47f2-8110-8bc0e093d2cc",
+      },
+      {
+        "formId": "a899e895-e01d-405c-b851-9c4f58f957ef",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:49.179896089Z",
+          "modifiedDate": "2026-12-16T22:46:16.995Z",
+        },
+        "objectId": "requestType/11596a32-86a0-4561-a17e-1272abd98075",
+      },
+    ],
+    "categories": {
+      "applicationType": null,
+      "objectType": null,
+      "operation": "create",
+      "requestType": "d10e3312-458a-44cb-8224-ff0a68544393",
+    },
+    "description": "This is a test request form",
+    "form": {
+      "events": {
+        "onLoad": {
+          "script": "// This
+// is
+// my
+// onLoad
+// script",
+          "type": "script",
+        },
+      },
+      "fields": [
+        {
+          "fields": [
+            {
+              "customSlot": false,
+              "defaultValue": "Awesome",
+              "description": "This is text",
+              "id": "9c4ef3b4-2edd-4027-ae1a-1959a0b2d9b5",
+              "label": "This is my test form",
+              "layout": {
+                "columns": 12,
+                "offset": 0,
+              },
+              "model": "text",
+              "onChangeEvent": {
+                "script": "// My
+// onChange
+// script",
+                "type": "script",
+              },
+              "readOnly": true,
+              "type": "string",
+              "validation": {
+                "regex": {
+                  "message": "Needs to include text",
+                  "pattern": "[a-zA-Z]+",
+                },
+                "required": true,
+              },
+            },
+          ],
+          "id": "6d75f47e-3c06-4d62-bc3e-4952499937b7",
+        },
+        {
+          "fields": [
+            {
+              "customSlot": false,
+              "fields": [
+                {
+                  "fields": [
+                    {
+                      "customSlot": "formText",
+                      "formText": "Form Text",
+                      "id": "1db49b25-5280-4da9-9e0a-ed61d3df7332",
+                      "layout": {
+                        "columns": 8,
+                        "offset": 2,
+                      },
+                      "type": "formText",
+                      "validation": {},
+                    },
+                  ],
+                  "id": "f9d9bebf-f607-4d8d-aa42-b1aaa9f7fbdc",
+                },
+              ],
+              "footer": "Utilities Footer",
+              "header": "Utilities Header",
+              "id": "a8ccff5e-f49c-42df-9d62-8a167b5366cd",
+              "layout": {
+                "columns": 12,
+                "offset": 0,
+              },
+              "model": "utilities",
+              "type": "section",
+              "validation": {},
+            },
+          ],
+          "id": "159d9344-4e0a-484b-b4fc-92bcfd306631",
+        },
+        {
+          "fields": [
+            {
+              "customSlot": false,
+              "fields": [
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "defaultValue": "My default",
+                      "description": "This is a text area",
+                      "id": "fffd5f49-241e-4985-a15c-448fe1a97bdf",
+                      "label": "Text Area",
+                      "layout": {
+                        "columns": 6,
+                        "offset": 3,
+                      },
+                      "model": "textArea",
+                      "onChangeEvent": {},
+                      "readOnly": false,
+                      "type": "textarea",
+                      "validation": {
+                        "regex": {},
+                        "required": false,
+                      },
+                    },
+                  ],
+                  "id": "eafc0754-2941-4af4-96e7-872b3bd7e88c",
+                },
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "defaultValue": false,
+                      "description": "",
+                      "id": "fe61e2fa-5c7b-4266-b080-ce8e0cee1fe9",
+                      "label": "Checkbox",
+                      "layout": {
+                        "columns": 12,
+                        "offset": 0,
+                      },
+                      "model": "checkbox",
+                      "onChangeEvent": {
+                        "script": "// My
+// onChange
+// script",
+                        "type": "script",
+                      },
+                      "readOnly": false,
+                      "type": "checkbox",
+                      "validation": {},
+                    },
+                  ],
+                  "id": "f54c92a0-fe7b-49f9-98a1-7605be563b1f",
+                },
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "id": "420780c7-3e10-4d65-a349-a6eeaebb36ad",
+                      "label": "SelectEnumerated",
+                      "layout": {
+                        "columns": 12,
+                        "offset": 0,
+                      },
+                      "model": "selectEnumerated",
+                      "onChangeEvent": {
+                        "script": "",
+                        "type": "script",
+                      },
+                      "options": [
+                        {
+                          "label": "Val2",
+                          "selectedByDefault": true,
+                          "value": "val2",
+                        },
+                        {
+                          "label": "V1",
+                          "value": "v1",
+                        },
+                        {
+                          "label": "V3",
+                          "value": "v3",
+                        },
+                      ],
+                      "readOnly": false,
+                      "type": "select",
+                      "validation": {
+                        "required": true,
+                      },
+                    },
+                  ],
+                  "id": "2d44b1dd-35b4-44aa-b581-e1fa635a38e1",
+                },
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "id": "a8b64346-e39f-4244-b0dd-b2ae3bcd3a5e",
+                      "label": "Select Object",
+                      "layout": {
+                        "columns": 12,
+                        "offset": 0,
+                      },
+                      "model": "selectObject",
+                      "onChangeEvent": {
+                        "script": "",
+                        "type": "script",
+                      },
+                      "options": {
+                        "object": "user",
+                        "queryFilter": "userName eq "test"",
+                      },
+                      "readOnly": true,
+                      "type": "select",
+                      "validation": {
+                        "required": false,
+                      },
+                    },
+                  ],
+                  "id": "857fd82b-b0b4-48a4-b60f-be795be33827",
+                },
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "description": "My description",
+                      "id": "bb21a952-f986-4d36-87ee-fb0608bd9218",
+                      "label": "Multi Select Enumerated",
+                      "layout": {
+                        "columns": 12,
+                        "offset": 0,
+                      },
+                      "model": "multiSelectEnumerated",
+                      "onChangeEvent": {},
+                      "options": [],
+                      "readOnly": false,
+                      "type": "multiselect",
+                      "validation": {
+                        "required": true,
+                      },
+                    },
+                  ],
+                  "id": "e8b2c74f-78d0-4c6c-8836-1fb64bb7ad32",
+                },
+                {
+                  "fields": [
+                    {
+                      "customSlot": false,
+                      "id": "edaceb2f-c112-4c7b-8f2f-d636393de062",
+                      "label": "Multi Select Object",
+                      "layout": {
+                        "columns": 12,
+                        "offset": 0,
+                      },
+                      "model": "multiSelectObject",
+                      "onChangeEvent": {},
+                      "options": {
+                        "object": "entitlement",
+                        "queryFilter": "id eq "id"",
+                      },
+                      "readOnly": true,
+                      "type": "multiselect",
+                      "validation": {
+                        "required": false,
+                      },
+                    },
+                  ],
+                  "id": "863f42bd-7892-4649-a8b9-f2e112872656",
+                },
+              ],
+              "footer": "Custom Fields Footer",
+              "header": "Custom Fields Header",
+              "id": "bded6069-4b45-434d-be07-93a6882a5847",
+              "layout": {
+                "columns": 12,
+                "offset": 0,
+              },
+              "model": "customFields",
+              "type": "section",
+              "validation": {},
+            },
+          ],
+          "id": "14c257ee-030f-454e-8c73-71eccf2e2a39",
+        },
+        {
+          "fields": [
+            {
+              "customSlot": false,
+              "description": "Today's date",
+              "id": "21371507-f385-4e16-9689-634302577a78",
+              "label": "Date",
+              "layout": {
+                "columns": 12,
+                "offset": 0,
+              },
+              "model": "date",
+              "onChangeEvent": {
+                "script": "console.log("hello")",
+                "type": "script",
+              },
+              "readOnly": false,
+              "type": "date",
+              "validation": {
+                "required": false,
+              },
+            },
+          ],
+          "id": "119bb47f-440a-453d-a9bb-92295ab71e64",
+        },
+      ],
+    },
+    "id": "a899e895-e01d-405c-b851-9c4f58f957ef",
+    "metadata": {
+      "createdDate": "2026-12-16T22:46:14.589101501Z",
+      "modifiedDate": "2026-12-16T22:46:14.589103141Z",
+    },
+    "name": "test_request_form_2",
+    "type": "request",
+  },
+  {
+    "assignments": [
+      {
+        "formId": "414ccb71-bb2f-476e-b6f3-da7d316a65f8",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:59.386934738Z",
+          "modifiedDate": "2026-12-16T22:46:19.317Z",
+        },
+        "objectId": "lcm/user/delete",
+      },
+    ],
+    "categories": {
+      "applicationType": null,
+      "lcmType": "user",
+      "objectType": null,
+      "operation": "create",
+    },
+    "description": "This is a test lcm request form",
+    "form": {},
+    "id": "414ccb71-bb2f-476e-b6f3-da7d316a65f8",
+    "metadata": {
+      "createdDate": "2026-12-16T22:46:18.476522785Z",
+      "modifiedDate": "2026-12-16T22:46:18.476524625Z",
+    },
+    "name": "test_request_form_3",
+    "type": "lcmRequest",
+  },
+]
+`;
+
+exports[`IgaRequestFormOps importRequestForms() 5: Import all changed templates 2`] = `
+[
+  {
+    "_rev": 1,
+    "assignments": [
+      {
+        "formId": "414ccb71-bb2f-476e-b6f3-da7d316a65f8",
+        "metadata": {
+          "createdDate": "2026-12-16T22:28:59.386934738Z",
+          "modifiedDate": "2026-12-16T22:46:19.317Z",
+        },
+        "objectId": "lcm/user/delete",
+      },
+    ],
+    "categories": {
+      "applicationType": null,
+      "lcmType": "user",
+      "objectType": null,
+      "operation": "create",
+    },
+    "description": "test new description",
+    "form": {},
+    "id": "414ccb71-bb2f-476e-b6f3-da7d316a65f8",
+    "metadata": {
+      "createdDate": "2026-12-16T22:46:18.476522785Z",
+      "modifiedDate": "2026-12-16T22:46:20.874Z",
+    },
+    "name": "test_request_form_3",
+    "type": "lcmRequest",
   },
 ]
 `;
@@ -6330,6 +6746,7 @@ exports[`IgaRequestFormOps updateRequestForm() 1: Update existing request form 1
     "applicationType": null,
     "objectType": null,
     "operation": "create",
+    "requestType": "53fe3a98-a93f-4daf-a84d-78c398a4cbab",
   },
   "description": "This is a test request form",
   "form": {
@@ -6626,8 +7043,320 @@ exports[`IgaRequestFormOps updateRequestForm() 1: Update existing request form 1
   },
   "id": "13e5f8d3-0275-48b0-be3f-ec544da78b3b",
   "metadata": {
-    "createdDate": "2026-01-30T18:49:06.970297455Z",
-    "modifiedDate": "2026-01-30T18:49:21.688Z",
+    "createdDate": "2026-12-16T22:45:20.508954518Z",
+    "modifiedDate": "2026-12-16T22:45:56.927Z",
+  },
+  "name": "test_request_form_1",
+  "type": "request",
+}
+`;
+
+exports[`IgaRequestFormOps updateRequestForm() 2: Do not update request form if no changes 1`] = `
+{
+  "_rev": 2,
+  "categories": {
+    "applicationType": null,
+    "objectType": null,
+    "operation": "create",
+    "requestType": "53fe3a98-a93f-4daf-a84d-78c398a4cbab",
+  },
+  "description": "test new description",
+  "form": {
+    "events": {
+      "onLoad": {
+        "script": "// This
+// is
+// my
+// onLoad
+// script",
+        "type": "script",
+      },
+    },
+    "fields": [
+      {
+        "fields": [
+          {
+            "customSlot": false,
+            "defaultValue": "Awesome",
+            "description": "This is text",
+            "id": "9c4ef3b4-2edd-4027-ae1a-1959a0b2d9b5",
+            "label": "This is my test form",
+            "layout": {
+              "columns": 12,
+              "offset": 0,
+            },
+            "model": "text",
+            "onChangeEvent": {
+              "script": "// My
+// onChange
+// script",
+              "type": "script",
+            },
+            "readOnly": true,
+            "type": "string",
+            "validation": {
+              "regex": {
+                "message": "Needs to include text",
+                "pattern": "[a-zA-Z]+",
+              },
+              "required": true,
+            },
+          },
+        ],
+        "id": "6d75f47e-3c06-4d62-bc3e-4952499937b7",
+      },
+      {
+        "fields": [
+          {
+            "customSlot": false,
+            "fields": [
+              {
+                "fields": [
+                  {
+                    "customSlot": "formText",
+                    "formText": "Form Text",
+                    "id": "1db49b25-5280-4da9-9e0a-ed61d3df7332",
+                    "layout": {
+                      "columns": 8,
+                      "offset": 2,
+                    },
+                    "type": "formText",
+                    "validation": {},
+                  },
+                ],
+                "id": "f9d9bebf-f607-4d8d-aa42-b1aaa9f7fbdc",
+              },
+            ],
+            "footer": "Utilities Footer",
+            "header": "Utilities Header",
+            "id": "a8ccff5e-f49c-42df-9d62-8a167b5366cd",
+            "layout": {
+              "columns": 12,
+              "offset": 0,
+            },
+            "model": "utilities",
+            "type": "section",
+            "validation": {},
+          },
+        ],
+        "id": "159d9344-4e0a-484b-b4fc-92bcfd306631",
+      },
+      {
+        "fields": [
+          {
+            "customSlot": false,
+            "fields": [
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "defaultValue": "My default",
+                    "description": "This is a text area",
+                    "id": "fffd5f49-241e-4985-a15c-448fe1a97bdf",
+                    "label": "Text Area",
+                    "layout": {
+                      "columns": 6,
+                      "offset": 3,
+                    },
+                    "model": "textArea",
+                    "onChangeEvent": {},
+                    "readOnly": false,
+                    "type": "textarea",
+                    "validation": {
+                      "regex": {},
+                      "required": false,
+                    },
+                  },
+                ],
+                "id": "eafc0754-2941-4af4-96e7-872b3bd7e88c",
+              },
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "defaultValue": false,
+                    "description": "",
+                    "id": "fe61e2fa-5c7b-4266-b080-ce8e0cee1fe9",
+                    "label": "Checkbox",
+                    "layout": {
+                      "columns": 12,
+                      "offset": 0,
+                    },
+                    "model": "checkbox",
+                    "onChangeEvent": {
+                      "script": "// My
+// onChange
+// script",
+                      "type": "script",
+                    },
+                    "readOnly": false,
+                    "type": "checkbox",
+                    "validation": {},
+                  },
+                ],
+                "id": "f54c92a0-fe7b-49f9-98a1-7605be563b1f",
+              },
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "id": "420780c7-3e10-4d65-a349-a6eeaebb36ad",
+                    "label": "SelectEnumerated",
+                    "layout": {
+                      "columns": 12,
+                      "offset": 0,
+                    },
+                    "model": "selectEnumerated",
+                    "onChangeEvent": {
+                      "script": "",
+                      "type": "script",
+                    },
+                    "options": [
+                      {
+                        "label": "Val2",
+                        "selectedByDefault": true,
+                        "value": "val2",
+                      },
+                      {
+                        "label": "V1",
+                        "value": "v1",
+                      },
+                      {
+                        "label": "V3",
+                        "value": "v3",
+                      },
+                    ],
+                    "readOnly": false,
+                    "type": "select",
+                    "validation": {
+                      "required": true,
+                    },
+                  },
+                ],
+                "id": "2d44b1dd-35b4-44aa-b581-e1fa635a38e1",
+              },
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "id": "a8b64346-e39f-4244-b0dd-b2ae3bcd3a5e",
+                    "label": "Select Object",
+                    "layout": {
+                      "columns": 12,
+                      "offset": 0,
+                    },
+                    "model": "selectObject",
+                    "onChangeEvent": {
+                      "script": "",
+                      "type": "script",
+                    },
+                    "options": {
+                      "object": "user",
+                      "queryFilter": "userName eq "test"",
+                    },
+                    "readOnly": true,
+                    "type": "select",
+                    "validation": {
+                      "required": false,
+                    },
+                  },
+                ],
+                "id": "857fd82b-b0b4-48a4-b60f-be795be33827",
+              },
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "description": "My description",
+                    "id": "bb21a952-f986-4d36-87ee-fb0608bd9218",
+                    "label": "Multi Select Enumerated",
+                    "layout": {
+                      "columns": 12,
+                      "offset": 0,
+                    },
+                    "model": "multiSelectEnumerated",
+                    "onChangeEvent": {},
+                    "options": [],
+                    "readOnly": false,
+                    "type": "multiselect",
+                    "validation": {
+                      "required": true,
+                    },
+                  },
+                ],
+                "id": "e8b2c74f-78d0-4c6c-8836-1fb64bb7ad32",
+              },
+              {
+                "fields": [
+                  {
+                    "customSlot": false,
+                    "id": "edaceb2f-c112-4c7b-8f2f-d636393de062",
+                    "label": "Multi Select Object",
+                    "layout": {
+                      "columns": 12,
+                      "offset": 0,
+                    },
+                    "model": "multiSelectObject",
+                    "onChangeEvent": {},
+                    "options": {
+                      "object": "entitlement",
+                      "queryFilter": "id eq "id"",
+                    },
+                    "readOnly": true,
+                    "type": "multiselect",
+                    "validation": {
+                      "required": false,
+                    },
+                  },
+                ],
+                "id": "863f42bd-7892-4649-a8b9-f2e112872656",
+              },
+            ],
+            "footer": "Custom Fields Footer",
+            "header": "Custom Fields Header",
+            "id": "bded6069-4b45-434d-be07-93a6882a5847",
+            "layout": {
+              "columns": 12,
+              "offset": 0,
+            },
+            "model": "customFields",
+            "type": "section",
+            "validation": {},
+          },
+        ],
+        "id": "14c257ee-030f-454e-8c73-71eccf2e2a39",
+      },
+      {
+        "fields": [
+          {
+            "customSlot": false,
+            "description": "Today's date",
+            "id": "21371507-f385-4e16-9689-634302577a78",
+            "label": "Date",
+            "layout": {
+              "columns": 12,
+              "offset": 0,
+            },
+            "model": "date",
+            "onChangeEvent": {
+              "script": "console.log("hello")",
+              "type": "script",
+            },
+            "readOnly": false,
+            "type": "date",
+            "validation": {
+              "required": false,
+            },
+          },
+        ],
+        "id": "119bb47f-440a-453d-a9bb-92295ab71e64",
+      },
+    ],
+  },
+  "id": "13e5f8d3-0275-48b0-be3f-ec544da78b3b",
+  "metadata": {
+    "createdDate": "2026-12-16T22:45:20.508954518Z",
+    "modifiedDate": "2026-12-16T22:45:58.451Z",
   },
   "name": "test_request_form_1",
   "type": "request",
