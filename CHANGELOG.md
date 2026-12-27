@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-101] - 2026-12-27
+
+### Changed
+- OAuth2 clients that do not use a client secret for authentication no longer have a `userpassword` variable set during pull and push operations. This prevents failures for clients using `private_key_jwt` or certificates (#1516).
+- Service accounts with only the `fr:idc:feature:read` scope can now successfully read environment features. Previously, the library failed to request the correct scope, resulting in features being reported as `not-applicable` (#1515).
+
+### Removed
+- Removed the old service account feature check, including the deprecated `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` and related methods. This streamlines feature availability checks and removes unused code paths (#1514).
+
 ## [v5.0.0-100] - 2026-12-27
 
 ### Added
@@ -3599,6 +3608,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-101]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-100...v5.0.0-101
 [v5.0.0-100]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-99...v5.0.0-100
 [v5.0.0-99]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-98...v5.0.0-99
 [v5.0.0-98]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-97...v5.0.0-98

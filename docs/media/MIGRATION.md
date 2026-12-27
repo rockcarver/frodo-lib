@@ -27,9 +27,30 @@ releases missed):
 - `frodo.cloud.variable`: `getVariable`, `getVariables`, `putVariable`, `setVariableDescription` — replaced by `readVariable`, `readVariables`, `createVariable`/`updateVariable`, `updateVariableDescription` (same module)
 - `frodo.authn.journey`: `isCustomJourney`, `isPremiumJourney`, `isCloudOnlyJourney`, `getJourneyClassification` — removed without replacement; Frodo no longer classifies journeys as custom/standard/cloud-only/premium (deprecated since 4.0.0). The `JourneyClassificationType` type and `JourneyClassification` enum were removed with them
 - `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
+- `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` — removed without replacement. It answered from the tenant's feature list, which the admin UI does not consult before it shows service accounts, and a list that could not be read looked the same as a missing feature. Create the service account (`createServiceAccount`) and handle the error
+- `frodo.cloud.feature.hasFeature` — removed; it had no other use than the check above. To ask whether the environment has a feature, read the list (`frodo.cloud.env.readEnvFeatures()`, or `frodo.cloud.feature.readFeatures()` and the rows with `source: 'cloud'`): a refused read is then an error or an outcome, not `false`
+- `state.getFeatures` and `state.setFeatures`, and the `features` option of `createInstance`, which only held the list that `hasFeature` read — removed without replacement
 
 **Behavior changes**:
 
+- **A service account that was granted only `fr:idc:feature:read` can read the
+  features of the environment.** A login asks for `fr:idc:feature:*`, which the
+  platform refuses such an account, and never asked for the read scope, so the
+  features of the environment were reported `not-applicable`. When the token of a
+  service account session has neither scope, the read now asks once for a token
+  with `fr:idc:feature:read` alone and reads with it (`readEnvFeatures`,
+  `readEnvFeature`, and the reads of `frodo.cloud.feature`). Such a session makes
+  one more token request for each of these reads, also when the account has no
+  feature scope at all and the request is refused; the outcome is then
+  `not-applicable` as before. Installing and uninstalling still need
+  `fr:idc:feature:*`.
+- **A refused call to the features API no longer logs in with the user name and
+  password of the connection.** When a session lacked a scope, the library went
+  on to the next credential that it holds, a user name and password included.
+  Such a login asks for no scope of the features API, so it ended at the same
+  refusal, after it had asked for a second factor where the account has one. It
+  is left out now for these scopes. A service account is still tried, and every
+  other scope behaves as before.
 - **An export encrypts the secrets that the tenant answers in the clear.**
   Every `export*` function of the library (the facade), and what it hands to a
   result callback, holds `{ "$frodoSecret": { "version": 1, "algorithm":
@@ -1057,9 +1078,7 @@ releases missed):
   `GET /feature` only (it answered the same entries as the environment route on
   the tenant where this was measured). It now reads both lists: every call makes
   two requests, and nothing is kept between calls (before, the list of one
-  request was kept per state and `state.getFeatures()` held it; now only
-  `frodo.cloud.feature.hasFeature` still reads `GET /feature` and fills it, so
-  a caller of both makes three requests). `rows` holds one row per feature,
+  request was kept per state). `rows` holds one row per feature,
   `{ id, source, status, installedVersion, availableVersions }`, with `source`
   `idm` or `cloud`; an IDM row has no `status` (the IDM list has none, and the
   library does not make one up: read `installedVersion`), a cloud row has the
@@ -1073,9 +1092,6 @@ releases missed):
   features from a credential that may not read them), and its code is
   `INSUFFICIENT_SCOPE` when every source lacked its scope. A caller that used
   the array reads the rows with `source: 'cloud'`, under `id` (it was `_id`).
-  Nothing was removed: `frodo.cloud.feature.hasFeature` (it still answers
-  `false` when the list cannot be read) and
-  `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` are unchanged.
   New: `readFeature`, `installFeature` and `uninstallFeature` of
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
@@ -4296,7 +4312,9 @@ releases missed):
   - Of two folders whose records have one name the later one is refused.
   - The secret of a client is taken from `userpassword` of its file and sent as
     `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
-    an OAuth2 client; a file with two different secrets is refused. A client
+    an OAuth2 client; a file with two different secrets is refused. Without a
+    secret the member is sent as `null`, on which Cloud keeps the stored one. A
+    client
     attribute that the server refuses as invalid is left out and the client is
     sent again, as `importOAuth2Client` does, but never without its secret.
   - Only a text that is not empty counts as the secret of a client, in the
@@ -4307,7 +4325,10 @@ releases missed):
     it. A public client needs none, and neither does a client that
     authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
     `self_signed_tls_client_auth` and signs and encrypts no token with its
-    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). A
+    `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is
+    `HS256` or its like can only sign its assertion with its secret, and needs
+    it. What decides
     is what the client is once its file is written: what the file states, else
     what the agent group that the file names holds, else what the client of the
     tenant inherits. A value that the client of the tenant has of its own is
@@ -4376,13 +4397,16 @@ releases missed):
   - The secret of a confidential client is not written: its file holds
     `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"`, the variable
     that the applications give the same client.
-    A push needs that variable for every such client. A `userpassword` that an
+    A push needs that variable for every such client. A client that uses no
+    secret gets no `userpassword` (see below). A `userpassword` that an
     override gives as one placeholder stays. A key set with private key
     material gets the variable `${APP_<REALM>_<CLIENT ID>_JWKSET}` (the command
     wrote `${<ID>_JWKSET}`), and any other secret gets a variable
     `${OAUTH_CLIENTS_...}`.
   - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
-    command sent a top-level `userpassword` as it stood) and writes with
+    command sent a top-level `userpassword` as it stood), or `null` there for a
+    file without one, on which Cloud keeps the stored secret (prereleases up to
+    -100 left the member out), and writes with
     `updateOAuth2Client`, which leaves out the attributes that a tenant refuses
     and sends the client once more (the command wrote with the agent import).
   - A push **refuses a client that needs its secret and has none in its file**,
@@ -4396,6 +4420,25 @@ releases missed):
   - A push writes no empty secret: a placeholder at a member that holds a
     secret whose value is empty fails its file. `pushApplicationsConfig` does
     the same for the client of an application (it sent an empty key set before).
+
+- **Changed in the 5.0.0 prereleases: the file of a confidential client that
+  uses no secret has no `userpassword`,** from `pullOAuth2ClientsConfig` and
+  from `pullApplicationsConfig`, so that a pull and then a push need no variable
+  for it. Such a client authenticates with `private_key_jwt`, `tls_client_auth`
+  or `self_signed_tls_client_auth` and signs and encrypts no token with its
+  secret. A confidential client with `none` keeps the variable. For a client
+  that names an agent group the pulls read the agent groups of its realm.
+  - A file that an earlier prerelease pulled still names the variable, and a
+    push still needs it: pull again, or delete the line.
+  - AM applies the method to the requests of OpenID Connect with the `openid`
+    scope only, so such a client may also use a secret for other requests. A
+    push keeps the stored one and creates a new client without: to give it one,
+    add `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to its file
+    and set the variable.
+  - A push now refuses two kinds of file without a secret that it used to
+    write: of a `private_key_jwt` client whose
+    `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like, and of a client
+    with an ESV reference as a signing or encryption algorithm.
 
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
@@ -4693,13 +4736,6 @@ import { type TreeSkeleton } from '@rockcarver/frodo-lib/types/api/TreeApi';
 // after
 import { type TreeSkeleton } from '@rockcarver/frodo-lib';
 ```
-
-`frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable()` is
-**deprecated** since 5.0.0. It answers from the tenant's feature list, which is
-not authoritative for service accounts: the admin UI does not consult it
-before it shows them, and a failed read of the list is indistinguishable from
-a missing feature. Create the service account and handle the error instead.
-frodo-cli no longer calls it.
 
 #### One ES module build instead of two
 
