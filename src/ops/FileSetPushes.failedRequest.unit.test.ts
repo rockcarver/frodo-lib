@@ -91,6 +91,7 @@ import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
+import { pushOAuth2ClientsConfig } from './OAuth2ClientOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushPolicySetsConfig } from './PolicySetOps';
@@ -1225,6 +1226,19 @@ const MORE_ROWS: Row[] = [
       pushTrustedJwtIssuersConfig({ reader, realm: 'alpha', state }),
   },
   {
+    type: 'OAuth2 clients',
+    id: 'realms/alpha/realm-config/agents/OAuth2Client/zion.json',
+    files: {
+      // a public client has no secret, so its push needs nothing of the tenant but the write
+      'realms/alpha/realm-config/agents/OAuth2Client/zion.json': textOf({
+        _id: 'zion',
+        coreOAuth2ClientConfig: { clientType: 'Public' },
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushOAuth2ClientsConfig({ reader, realm: 'alpha', state }),
+  },
+  {
     type: 'agents',
     id: 'realms/alpha/realm-config/agents/IdentityGatewayAgent/zion.json',
     files: {
@@ -1293,6 +1307,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'AI agents': 'aiagents',
   'trusted JWT issuers': 'oauth-issuers',
   agents: 'agents',
+  'OAuth2 clients': 'oauth-clients',
   services: 'services',
   themes: 'themes',
   journeys: 'journeys',
@@ -1351,6 +1366,7 @@ const TYPES_THAT_LIST = new Set([
   'IGA workflows',
   'trusted JWT issuers',
   'agents',
+  'OAuth2 clients',
   'CIMD profiles',
   'software publishers',
   'AI agents',

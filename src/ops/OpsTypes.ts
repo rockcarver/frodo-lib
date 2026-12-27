@@ -189,6 +189,26 @@ export type PullResult = {
 export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
 
 /**
+ * One page of the pull of an `unbounded` configuration type: the files and the findings of some of its objects. The pages of a
+ * pull together are the pull, and a caller writes each page as it arrives.
+ * - `fileSet`: the files of the objects of the page. It owns no folder: no one page holds all the objects of a folder.
+ * - `findings`: what is not in the files of the page, and why.
+ * - `completedFolders`: the folders of which every object was read, and is now in this page or in an earlier one, or has a
+ *   finding that says why it has no file. A folder of which an object could not be read is not completed. A caller that
+ *   removes what the tenant no longer has keeps the paths of the files of every page, and removes from these folders the files
+ *   that no page listed.
+ */
+export type PullPage = PullResult & { completedFolders: string[] };
+
+/**
+ * The pull of an `unbounded` configuration type: its pages, one after the other. A request that fails throws out of the
+ * iteration, with what a caller needs to resume.
+ */
+export type FileSetPagedPull = (options: {
+  state: State;
+}) => AsyncIterable<PullPage>;
+
+/**
  * The push of a configuration type from a file set: it reads the files of the type through the reader, writes them to the
  * tenant with the state it is given, and gives one outcome for every object. A failure for an object is an outcome with the
  * error and is not thrown. A type that is visited by realm, takes overrides or takes a selection (see {@link ObjectSelector})
@@ -201,9 +221,9 @@ export type FileSetPush = (options: {
 
 /**
  * How much of a configuration type there can be. A `bounded` type has so few objects that the whole of it is held in memory and
- * written as one file set (every type of a file set today). An `unbounded` type can have more objects than that (the OAuth2
- * clients of a deployment that registers them dynamically, the users): it is not pulled to a file set, and the engine refuses it
- * before it reads or lists anything.
+ * written as one file set. An `unbounded` type can have more objects than that (the OAuth2 clients of a deployment that registers
+ * them dynamically, the users): the engine's functions for a whole list refuse it before they read or list anything, and its
+ * owner reads it page by page (see {@link FileSetPagedPull}), so that no more than one page of it is held at a time.
  */
 export type Volume = 'bounded' | 'unbounded';
 
@@ -242,8 +262,8 @@ export interface ConfigTypeDescriptor {
   export?: ConfigTypeFunction;
   /** The function that imports the type, if it has one. */
   import?: ConfigTypeFunction;
-  /** The function that pulls the type to a file set, if it has one. */
-  pull?: FileSetPull;
+  /** The function that pulls the type to a file set, if it has one. An `unbounded` type has a {@link FileSetPagedPull}. */
+  pull?: FileSetPull | FileSetPagedPull;
   /** The function that pushes the type from a file set, if it has one. */
   push?: FileSetPush;
   /** How much of the type there can be. Default: `bounded`. The engine of the types with a list of objects refuses an `unbounded` type. */

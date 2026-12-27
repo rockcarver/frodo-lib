@@ -94,6 +94,8 @@ const HANDED_ON: ReadLists['handedOn'] = {
     'a reader that watches the JSON that readFileSetJson reads, which parses it with parseFileSetText',
   'ops/IdmConfigOps.ts#method readFile':
     'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
+  'ops/OAuth2ClientOps.ts#method readFile':
+    'the reader of one batch of the files of the clients, which hands each text on to the merge of a list, which parses it with parseFileSetText',
   'ops/cloud/SecretsOps.ts#method readFile':
     'a reader that reads each file once for the two goes of a merge of a list, which parses what it gives with parseFileSetText',
   'ops/Saml2Ops.ts#method readFile':
@@ -230,6 +232,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/AgentOps.ts#pushAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushAiAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushSoftwarePublishersConfig': ['mergeAndWriteRealmList'],
+  'ops/OAuth2ClientOps.ts#pushOAuth2ClientsConfig': ['mergeAndWriteRealmList'],
   'ops/ApplicationOps.ts#pushApplicationsConfig': ['runPerObject'],
   'ops/AuthenticationSettingsOps.ts#pushAuthenticationSettingsConfig': [
     'mergeAndWriteRealmSingletons',
@@ -808,9 +811,9 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 43 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 44 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(43);
+    expect(Object.keys(report.pushes)).toHaveLength(44);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

@@ -143,6 +143,11 @@ const DECLARED: Readonly<
     evidence:
       'the password of an agent is `userpassword`, which the recorded answers hold as `null`; a value in the clear gets a variable (`ConfigTypeRegistry.secretRoundTrips.unit.test.ts`), and a private key set keeps its variable of its own',
   },
+  'oauth-clients': {
+    rule: 'replace',
+    evidence:
+      'the secret of a client is `userpassword`, which the recorded answers hold as `null`; a confidential client gets the variable `APP_<REALM>_<NAME>_CLIENT_SECRET` (`OAuth2ClientOps.oauth2ClientsFileSet.unit.test.ts`), and a private key set keeps its variable of its own',
+  },
   schedules: {
     rule: 'replace',
     evidence:
@@ -249,8 +254,12 @@ const STEP = 'fileAndNoticesOfObject';
  */
 const OWN_CONTENT: Readonly<Record<string, { count: number; why: string }>> = {
   'ApplicationOps.ts': {
-    count: 6,
-    why: 'the applications: their record, their client with its own rules for secrets, and the files of the objects that other types split',
+    count: 5,
+    why: 'the applications: their record and the files of the objects that other types split',
+  },
+  'internal/OAuth2ClientFile.ts': {
+    count: 1,
+    why: 'the file of the OAuth2 client of an application, which has variables of its own for its secret and its key set and then runs the rule',
   },
   'IdmConfigOps.ts': {
     count: 1,

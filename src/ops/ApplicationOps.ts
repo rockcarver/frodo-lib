@@ -1,5 +1,4 @@
 import { v4 as uuidv4 } from 'uuid';
-import { getAgentGroups } from '../api/AgentApi';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
 import { CircleOfTrustSkeleton } from '../api/CirclesOfTrustApi';
 import {
@@ -95,8 +94,7 @@ import {
   splitConnectorFileTexts,
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
-import { toPlainShape } from './internal/AgentFileShape';
-import { redactedKeySetNotice, redactKeySets } from './internal/AgentKeySets';
+import { agentVariableName } from './internal/AgentVariableName';
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   noteEsvNamesWrittenInFile,
@@ -127,14 +125,14 @@ import {
   type RealmOrder,
 } from './internal/FileSetEngine';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
-import { itemsOfPage } from './internal/OperationNotAvailable';
-import { copyOfPlainData } from './internal/PlainData';
 import {
-  checksumOf,
-  ESV_NAME_LIMIT,
-  isObject,
-  shownInNotice,
-} from './internal/SecretReferences';
+  assertClientHasItsSecret,
+  clientFileChecks,
+  clientFileOfApplication,
+  clientToSend,
+} from './internal/OAuth2ClientFile';
+import { copyOfPlainData } from './internal/PlainData';
+import { isObject, shownInNotice } from './internal/SecretReferences';
 import {
   applySecretRule,
   SecretRefusal,
@@ -538,7 +536,7 @@ export type Application = {
     applicationName: string
   ): Promise<ApplicationStatusChangeResult>;
   /**
-   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<NAME>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm and `<NAME>` the name of the application, in upper case. A realm folder of letters and digits and a name of letters, digits and hyphens stay readable (each hyphen is an underscore); any other realm or name, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and name, so that two realms and names do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). Nothing is written: the caller writes the file set where it wants it.
+   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client (never the name of the application), in upper case. A realm folder of letters and digits and a client id of letters, digits and hyphens stay readable (each hyphen is an underscore); any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and client id, so that two of them do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case, or whose client ids do, get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is read as for all of them, and only the selected application is read further, so that the folders and variables that two applications would share are decided as in a pull of all of them. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and the findings
@@ -4190,158 +4188,6 @@ function recordFileText(
 }
 
 /**
- * The name of the variable that stands for a secret of the OAuth2 client of an application, `APP_<REALM>_<NAME>_<SUFFIX>`. A
- * realm folder of letters and digits and a name of letters, digits and hyphens stay readable: they are written in upper case,
- * each hyphen as an underscore. Any other realm or name, and a variable that would be longer than `ESV_NAME_LIMIT`
- * characters, ends with the checksum of the exact realm folder and name, so that two realms and names do not give one variable
- * (`Zion HR`, `Zion.HR` and `Zion-HR` give three). Two names that differ only in case give one variable when they are readable,
- * which `splitApplicationsConfig` refuses. The variable depends on the realm and the name only, never on what else is read.
- * @param {string} realmFolder the folder of the realm
- * @param {string} name the name of the application
- * @param {'CLIENT_SECRET' | 'JWKSET'} suffix what the variable stands for
- * @param {(text: string, length: number) => string} checksum Optional. The checksum function; a test gives another one to make two names meet
- * @returns {string} the name of the variable
- */
-export function applicationVariableName(
-  realmFolder: string,
-  name: string,
-  suffix: 'CLIENT_SECRET' | 'JWKSET',
-  checksum: (text: string, length: number) => string = checksumOf
-): string {
-  if (/^[A-Za-z0-9]+$/.test(realmFolder) && /^[A-Za-z0-9-]+$/.test(name)) {
-    const readable = `APP_${realmFolder}_${name}_${suffix}`
-      .toUpperCase()
-      .replace(/-/g, '_');
-    if (readable.length <= ESV_NAME_LIMIT) return readable;
-  }
-  const words = (text: string) =>
-    text
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_|_$/g, '');
-  // the checksum ends the variable, and a readable one ends with its suffix, so the two forms never meet
-  const tail = `_${suffix}_${checksum(`${realmFolder}\u0000${name}`, 8).toUpperCase()}`;
-  const start = ['APP', words(realmFolder), words(name)]
-    .filter(Boolean)
-    .join('_');
-  return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
-}
-
-/** A member of an OAuth2 client without the writable shape around it, and whether that shape says that it is inherited. */
-function unwrapped(member: unknown): { value: unknown; inherited: boolean } {
-  if (!isObject(member)) return { value: member, inherited: false };
-  return {
-    value: ownMemberOf(member, 'value'),
-    inherited: ownMemberOf(member, 'inherited') === true,
-  };
-}
-
-/** A property of an OAuth2 client, as a file, the tenant or an agent group holds it (see `unwrapped`). */
-function propertyOfClient(
-  client: unknown,
-  section: string,
-  property: string
-): { value: unknown; inherited: boolean } {
-  const held = isObject(client) ? ownMemberOf(client, section) : undefined;
-  return unwrapped(isObject(held) ? ownMemberOf(held, property) : undefined);
-}
-
-/** A value that is a text that is not empty, or nothing. */
-const textOf = (value: unknown): string | undefined =>
-  typeof value === 'string' && value !== '' ? value : undefined;
-
-/** Whether a client type is the one of a confidential client, which has a secret. */
-const isConfidentialType = (type: string | undefined): boolean =>
-  type?.toLowerCase() === 'confidential';
-
-/** Whether an OAuth2 client is confidential, and so has a secret. */
-function isConfidentialClient(client: Record<string, unknown>): boolean {
-  return isConfidentialType(
-    textOf(
-      propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType').value
-    )
-  );
-}
-
-/** Whether a member holds a value. */
-const isHeld = (value: unknown): boolean =>
-  value !== undefined && value !== null && value !== '';
-
-/**
- * The file of the OAuth2 client of an application: the plain shape, with every `${` escaped, the secret of a confidential client
- * as a placeholder and a key set that holds private or secret key material as a placeholder. A password that the client holds
- * anyway is not written either.
- * @param {Record<string, unknown>} client the client, as plain data
- * @param {string} name the name of the application, which names the variables
- * @param {string} realmFolder the folder of the realm, which names the variables
- * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables
- * @returns {{ content: string; notices: string[]; variables: string[] }} the text of the file, what was replaced, and the variables that it names
- */
-function clientFileOf({
-  client,
-  name,
-  realmFolder,
-  checksum,
-  secrets,
-}: {
-  client: Record<string, unknown>;
-  name: string;
-  realmFolder: string;
-  checksum?: (text: string, length: number) => string;
-  secrets: SecretsOfObject;
-}): { content: string; notices: string[]; variables: string[] } {
-  const data = escapePlaceholders(toPlainShape(client).value) as Record<
-    string,
-    unknown
-  >;
-  const notices: string[] = [];
-  const variables: string[] = [];
-  let holdsPassword = isHeld(ownMemberOf(data, 'userpassword'));
-  // AM answers the password of this group with `null`: a value that is there all the same is not written
-  const core = ownMemberOf(data, 'coreOAuth2ClientConfig');
-  if (isObject(core) && isHeld(ownMemberOf(core, 'userpassword'))) {
-    delete core.userpassword;
-    holdsPassword = true;
-  }
-  if (holdsPassword || isConfidentialClient(client)) {
-    const variable = applicationVariableName(
-      realmFolder,
-      name,
-      'CLIENT_SECRET',
-      checksum
-    );
-    data.userpassword = `\${${variable}}`;
-    variables.push(variable);
-    notices.push(
-      `OAuth2 client: The secret is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name`
-    );
-  }
-  const keySet = applicationVariableName(realmFolder, name, 'JWKSET', checksum);
-  for (const redacted of redactKeySets(data, name, keySet)) {
-    variables.push(redacted.variable);
-    notices.push(`OAuth2 client: ${redactedKeySetNotice(redacted)}`);
-  }
-  // the rule of the applications for what is left, after the secret and the key set that the client has a variable of its own for
-  applySecretRule(data, {
-    ...secrets,
-    // the record and the client of an application can hold a member of one name, each with a variable of its own
-    part: 'oauth2-client',
-    tell: (message) => notices.push(`OAuth2 client: ${message}`),
-  });
-  return {
-    content: serializeExportJson({
-      data,
-      metadata: {},
-      includeMeta: false,
-      keepRev: false,
-      keepModifiedProperties: true,
-    }),
-    notices,
-    variables,
-  };
-}
-
-/**
  * The file of one SAML2 provider of an application, which is the file that `splitSaml2ProvidersConfig` makes of it.
  * @param {unknown} provider `{ location, config, metadata }`, as plain data
  * @param {string} realm the realm, which names the references of the secrets
@@ -4438,7 +4284,7 @@ function filesOfApplication({
   realm,
   realmFolder,
   connectors,
-  twin,
+  twins,
   checksum,
 }: {
   checked: CheckedApplication;
@@ -4447,7 +4293,8 @@ function filesOfApplication({
   realm: string;
   realmFolder: string;
   connectors: ReturnType<typeof splitConnectorFileTexts>;
-  twin: boolean;
+  /** Whether another application of the realm has the name but for its case, and whether the client of another one has the client id but for its case. */
+  twins: { name: boolean; clientId: boolean };
   checksum?: (text: string, length: number) => string;
 }): {
   files: VirtualFile[];
@@ -4504,11 +4351,11 @@ function filesOfApplication({
             'OAuth2 client: it is not the one that ssoEntities.oidcId names',
         });
       } else {
-        let file: ReturnType<typeof clientFileOf> | undefined;
+        let file: ReturnType<typeof clientFileOfApplication> | undefined;
         try {
-          file = clientFileOf({
+          file = clientFileOfApplication({
             client,
-            name: checked.name,
+            clientId: checked.oidcId,
             realmFolder,
             checksum,
             secrets,
@@ -4520,14 +4367,22 @@ function filesOfApplication({
             message: `OAuth2 client: ${error.message}`,
           });
         }
+        // the variables of a client are named after its id: two ids that differ only in case would give one variable for
+        // two clients, so neither gets one, and names that differ only in case get none either
+        const shared =
+          file === undefined || file.variables.length === 0
+            ? undefined
+            : twins.name
+              ? 'another application of the realm has this name but for its case, so no variable is written for either'
+              : twins.clientId
+                ? 'the client of another application of the realm has this client id but for its case, and both would share its variables'
+                : undefined;
         if (file === undefined) {
           // what keeps it out is said above
-        } else if (twin && file.variables.length > 0) {
-          // no reference is written for either of two names that differ only in case
+        } else if (shared !== undefined) {
           problems.push({
             kind: 'refused',
-            message:
-              'OAuth2 client: it is not written: another application of the realm has this name but for its case, and both would share the variable of the secret',
+            message: `OAuth2 client: it is not written: ${shared}`,
           });
         } else {
           files.push({
@@ -4676,6 +4531,7 @@ function splitApplicationsOfRealm({
   realmFolder: string;
   partial: boolean;
   connectors: ReturnType<typeof splitConnectorFileTexts>;
+  /** For each variable, the client that its value is of, `<realm folder>/<client id>`. */
   variables: Map<string, string>;
   checksum?: (text: string, length: number) => string;
 }): {
@@ -4699,15 +4555,22 @@ function splitApplicationsOfRealm({
       return { content, record: record.value, checked, selected };
     })
     .sort((one, other) => byNameThenId(one.record, other.record));
-  // the spellings of each name but for case, over every application of the realm, selected or not
-  const spellings = new Map<string, Set<string>>();
+  // the spellings of each name and of each client id but for case, over every application of the realm, selected or not
+  const names = new Map<string, Set<string>>();
+  const clientIds = new Map<string, Set<string>>();
+  const spelled = (spellings: Map<string, Set<string>>, text: string) =>
+    spellings.set(
+      text.toLowerCase(),
+      (spellings.get(text.toLowerCase()) ?? new Set()).add(text)
+    );
+  const hasTwin = (
+    spellings: Map<string, Set<string>>,
+    text: string | undefined
+  ) => (spellings.get(text?.toLowerCase() ?? '')?.size ?? 0) > 1;
   for (const { checked } of applications) {
     if ('refusal' in checked) continue;
-    const folded = checked.name.toLowerCase();
-    spellings.set(
-      folded,
-      (spellings.get(folded) ?? new Set()).add(checked.name)
-    );
+    spelled(names, checked.name);
+    if (checked.oidcId !== undefined) spelled(clientIds, checked.oidcId);
   }
   const claimed = new Map<string, { id: string; base: string }>();
   const owned = new Set<string>();
@@ -4762,7 +4625,10 @@ function splitApplicationsOfRealm({
       realm,
       realmFolder,
       connectors,
-      twin: (spellings.get(checked.name.toLowerCase())?.size ?? 0) > 1,
+      twins: {
+        name: hasTwin(names, checked.name),
+        clientId: hasTwin(clientIds, checked.oidcId),
+      },
       checksum,
     });
     files.push(...application.files);
@@ -4781,15 +4647,17 @@ function splitApplicationsOfRealm({
       }))
     );
     for (const variable of application.variables) {
+      // the variables of a client file are those of its client, which two applications of one client share with right
+      const client = `${realmFolder}/${checked.oidcId}`;
       const owner = variables.get(variable);
       if (owner === undefined) {
-        variables.set(variable, id);
-      } else if (owner !== id) {
+        variables.set(variable, client);
+      } else if (owner !== client) {
         findings.push({
           kind: 'notice',
           id,
           ...about,
-          message: `the variable ${variable} is also the variable of another application: a push fills both from it, so they would get the same value, and one of the two has to be given another name`,
+          message: `the variable ${variable} is also the variable of another application: a push fills both from it, so they would get the same value, and the client of one of the two has to be given another id`,
         });
       }
     }
@@ -4805,9 +4673,9 @@ function splitApplicationsOfRealm({
 }
 
 /**
- * The variables that the applications of a narrowed read that were not selected would have, each with the id of its
- * application. Only their records were read, so each one with an OAuth2 client counts with every variable that its client file
- * could name: the secret, the key set and a second key set.
+ * The variables that the applications of a narrowed read that were not selected would have, each with its client,
+ * `<realm folder>/<client id>`. Only their records were read, so each one with an OAuth2 client counts with every variable that
+ * its client file could name: the secret, the key set and a second key set.
  */
 function variablesOfNotSelected(
   applications: Record<string, unknown>,
@@ -4823,12 +4691,13 @@ function variablesOfNotSelected(
         ? undefined
         : checkApplicationRecord(record.value);
       if (checked === undefined || 'refusal' in checked) return [];
-      if (checked.oidcId === undefined) return [];
+      const { oidcId } = checked;
+      if (oidcId === undefined) return [];
       const variableOf = (suffix: 'CLIENT_SECRET' | 'JWKSET') =>
-        applicationVariableName(realmFolder, checked.name, suffix, checksum);
+        agentVariableName(realmFolder, oidcId, suffix, checksum);
       const keySet = variableOf('JWKSET');
       return [variableOf('CLIENT_SECRET'), keySet, `${keySet}_2`].map(
-        (variable) => [variable, `${realmFolder}/${checked.name}`]
+        (variable) => [variable, `${realmFolder}/${oidcId}`]
       );
     });
   });
@@ -5503,17 +5372,6 @@ export async function pullApplicationsConfig(options: {
 /** Where a provider of an application lives, unless its record says otherwise. */
 const DEFAULT_PROVIDER_LOCATION = { idp: 'hosted', sp: 'remote' } as const;
 
-/** The members of an OAuth2 client that the platform sets, which a push does not send. */
-const CLIENT_MEMBERS_NOT_SENT = [
-  '_id',
-  '_rev',
-  '_pushApiVersion',
-  'createdBy',
-  'creationDate',
-  'lastModifiedBy',
-  'lastModifiedDate',
-] as const;
-
 /** What a push reads of a file set: each folder and each file once, so that what is checked is what is written. */
 type FilesOfPush = {
   list(path: string): ReturnType<FileSetReader['listDirectory']>;
@@ -5667,293 +5525,6 @@ function collectTexts(value: unknown, texts: Set<string>): void {
   else if (typeof value === 'object' && value !== null) {
     for (const member of Object.values(value)) collectTexts(member, texts);
   }
-}
-
-/**
- * The OAuth2 client that is sent for the client of a file: without what the platform sets, and with the secret of the file
- * (`userpassword`, where a pull writes it) in `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of an
- * OAuth2 client. Only a text that is not empty is a secret, in the plain shape or the writable one; anything else that the file
- * holds in one of the two places is not sent.
- * @throws {FrodoError} if the file holds a secret in both places and they differ
- */
-function clientToSend(
-  client: Record<string, unknown>,
-  path: string
-): Record<string, unknown> {
-  const data = { ...client };
-  for (const member of CLIENT_MEMBERS_NOT_SENT) delete data[member];
-  const secret = textOf(unwrapped(ownMemberOf(data, 'userpassword')).value);
-  delete data.userpassword;
-  const core = ownMemberOf(data, 'coreOAuth2ClientConfig') ?? {};
-  if (!isObject(core)) {
-    if (secret === undefined) return data;
-    throw new FrodoError(
-      `The file ${path} holds a coreOAuth2ClientConfig that is not an object.`
-    );
-  }
-  const other = textOf(unwrapped(ownMemberOf(core, 'userpassword')).value);
-  if (secret !== undefined && other !== undefined && other !== secret) {
-    throw new FrodoError(
-      `The file ${path} holds two different secrets, userpassword and coreOAuth2ClientConfig.userpassword.`
-    );
-  }
-  const sent: Record<string, unknown> = { ...core };
-  delete sent.userpassword;
-  if (secret !== undefined || other !== undefined) {
-    sent.userpassword = secret ?? other;
-  }
-  if (
-    Object.keys(sent).length > 0 ||
-    Object.hasOwn(data, 'coreOAuth2ClientConfig')
-  ) {
-    data.coreOAuth2ClientConfig = sent;
-  }
-  return data;
-}
-
-/** The token endpoint authentication methods with which a client shows who it is without a secret. */
-const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
-  'none',
-  'private_key_jwt',
-  'tls_client_auth',
-  'self_signed_tls_client_auth',
-]);
-
-/**
- * The members of `signEncOAuth2ClientConfig` that name a signature of a token or a request object: with `HS256` and its like
- * the key is the secret. `tokenEndpointAuthSigningAlgorithm` is not one of them: it says how a client authenticates, which the
- * method decides.
- */
-const SIGNING_ALGORITHMS = [
-  'idTokenSignedResponseAlg',
-  'userinfoSignedResponseAlg',
-  'tokenIntrospectionSignedResponseAlg',
-  'authorizationResponseSigningAlgorithm',
-  'requestParameterSignedAlg',
-] as const;
-
-/** The members of `signEncOAuth2ClientConfig` that name how the key of an encryption is agreed. */
-const ENCRYPTION_ALGORITHMS = [
-  'idTokenEncryptionAlgorithm',
-  'userinfoEncryptedResponseAlg',
-  'tokenIntrospectionEncryptedResponseAlg',
-  'authorizationResponseEncryptionAlgorithm',
-  'requestParameterEncryptedAlg',
-] as const;
-
-/** An encryption whose key is the secret of the client, directly or to wrap the key that is used. */
-const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/;
-
-/**
- * What a property of a client holds once its file is written; `askTenant` false takes the client of the tenant only when it
- * has been read already, for a property whose default needs no secret.
- */
-type PropertiesAfterWrite = (
-  section: string,
-  property: string,
-  askTenant?: boolean
-) => Promise<unknown>;
-
-/**
- * The client of the tenant, or undefined when the tenant does not have it.
- * @throws {FrodoError} if it cannot be read, without the request that failed
- */
-async function readClientOfTenant({
-  clientId,
-  path,
-  realm,
-  state,
-}: {
-  clientId: string;
-  path: string;
-  realm: string;
-  state: State;
-}): Promise<unknown> {
-  try {
-    return await inRealm({
-      realm,
-      state,
-      work: () => readOAuth2Client({ clientId, state }),
-    });
-  } catch (error) {
-    if (isNotFoundError(error)) return undefined;
-    throw new FrodoError(
-      `The client of the file ${path}, which holds no userpassword, cannot be read from the tenant: nothing was written for the application.`,
-      withoutRequest(error)
-    );
-  }
-}
-
-/**
- * The agent group of OAuth2 clients that a client file names, as the tenant holds it.
- * @throws {FrodoError} if the groups cannot be read or the realm has no such group, without the request that failed
- */
-async function readGroupOfClient({
-  groupId,
-  path,
-  realm,
-  state,
-}: {
-  groupId: string;
-  path: string;
-  realm: string;
-  state: State;
-}): Promise<unknown> {
-  try {
-    const page = await inRealm({
-      realm,
-      state,
-      work: () => getAgentGroups({ state }),
-    });
-    const group = itemsOfPage<unknown>(page, 'agent groups').find(
-      (entry) =>
-        textMemberOf(entry, '_id') === groupId &&
-        textMemberOf(
-          isObject(entry) ? ownMemberOf(entry, '_type') : undefined,
-          '_id'
-        ) === 'OAuth2Client'
-    );
-    if (group === undefined) {
-      throw new FrodoError(
-        'The realm has no agent group of OAuth2 clients with this id.'
-      );
-    }
-    return group;
-  } catch (error) {
-    throw new FrodoError(
-      `The agent group that the file ${path} names cannot be read from the tenant, and the file holds no userpassword: nothing was written for the application.`,
-      withoutRequest(error)
-    );
-  }
-}
-
-/**
- * What the properties of a client hold once its file is written: what the file states, else what the agent group that the file
- * names holds, else what the client of the tenant inherits. A value that the client of the tenant has of its own is not taken:
- * the write replaces the client, and a file that leaves the property out does not keep it. The group and the client are each
- * read once, and only when a property needs it.
- * @returns {PropertiesAfterWrite} the reader of one property
- */
-function propertiesAfterWrite({
-  client,
-  path,
-  clientId,
-  realm,
-  state,
-}: {
-  client: Record<string, unknown>;
-  path: string;
-  clientId: string;
-  realm: string;
-  state: State;
-}): PropertiesAfterWrite {
-  const groupId = textOf(
-    propertyOfClient(client, 'coreOAuth2ClientConfig', 'agentgroup').value
-  );
-  let group: Promise<unknown> | undefined;
-  let held: Promise<unknown> | undefined;
-  return async (section, property, askTenant = true) => {
-    const stated = propertyOfClient(client, section, property);
-    const { value } = stated;
-    if (!stated.inherited && value !== undefined && value !== null) {
-      if (value !== '') return value;
-    }
-    if (groupId !== undefined) {
-      group ??= readGroupOfClient({ groupId, path, realm, state });
-      return propertyOfClient(await group, section, property).value;
-    }
-    if (held === undefined && !askTenant) return undefined;
-    held ??= readClientOfTenant({ clientId, path, realm, state });
-    const answered = propertyOfClient(await held, section, property);
-    return answered.inherited ? answered.value : undefined;
-  };
-}
-
-/**
- * The member that makes a client use its secret for a token, whatever it authenticates with: a signature with `HS256` and its
- * like, or an encryption whose key is the secret.
- * @returns {Promise<string | undefined>} the member, or undefined when there is none
- */
-async function secretUseForTokens(
-  property: PropertiesAfterWrite
-): Promise<string | undefined> {
-  const held = (member: string) =>
-    property('signEncOAuth2ClientConfig', member, false);
-  for (const member of SIGNING_ALGORITHMS) {
-    if (/^HS\d/.test(textOf(await held(member)) ?? '')) return member;
-  }
-  for (const member of ENCRYPTION_ALGORITHMS) {
-    if (!SECRET_KEY_ENCRYPTION.test(textOf(await held(member)) ?? '')) continue;
-    // an ID token is encrypted only where the client says so
-    if (
-      member === 'idTokenEncryptionAlgorithm' &&
-      (await held('idTokenEncryptionEnabled')) !== true
-    ) {
-      continue;
-    }
-    return member;
-  }
-  return undefined;
-}
-
-/**
- * Refuse a client that needs its secret and is to be written without one: the write replaces the client, and the secret that
- * the tenant holds for it may not survive that. A public client needs none, and neither does one that authenticates without a
- * secret and signs and encrypts without it. What the client will be once its file is written decides (see
- * `propertiesAfterWrite`); what cannot be told counts as needing the secret.
- * @param {object} options the options
- * @param {Record<string, unknown>} options.client the client that would be sent
- * @param {string} options.path the path of its file
- * @param {string} options.clientId its id
- * @param {string} options.variable the variable that a pull writes for the secret of the client
- * @param {string} options.realm the realm of the application
- * @param {State} options.state the state
- * @throws {FrodoError} if the client needs a secret and there is none for it, or what decides that cannot be read
- */
-async function assertClientHasItsSecret({
-  client,
-  path,
-  clientId,
-  variable,
-  realm,
-  state,
-}: {
-  client: Record<string, unknown>;
-  path: string;
-  clientId: string;
-  variable: string;
-  realm: string;
-  state: State;
-}): Promise<void> {
-  const core = ownMemberOf(client, 'coreOAuth2ClientConfig');
-  if (isObject(core) && textOf(ownMemberOf(core, 'userpassword'))) return;
-  const property = propertiesAfterWrite({
-    client,
-    path,
-    clientId,
-    realm,
-    state,
-  });
-  const type = textOf(await property('coreOAuth2ClientConfig', 'clientType'));
-  // only a client that is public for certain is let through for its type
-  if (type?.toLowerCase() === 'public') return;
-  const method = textOf(
-    await property('advancedOAuth2ClientConfig', 'tokenEndpointAuthMethod')
-  );
-  const withoutSecret = AUTHENTICATION_WITHOUT_SECRET.has(method);
-  const use = withoutSecret ? await secretUseForTokens(property) : undefined;
-  if (withoutSecret && use === undefined) return;
-  let why = `The file ${path} is of a confidential client and holds no userpassword`;
-  if (type === undefined) {
-    why = `The file ${path} holds no userpassword, and whether its client needs one cannot be told: it states no clientType, and neither an agent group that it names nor the client of the tenant gives one`;
-  } else if (use !== undefined) {
-    why += `, and the client signs or encrypts with its secret (${use})`;
-  } else if (method === undefined) {
-    why += `, and how it authenticates cannot be told: neither the file, an agent group that it names nor the client of the tenant gives a method, so the default of the platform, which uses the secret, applies`;
-  }
-  throw new FrodoError(
-    `${why}, so the client would be written without its secret: a pull writes "userpassword": "\${${variable}}" there. Nothing was written for the application.`
-  );
 }
 
 /**
@@ -6192,6 +5763,7 @@ async function applicationToPush({
         folder,
         idPrefix: '',
         type: applicationsConfigType,
+        companions: clientFileChecks(),
         reader: readerOfTexts(new Map([[path, text]])),
         state,
       });
@@ -6364,12 +5936,14 @@ async function applicationToPush({
       client: application.client.data,
       path: `${folder}/oauth2-client.json`,
       clientId: application.client.id,
-      variable: applicationVariableName(
+      variable: agentVariableName(
         realmFolder,
-        checked.name,
+        application.client.id,
         'CLIENT_SECRET'
       ),
       realm,
+      owner: 'application',
+      readClient: readOAuth2Client,
       state,
     });
   }
