@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 39,
+  "checks": 40,
   "files": {
     "catalogue.json": "7e23155b15ece045e0e6b9efb67bda71b8ec1b23ac630dfc358640ff88ad49f3",
     "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
@@ -50,8 +50,9 @@
     "checks/saml-entities/saml.signature-sha1.json": "bdba736c25598962058f3651f4bb90a9280ef658ae4dde0c309e09c54a7bbc4e",
     "checks/saml-entities/saml.signing-quantum-vulnerable.json": "319b6137dca3818a34bfbb551569e203fea928fe369afcbe7954c4ad45563220",
     "checks/saml-entities/saml.encryption-quantum-vulnerable.json": "aed6b8f061fa7e09ceb441e24bf8bcd4d4c448d073c89e6a9bce430d9a351c56",
-    "checks/secret-mappings/secrets.signing-mapping-quantum-vulnerable.json": "66ea9e1875570c7753e853a9dbd0eeeb58df4538dfc6b1e001fea5543ede6bd3",
-    "checks/secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json": "ab70efcec019ace3ea341b151033878cf15356ab72762a40157f88de6a23256b"
+    "checks/secret-mappings/secrets.signing-mapping-quantum-vulnerable.json": "cadd883fa3ad90f570cc3ffbe8772537f887b81e7c834f155efcb8551efe1bf5",
+    "checks/secret-mappings/secrets.encryption-mapping-quantum-vulnerable.json": "107809eb2a6a7d8c1138b6d1100f20f46b8bfae7511f39908222392e6fa30c22",
+    "checks/secret-mapping-targets/secrets.mapping-secret-missing.json": "5e8fdd828447b6325fea1dad03ee7a32bb72a2ca4cf457139b6b15b6f23ee2e5"
   },
   "history": [
     {
@@ -76,8 +77,8 @@
     },
     {
       "version": "2026.12.26",
-      "note": "adds the profiles nist and pqc-strict, the dated post-quantum inventory checks of OAuth 2.0 (tokens, clients, published keys), SAML 2.0 and secret mappings, the RSA1_5, client keys over HTTP, short published RSA key and SHA-1 SAML checks, the Identity Management access rule check and two checks of expired and expiring Cloud Environment certificates (39 checks)",
-      "checks": 39
+      "note": "adds the profiles nist and pqc-strict, the dated post-quantum inventory checks of OAuth 2.0 (tokens, clients, published keys), SAML 2.0 and secret mappings, the RSA1_5, client keys over HTTP, short published RSA key and SHA-1 SAML checks, the Identity Management access rule check, two checks of expired and expiring Cloud Environment certificates, and the check of a secret mapping that names an ESV secret that does not exist (40 checks)",
+      "checks": 40
     }
   ]
 }

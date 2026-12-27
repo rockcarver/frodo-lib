@@ -17,7 +17,10 @@ import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
 import { readPublishedKeysSecuritySource } from './PublishedKeys';
 import { readSamlEntitiesSecuritySource } from './SamlEntities';
-import { readSecretMappingsSecuritySource } from './SecretMappings';
+import {
+  readSecretMappingsSecuritySource,
+  readSecretMappingTargetsSecuritySource,
+} from './SecretMappings';
 import { readSessionSecuritySource } from './SessionService';
 
 /** The sentence of the refusal to read a source of the component `am` without a realm. */
@@ -90,6 +93,8 @@ export function createSecuritySourceReader({
           state: realmState,
           onUnknownLabels: onUnknownSecretLabels,
         });
+      case 'secret-mapping-targets':
+        return readSecretMappingTargetsSecuritySource({ state: realmState });
     }
   };
 }

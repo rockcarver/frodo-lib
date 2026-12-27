@@ -126,7 +126,21 @@ export const SAFE_SECURITY_PATHS: Record<
     'encryptionKeyTypes',
   ]),
   // the label of a mapping, its store and what the label says of the key; never an alias
-  'secret-mappings': new Set(['label', 'store', 'purpose', 'family']),
+  'secret-mappings': new Set([
+    'label',
+    'store',
+    'purpose',
+    'family',
+    'keyTypes',
+  ]),
+  // the label of a mapping, its store and counts of its aliases; never an alias or the name of a secret
+  'secret-mapping-targets': new Set([
+    'label',
+    'store',
+    'aliasCount',
+    'missingCount',
+    'activeMissing',
+  ]),
 };
 
 /**

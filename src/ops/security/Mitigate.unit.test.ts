@@ -1693,6 +1693,7 @@ describe('what a plan can reach', () => {
         'getProvider',
         'getRealms',
         'getSaml2ProviderMetadata',
+        'getSecrets',
         'getService',
         'isNotFoundError',
         'readAuthenticationSettings',
