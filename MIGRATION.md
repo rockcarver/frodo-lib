@@ -4574,10 +4574,12 @@ releases missed):
   request forms of the types (`requestForm` in the export data); a call with
   options includes them only with `deps: true`. The tenant gives a new request
   form an id of its own, so `importRequestForms` writes a form of the file to
-  the form with its id or, when there is none, to the form of the same name that
-  is assigned to one of the same objects (a form that is assigned to nothing: the
-  form of the same name and type that is assigned to nothing). It creates a form
-  when there is none, and fails for a form when there are several. With force
+  the form with its id or, when there is none, to a form of the same name: one
+  that is assigned to one of the same objects, else one of the same type that
+  names the same request type in its categories, else one of the same type and
+  categories that is assigned to nothing. It creates a form when there is none,
+  and fails for a form when there are several. An import of one request type
+  (by id or name) assigns its forms only to that type. With force
   update off, `updateRequestForm` and `updateRequestType` return `null` when the
   tenant holds the same object already, and the imports leave such objects out
   of what they return. The return types of the two functions say `| null`.
