@@ -4556,6 +4556,20 @@ releases missed):
   members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
   `frodo.info`.
 
+- **Request types are exported and imported with their request forms, and a
+  request form is found again by its name.** A call of the `export` and `import`
+  functions of `frodo.cloud.iga.requestType` without options now includes the
+  request forms of the types (`requestForm` in the export data); a call with
+  options includes them only with `deps: true`. The tenant gives a new request
+  form an id of its own, so `importRequestForms` writes a form of the file to
+  the form with its id or, when there is none, to the form of the same name that
+  is assigned to one of the same objects (a form that is assigned to nothing: the
+  form of the same name and type that is assigned to nothing). It creates a form
+  when there is none, and fails for a form when there are several. With force
+  update off, `updateRequestForm` and `updateRequestType` return `null` when the
+  tenant holds the same object already, and the imports leave such objects out
+  of what they return. The return types of the two functions say `| null`.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

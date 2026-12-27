@@ -9758,7 +9758,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestForm",
     methodName: "updateRequestForm",
     signature: "updateRequestForm( formId: string, formData: RequestFormSkeleton ): Promise<RequestFormSkeleton | null>",
-    description: "Update request form",
+    description: "Update request form. With force update off nothing is written when the tenant holds the same request form. An id that no request form has creates a request form with an id that the tenant chooses.",
     params: [
       { name: "formId", type: "string", description: "the request form id", required: true },
       { name: "formData", type: "RequestFormSkeleton", description: "the request form object", required: true },
@@ -9769,7 +9769,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestForm",
     methodName: "importRequestForms",
     signature: "importRequestForms( importData: RequestFormExportInterface, formId?: string, formName?: string, options?: RequestFormImportOptions, resultCallback?: ResultCallback<RequestFormSkeleton> ): Promise<RequestFormSkeleton[]>",
-    description: "Import request forms",
+    description: "Import request forms and their assignments. A request form of the file is written to the form with its id. The tenant gives a new request form an id of its own, so when no form has that id, the form of the same name that is assigned to one of the same objects is used (for a form that is assigned to nothing: the form of the same name and type that is assigned to nothing). A form is created when there is none, and the import of that form fails when there are several. With force update off, a form and its assignments that the tenant holds already are not written and not returned.",
     params: [
       { name: "importData", type: "RequestFormExportInterface", description: "request form import data", required: true },
       { name: "formId", type: "string", description: "The request form id. If supplied, only the request form of that id is imported. Takes priority over formName if it is provided.", required: false },
@@ -9866,7 +9866,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "exportRequestType",
     signature: "exportRequestType( typeId: string, options?: RequestTypeExportOptions ): Promise<RequestTypeExportInterface>",
-    description: "Export request type",
+    description: "Export request type. A call without options, or with `deps`, also exports the request forms that are assigned to the type or that name it in their categories, and the request types of those forms. An assignment that names a request form that no longer exists makes the export of the type fail.",
     params: [
       { name: "typeId", type: "string", description: "the request type id", required: true },
       { name: "options", type: "RequestTypeExportOptions", description: "export options", required: false },
@@ -9877,7 +9877,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "exportRequestTypeByName",
     signature: "exportRequestTypeByName( typeName: string, options?: RequestTypeExportOptions ): Promise<RequestTypeExportInterface>",
-    description: "Export request type by its display name",
+    description: "Export request type by its display name, with its request forms as `exportRequestType` does.",
     params: [
       { name: "typeName", type: "string", description: "the request type display name", required: true },
       { name: "options", type: "RequestTypeExportOptions", description: "export options", required: false },
@@ -9888,7 +9888,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "exportRequestTypes",
     signature: "exportRequestTypes( options?: RequestTypeExportOptions, resultCallback?: ResultCallback<RequestTypeExportInterface> ): Promise<RequestTypeExportInterface>",
-    description: "Export all request types",
+    description: "Export all request types, with their request forms as `exportRequestType` does. A type that cannot be exported is handed to the callback and left out; without a callback its error ends the export.",
     params: [
       { name: "options", type: "RequestTypeExportOptions", description: "export options", required: false },
       { name: "resultCallback", type: "ResultCallback<RequestTypeExportInterface>", description: "Optional callback to process individual results", required: false },
@@ -9899,7 +9899,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "updateRequestType",
     signature: "updateRequestType( typeId: string, typeData: RequestTypeSkeleton ): Promise<RequestTypeSkeleton | null>",
-    description: "Update request type",
+    description: "Update request type. With force update off nothing is written when the tenant holds the same request type, linked to the same workflow.",
     params: [
       { name: "typeId", type: "string", description: "the request type id", required: true },
       { name: "typeData", type: "RequestTypeSkeleton", description: "the request type object", required: true },
@@ -9910,7 +9910,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "importRequestTypes",
     signature: "importRequestTypes( importData: RequestTypeExportInterface, typeId?: string, typeName?: string, options?: RequestTypeImportOptions, resultCallback?: ResultCallback<RequestTypeSkeleton> ): Promise<RequestTypeSkeleton[]>",
-    description: "Import request types",
+    description: "Import request types. A call without options, or with `deps`, then imports the request forms of the file that belong to the imported types: those that are assigned to one of them or name one of them in their categories. A form that cannot be imported is handed to the callback as an error. The forms are imported as `importRequestForms` does.",
     params: [
       { name: "importData", type: "RequestTypeExportInterface", description: "request type import data", required: true },
       { name: "typeId", type: "string", description: "The request type id. If supplied, only the request type of that id is imported. Takes priority over typeName if they are all provided.", required: false },
