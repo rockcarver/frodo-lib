@@ -333,6 +333,15 @@ describe('IgaRequestTypeOps', () => {
         [TestData.requestType3.id]: TestData.requestType3,
         [TestData.requestType4.id]: TestData.requestType4,
       };
+      // Tests 4 to 6 import every type of their data. The built-in type createEntitlement (requestType3) is not in it, so that
+      // a recording run of these tests does not write it.
+      const testTypes = IgaRequestTypeOps.createRequestTypeExportTemplate({
+        state,
+      });
+      testTypes.requestType = {
+        [TestData.requestType2.id]: TestData.requestType2,
+        [TestData.requestType4.id]: TestData.requestType4,
+      };
 
       test('0: Method is implemented', async () => {
         expect(IgaRequestTypeOps.importRequestTypes).toBeDefined();
@@ -383,7 +392,7 @@ describe('IgaRequestTypeOps', () => {
 
       test('4: Import all excluding custom', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
-          importData,
+          importData: testTypes,
           options: {
             deps: false,
             onlyCustom: false,
@@ -396,7 +405,7 @@ describe('IgaRequestTypeOps', () => {
 
       test('5: Import all including custom', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
-          importData,
+          importData: testTypes,
           options: {
             deps: false,
             onlyCustom: true,
@@ -410,7 +419,7 @@ describe('IgaRequestTypeOps', () => {
       test('6: Import request types with dependencies', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
           importData: {
-            ...importData,
+            ...testTypes,
             requestForm: {
               [TestData.requestTypeImportForm.id]:
                 TestData.requestTypeImportForm,

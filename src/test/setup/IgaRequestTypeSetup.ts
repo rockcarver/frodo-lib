@@ -472,8 +472,8 @@ export function setup() {
       await stageRequestType(requestType1);
       // setup requestType2 - delete if exists, then create
       await stageRequestType(requestType2, true);
-      // setup requestType3 - delete if exists, then create
-      await stageRequestType(requestType3, true);
+      // requestType3 is the built-in type createEntitlement: it is not staged, so that a recording run does not delete or
+      // write what the tenant holds
       // setup requestType4 - delete if exists
       await stageRequestType(requestType4);
       // setup requestType5 - delete if exists, then create
@@ -499,7 +499,6 @@ export function setup() {
     if (process.env.FRODO_POLLY_MODE === 'record') {
       await stageRequestType(requestType1);
       await stageRequestType(requestType2);
-      await stageRequestType(requestType3);
       await stageRequestType(requestType4);
       await stageRequestType(requestType5);
       await stageRequestType(requestType6);

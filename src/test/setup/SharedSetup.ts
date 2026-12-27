@@ -38,22 +38,29 @@ export async function stageRequestType(
 export const oldFormIds = new Map<string, string>();
 
 /**
- * Deletes every form of this name. The tenant gives an imported form an id of its own, so a test run leaves forms that no id of
- * a fixture names, and the next import of a fixture would find them by their name.
- * @param {string} name The name of the test forms
+ * Deletes every form that is a copy of a test form: the same name, type and description (or the description that a test gives
+ * it). The tenant gives an imported form an id of its own, so a test run leaves forms that no id of a fixture names, and the
+ * next import of a fixture would find them by their name. A form of the tenant that only shares the name is left alone.
+ * @param {RequestFormSkeleton} fixture The test form
  */
-async function deleteRequestFormsNamed(name: string) {
+async function deleteCopiesOfRequestForm(fixture: RequestFormSkeleton) {
   const forms = await queryRequestForms({
-    queryFilter: `name eq "${name}"`,
+    queryFilter: `name eq "${fixture.name}"`,
     state,
   });
-  for (const form of forms.filter((f) => f.name === name)) {
+  const descriptions = [fixture.description ?? '', 'test new description'];
+  for (const form of forms.filter(
+    (f) =>
+      f.name === fixture.name &&
+      f.type === fixture.type &&
+      descriptions.includes(f.description ?? '')
+  )) {
     await IgaRequestFormOps.deleteRequestForm({ formId: form.id, state });
   }
 }
 
 /**
- * Deletes the form and every form of its name, and re-creates it if createNew is true
+ * Deletes the form and its copies, and re-creates it if createNew is true
  * @param {RequestFormSkeleton} form The form to delete/create
  * @param {boolean} createNew True to create a new form after deletion, false otherwise. Default: false
  */
@@ -70,7 +77,7 @@ export async function stageRequestForm(
   } catch (error) {
     // ignore
   } finally {
-    if (form.name) await deleteRequestFormsNamed(form.name);
+    if (form.name) await deleteCopiesOfRequestForm(form);
     if (createNew) {
       const oldId = form.id;
       const imported = await IgaRequestFormOps.importRequestForms({

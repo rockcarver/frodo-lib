@@ -21105,36 +21105,7 @@ exports[`IgaRequestTypeOps importRequestTypes() 2: Import by ID 1`] = `
 ]
 `;
 
-exports[`IgaRequestTypeOps importRequestTypes() 3: Import by Name 1`] = `
-[
-  {
-    "_rev": 3,
-    "custom": false,
-    "customValidation": null,
-    "displayName": "Create Entitlement",
-    "id": "createEntitlement",
-    "notModifiableProperties": [
-      "entitlement.applicationId",
-      "entitlement.objectType",
-    ],
-    "schemas": {
-      "common": [
-        "/requestSchema/iga/commonRequest",
-      ],
-      "entitlement": [
-        "/requestSchema/iga/createEntitlement",
-      ],
-    },
-    "validation": {
-      "source": "var validation = {"errors" : [], "comments" : []};if(object.requester.id.startsWith("managed/user/")){var userId = object.requester.id.split('/');try{var application = openidm.action("iga/governance/application/" + request.entitlement.applicationId, 'GET', {}, {"endUserId": userId[2]});if(!application.permissions.createEntitlement){validation.errors.push("User does not have permission to create this entitlement.");}}catch(e){validation.errors.push("User does not have permission to create this entitlement.")}}if(systemSettings.settings.requireRequestJustification === true && (request.common.justification == undefined || request.common.justification.trim() == "")){validation.errors.push("Justification is required");}validation;",
-    },
-    "workflow": {
-      "id": "CreateEntitlement",
-      "type": "bpmn",
-    },
-  },
-]
-`;
+exports[`IgaRequestTypeOps importRequestTypes() 3: Import by Name 1`] = `[]`;
 
 exports[`IgaRequestTypeOps importRequestTypes() 4: Import all excluding custom 1`] = `
 [
