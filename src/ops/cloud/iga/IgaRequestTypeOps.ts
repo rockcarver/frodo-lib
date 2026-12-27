@@ -22,6 +22,7 @@ import {
   updateProgressIndicator,
 } from '../../../utils/Console';
 import {
+  getErrorCallback,
   getMetadata,
   getResult,
   updateRemote,
@@ -63,7 +64,7 @@ export type RequestType = {
    */
   readRequestTypes(): Promise<RequestTypeSkeleton[]>;
   /**
-   * Export request type
+   * Export request type. A call without options, or with `deps`, also exports the request forms that are assigned to the type or that name it in their categories, and the request types of those forms. An assignment that names a request form that no longer exists makes the export of the type fail.
    * @param {string} typeId the request type id
    * @param {RequestTypeExportOptions} options export options
    * @returns {Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object
@@ -73,7 +74,7 @@ export type RequestType = {
     options?: RequestTypeExportOptions
   ): Promise<RequestTypeExportInterface>;
   /**
-   * Export request type by its display name
+   * Export request type by its display name, with its request forms as `exportRequestType` does.
    * @param {string} typeName the request type display name
    * @param {RequestTypeExportOptions} options export options
    * @returns {Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object
@@ -83,7 +84,7 @@ export type RequestType = {
     options?: RequestTypeExportOptions
   ): Promise<RequestTypeExportInterface>;
   /**
-   * Export all request types
+   * Export all request types, with their request forms as `exportRequestType` does. A type that cannot be exported is handed to the callback and left out; without a callback its error ends the export.
    * @param {RequestTypeExportOptions} options export options
    * @param {ResultCallback<RequestTypeExportInterface>} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object
@@ -93,7 +94,7 @@ export type RequestType = {
     resultCallback?: ResultCallback<RequestTypeExportInterface>
   ): Promise<RequestTypeExportInterface>;
   /**
-   * Update request type
+   * Update request type. With force update off nothing is written when the tenant holds the same request type, linked to the same workflow.
    * @param {string} typeId the request type id
    * @param {RequestTypeSkeleton} typeData the request type object
    * @returns {Promise<RequestTypeSkeleton | null>} a promise that resolves to a request type object if an update is made, or null if no update is made
@@ -103,7 +104,7 @@ export type RequestType = {
     typeData: RequestTypeSkeleton
   ): Promise<RequestTypeSkeleton | null>;
   /**
-   * Import request types
+   * Import request types. A call without options, or with `deps`, then imports the request forms of the file that belong to the imported types: those that are assigned to one of them or name one of them in their categories. A form that cannot be imported is handed to the callback as an error. The forms are imported as `importRequestForms` does.
    * @param {RequestTypeExportInterface} importData request type import data
    * @param {string} typeId The request type id. If supplied, only the request type of that id is imported. Takes priority over typeName if they are all provided.
    * @param {string} typeName The request type display name. If supplied, only the request type of that display name is imported.
@@ -267,7 +268,7 @@ export default (state: State): RequestType => {
 export interface RequestTypeExportInterface {
   meta?: ExportMetaData;
   requestType: Record<string, RequestTypeSkeleton>;
-  requestForm: Record<string, RequestFormSkeleton>;
+  requestForm?: Record<string, RequestFormSkeleton>;
 }
 
 /**
@@ -275,9 +276,9 @@ export interface RequestTypeExportInterface {
  */
 export interface RequestTypeImportOptions {
   /**
-   * Include request form dependencies in import if true
+   * Include request form dependencies in import if true. A call without options includes them, options without this member do not.
    */
-  deps: boolean;
+  deps?: boolean;
   /**
    * Include only custom request types in import if true.
    * Note that non-custom request type imports will only modify the workflow ID as in the UI.
@@ -290,9 +291,9 @@ export interface RequestTypeImportOptions {
  */
 export interface RequestTypeExportOptions {
   /**
-   * Include request form dependencies in export if true
+   * Include request form dependencies in export if true. A call without options includes them, options without this member do not.
    */
-  deps: boolean;
+  deps?: boolean;
   /**
    * Include only custom request types in export if true
    */
@@ -535,8 +536,11 @@ export async function exportRequestTypes({
           state,
         }
       );
-      Object.assign(exportData.requestType, typeExport.requestType);
-      Object.assign(exportData.requestForm, typeExport.requestForm);
+      // nothing when the callback took the error of this type
+      if (typeExport) {
+        Object.assign(exportData.requestType, typeExport.requestType);
+        Object.assign(exportData.requestForm, typeExport.requestForm);
+      }
     }
     stopProgressIndicator({
       id: indicatorId,
@@ -587,6 +591,7 @@ export async function updateRequestType({
           typeData,
           state,
         }),
+      isDifferent: (remote) => workflowIdOf(remote) !== workflowIdOf(typeData),
       ignoreAttributes: ['metadata'],
       state,
     });
@@ -627,95 +632,157 @@ export async function importRequestTypes({
     state,
   });
   const response = [];
+  // the ids of the types whose forms are imported below: every selected type that did not fail
+  const importedTypeIds = new Set<string>();
   for (const existingId of Object.keys(importData.requestType)) {
-    let requestType = importData.requestType[existingId];
+    const requestType = importData.requestType[existingId];
     const shouldNotImport =
       (typeId && typeId !== requestType.id) ||
       (typeName && typeName !== requestType.displayName) ||
       (!typeId && !typeName && options.onlyCustom && !requestType.custom);
     if (shouldNotImport) continue;
-    requestType = prepareRequestTypeForImport(requestType);
+    let failed = false;
     response.push(
       await getResult(
-        resultCallback,
+        resultCallback &&
+          ((error, result: RequestTypeSkeleton) => {
+            failed ||= !!error;
+            resultCallback(error, result);
+          }),
         `Error importing request type ${requestType.displayName}`,
-        updateRemote,
-        {
-          data: requestType,
-          type: 'request type',
-          readFn: async () =>
-            await readRequestType({
-              typeId: requestType.id,
-              state,
-            }),
-          updateFn: async () => {
-            if (requestType.custom) {
-              return await createRequestType({
-                typeData: requestType,
-                state,
-              });
-            }
-            const ops: PatchOperationInterface[] = [
-              // For some reason the UI will patch customValidation to null during an update on a non-custom request type, so we do the same here just to be safe
-              {
-                operation: 'replace',
-                field: '/customValidation',
-                value: null,
-              },
-              // We want to remove any custom schema if applicable since it's not a custom request type
-              {
-                operation: 'remove',
-                field: '/schemas/custom',
-              },
-              // We want to set the custom field to false since it's not a custom request type (removing the field doesn't work)
-              {
-                operation: 'replace',
-                field: '/custom',
-                value: false,
-              },
-            ];
-            if (requestType.workflow?.id) {
-              ops.push({
-                operation: 'replace',
-                field: '/workflow/id',
-                value: requestType.workflow.id,
-              });
-            }
-            return await patchRequestType({
-              typeId: requestType.id,
-              ops,
-              // Must use low level api to patch non-custom request types
-              useLowLevelApi: true,
-              state,
-            });
-          },
-          createFn: async () =>
-            await createRequestType({
-              typeData: requestType,
-              state,
-            }),
-          notFoundCheck: (error) =>
-            // Need to check if it's non custom because, if it is custom, it should return false since it already attempted a create.
-            !requestType.custom &&
-            error.response?.status === 404 &&
-            error.response?.data?.message &&
-            error.response.data.message === "Request Type Id doesn't exist",
-          ignoreAttributes: ['metadata'],
-          state,
-        }
+        importRequestType,
+        { requestType, state }
       )
     );
+    // a type without an id would stand for every form that names no type
+    if (!failed && requestType.id) importedTypeIds.add(requestType.id);
   }
   // Must import request forms after request types because the request form assignments that get imported as part of the request form imports need the request types to already exist
-  if (options.deps && importData.requestForm) {
-    await importRequestForms({
-      importData,
-      options: { deps: false },
-      state,
-    });
+  if (options.deps) {
+    const requestForm = formsOfRequestTypes(
+      importData.requestForm,
+      importedTypeIds
+    );
+    if (Object.keys(requestForm).length) {
+      await importRequestForms({
+        importData: { requestForm },
+        options: { deps: false },
+        resultCallback: resultCallback && getErrorCallback(resultCallback),
+        state,
+      });
+    }
   }
   debugMessage({ message: `IgaRequestTypeOps.importRequestTypes: end`, state });
   return response.filter((t) => t);
+}
+
+/**
+ * Helper that imports one request type of a file
+ * @param {RequestTypeSkeleton} requestType the request type of the file
+ * @returns {Promise<RequestTypeSkeleton | null>} the written request type, or null if no update is made
+ */
+async function importRequestType({
+  requestType,
+  state,
+}: {
+  requestType: RequestTypeSkeleton;
+  state: State;
+}): Promise<RequestTypeSkeleton | null> {
+  requestType = prepareRequestTypeForImport(requestType);
+  return await updateRemote({
+    data: requestType,
+    type: 'request type',
+    readFn: async () =>
+      await readRequestType({
+        typeId: requestType.id,
+        state,
+      }),
+    updateFn: async () => {
+      if (requestType.custom) {
+        return await createRequestType({
+          typeData: requestType,
+          state,
+        });
+      }
+      const ops: PatchOperationInterface[] = [
+        // For some reason the UI will patch customValidation to null during an update on a non-custom request type, so we do the same here just to be safe
+        {
+          operation: 'replace',
+          field: '/customValidation',
+          value: null,
+        },
+        // We want to remove any custom schema if applicable since it's not a custom request type
+        {
+          operation: 'remove',
+          field: '/schemas/custom',
+        },
+        // We want to set the custom field to false since it's not a custom request type (removing the field doesn't work)
+        {
+          operation: 'replace',
+          field: '/custom',
+          value: false,
+        },
+      ];
+      if (requestType.workflow?.id) {
+        ops.push({
+          operation: 'replace',
+          field: '/workflow/id',
+          value: requestType.workflow.id,
+        });
+      }
+      return await patchRequestType({
+        typeId: requestType.id,
+        ops,
+        // Must use low level api to patch non-custom request types
+        useLowLevelApi: true,
+        state,
+      });
+    },
+    createFn: async () =>
+      await createRequestType({
+        typeData: requestType,
+        state,
+      }),
+    notFoundCheck: (error) =>
+      // Need to check if it's non custom because, if it is custom, it should return false since it already attempted a create.
+      !requestType.custom &&
+      error.response?.status === 404 &&
+      error.response?.data?.message &&
+      error.response.data.message === "Request Type Id doesn't exist",
+    // a custom type is written as a whole, a built-in type only gets the workflow id that the file names
+    isDifferent: (remote) =>
+      (requestType.custom || !!requestType.workflow?.id) &&
+      workflowIdOf(remote) !== workflowIdOf(requestType),
+    ignoreAttributes: ['metadata'],
+    state,
+  });
+}
+
+/**
+ * The id of the workflow of a request type. The comparison of `updateRemote` leaves out `id` at every depth, so it is compared here.
+ */
+function workflowIdOf(requestType: RequestTypeSkeleton): string | null {
+  return requestType?.workflow?.id ?? null;
+}
+
+/**
+ * The request forms of a file that belong to one of the request types: assigned to it, or naming it in their categories.
+ */
+function formsOfRequestTypes(
+  forms: Record<string, RequestFormSkeleton> | undefined,
+  typeIds: Set<string>
+): Record<string, RequestFormSkeleton> {
+  return Object.fromEntries(
+    Object.entries(forms ?? {}).filter(
+      ([, form]) =>
+        typeIds.has(form.categories?.requestType) ||
+        (form.assignments ?? []).some(
+          (assignment) =>
+            assignment.objectId?.startsWith('requestType/') &&
+            typeIds.has(assignment.objectId.slice('requestType/'.length))
+        )
+    )
+  );
 }
 
 /**
@@ -833,10 +900,15 @@ async function prepareRequestTypeForExport({
     // https://docs.pingidentity.com/pingoneaic/identity-governance/administration/governance-forms-custom-request.html#key_points).
     // However, you can have a request type referenced by multiple forms with the categories attribute, so we pull all forms that
     // reference the request type.
-    const assignments = await getRequestFormAssignments({
-      requestTypeId: typeData.id,
-      state,
-    });
+    // the query matches the start of the object id, which also finds a type whose id only starts with this one
+    const assignments = keepExactMatches(
+      await getRequestFormAssignments({
+        requestTypeId: typeData.id,
+        state,
+      }),
+      `requestType/${typeData.id}`,
+      (assignment) => assignment.objectId
+    );
     const forms = await queryRequestForms({
       queryFilter: `categories/requestType eq "${escapeFilterValue(typeData.id, '"')}"`,
       fields: ['id'],

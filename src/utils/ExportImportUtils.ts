@@ -1626,6 +1626,7 @@ export function objectRecurse(
  * @param {() => Promise<T>} createFn optional function that creates the remote entity if update fails; if not provided, will just throw the update error
  * @param {(e: any) => boolean} notFoundCheck function that checks whether the error thrown during an update is a "not found" error (true if so, false for any other error); defaults to {@link isNotFoundError}, which recognizes a plain HTTP 404 as well as one wrapped inside a `FrodoError` chain. Only a confirmed "not found" falls through to createFn (if provided) -- any other error (a validation failure, a permission error, a network error, ...) is thrown as-is rather than papered over with a create attempt that would itself fail confusingly (e.g. a 409 "already exists" that hides the real cause).
  * @param {string[]} ignoreAttributes attributes to ignore during remote comparison in addition to the usual ones (e.g. _rev, _id) that automatically get ignored
+ * @param {(remoteData: T, data: T) => boolean} isDifferent optional check for a difference that the comparison cannot see, which leaves out ignored attributes such as `id` at every depth; true means that the update is made
  * @param {State} state The library state
  * @returns {T | null} the updated object, or null if no update was made
  */
@@ -1637,6 +1638,7 @@ export async function updateRemote<T extends object>({
   createFn,
   notFoundCheck = isNotFoundError,
   ignoreAttributes = [],
+  isDifferent,
   state,
 }: {
   type: string;
@@ -1646,6 +1648,7 @@ export async function updateRemote<T extends object>({
   createFn?: () => Promise<T>;
   notFoundCheck?: (e: any) => boolean;
   ignoreAttributes?: string[];
+  isDifferent?: (remoteData: T, data: T) => boolean;
   state: State;
 }): Promise<T | null> {
   if (!state.getForceUpdate() && readFn) {
@@ -1655,20 +1658,22 @@ export async function updateRemote<T extends object>({
     });
     try {
       const remoteData = await readFn();
-      const isEqual = await isEqualJson(remoteData, data, [
-        '_id',
-        'id',
-        '_rev',
-        'createdBy',
-        'creationDate',
-        'lastModifiedBy',
-        'lastModifiedDate',
-        'lastChangeDate',
-        'lastChangedBy',
-        'modifiedDate',
-        'createdDate',
-        ...ignoreAttributes,
-      ]);
+      const isEqual =
+        !isDifferent?.(remoteData, data) &&
+        isEqualJson(remoteData, data, [
+          '_id',
+          'id',
+          '_rev',
+          'createdBy',
+          'creationDate',
+          'lastModifiedBy',
+          'lastModifiedDate',
+          'lastChangeDate',
+          'lastChangedBy',
+          'modifiedDate',
+          'createdDate',
+          ...ignoreAttributes,
+        ]);
       if (isEqual) {
         verboseMessage({
           message: `Identical ${type} already exists in remote. Update skipped.`,
