@@ -230,6 +230,18 @@ describe('a source that cannot be read', () => {
     );
   });
 
+  it('refuses the metadata of another entity that describes the same roles', async () => {
+    const entity = hosted();
+    const other = entity.metadata.replace(
+      'entityID="https://idp.test"',
+      'entityID="https://other.test"'
+    );
+    expect(other).not.toBe(entity.metadata);
+    await expect(read([{ ...entity, metadata: other }])).rejects.toThrow(
+      'the metadata is of another entity'
+    );
+  });
+
   it.each<[string, (entity: Entity) => Entity]>([
     [
       'the metadata of another entity',

@@ -6,6 +6,7 @@
  * The small reader of the metadata of a SAML 2.0 entity: what it takes from a
  * document that the platform exports, and what it refuses. Hermetic.
  */
+import { jest } from '@jest/globals';
 import {
   readSamlMetadata,
   SAML_METADATA_MAX_DEPTH,
@@ -205,6 +206,16 @@ describe('what the reader refuses', () => {
     ).toThrow('elements');
   });
 
+  it('a document type declaration before its root, also one that declares nothing', () => {
+    for (const declaration of [
+      '<!DOCTYPE EntityDescriptor>',
+      '<!DOCTYPE EntityDescriptor SYSTEM "http://example.invalid/e.dtd">',
+    ])
+      expect(() => readSamlMetadata(`${declaration}${entity('')}`)).toThrow(
+        'has a declaration, which is not read'
+      );
+  });
+
   it('says why in a fixed text that holds nothing of the document', () => {
     let said = '';
     try {
@@ -224,5 +235,28 @@ describe('what the reader refuses', () => {
       expect(() => readSamlMetadata(document)).toThrow('SAML metadata');
       expect(Date.now() - started).toBeLessThan(2000);
     }
+  });
+
+  it('keeps each different value of many once, in one pass over the list that holds them', () => {
+    const different = SAML_METADATA_MAX_ELEMENTS - 10;
+    const document = entity(
+      Array.from(
+        { length: different },
+        (_, index) => `<SigningMethod Algorithm="urn:test:algorithm:${index}"/>`
+      ).join('') + '<SigningMethod Algorithm="urn:test:algorithm:0"/>'
+    );
+    // a search of the list for each value would take time that grows with the square of their number
+    const searched = jest.spyOn(Array.prototype, 'includes');
+    let read: ReturnType<typeof readSamlMetadata>;
+    let longest = 0;
+    try {
+      read = readSamlMetadata(document);
+      for (const list of searched.mock.contexts as unknown[])
+        if (Array.isArray(list)) longest = Math.max(longest, list.length);
+    } finally {
+      searched.mockRestore();
+    }
+    expect(read.signingAlgorithms).toHaveLength(different);
+    expect(longest).toBeLessThan(100);
   });
 });

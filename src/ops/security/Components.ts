@@ -31,6 +31,7 @@ const SOURCE_COMPONENTS: ReadonlyMap<SecuritySourceName, SecurityComponent> =
     ['oauth2-jwks', 'am'],
     ['saml-entities', 'am'],
     ['secret-mappings', 'am'],
+    ['secret-mapping-targets', 'am'],
   ]);
 
 /**

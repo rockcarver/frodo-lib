@@ -3317,6 +3317,18 @@ releases missed):
     and reads the keys and the mappings of each;
   - the families `FED` (federation) and `KEY` hold these checks, and a report
     may hold `coverage.secretLabelsUnknown`;
+  - on a Cloud deployment the check `secrets.mapping-secret-missing` (high)
+    reports a secret mapping of a realm that names an ESV secret which does not
+    exist. It also reads the list of the ESV secrets (metadata, no value) once
+    for each realm, with the scope `fr:idc:esv:read`. A service account has the
+    scope by default, and so does a browser login on the built-in client with
+    its default scopes. A session without it leaves such a scan incomplete: a
+    login whose client refused the default scopes and asked again for fewer (its
+    access profile reports `DEFAULT_SCOPES_REDUCED`), a login with a client of
+    your own (`loginClientId`), which asks for `fr:am:* fr:idm:*` only, or a
+    login with a scope of your own that leaves it out. Log in again with the
+    scope, or leave the check out with a profile that excludes it
+    (`select.exclude`);
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
     `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
     day. A finding of a dated check has `schedule`, its record `next`, a
