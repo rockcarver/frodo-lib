@@ -1,3 +1,5 @@
+import http from 'http';
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -72,6 +74,19 @@ switch (process.env.FRODO_POLLY_MODE) {
       expires: Date.now() + 60 * 60 * 1000,
     });
     break;
+}
+
+// A recording run sends its requests through the default agents of Node.js (the library sets no agent of its own then). They give
+// up on an answer after five seconds, or after less on a connection that they used before: a request that takes longer, such as
+// the publish of a workflow, would fail and not be recorded.
+if (mode === MODES.RECORD) {
+  for (const agent of [http.globalAgent, https.globalAgent] as (http.Agent & {
+    keepAlive: boolean;
+    options: http.AgentOptions;
+  })[]) {
+    agent.keepAlive = false;
+    agent.options.timeout = 60000;
+  }
 }
 
 export function setDefaultState(
@@ -167,6 +182,9 @@ export function setupPollyRecordingContext(
             if (recording.request.postData)
               recording.request.postData.text =
                 recording.request.postData.text.replaceAll(id, oldId);
+            for (const parameter of recording.request.queryString ?? []) {
+              parameter.value = parameter.value.replaceAll(id, oldId);
+            }
             recording.response.content.text =
               recording.response.content.text.replaceAll(id, oldId);
           }
@@ -175,28 +193,24 @@ export function setupPollyRecordingContext(
     }
   });
   if (!idReplacementStrategies) return;
-  // Normalize id's from created ids to test ids
-  ctx.polly.config.matchRequestsBy.url.pathname = (path) => {
+  // Normalize id's from created ids to test ids. A replay sends the ids of the fixtures, and the id of a recorded request is made
+  // of what these functions return: a created id that is left in a path, a query or a body leaves the recording unmatched.
+  const toTestIds = (value: string): string => {
     for (const strategy of idReplacementStrategies) {
-      const id = strategy.oldObjIds.keys().find((k) => path.endsWith(k));
-      if (!id) continue;
-      path = path.replaceAll(id, strategy.oldObjIds.get(id));
+      for (const [id, oldId] of strategy.oldObjIds) {
+        value = value.replaceAll(id, oldId);
+      }
     }
-    return path;
+    return value;
   };
-  ctx.polly.config.matchRequestsBy.body = (bodyString) => {
-    for (const strategy of idReplacementStrategies) {
-      const id = getIdFromPath(
-        JSON.parse(bodyString),
-        strategy.identifier,
-        strategy.pathToObj
-      );
-      const value = strategy.oldObjIds.get(id);
-      if (!value) continue;
-      bodyString = bodyString.replaceAll(id, value);
-    }
-    return bodyString;
-  };
+  ctx.polly.config.matchRequestsBy.url.pathname = toTestIds;
+  ctx.polly.config.matchRequestsBy.url.query = (
+    query: Record<string, string>
+  ) =>
+    Object.fromEntries(
+      Object.entries(query).map(([name, value]) => [name, toTestIds(value)])
+    );
+  ctx.polly.config.matchRequestsBy.body = toTestIds;
   ctx.polly.server.any().on('beforeResponse', (req, res) => {
     let responseBody;
     try {

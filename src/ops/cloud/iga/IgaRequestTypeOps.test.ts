@@ -46,7 +46,6 @@ import { state } from '../../../index';
 import * as TestData from '../../../test/setup/IgaRequestTypeSetup';
 import { snapshotResultCallback } from '../../../test/utils/TestUtils';
 import { cloneDeep } from '../../../utils/JsonUtils';
-import { readRequestFormByName } from './IgaRequestFormOps';
 import * as IgaRequestTypeOps from './IgaRequestTypeOps';
 
 describe('IgaRequestTypeOps', () => {
@@ -417,6 +416,10 @@ describe('IgaRequestTypeOps', () => {
       });
 
       test('6: Import request types with dependencies', async () => {
+        // a recorded request that is no longer sent does not fail a replay: collect what the import sends
+        const sent: string[] = [];
+        state.setCurlirizeHandler((command) => sent.push(command));
+        state.setCurlirize(true);
         const response = await IgaRequestTypeOps.importRequestTypes({
           importData: {
             ...testTypes,
@@ -432,13 +435,18 @@ describe('IgaRequestTypeOps', () => {
           resultCallback: snapshotResultCallback,
           state,
         });
+        state.setCurlirize(false);
         expect(response).toMatchSnapshot();
-        // the form of the file was imported: fails when the tenant holds no form of the name
-        const form = await readRequestFormByName({
-          formName: TestData.requestTypeImportForm.name,
-          state,
-        });
-        expect(form.name).toBe(TestData.requestTypeImportForm.name);
+        // the form of the file was written
+        expect(
+          sent.filter(
+            (command) =>
+              command.startsWith('curl -X PUT') &&
+              command.includes(
+                `/iga/governance/requestForms/${TestData.requestTypeImportForm.id}"`
+              )
+          )
+        ).toHaveLength(1);
       });
 
       test('7: Import all changed request types', async () => {
