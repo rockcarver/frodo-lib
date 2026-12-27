@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { getEnvInfo } from '../../api/cloud/EnvInfoApi';
 import type { State } from '../../shared/State';
 import { FrodoError } from '../FrodoError';
-import { checkSecurityDeployment, checkSecurityEnvInfo } from './Environment';
+import {
+  checkSecurityDeployment,
+  checkSecurityEnvironment,
+} from './Environment';
 import {
   applySecurityWrites,
   runSecurityChecks,
@@ -24,6 +27,11 @@ import {
   securityReadBackDifferences,
   securityStoredObjectDifferences,
 } from './ReadBack';
+import {
+  createSecurityReferenceReader,
+  SECURITY_REFERENCES_REASONS,
+  SECURITY_REFERENCES_UNREADABLE,
+} from './References';
 import { securityOwnMember } from './Safety';
 import type { SecurityWriteResult } from './SecurityOps';
 import type {
@@ -39,9 +47,11 @@ import type {
 import { checkSecurityWriteApproval } from './WriteApproval';
 import {
   createSecuritySourceWriter,
+  isSecurityElementSource,
   securityCheckProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
+  type SecurityElementWriter,
   type SecuritySourceWriter,
 } from './Writers';
 
@@ -59,6 +69,8 @@ export interface SecurityWriteInternals {
   readEnvInfo?: (state: State) => Promise<unknown>;
   /** The writer of a source. Default: the writer of the library. */
   writerFor?: typeof createSecuritySourceWriter;
+  /** The reader of what names a journey. Default: the references of the journey, read from the deployment. */
+  referencesFor?: typeof createSecurityReferenceReader;
   /** The clock. Default: the system clock. */
   now?: () => Date;
   /** The ids of runs and entries. Default: random ids. */
@@ -77,13 +89,13 @@ const NO_SEAMS: SecurityWriteInternals = Object.freeze(
  *
  * @internal
  * @param internals - The seams of the tests, or nothing.
- * @returns The five seams.
+ * @returns The six seams.
  */
 export function securityWriteSeams(
   internals: SecurityWriteInternals = NO_SEAMS
 ): Pick<
   SecurityWriteContext,
-  'allowed' | 'readEnvInfo' | 'writerFor' | 'now' | 'newId'
+  'allowed' | 'readEnvInfo' | 'writerFor' | 'referencesFor' | 'now' | 'newId'
 > {
   const given = <K extends keyof SecurityWriteInternals>(
     name: K
@@ -93,6 +105,7 @@ export function securityWriteSeams(
     allowed: given('allowed'),
     readEnvInfo: given('readEnvInfo') ?? ((state) => getEnvInfo({ state })),
     writerFor: given('writerFor') ?? createSecuritySourceWriter,
+    referencesFor: given('referencesFor') ?? createSecurityReferenceReader,
     now: given('now') ?? (() => new Date()),
     newId: given('newId') ?? randomUUID,
   };
@@ -112,6 +125,7 @@ export interface SecurityWriteContext {
   allowed: readonly SecurityAllowedWrite[] | undefined;
   readEnvInfo: (state: State) => Promise<unknown>;
   writerFor: typeof createSecuritySourceWriter;
+  referencesFor: typeof createSecurityReferenceReader;
   now: () => Date;
   newId: () => string;
 }
@@ -144,6 +158,9 @@ const PROOF_FAILED =
   'The object to write is not the object that was read with exactly the planned change';
 const DATA_NOT_SOURCE =
   'The data of the plan is not the object that the source answered';
+const NOT_LOCATED =
+  'The object that the finding is about cannot be addressed, so it is changed by a person';
+const NOT_READ_OBJECT = 'The object could not be read, so nothing was written';
 const NOT_CONFIRMATION =
   'The mitigation has a condition that the library cannot check, so the change is made by a person';
 const CANNOT_PLAN = 'The finding could not be planned';
@@ -208,9 +225,12 @@ export function securityAnswerRefuses<T extends object>(
 /**
  * Why the environment does not take a direct change now, or `undefined` when
  * it does: the deployment is looked at first, with no request, and then the
- * environment information of the tenant is asked, every time, with no
- * memory of an earlier answer. An information that cannot be read is an
- * environment that does not take a change.
+ * environment information of the deployment is asked, every time, with no
+ * memory of an earlier answer. What the answer means depends on the type of the
+ * connection: a Cloud tenant has to say that it takes a change, and an
+ * information that cannot be read is a tenant that does not; a ForgeOps or
+ * Classic deployment answers nothing of that sort, so only an answer that is the
+ * one of a Cloud tenant stands against it.
  *
  * @internal
  * @param context - The deployment, the state and the reader of the environment information.
@@ -231,7 +251,7 @@ export async function securityEnvironmentRefusal({
   } catch {
     info = undefined;
   }
-  const answer = checkSecurityEnvInfo(info);
+  const answer = checkSecurityEnvironment({ deployment, info });
   return securityAnswerRefuses(answer) ? answer.reason : undefined;
 }
 
@@ -445,10 +465,14 @@ async function applyOne(
   });
   const check = context.loaded.checks.find((item) => item.id === finding.check);
   if (!check) return refuse(NOT_LOADED);
-  // what needs no request comes first
+  // what needs no request comes first: the type of the deployment, and the list
+  // of writes for that type, so that nothing is asked about a type that no row names
+  const deployed = checkSecurityDeployment(context.deployment);
+  if (securityAnswerRefuses(deployed)) return refuse(deployed.reason);
   const listed = securityCheckProblem({
     check: finding.check,
     origin: securityOriginOf(check),
+    deployment: context.deployment,
     allowed: context.allowed,
   });
   if (listed) return refuse(listed);
@@ -466,6 +490,7 @@ async function applyOne(
     state: context.state,
   });
   if (!writer) return refuse(NO_WRITER);
+  const elements = isSecurityElementSource(writer) ? writer : undefined;
 
   const environment = await securityEnvironmentRefusal(context);
   if (environment) return refuse(environment);
@@ -481,29 +506,41 @@ async function applyOne(
       deployment: context.deployment,
       realm: options.realm,
       readSource: async () => {
-        whole = await writer.read();
+        whole = await (elements
+          ? elements.view()
+          : (writer as SecuritySourceWriter).read());
         return whole;
       },
       params: options.params,
       level: options.level,
+      readReferences: context.referencesFor({
+        state: context.state,
+        realm: options.realm,
+      }),
     });
   } catch (error) {
     return refuse(error instanceof FrodoError ? error.message : CANNOT_PLAN);
   }
   const { plan } = resolved;
   if (plan.status !== 'ready') {
-    // the refusals because of the level that was asked for have a fixed text of the library that the person needs, and the levels that the finding has
+    // the refusals because of the level that was asked for, and those because of what names a journey, have a fixed text of the library that the person needs; the first also give the levels that the finding has
+    const fixed = securityOwnMember(plan, 'reason') as string;
     const ofTheLevel =
-      plan.status === 'refused' &&
-      SECURITY_LEVEL_REASONS.includes(
-        securityOwnMember(plan, 'reason') as string
-      );
+      plan.status === 'refused' && SECURITY_LEVEL_REASONS.includes(fixed);
+    const ofTheReferences =
+      (plan.status === 'refused' &&
+        SECURITY_REFERENCES_REASONS.includes(fixed)) ||
+      (plan.status === 'unreadable' &&
+        fixed === SECURITY_REFERENCES_UNREADABLE);
     const levels = ofTheLevel ? securityOwnMember(plan, 'levels') : undefined;
     return {
       result: {
         findingId: finding.id,
         status: planResultStatus[plan.status],
-        ...(plan.status === 'changed' || plan.status === 'gone' || ofTheLevel
+        ...(plan.status === 'changed' ||
+        plan.status === 'gone' ||
+        ofTheLevel ||
+        ofTheReferences
           ? { reason: securityOwnMember(plan, 'reason') as string | undefined }
           : { reason: planResultReason[plan.status] }),
         ...(Array.isArray(levels) ? { levels: structuredClone(levels) } : {}),
@@ -513,7 +550,11 @@ async function applyOne(
   const live = securityOwnMember(resolved, 'check') as
     SecurityCheck | undefined;
   const resolvedData = securityOwnMember(resolved, 'data');
-  if (!live || resolvedData === undefined || resolvedData !== whole)
+  // the data is what was read, or, for a source of elements, one element of what was read
+  const ofWhatWasRead = elements
+    ? Array.isArray(whole) && whole.includes(resolvedData)
+    : resolvedData === whole;
+  if (!live || resolvedData === undefined || !ofWhatWasRead)
     return refuse(DATA_NOT_SOURCE);
 
   // the origin is the one of the loaded catalogue, never what a caller says
@@ -521,6 +562,7 @@ async function applyOne(
     check: finding.check,
     origin: securityOriginOf(live),
     writes: plan.writes,
+    deployment: context.deployment,
     allowed: context.allowed,
   });
   if (writes) return refuse(writes);
@@ -543,21 +585,45 @@ async function applyOne(
     plan,
     approval: approvals[0],
     fingerprint: finding.fingerprint,
+    references: securityOwnMember(resolved, 'references') as
+      string[] | undefined,
   });
   if (securityAnswerRefuses(approved)) return refuse(approved.reason);
+
+  // the object that is written: the data that was read, or the one object that its element names, read now
+  let target: SecuritySourceWriter;
+  let element: SecurityElementWriter | undefined;
+  let current = whole;
+  if (elements) {
+    element = elements.locate(resolvedData);
+    if (!element) return refuse(NOT_LOCATED);
+    target = element;
+    const stored = await readWhole(target);
+    if (!stored.ok)
+      return {
+        result: {
+          findingId: finding.id,
+          status: 'unreadable',
+          reason: NOT_READ_OBJECT,
+        },
+      };
+    current = stored.value;
+    const unfitRead = target.refuse(current);
+    if (unfitRead) return refuse(unfitRead);
+  } else target = writer as SecuritySourceWriter;
 
   // the object to write: the object that was read, with exactly the planned change
   const changing = plan.writes.filter((write) => write.writes);
   let body: unknown;
   try {
-    body = structuredClone(whole);
+    body = structuredClone(current);
     applySecurityWrites(body, structuredClone(plan.writes));
   } catch {
     return refuse(PROOF_FAILED);
   }
   if (
     !securityDiffersExactlyBy(
-      whole,
+      current,
       body,
       changing.map((write) => ({
         path: write.path as string,
@@ -566,7 +632,7 @@ async function applyOne(
     )
   )
     return refuse(PROOF_FAILED);
-  const unfit = writer.refuse(body);
+  const unfit = target.refuse(body);
   if (unfit) return refuse(unfit);
 
   // the entry is written to the journal before the request
@@ -596,11 +662,11 @@ async function applyOne(
   // the request, and then a read whatever it answered
   let requestFailed = false;
   try {
-    await writer.write(body);
+    await target.write(body);
   } catch {
     requestFailed = true;
   }
-  const back = await readWhole(writer);
+  const back = await readWhole(target);
   if (!back.ok)
     return {
       result: {
@@ -623,7 +689,7 @@ async function applyOne(
       check: live,
       finding,
       subject: plan.subject,
-      actual,
+      actual: element ? [element.element(actual)] : actual,
     });
     if (remains === 'no') {
       status = 'applied';
@@ -635,7 +701,7 @@ async function applyOne(
     }
   } else if (
     requestFailed &&
-    securityStoredObjectDifferences(whole, actual).total === 0
+    securityStoredObjectDifferences(current, actual).total === 0
   ) {
     status = 'failed';
     reason = REQUEST_FAILED;

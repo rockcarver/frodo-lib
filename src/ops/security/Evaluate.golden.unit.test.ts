@@ -28,7 +28,11 @@
  * summary now names the setting and each mitigation lists documentation, so the
  * cases that have a finding of a bundled check moved (a finding copies the
  * summary, the manual routes and the documentation of its check), and the pin
- * test again shows that no id, fingerprint or identity did.
+ * test again shows that no id, fingerprint or identity did. It changed a fifth
+ * time on purpose, when three journey checks gained levels: the four cases of
+ * those checks that have a finding moved, a case with a journey that another
+ * journey calls was added for one of them, and the pin test again shows that no
+ * id, fingerprint or identity did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -735,18 +739,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '5615fe8f6f2fa8d8ecfb',
   'password.no-dictionary: no validator list': 'f5a34002c9e57cfe9d77',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    '567ef126fb8cb6c4a497',
+    'd754d4828da70fbcc51a',
+  'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
+    '2af77cc85e9918e3468c',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    '965ab537f7eda6f8d072',
+    'd5552a87b20e65e98f67',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '6cc75290b694afe39cc4',
+    '75a58ad6e450a735a5e3',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'b1d69bc4d99c54a69243',
+    '1a9d3c6becd6b7d19baf',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':

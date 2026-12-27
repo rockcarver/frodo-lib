@@ -3215,6 +3215,15 @@ releases missed):
   the check. To migrate a layer, put the object in a list and give it
   `"level": 1`. The bundled checks are lists already, with one entry each, and
   the catalogue version that made them lists is `2026-12-18`.
+- **Three journey checks offer levels.** A finding of
+  `journey.session-not-gated`, `journey.gate-outcome-reaches-success` or
+  `journey.session-not-gated-no-subject` of the security scan
+  (`frodo.security`, experimental) listed one manual plan at level 1. It now
+  lists up to three guarded plans: level 1 (inner tree only), level 2 (no
+  session) and level 3, the hard stop (disable). A finding of the first two
+  checks on a journey that no journey calls has no level 1, so a call that asks
+  for level 1, the default, is answered `refused` with the levels that it has.
+  Nothing writes a journey yet: `apply` refuses it before any request.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with

@@ -2,6 +2,7 @@ import type { State } from '../../shared/State';
 import {
   readWhole,
   saveSecurityJournal,
+  securityAnswerRefuses,
   securityCredentialOf,
   securityDiffersExactlyBy,
   securityEnvironmentRefusal,
@@ -15,6 +16,7 @@ import {
   type SecurityWriteStep,
 } from './Apply';
 import { canonicalSecurityRealm } from './Baseline';
+import { checkSecurityDeployment } from './Environment';
 import { securityGet, securitySetPath } from './Evaluate';
 import {
   findRevertibleSecurityJournalEntries,
@@ -35,11 +37,18 @@ import type {
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import {
+  isSecurityElementSource,
+  securityRevertProblem,
+  type SecuritySourceWriter,
+} from './Writers';
 
 const NOT_LOADED = 'The check of the entry is not loaded';
 const NO_WRITER = 'The library has no writer for the source of this check';
 const OTHER_REALM = 'The entry is of another realm than the one asked for';
 const NOT_READ = 'The object could not be read, so nothing was written';
+const NOT_LOCATED =
+  'The object that the entry is about cannot be told apart, or is not there, so it is changed back by a person';
 const NOT_AFTER_THE_WRITE =
   'The property is not what it was after the write, so it is left as it is';
 const PROOF_FAILED =
@@ -198,20 +207,49 @@ async function revertOne(
   // the source is the one of the check of the loaded catalogue, never what the entry says
   const check = context.loaded.checks.find((item) => item.id === entry.check);
   if (!check) return refuse(NOT_LOADED);
+  // the type of the deployment and the list of writes for that type, before anything is asked
+  const deployed = checkSecurityDeployment(context.deployment);
+  if (securityAnswerRefuses(deployed)) return refuse(deployed.reason);
+  const unlisted = securityRevertProblem({
+    check: entry.check,
+    origin: securityOriginOf(check),
+    changes: entry.changes,
+    deployment: context.deployment,
+    allowed: context.allowed,
+  });
+  if (unlisted) return refuse(unlisted);
   const credential = securityCredentialOf(context.state);
   if (!credential) return refuse(NO_IDENTITY);
-  const writer = context.writerFor({
+  const source = context.writerFor({
     source: check.read,
     realm: canonicalSecurityRealm(entry.realm),
     state: context.state,
   });
-  if (!writer) return refuse(NO_WRITER);
+  if (!source) return refuse(NO_WRITER);
   const environment = await securityEnvironmentRefusal(context);
   if (environment) return refuse(environment);
+
+  // the object that is written: the object of the source, or the one that the subject of the entry names
+  let writer: SecuritySourceWriter;
+  if (isSecurityElementSource(source)) {
+    let found: SecuritySourceWriter | undefined;
+    try {
+      found = await source.find(entry.subject);
+    } catch {
+      return { result: result('unreadable', NOT_READ) };
+    }
+    if (!found) return refuse(NOT_LOCATED);
+    writer = found;
+  } else writer = source;
 
   const read = await readWhole(writer);
   if (!read.ok) return { result: result('unreadable', NOT_READ) };
   const current = read.value;
+  // the object that was read may hold what the writer refuses to send back
+  if (isSecurityElementSource(source)) {
+    const unfitRead = writer.refuse(current);
+    if (unfitRead) return refuse(unfitRead);
+  }
   // every property must still be what the entry says it was given
   if (
     entry.changes.some(

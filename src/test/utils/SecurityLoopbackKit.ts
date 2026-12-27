@@ -70,7 +70,7 @@ export type SecurityLoopback = {
   /** an instance of the library that logs in to this tenant without a login, as a service account */
   frodo: (options?: {
     realm?: string;
-    deployment?: 'cloud' | 'forgeops';
+    deployment?: 'cloud' | 'forgeops' | 'classic';
   }) => Frodo;
   close: () => Promise<void>;
 };

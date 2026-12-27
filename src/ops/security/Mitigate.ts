@@ -1,4 +1,8 @@
 import {
+  SECURITY_UNREPORTED_WRITABILITY_SENTENCE,
+  securityDeploymentIsUnreported,
+} from './Environment';
+import {
   applySecurityWrites,
   interpretSecurityScript,
   resolveSecurityParameters,
@@ -17,12 +21,20 @@ import {
   securityPlanAtLevel,
   type SecurityLevelChoice,
 } from './Levels';
-import { securityOwnMember } from './Safety';
+import {
+  SECURITY_REFERENCES_UNREADABLE,
+  securityReferenceHolders,
+  securityReferenceMessages,
+  securityReferenceRefusal,
+  type SecurityReferenceHolder,
+} from './References';
+import { securityOwnMember, securityOwnText } from './Safety';
 import type {
   SecurityCheck,
   SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
+  SecurityPrecondition,
   SecurityResolvedWrite,
   SecuritySourceReader,
   SecurityWritePlan,
@@ -50,6 +62,13 @@ export interface ResolveSecurityWritePlansOptions {
   params?: Record<string, Record<string, unknown>>;
   /** The level to plan, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. The hard stop is asked for by its word and never by its number: a number that names it is refused. */
   level?: SecurityLevelChoice;
+  /**
+   * The reader of what names a journey, asked for every plan that would write a
+   * journey. It is not the reader of the sources: the facts are asked of the
+   * deployment even when the data of the findings comes from elsewhere. Without
+   * one, or with one that fails, a journey is not written.
+   */
+  readReferences?: (journey: string) => Promise<unknown>;
 }
 
 /**
@@ -69,6 +88,8 @@ export interface ResolvedSecurityWritePlan {
   data?: unknown;
   /** The resolved parameters of the mitigation; present when the plan is `ready`. */
   params?: Record<string, unknown>;
+  /** Everything that names the object of the plan, one text each, which its digest covers; present when the plan is `ready` and the library read it, as it does for a journey. */
+  references?: string[];
 }
 
 const errorText = (error: unknown): string =>
@@ -162,6 +183,29 @@ async function simulateOnLiveData({
   }
 }
 
+/**
+ * What names the journey that a plan is for, or `undefined` when it cannot be
+ * read in full: the data names no journey, there is no reader, the read fails
+ * or its answer is not a list of references. A journey is never written on a
+ * read that did not answer, and a failed read is never no references.
+ */
+async function journeyHoldersOf(
+  data: unknown,
+  readReferences: ((journey: string) => Promise<unknown>) | undefined
+): Promise<SecurityReferenceHolder[] | undefined> {
+  const journey = securityOwnText(data, '_id');
+  if (journey === undefined || !readReferences) return undefined;
+  try {
+    return securityReferenceHolders(await readReferences(journey));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The confirmations that the library adds to a plan, each as a condition of the plan. */
+const confirmations = (messages: string[]): SecurityPrecondition[] =>
+  messages.map((message) => ({ kind: 'confirm' as const, message }));
+
 /** The first eight characters of the digest that the tail of a finding id starts with. */
 const digestHead = (id: string): string => {
   const cut = id.lastIndexOf('-') + 1;
@@ -211,6 +255,7 @@ export async function resolveSecurityWritePlansDetailed({
   readSource,
   params = {},
   level,
+  readReferences,
 }: ResolveSecurityWritePlansOptions): Promise<ResolvedSecurityWritePlan[]> {
   // what is asked for is checked before anything is read
   const choice = securityLevelChoiceOf(level);
@@ -428,15 +473,61 @@ export async function resolveSecurityWritePlansDetailed({
     // members that the answer has itself: a member that it lacks is not one that a prototype can give
     const { simulation } = simulated;
     const reason = securityOwnMember(simulated, 'reason') as string | undefined;
+    // what the library adds to the confirmations of a plan that would write: what names the journey, and what the deployment cannot say
+    let references: string[] | undefined;
+    if (simulation.clears) {
+      const added: string[] = [];
+      let refusal: string | undefined;
+      if (check.read === 'journeys') {
+        const holders = await journeyHoldersOf(capture.data, readReferences);
+        if (!holders) {
+          plans[index] = {
+            ...known,
+            status: 'unreadable',
+            writes: [],
+            report,
+            reason: SECURITY_REFERENCES_UNREADABLE,
+          };
+          continue;
+        }
+        added.push(...securityReferenceMessages(holders));
+        refusal = securityReferenceRefusal(holders, writes);
+        references = holders.map((holder) => holder.key);
+      }
+      if (securityDeploymentIsUnreported(deployment))
+        added.push(SECURITY_UNREPORTED_WRITABILITY_SENTENCE);
+      if (added.length)
+        report.preconditions = [
+          ...(report.preconditions ?? []),
+          ...confirmations(added),
+        ];
+      if (refusal) {
+        plans[index] = {
+          ...known,
+          status: 'refused',
+          writes: [],
+          report,
+          simulation,
+          reason: refusal,
+        };
+        continue;
+      }
+    }
     // the digest is worked out first: for writes that cannot be written out it throws a FrodoError
     const writesDigest = simulation.clears
-      ? securityWritesDigest(writes, report.preconditions, chosen.level)
+      ? securityWritesDigest(
+          writes,
+          report.preconditions,
+          chosen.level,
+          references
+        )
       : undefined;
     if (simulation.clears)
       details.set(index, {
         check: capture.check,
         data: capture.data,
         params: capture.params,
+        ...(references ? { references } : {}),
       });
     plans[index] = {
       ...known,
