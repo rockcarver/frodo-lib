@@ -14,6 +14,7 @@
 import { frodo } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
 import {
+  amRealm,
   listAnswer,
   routedTenant,
   type Route,
@@ -1140,5 +1141,88 @@ describe('the pull of the applications', () => {
       'application.json',
       'oauth2-client.json',
     ]);
+  });
+});
+
+describe('the OAuth2 client of an application that uses no secret', () => {
+  const keyed = (tokenEndpointAuthMethod: unknown) => ({
+    advancedOAuth2ClientConfig: { tokenEndpointAuthMethod },
+  });
+  const application = (client: Record<string, unknown>) => ({
+    record: record('Zion', { ssoEntities: { oidcId: 'zion' } }),
+    client: confidential('zion', client),
+  });
+  const passwordOf = (result: PullResult) =>
+    JSON.parse(textsOf(result)[`${ALPHA}/Zion/oauth2-client.json`])
+      .userpassword;
+  const inGroup = {
+    coreOAuth2ClientConfig: {
+      agentgroup: 'keys',
+      clientType: { inherited: true, value: 'Confidential' },
+    },
+    ...keyed({ inherited: true, value: 'private_key_jwt' }),
+  };
+  const group = {
+    _id: 'keys',
+    _type: { _id: 'OAuth2Client' },
+    ...keyed('private_key_jwt'),
+  };
+  const VARIABLE = '${APP_ALPHA_ZION_CLIENT_SECRET}';
+
+  it('has no variable for a secret, unless it signs with the secret', () => {
+    expect(
+      passwordOf(split([application(keyed('private_key_jwt'))]))
+    ).toBeUndefined();
+    expect(
+      passwordOf(
+        split([
+          application({
+            ...keyed('private_key_jwt'),
+            signEncOAuth2ClientConfig: { idTokenSignedResponseAlg: 'HS256' },
+          }),
+        ])
+      )
+    ).toBe(VARIABLE);
+  });
+
+  it('is told the agent group of the client, and keeps the variable without it', () => {
+    expect(passwordOf(split([application(inGroup)]))).toBe(VARIABLE);
+    expect(
+      passwordOf(split([{ ...application(inGroup), clientGroup: group }]))
+    ).toBeUndefined();
+  });
+
+  const GROUPS = `POST ${amRealm('alpha')}/realm-config/agents/groups?_action=nextdescendents`;
+  const pullOf = async (answer: Route) => {
+    const tenant = tenantOf([application(inGroup)], { [GROUPS]: answer });
+    const result = await pullApplicationsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+    return { tenant, result };
+  };
+
+  it('is pulled with the agent group that it names, which decides', async () => {
+    const { tenant, result } = await pullOf({ data: { result: [group] } });
+
+    expect(tenant.seen().filter((line) => line === GROUPS)).toHaveLength(1);
+    expect(passwordOf(result)).toBeUndefined();
+    expect(failures(result)).toEqual([]);
+  });
+
+  it('keeps the variable when the agent groups cannot be read, and says so', async () => {
+    const { result } = await pullOf({
+      status: 500,
+      data: { code: 500, message: 'no' },
+    });
+
+    expect(passwordOf(result)).toBe(VARIABLE);
+    expect(failures(result)).toEqual([]);
+    expect(result.findings).toContainEqual({
+      kind: 'notice',
+      id: 'alpha',
+      message:
+        'the agent groups of the realm could not be read (HTTP 500), so each confidential client that names one has a variable for a secret',
+    });
   });
 });

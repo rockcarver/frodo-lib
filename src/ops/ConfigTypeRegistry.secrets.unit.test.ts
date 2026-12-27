@@ -146,7 +146,7 @@ const DECLARED: Readonly<
   'oauth-clients': {
     rule: 'replace',
     evidence:
-      'the secret of a client is `userpassword`, which the recorded answers hold as `null`; a confidential client gets the variable `APP_<REALM>_<NAME>_CLIENT_SECRET` (`OAuth2ClientOps.oauth2ClientsFileSet.unit.test.ts`), and a private key set keeps its variable of its own',
+      'the secret of a client is `userpassword`, which the recorded answers hold as `null`; a confidential client that may use its secret gets the variable `APP_<REALM>_<NAME>_CLIENT_SECRET` (`OAuth2ClientOps.oauth2ClientsFileSet.unit.test.ts`), and a private key set keeps its variable of its own',
   },
   schedules: {
     rule: 'replace',

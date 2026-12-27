@@ -1437,3 +1437,301 @@ describe('the merge', () => {
     ]);
   });
 });
+
+describe('a client that uses no secret', () => {
+  const VARIABLE = '${APP_ALPHA_ZION_CLIENT_SECRET}';
+  const method = (value: unknown) => ({
+    advancedOAuth2ClientConfig: {
+      tokenEndpointAuthMethod: { inherited: false, value },
+    },
+  });
+  /** A client that authenticates with a key, with the members given in `signEncOAuth2ClientConfig`. */
+  const signing = (
+    members: Record<string, unknown>,
+    authentication = 'private_key_jwt'
+  ) =>
+    client(
+      'zion',
+      {},
+      {
+        ...method(authentication),
+        signEncOAuth2ClientConfig: Object.fromEntries(
+          Object.entries(members).map(([name, value]) => [
+            name,
+            { inherited: false, value },
+          ])
+        ),
+      }
+    );
+
+  it.each([
+    'private_key_jwt',
+    'tls_client_auth',
+    'self_signed_tls_client_auth',
+  ])('has no variable for a secret when it authenticates with %s', (name) => {
+    const { data, findings } = split(client('zion', {}, method(name)));
+
+    expect(data).not.toHaveProperty('userpassword');
+    expect(data.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    expect(findings).toEqual([]);
+  });
+
+  it.each([
+    'client_secret_basic',
+    'client_secret_post',
+    'client_secret_jwt',
+    // a confidential client with `none` has nothing but its secret to show
+    'none',
+    '',
+    undefined,
+  ])(
+    'has the variable when its method is %s, which does not rule the secret out',
+    (name) => {
+      expect(split(client('zion', {}, method(name))).data.userpassword).toBe(
+        VARIABLE
+      );
+    }
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    ['signs ID tokens with it', { idTokenSignedResponseAlg: 'HS256' }],
+    ['signs the user info with it', { userinfoSignedResponseAlg: 'HS384' }],
+    [
+      'signs introspection answers with it',
+      { tokenIntrospectionSignedResponseAlg: 'HS512' },
+    ],
+    [
+      'signs authorization answers with it',
+      { authorizationResponseSigningAlgorithm: 'HS256' },
+    ],
+    ['signs request objects with it', { requestParameterSignedAlg: 'HS256' }],
+    [
+      'may only sign its assertion with it',
+      { tokenEndpointAuthSigningAlgorithm: 'HS256' },
+    ],
+    [
+      'encrypts ID tokens with it',
+      { idTokenEncryptionEnabled: true, idTokenEncryptionAlgorithm: 'dir' },
+    ],
+    ['encrypts the user info with it', { userinfoEncryptedResponseAlg: 'dir' }],
+    [
+      'encrypts introspection answers with it',
+      { tokenIntrospectionEncryptedResponseAlg: 'A128KW' },
+    ],
+    [
+      'encrypts authorization answers with it',
+      { authorizationResponseEncryptionAlgorithm: 'A256KW' },
+    ],
+    [
+      'encrypts request objects with it',
+      { requestParameterEncryptedAlg: 'A192GCMKW' },
+    ],
+  ])('has the variable when it %s', (_words, members) => {
+    expect(split(signing(members)).data.userpassword).toBe(VARIABLE);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    [
+      'signs and encrypts with keys',
+      {
+        idTokenSignedResponseAlg: 'RS256',
+        userinfoEncryptedResponseAlg: 'RSA-OAEP-256',
+        tokenEndpointAuthSigningAlgorithm: 'RS256',
+      },
+      'private_key_jwt',
+    ],
+    [
+      'does not encrypt its ID tokens',
+      { idTokenEncryptionEnabled: false, idTokenEncryptionAlgorithm: 'A256KW' },
+      'private_key_jwt',
+    ],
+    [
+      'names an algorithm that its method does not read',
+      { tokenEndpointAuthSigningAlgorithm: 'HS256' },
+      'tls_client_auth',
+    ],
+  ])('has none when it %s', (_words, members, authentication) => {
+    expect(split(signing(members, authentication)).data).not.toHaveProperty(
+      'userpassword'
+    );
+  });
+
+  it('follows the method and the algorithms that the overrides give', () => {
+    const basic = client('zion', {}, method('client_secret_basic'));
+    const keyed = client('zion', {}, method('private_key_jwt'));
+    const written = (
+      object: Record<string, unknown>,
+      overrides: Record<string, unknown>
+    ) => split(object, overrides).data.userpassword;
+
+    expect(
+      written(basic, {
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: 'private_key_jwt',
+        },
+      })
+    ).toBeUndefined();
+    expect(
+      written(keyed, {
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: 'client_secret_post',
+        },
+      })
+    ).toBe(VARIABLE);
+    // what a placeholder stands for is not known before the push
+    expect(
+      written(keyed, {
+        advancedOAuth2ClientConfig: { tokenEndpointAuthMethod: '${METHOD}' },
+      })
+    ).toBe(VARIABLE);
+    expect(
+      written(keyed, {
+        signEncOAuth2ClientConfig: { idTokenSignedResponseAlg: '${ALG}' },
+      })
+    ).toBe(VARIABLE);
+  });
+
+  it('has the variable for a password that it holds all the same, which is not written', () => {
+    const { data, text } = split(
+      client('zion', { userpassword: SECRET }, method('private_key_jwt'))
+    );
+
+    expect(data.userpassword).toBe(VARIABLE);
+    expect(text).not.toContain(SECRET);
+  });
+
+  const GROUPS = `POST ${amRealm('alpha')}/realm-config/agents/groups?_action=nextdescendents`;
+  /** The agent groups of the tenant: one that signs with keys, and one that signs with the secret. */
+  const groups: Route = {
+    data: {
+      result: [
+        ['keys', 'RS256'],
+        ['hmac', 'HS256'],
+      ].map(([_id, alg]) => ({
+        _id,
+        _type: { _id: 'OAuth2Client' },
+        coreOAuth2ClientConfig: { clientType: 'Confidential' },
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: 'private_key_jwt',
+        },
+        signEncOAuth2ClientConfig: { userinfoSignedResponseAlg: alg },
+      })),
+    },
+  };
+  const inherited = (value: unknown) => ({ inherited: true, value });
+  /** A client of a group, with the method of the group. */
+  const member = (id: string, agentgroup: string) =>
+    client(
+      id,
+      { agentgroup, clientType: inherited('Confidential') },
+      {
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: inherited('private_key_jwt'),
+        },
+      }
+    );
+  const tenantWith = (
+    clients: Record<string, unknown>[],
+    routes: Record<string, Route> = {}
+  ) =>
+    pagedTenant({
+      [LIST('alpha')]: listPage(clients.map(({ _id }) => _id as string)),
+      ...clientRoutes('alpha', ...clients),
+      [GROUPS]: groups,
+      ...routes,
+    });
+  const pull = async (tenant: ReturnType<typeof tenantWith>) => {
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+    expect(error).toBeUndefined();
+    const files = Object.fromEntries(
+      filesOf(all).map((file) => [
+        JSON.parse(file.content)._id as string,
+        file.content,
+      ])
+    );
+    return { files, findings: findingsOf(all), pages: all };
+  };
+  const passwordOf = (files: Record<string, string>, id: string) =>
+    JSON.parse(files[id]).userpassword;
+
+  it('is pushed unchanged after a pull, with no variable set, and without a secret', async () => {
+    const clients = [
+      client('zion', {}, method('private_key_jwt')),
+      client('neo', {}, method('tls_client_auth')),
+      member('trinity', 'keys'),
+      member('morpheus', 'keys'),
+    ];
+    const source = tenantWith(clients);
+    const { files } = await pull(source);
+
+    // the groups are read once, for the first client that needs them
+    expect(source.seen().filter((line) => line === GROUPS)).toHaveLength(1);
+    const target = pushTenant({ [GROUPS]: groups });
+    const outcomes = await push(target, files);
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const written = target
+      .requests()
+      .map(({ body }) => body as Record<string, any>)
+      .filter((body) => body?.coreOAuth2ClientConfig !== undefined);
+    expect(written).toHaveLength(4);
+    for (const body of written) {
+      expect(body).not.toHaveProperty('userpassword');
+      expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    }
+    expect(target.seen().filter((line) => line.startsWith('GET'))).toEqual([]);
+  });
+
+  it('keeps the variable of a client whose group signs with the secret, and the push asks for it', async () => {
+    const { files } = await pull(tenantWith([member('zion', 'hmac')]));
+
+    expect(passwordOf(files, 'zion')).toBe(VARIABLE);
+    const target = pushTenant({ [GROUPS]: groups });
+    const [outcome] = await push(target, files);
+    expect(messageOf(outcome.error)).toContain('APP_ALPHA_ZION_CLIENT_SECRET');
+    expect(target.seen()).not.toContain(PUT('alpha', 'zion'));
+  });
+
+  it('keeps the variable of a client whose group is not among the groups', async () => {
+    const { files } = await pull(tenantWith([member('zion', 'another')]));
+
+    expect(passwordOf(files, 'zion')).toBe(VARIABLE);
+  });
+
+  it('keeps the variables of the clients of groups that cannot be read, and says so', async () => {
+    const tenant = tenantWith(
+      [
+        member('trinity', 'keys'),
+        client('zion', {}, method('private_key_jwt')),
+      ],
+      { [GROUPS]: { status: 500, data: { code: 500, message: 'no' } } }
+    );
+
+    const { files, findings, pages } = await pull(tenant);
+
+    expect(passwordOf(files, 'trinity')).toBe(
+      '${APP_ALPHA_TRINITY_CLIENT_SECRET}'
+    );
+    expect(passwordOf(files, 'zion')).toBeUndefined();
+    expect(findings).toContainEqual({
+      kind: 'notice',
+      id: 'alpha',
+      message:
+        'the agent groups of the realm could not be read (HTTP 500), so each confidential client that names one has a variable for a secret',
+    });
+    expect(completedOf(pages)).toEqual([FOLDER('alpha')]);
+  });
+
+  it('reads no agent group for a client that uses its secret to authenticate', async () => {
+    const tenant = tenantWith([
+      client('zion', { agentgroup: 'keys' }, method('client_secret_basic')),
+    ]);
+
+    const { files } = await pull(tenant);
+
+    expect(passwordOf(files, 'zion')).toBe(VARIABLE);
+    expect(tenant.seen()).not.toContain(GROUPS);
+  });
+});

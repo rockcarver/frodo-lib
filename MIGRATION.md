@@ -4323,7 +4323,10 @@ releases missed):
     it. A public client needs none, and neither does a client that
     authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
     `self_signed_tls_client_auth` and signs and encrypts no token with its
-    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). A
+    `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is
+    `HS256` or its like can only sign its assertion with its secret, and needs
+    it. What decides
     is what the client is once its file is written: what the file states, else
     what the agent group that the file names holds, else what the client of the
     tenant inherits. A value that the client of the tenant has of its own is
@@ -4392,7 +4395,8 @@ releases missed):
   - The secret of a confidential client is not written: its file holds
     `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"`, the variable
     that the applications give the same client.
-    A push needs that variable for every such client. A `userpassword` that an
+    A push needs that variable for every such client. A client that uses no
+    secret gets no `userpassword` (see below). A `userpassword` that an
     override gives as one placeholder stays. A key set with private key
     material gets the variable `${APP_<REALM>_<CLIENT ID>_JWKSET}` (the command
     wrote `${<ID>_JWKSET}`), and any other secret gets a variable
@@ -4412,6 +4416,24 @@ releases missed):
   - A push writes no empty secret: a placeholder at a member that holds a
     secret whose value is empty fails its file. `pushApplicationsConfig` does
     the same for the client of an application (it sent an empty key set before).
+
+- **Changed in the 5.0.0 prereleases: the file of a confidential client that
+  uses no secret has no `userpassword`,** from `pullOAuth2ClientsConfig` and
+  from `pullApplicationsConfig`, so that a pull and then a push need no variable
+  for it. Such a client authenticates with `private_key_jwt`, `tls_client_auth`
+  or `self_signed_tls_client_auth` and signs and encrypts no token with its
+  secret. A confidential client with `none` keeps the variable. For a client
+  that names an agent group the pulls read the agent groups of its realm.
+  - A file that an earlier prerelease pulled still names the variable, and a
+    push still needs it: pull again, or delete the line.
+  - AM applies the method to the requests of OpenID Connect with the `openid`
+    scope only. If such a client also uses its secret for other requests, add
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to its file and
+    set the variable.
+  - A push now refuses two kinds of file without a secret that it used to
+    write: of a `private_key_jwt` client whose
+    `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like, and of a client
+    with an ESV reference as a signing or encryption algorithm.
 
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
