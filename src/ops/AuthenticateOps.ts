@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, createPrivateKey } from 'crypto';
 import { URL } from 'url';
 import { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { importPKCS8 } from 'jose';
@@ -21,7 +21,12 @@ import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
+import { enforcePqcRequirement } from '../utils/PqcUtils';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import {
+  getJwkSigningAlgorithm,
+  getKeyObjectSigningAlgorithm,
+} from '../utils/SigningAlgorithmUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -59,7 +64,7 @@ import {
   saveConnectionProfile,
 } from './ConnectionProfileOps';
 import { FrodoError, getFailedResponse } from './FrodoError';
-import { createSignedJwtToken, JwkRsa } from './JoseOps';
+import { createSignedJwtToken, JwkPrivate } from './JoseOps';
 import { resolveIdentity } from './ManagedObjectOps';
 import {
   accessToken,
@@ -1524,6 +1529,104 @@ export function createPayload(serviceAccountId: string, host: string) {
 }
 
 /**
+ * An Ed25519 key that sshpk has read, as PKCS#8 PEM. sshpk writes this type in
+ * a form that OpenSSL 3.0 (Node.js 22.12) does not read, so it is written by
+ * Node.js from the two parts of the key.
+ * @param {sshpk.PrivateKey} key the key
+ * @returns {string} the PEM
+ */
+function ed25519Pkcs8(key: sshpk.PrivateKey): string {
+  const { A, k } = (
+    key as unknown as { part: Record<string, { data: Buffer }> }
+  ).part;
+  return createPrivateKey({
+    key: {
+      kty: 'OKP',
+      crv: 'Ed25519',
+      x: A.data.toString('base64url'),
+      d: k.data.toString('base64url'),
+    },
+    format: 'jwk',
+  }).export({ type: 'pkcs8', format: 'pem' }) as string;
+}
+
+/**
+ * The Amster private key, PEM or OpenSSH, as PKCS#8 PEM
+ * @param {string} privateKey the private key
+ * @returns {string} the key as unencrypted PKCS#8 PEM
+ */
+export function amsterPrivateKeyPkcs8(privateKey: string): string {
+  const parsed = sshpk.parsePrivateKey(privateKey, 'auto', {
+    filename: 'amster-private-key',
+  });
+  return parsed.type === 'ed25519'
+    ? ed25519Pkcs8(parsed)
+    : parsed.toString('pkcs8');
+}
+
+/**
+ * The signed token that answers the Amster login: the user name and the nonce that the server sent, signed with the
+ * Amster private key. The algorithm follows from the key: RS256 for RSA, ES256, ES384 or ES512 for an EC key and
+ * EdDSA for an Ed25519 key.
+ * @param {string} privateKey the private key: PEM or OpenSSH
+ * @param {string} username the user to log in
+ * @param {string} nonce the value of the callback of the server
+ * @returns {Promise<string>} the signed token
+ */
+export async function createAmsterAssertion({
+  privateKey,
+  username,
+  nonce,
+}: {
+  privateKey: string;
+  username: string;
+  nonce: string;
+}): Promise<string> {
+  // Normalize the amster private key (PEM in any of the supported
+  // formats) to PKCS#8 via sshpk, then import it as a jose key.
+  const pkcs8 = amsterPrivateKeyPkcs8(privateKey);
+  const alg = getKeyObjectSigningAlgorithm(createPrivateKey(pkcs8));
+  const key = await importPKCS8(pkcs8, alg);
+  const header = {
+    typ: 'jwt',
+    kid: sshpk
+      .parsePrivateKey(privateKey)
+      .toPublic()
+      .toString('ssh')
+      .split(' ')[1],
+  };
+  return createSignedJwtToken({ sub: username, nonce }, key, header);
+}
+
+/**
+ * The error of a token request of a service account, said as what it is when the server does not know the algorithm
+ * that the assertion was signed with: the algorithm follows from the key, so another key is what helps.
+ * @param {FrodoError} error the error of the request
+ * @param {JwkPrivate} saJwk the key that signed the assertion
+ * @returns {FrodoError} a `FrodoError` with the code `SIGNING_ALGORITHM_NOT_ACCEPTED` for that answer, else `error`
+ */
+function signingAlgorithmRefusalOf(
+  error: FrodoError,
+  saJwk: JwkPrivate
+): FrodoError {
+  const said = `${error.httpErrorText} ${error.httpDescription} ${error.httpMessage}`;
+  if (error.httpStatus !== 400 || !/unknown signing algorithm/i.test(said)) {
+    return error;
+  }
+  const alg = getJwkSigningAlgorithm(saJwk);
+  // what the platform does with a post-quantum key is said for such a key only:
+  // another server that refuses another key has its own reasons
+  const platform = alg.startsWith('ML-DSA')
+    ? ' PingOne Advanced Identity Cloud did not accept post-quantum (ML-DSA) keys in December 2026; an RSA or an EC P-256 key works there.'
+    : '';
+  return new FrodoError(
+    `The server does not accept the signing algorithm ${alg} of the service account key: it answered "Unknown Signing Algorithm".${platform}`,
+    error,
+    'SIGNING_ALGORITHM_NOT_ACCEPTED'
+  );
+}
+
+/**
  * Get fresh access token for service account
  * @param {State} state library state
  * @returns {Promise<AccessTokenResponseType>} response object containg token, scope, type, and expiration in seconds
@@ -1534,7 +1637,7 @@ export async function getFreshSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1579,7 +1682,7 @@ export async function getFreshSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
@@ -1607,7 +1710,7 @@ export async function getFreshPfSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1652,7 +1755,7 @@ export async function getFreshPfSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
@@ -2737,6 +2840,9 @@ export async function getTokens({
     message: `AuthenticateOps.getTokens: start, types: ${types}`,
     state,
   });
+  // said before anything is tried or taken from the cache: every request would
+  // be refused for it
+  enforcePqcRequirement(state);
   // An instance that is already authenticated as the same identity, with
   // credentials that are still fresh, is not authenticated again: its tokens
   // are returned as they are, with no request and no access to the cache. The
@@ -3172,29 +3278,11 @@ export async function getTokens({
               `Expected a single HiddenValueCallback for Amster authentication, but got a ${callback.type}`
             );
           }
-          // Normalize the amster private key (PEM in any of the supported
-          // formats) to PKCS#8 via sshpk, then import it as a jose key.
-          const key = await importPKCS8(
-            sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey(), 'auto', {
-                filename: 'amster-private-key',
-              })
-              .toString('pkcs8'),
-            'RS256'
-          );
-          const payload = {
-            sub: state.getUsername(),
+          const jwt = await createAmsterAssertion({
+            privateKey: state.getAmsterPrivateKey(),
+            username: state.getUsername(),
             nonce: getCallbackValue('value', callback.output),
-          };
-          const header = {
-            typ: 'jwt',
-            kid: sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey())
-              .toPublic()
-              .toString('ssh')
-              .split(' ')[1],
-          };
-          const jwt = await createSignedJwtToken(payload, key, header);
+          });
           return fillCallbacks({
             step: currentStep,
             map: {
@@ -4064,6 +4152,8 @@ export async function getTokensInteractive({
     message: `AuthenticateOps.getTokensInteractive: start`,
     state,
   });
+  // the probe of the deployment type would answer only that it cannot tell
+  enforcePqcRequirement(state);
   try {
     if (!state.getHost()) {
       throw new FrodoError(`No host specified`);

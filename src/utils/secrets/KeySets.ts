@@ -7,8 +7,21 @@ import { normalizeName } from './SecretNames';
 import { KEY_SET_FIELD_NAMES, KEY_SET_FIELDS } from './SecretPlaces';
 import { WHOLE_REFERENCE } from './SecretShapes';
 
-/** The members of a JWK (RFC 7517 and 7518) that only a private or a symmetric key has. */
-export const SECRET_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+/**
+ * The members of a JWK that only a private or a symmetric key has: those of RFC 7517, 7518 and 8037, and `priv`, the
+ * private part of a post-quantum key (`kty` `AKP`, RFC 9964).
+ */
+export const SECRET_JWK_MEMBERS = [
+  'd',
+  'p',
+  'q',
+  'dp',
+  'dq',
+  'qi',
+  'oth',
+  'k',
+  'priv',
+];
 
 /**
  * The bounds of what is read of a `jwkSet`. A key set is a few keys of a few members: what is deeper, longer or larger is not
@@ -116,8 +129,8 @@ const isWrapper = (value: unknown): value is { value: unknown } =>
  * What the structure of a `jwkSet` says, without the look at its text that {@link keySetState} adds. The value may be wrapped
  * (`{ inherited, value }`, only those two members, at most as deep as the bound), a text of JSON, the way AM stores it, or already
  * an object. Where the key set stands a text is read as JSON (a text inside a text up to three levels, as are the items of a list
- * and `keys`). The key set is `{ "keys": [...] }`, a plain list of keys, or one key; a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`
- * or `k` in an object that is walked makes it `secret` (the names are matched exactly, as RFC 7517 writes them: `D` is not one here,
+ * and `keys`). The key set is `{ "keys": [...] }`, a plain list of keys, or one key; a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`,
+ * `k` or `priv` in an object that is walked makes it `secret` (the names are matched exactly, as RFC 7517 writes them: `D` is not one here,
  * while {@link keySetState} also looks at the raw text for the names in any case). A `jwkSet` is always a key set: a text that is not strict JSON, is longer
  * than 1 MiB, or is a text after three levels, a number or a boolean, a part that is deeper than 16 levels, and a value of more than
  * 100,000 parts, is `unreadable`. Nothing is thrown: what cannot be walked is `unreadable`. An empty text, a value that is not set
@@ -156,7 +169,7 @@ const PEM_PRIVATE_KEY = /-----BEGIN[A-Z0-9 ]*PRIVATE KEY/i;
  * member that is not read is no key, and a wrapper hides what it wraps. The text still holds all of it, so it is looked at as
  * text: with the spellings `\uXXXX` decoded, the escapes `\n`, `\r` and `\t` (the whitespace that JSON allows between a name and
  * its colon, written as an escape in a text inside a text) read as a blank, and the backslashes before the quotes of a text inside a
- * text taken out; then a quoted name of the eight (`d p q dp dq qi oth k`), in any case, followed by a colon, or a PEM block of a
+ * text taken out; then a quoted name of the nine (`d p q dp dq qi oth k priv`), in any case, followed by a colon, or a PEM block of a
  * private key, is found. The net is deliberately wide: a value that only holds a quoted name and a colon in prose (`"see 'd': here"`)
  * is taken for a private member, and the key set is replaced (it fails closed and the notice names a wrong reason). The names are
  * matched in any case here (`D`, `K`, `P`, `OTH`), while {@link keySetStructure} matches them as RFC 7517 writes them. Each

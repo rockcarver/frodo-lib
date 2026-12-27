@@ -10,6 +10,45 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-98] - 2026-12-27
+
+### Added
+- Post-quantum TLS can now be required using `state.setRequirePqc(true)`, `getRequirePqc()`, or the `FRODO_REQUIRE_PQC` environment variable. This enforces TLS 1.3 with the hybrid group X25519MLKEM768 (#1492).
+
+### Changed
+- The exports of the facade now encrypt secrets, and imports decrypt them, ensuring that secrets are not written in the clear (#1493).
+
+### Fixed
+- Corrected the exact ESV alias match and validation with a profile, addressing issues with browser-login notes (commit c9b3ae99e).
+- Resolved issues with post-quantum key handling, ensuring private members are hidden and requirements are met (commit 088d44e31).
+- Fixed the encryption of secrets in sections of different shapes, ensuring they are encrypted in place (commit 31ed856a4).
+- Addressed a field check issue in partial updates, ensuring fields without members are excluded from checks (commit 7b1a40a56).
+
+### Security
+- Introduced security profiles to manage checks, fixed risks, policy values, and dates. Profiles include `nist` and `pqc-strict`, with varying risk levels over time (#1494).
+- Implemented security checks for published keys, SAML 2.0 entities, and secret mappings. These features extend the security framework while remaining experimental (#1504).
+- Added a security check for secret mappings to a missing ESV secret, which can cause HTTP 500 errors when accessing published keys (#1507).
+- Exports now encrypt secrets with Frodo's key, and imports decrypt them, enhancing security during data transfer (#1493).
+- Enhanced security by implementing checks for expired and expiring Cloud Environment certificates (#1494).
+- Improved security by ensuring that no MCP runtime calls encrypt or open secrets of an export (#1493).
+
+## [v5.0.0-97] - 2026-12-26
+
+### Changed
+- Pulls and pushes now handle secrets consistently by replacing them with variables, following a unified rule across all configuration types (#1490, #1489).
+- The handling of escaped values in pushes has been aligned with imports, ensuring that JSON string content is read as escaped, while other values are taken literally (#1491).
+
+### Fixed
+- Corrected the handling of escaped values in pushes to match the behavior of imports, ensuring consistent processing of placeholder values (#1491).
+- The key of the single sign-on for a SAML application is now correctly identified as an ID rather than a secret, improving metadata accuracy (commit da1d18014).
+- The rule for secrets now reads only the data an object holds itself, improving the accuracy of secret handling (commit 2c7c2e163).
+- Enhanced the naming of variables for list entries to ensure they are distinct and identifiable (commit 3e4c7b58d).
+- Improved the handling of secrets in the pull rule and result mask for nodes and services, ensuring comprehensive secret management (commit 6ed26d707).
+
+### Security
+- Pull operations for various configuration types now replace secrets with variables, enhancing security and consistency. This applies to applications, AI agents, CIMD profiles, software publishers, trusted JWT issuers, telemetry exporters, connector servers, IDM authentication, service objects, SAML providers, remote proxies, and connector definitions (#1490, #1489).
+- Secrets in MCP results and security reports are now masked, and they are retained securely on writes, preventing unauthorized access (#1487).
+
 ## [v5.0.0-96] - 2026-12-26
 
 ### Changed
@@ -3537,6 +3576,8 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-98]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-97...v5.0.0-98
+[v5.0.0-97]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-96...v5.0.0-97
 [v5.0.0-96]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-95...v5.0.0-96
 [v5.0.0-95]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-94...v5.0.0-95
 [v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94

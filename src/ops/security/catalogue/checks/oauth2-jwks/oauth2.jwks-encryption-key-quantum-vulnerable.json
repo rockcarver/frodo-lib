@@ -1,0 +1,109 @@
+{
+  "id": "oauth2.jwks-encryption-key-quantum-vulnerable",
+  "family": "KEY",
+  "title": "The realm publishes a quantum-vulnerable encryption key ({element._id})",
+  "name": "Quantum-vulnerable published encryption key",
+  "schedule": "encryption",
+  "risk": "info",
+  "explanation": "The OAuth 2.0 provider of the realm publishes an RSA or elliptic-curve key that clients encrypt for, for example request objects. A quantum computer that breaks these algorithms could decrypt data that was recorded today. One finding stands for all the published keys of one use, type and size.",
+  "riskRationale": "Encrypted data that is recorded now can be decrypted later, so the exposure starts today; the dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:jwk-uri",
+    "aic:secret-labels"
+  ],
+  "claims": [],
+  "read": "oauth2-jwks",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "use",
+          "op": "in",
+          "value": [
+            "enc",
+            "unspecified"
+          ]
+        },
+        {
+          "path": "kty",
+          "op": "in",
+          "value": "${policy.crypto.keys.quantumVulnerableTypes}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "published-key",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "use",
+    "kty",
+    "bits",
+    "crv"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "When the platform offers post-quantum key establishment, map the secret label of this key to such a key and check that the clients read the new key from the published set.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:secret-labels"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "an RSA encryption key",
+      "data": [
+        {
+          "_id": "enc RSA 2048",
+          "use": "enc",
+          "kty": "RSA",
+          "bits": 2048
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a key without a use",
+      "data": [
+        {
+          "_id": "unspecified EC P-384",
+          "use": "unspecified",
+          "kty": "EC",
+          "crv": "P-384"
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a signing key",
+      "data": [
+        {
+          "_id": "sig RSA 2048",
+          "use": "sig",
+          "kty": "RSA",
+          "bits": 2048
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

@@ -1055,7 +1055,7 @@ function noValueFor(name: string, state: State): string {
  * (`setEnv`, `setEnvs`); with `setUseProcessEnvironmentForPlaceholders(true)` a name that the state holds no value for is
  * filled from the environment of the process. A name with no value anywhere fails with an error that names it.
  * @param {string} content the raw file content to resolve placeholders in
- * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets have it and, by its own rule, `readJsonFile`. Default: none, and every value is put in as it is
+ * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets and `readJsonFile` have it. Default: none, and every value is put in as it is
  * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. The same for a placeholder outside a string (see `resolvePlaceholders`). Default: none
  * @returns {string} the content with all placeholders resolved and escaped placeholders unescaped
  */

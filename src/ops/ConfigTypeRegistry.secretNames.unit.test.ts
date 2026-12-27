@@ -152,6 +152,53 @@ describe('the variable of a secret in an entry of a list', () => {
     expect(moved.variables).not.toEqual(second.variables);
   });
 
+  test.each([
+    [
+      'the revision and the dates of the last change',
+      { _rev: '2', lastModifiedDate: '2026-02-02', createdBy: 'trinity' },
+    ],
+    [
+      'a value that is encrypted again',
+      { stored: { $crypto: { type: 'x', value: { data: 'other-cipher' } } } },
+    ],
+  ])('keeps the variable of an entry when %s change', (_what, changed) => {
+    const entry = {
+      host: 'a.example.com',
+      password: 'zion-1',
+      _rev: '1',
+      lastModifiedDate: '2026-01-01',
+      createdBy: 'neo',
+      stored: { $crypto: { type: 'x', value: { data: 'cipher' } } },
+    };
+
+    expect(pulled({ list: [{ ...entry, ...changed }] }).variables).toEqual(
+      pulled({ list: [entry] }).variables
+    );
+    // what the entry holds besides is what names it
+    expect(
+      pulled({ list: [{ ...entry, host: 'b.example.com' }] }).variables
+    ).not.toEqual(pulled({ list: [entry] }).variables);
+  });
+
+  test('keeps the variable of an entry whose members the tenant answers in another order', () => {
+    const forward = {
+      host: 'a.example.com',
+      port: 1,
+      password: 'zion-1',
+      tls: { on: true, mode: 'x' },
+    };
+    const backward = {
+      tls: { mode: 'x', on: true },
+      password: 'zion-1',
+      port: 1,
+      host: 'a.example.com',
+    };
+
+    expect(pulled({ list: [backward] }).variables).toEqual(
+      pulled({ list: [forward] }).variables
+    );
+  });
+
   test('is never named by a member that is a secret itself', () => {
     const { variables } = pulled({
       list: [{ key: 'zioncanary', password: 'zion-canary' }],
@@ -195,5 +242,21 @@ describe('the variable of a secret in an entry of a list', () => {
       'EMAIL_PROVIDER_CREDENTIALS_0',
       'EMAIL_PROVIDER_CREDENTIALS_1',
     ]);
+  });
+});
+
+describe('the variable of a secret of an object of more than one file', () => {
+  test('is named after no part that a changed `Object.prototype` holds', () => {
+    const object = { list: [{ name: 'zion', password: 'zion-1' }] };
+    const before = pulled(object).variables;
+    Object.defineProperty(Object.prototype, 'part', {
+      configurable: true,
+      value: 'trinity',
+    });
+    try {
+      expect(pulled(object).variables).toEqual(before);
+    } finally {
+      delete (Object.prototype as { part?: string }).part;
+    }
   });
 });

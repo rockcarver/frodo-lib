@@ -155,6 +155,41 @@ export const FRODO_ERROR_CODES = [
    * `FrodoError` that wraps this one carries the code too.
    */
   'MASKED_VALUE_NOT_KEPT',
+  /**
+   * A write carried a secret of an export that could not be opened (an encrypted `$frodoSecret` entry), and the value of the
+   * tenant could not be kept in its place: the object to be created cannot be created without it, the stored object could not
+   * be read, the tenant itself holds an encrypted entry there, or the request cannot be read. Raised before the write; nothing
+   * was sent. The message names the place and never a value. A `FrodoError` that wraps this one carries the code too.
+   */
+  'ENCRYPTED_SECRET_NOT_KEPT',
+  /**
+   * Post-quantum TLS is required (`state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC`) and this runtime has no
+   * X25519MLKEM768: it takes OpenSSL 3.5 (Node.js 22.20, 24.5 or 26). Nothing was sent.
+   */
+  'PQC_RUNTIME_UNSUPPORTED',
+  /**
+   * Post-quantum TLS is required and the connection checks no certificate: it allows an insecure connection, or
+   * `NODE_TLS_REJECT_UNAUTHORIZED` is `0`. Nothing was sent.
+   */
+  'PQC_INSECURE_REFUSED',
+  /**
+   * Post-quantum TLS is required and the request goes over plain HTTP to another computer, or over plain HTTP
+   * through a proxy. Nothing was sent.
+   */
+  'PQC_PLAIN_HTTP_REFUSED',
+  /**
+   * Post-quantum TLS is required and the TLS handshake of a request failed because the two sides have no version or
+   * key exchange group in common: the server, or a proxy that ends TLS on the way, may not support TLS 1.3 with
+   * X25519MLKEM768. It is the error that the request ends with; the failure of the request is in its `originalErrors`.
+   * An error that wraps it does not copy the code.
+   */
+  'PQC_HANDSHAKE_FAILED',
+  /**
+   * The server answered a service account login with `Unknown Signing Algorithm`: it does not accept the algorithm
+   * that the key of the service account signs with (the algorithm follows from the key). PingOne Advanced Identity
+   * Cloud accepts RS256 and ES256, and did not accept ML-DSA in December 2026.
+   */
+  'SIGNING_ALGORITHM_NOT_ACCEPTED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
@@ -174,7 +209,8 @@ export class FrodoError extends Error {
    * for the condition underneath. There are two exceptions. A request that
    * failed because of its proxy carries `proxyFailure`, and the `FrodoError`
    * that wraps it is given that failure's code. A write that was not sent
-   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`) keeps its
+   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`), or a secret
+   * of an export that could not be opened (`ENCRYPTED_SECRET_NOT_KEPT`), keeps its
    * code through every `FrodoError` that wraps it, so that whoever gets the
    * error can tell that nothing was written.
    */
@@ -257,13 +293,18 @@ export class FrodoError extends Error {
       if (failure) this.code = failure.code;
     }
 
-    if (
-      !this.code &&
-      this.originalErrors.some(
-        (original) => (original as FrodoError)?.code === 'MASKED_VALUE_NOT_KEPT'
-      )
-    ) {
-      this.code = 'MASKED_VALUE_NOT_KEPT';
+    for (const code of [
+      'MASKED_VALUE_NOT_KEPT',
+      'ENCRYPTED_SECRET_NOT_KEPT',
+    ] as const) {
+      if (
+        !this.code &&
+        this.originalErrors.some(
+          (original) => (original as FrodoError)?.code === code
+        )
+      ) {
+        this.code = code;
+      }
     }
 
     // message = `${message}${this.originalErrors.length ? ` [${this.originalErrors.length} nested error(s)]` : ''}`;

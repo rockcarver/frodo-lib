@@ -2,5 +2,43 @@
   "schema": 1,
   "source": "defaults taken from the AIC and AM security guides; a customer policy file overrides any value",
   "session": { "maxIdleMinutes": 15, "maxSessionMinutes": 120 },
-  "password": { "minLength": 12 }
+  "password": { "minLength": 12 },
+  "crypto": {
+    "jws": {
+      "quantumVulnerable": [
+        "RS256",
+        "RS384",
+        "RS512",
+        "PS256",
+        "PS384",
+        "PS512",
+        "ES256",
+        "ES384",
+        "ES512",
+        "EdDSA",
+        "EDDSA"
+      ]
+    },
+    "jwe": {
+      "quantumVulnerable": [
+        "RSA-OAEP",
+        "RSA-OAEP-256",
+        "ECDH-ES",
+        "ECDH-ES+A128KW",
+        "ECDH-ES+A192KW",
+        "ECDH-ES+A256KW"
+      ],
+      "weak": ["RSA1_5"]
+    },
+    "xml": {
+      "weak": [
+        "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
+        "http://www.w3.org/2000/09/xmldsig#dsa-sha1",
+        "http://www.w3.org/2000/09/xmldsig#sha1",
+        "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1"
+      ]
+    },
+    "keys": { "quantumVulnerableTypes": ["RSA", "EC", "OKP", "DSA", "DH"] },
+    "minRsaBits": 2048
+  }
 }

@@ -1,12 +1,11 @@
 /**
- * The walk that makes an object safe for a file: it replaces every secret by a reference, and the questions about a secret
- * member that a pull which refuses an object asks. The names, the shapes and the places are the ones of this folder (see
- * `index.ts`). The functions here are pure: they read no tenant and no file, keep no state outside the namer that the caller
- * makes, and print nothing.
+ * The walk that makes an object safe for a file: it replaces every secret by a reference. The names, the shapes and the places
+ * are the ones of this folder (see `index.ts`). The functions here are pure: they read no tenant and no file, keep no state
+ * outside the namer that the caller makes, and print nothing.
  */
 import { createHash } from 'crypto';
 import { compareOrdinal } from '../FileSetUtils';
-import { ADDED_SECRET_MEMBER_NAMES, SECRET_MEMBER_NAMES } from './SecretNames';
+import { SECRET_MEMBER_NAMES } from './SecretNames';
 import { SECRET_REFERENCE } from './SecretShapes';
 
 /**
@@ -81,90 +80,6 @@ export function isSecretMemberName(name: string): boolean {
 /** A name in the form that {@link SECRET_MEMBER_NAMES} holds it in: lower case, with no `_` and no `-`. */
 const comparedName = (name: string): string =>
   name.toLowerCase().replace(/[_-]/g, '');
-
-/** The members of an object and the entries of a list, as a walk for secrets reads them (see {@link entryPlacesOf}). */
-function membersOf(holder: object): unknown[] {
-  const names: (string | number)[] = Array.isArray(holder)
-    ? [
-        ...entryPlacesOf(holder),
-        ...Object.keys(holder).filter((name) => !isListIndexName(name)),
-      ]
-    : Object.keys(holder);
-  return names.map((name) => (holder as Record<string, unknown>)[name]);
-}
-
-/**
- * Make the question whether a value is, or holds at any depth, a value in the clear: a number, or a text that `isClear` says
- * is a secret. An encrypted value of the closed shape is not looked into. It remembers the answer for each object that it
- * looked at, so that the questions of one walk about values that lie in each other cost the size of the values once, and it
- * is done with lists of what is left to do and not with calls, so that no depth makes it fail.
- * @param {(text: string) => boolean} isClear whether a text is a secret in the clear
- * @returns {(value: unknown) => boolean} the question
- */
-function createClearValueTest(
-  isClear: (text: string) => boolean
-): (value: unknown) => boolean {
-  const known = new WeakMap<object, boolean>();
-  const isClearScalar = (value: unknown): boolean =>
-    typeof value === 'number' || (typeof value === 'string' && isClear(value));
-  return (value) => {
-    if (value === null || typeof value !== 'object') {
-      return isClearScalar(value);
-    }
-    const answer = known.get(value);
-    if (answer !== undefined) return answer;
-    // the objects that are new, each with the new objects that hold it, and the ones that hold a value in the clear
-    const holders = new Map<object, object[]>([[value, []]]);
-    const holding: object[] = [];
-    const left: object[] = [value];
-    for (let next = left.pop(); next; next = left.pop()) {
-      if (isEncryptedValue(next)) continue;
-      for (const member of membersOf(next)) {
-        if (member === null || typeof member !== 'object') {
-          if (isClearScalar(member)) holding.push(next);
-          continue;
-        }
-        const before = known.get(member);
-        if (before === true) holding.push(next);
-        if (before !== undefined) continue;
-        const above = holders.get(member);
-        if (above) {
-          above.push(next);
-        } else {
-          holders.set(member, [next]);
-          left.push(member);
-        }
-      }
-    }
-    for (const object of holders.keys()) known.set(object, false);
-    // what holds a value in the clear passes that on to everything that holds it
-    for (let next = holding.pop(); next; next = holding.pop()) {
-      if (known.get(next)) continue;
-      known.set(next, true);
-      for (const holder of holders.get(next)) holding.push(holder);
-    }
-    return known.get(value);
-  };
-}
-
-/**
- * Make the question of one walk that refuses a secret in the clear: whether it looks at the value of a member as that of a
- * secret. It does when the name holds one, and, for a name of {@link ADDED_SECRET_MEMBER_NAMES}, the value is or holds a
- * number or a text in the clear. The walk takes any other value as it takes the value of any other member, and looks into
- * it. Make one for each walk: it remembers what it looked at (see {@link createClearValueTest}).
- * @param {(text: string) => boolean} isClear whether a text is a secret in the clear in the entity of the walk
- * @returns {(name: string, value: unknown) => boolean} the question: true if the value has to be one that may be written for a
- * secret
- */
-export function createSecretMemberTest(
-  isClear: (text: string) => boolean
-): (name: string, value: unknown) => boolean {
-  const holdsClearValue = createClearValueTest(isClear);
-  return (name, value) =>
-    isSecretMemberName(name) &&
-    (!ADDED_SECRET_MEMBER_NAMES.has(comparedName(name)) ||
-      holdsClearValue(value));
-}
 
 /**
  * The checksum of a text: the first characters of the SHA-256 of the complete text, read as UTF-16 code units, in lower case
@@ -297,8 +212,7 @@ export function isListIndexName(name: string): boolean {
 }
 
 /**
- * The places of the entries of a list that a walk looks at, in ascending order, for both walks (the one that replaces a secret
- * and the one that refuses it). The rule is the one of the file: what a file holds of a list is what `JSON.stringify` reads from
+ * The places of the entries of a list that a walk looks at, in ascending order. The rule is the one of the file: what a file holds of a list is what `JSON.stringify` reads from
  * it, every place from `0` to the length less one through the ordinary read of a property. So
  * - the entries are never read through the iterator of the list, which a list can replace with one that yields nothing, and a
  *   walk does not depend on the order or the number of what the list says its keys are;

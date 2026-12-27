@@ -2062,3 +2062,95 @@ describe('the key set of a client, filled from its variable, with curlirize on',
     }
   );
 });
+
+describe('the secrets that a pull writes a variable for', () => {
+  const CANARIES = {
+    record: 'canary-record-password-4a1c',
+    client: 'canary-client-password-9b2e',
+  };
+
+  /** The id that the single sign-on of a SAML application holds as its `key`, which is no secret. */
+  const SSO_KEY = 'made-up-sso-id-7d3f';
+
+  /** What a pull writes for the sample applications with made-up secrets on two of them, and the variables that it names. */
+  function pulled() {
+    const input = sampleInput();
+    const applications = input.applications.alpha as any[];
+    const portal = applications.find(
+      ({ record }) => record.name === 'Zion Portal'
+    );
+    const matrix = applications.find(
+      ({ record }) => record.name === 'Matrix SSO'
+    );
+    portal.record.password = CANARIES.record;
+    portal.client.password = { inherited: false, value: CANARIES.client };
+    matrix.record.ssoEntities.key = SSO_KEY;
+    const { fileSet, findings } = splitApplicationsConfig(input);
+    const text = fileSet.files.map(({ content }) => content).join('');
+    const variables = [
+      ...text.matchAll(/\$\{(APPLICATIONS_[A-Z0-9_]+)\}/g),
+    ].map(([, name]) => name);
+    const files = Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content as string])
+    );
+    return { files, findings, text, variables };
+  }
+
+  it('gives the record and the client of an application a variable each, never one for two places', () => {
+    const { text, variables, findings } = pulled();
+
+    for (const canary of Object.values(CANARIES)) {
+      expect(text).not.toContain(canary);
+      expect(JSON.stringify(findings)).not.toContain(canary);
+    }
+    expect(variables.sort()).toEqual([
+      expect.stringMatching(
+        /^APPLICATIONS_ALPHA_ZION_PORTAL_OAUTH2_CLIENT_PASSWORD_/
+      ),
+      expect.stringMatching(/^APPLICATIONS_ALPHA_ZION_PORTAL_PASSWORD_/),
+    ]);
+  });
+
+  it('writes the `key` of the single sign-on as it is: it is an id and no secret', () => {
+    const { files, findings } = pulled();
+    const record = JSON.parse(
+      files['realms/alpha/applications/Matrix SSO/application.json']
+    );
+
+    expect(record.ssoEntities.key).toBe(SSO_KEY);
+    expect(JSON.stringify(findings)).not.toContain('SSOENTITIES');
+  });
+
+  it('is filled by a push from the value of each variable, and the id of the single sign-on goes as the file holds it', async () => {
+    const { files, variables } = pulled();
+    const [client, record] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(record, CANARIES.record);
+    tenant.state.setEnv(client, CANARIES.client);
+
+    const outcomes = await push(tenant, files);
+
+    expect(failed(outcomes)).toEqual([]);
+    const sent = JSON.stringify(writeRequests(tenant).map(({ body }) => body));
+    for (const value of [...Object.values(CANARIES), SSO_KEY]) {
+      expect(sent).toContain(value);
+    }
+  });
+
+  it('sends nothing for an application whose variable has no value', async () => {
+    const { files, variables } = pulled();
+    const [client, record] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(client, CANARIES.client);
+
+    const outcomes = await push(tenant, files, only('Zion Portal'));
+
+    expect(
+      failureOf(
+        outcomes,
+        'realms/alpha/applications/Zion Portal/application.json'
+      )
+    ).toContain(record);
+    expect(writes(tenant)).toEqual([]);
+  });
+});

@@ -15,7 +15,7 @@ import {
   createJwks,
   createSignedJwtToken,
   getJwkRsaPublic,
-  JwkRsa,
+  JwkPrivate,
   JwksInterface,
 } from './JoseOps';
 import { accessTokenRfc7523AuthZGrant } from './OAuth2OidcOps';
@@ -31,7 +31,7 @@ export type Admin = {
    * Generate the artefacts of an RFC 7523 JWT-bearer authorization grant: a key pair, an OAuth2 client and a trusted JWT issuer. With `options.save` set, the client and the trusted JWT issuer are also written to the tenant.
    * @param {string} clientId client id of the OAuth2 client to generate (the trusted JWT issuer is named after it)
    * @param {string} iss issuer of the JWT assertions that the trusted JWT issuer accepts
-   * @param {JwkRsa} jwk optional RSA JSON web key to use; a new key is generated when left out
+   * @param {JwkPrivate} jwk optional private JSON web key to use; a new RSA key is generated when left out
    * @param {string} sub optional subject to put in the allowed subjects of the trusted JWT issuer; the list of allowed subjects is empty when left out
    * @param {string[]} scope optional scopes of the OAuth2 client (default: fr:am:*, fr:idm:*, openid)
    * @param {object} options optional object `{ save: boolean }`; with `save` true the client and the trusted JWT issuer are created or updated on the tenant (default: `{ save: false }`)
@@ -40,12 +40,12 @@ export type Admin = {
   generateRfc7523AuthZGrantArtefacts(
     clientId: string,
     iss: string,
-    jwk?: JwkRsa,
+    jwk?: JwkPrivate,
     sub?: string,
     scope?: string[],
     options?: { save: boolean }
   ): Promise<{
-    jwk: JwkRsa;
+    jwk: JwkPrivate;
     jwks: JwksInterface;
     client: OAuth2ClientSkeleton;
     issuer: OAuth2TrustedJwtIssuerSkeleton;
@@ -54,7 +54,7 @@ export type Admin = {
    * Execute an RFC 7523 JWT-bearer authorization grant: sign a JWT assertion and exchange it for an access token.
    * @param {string} clientId client id of the OAuth2 client to request the access token for
    * @param {string} iss issuer of the JWT assertion
-   * @param {JwkRsa} jwk RSA JSON web key that signs the assertion
+   * @param {JwkPrivate} jwk private JSON web key that signs the assertion
    * @param {string} sub subject of the JWT assertion
    * @param {string[]} scope optional scopes to request (default: fr:am:*, fr:idm:*, openid)
    * @returns {Promise<AccessTokenResponseType>} a promise that resolves to the access token response
@@ -62,7 +62,7 @@ export type Admin = {
   executeRfc7523AuthZGrantFlow(
     clientId: string,
     iss: string,
-    jwk: JwkRsa,
+    jwk: JwkPrivate,
     sub: string,
     scope?: string[]
   ): Promise<AccessTokenResponseType>;
@@ -70,17 +70,17 @@ export type Admin = {
    * Generate the artefacts of RFC 7523 client authentication (private key JWT): a key pair, a client authentication JWT and an OAuth2 client. With `options.save` set, the client is also written to the tenant.
    * @param {string} clientId client id of the OAuth2 client to generate
    * @param {string} aud optional audience of the JWT; the access token URL of the realm when left out
-   * @param {JwkRsa} jwk optional RSA JSON web key to use; a new key is generated when left out
+   * @param {JwkPrivate} jwk optional private JSON web key to use; a new RSA key is generated when left out
    * @param {object} options optional object `{ save: boolean }`; with `save` true the client is created or updated on the tenant (default: `{ save: false }`)
    * @returns {Promise<object>} a promise that resolves to an object with the key (`jwk`), its public key set (`jwks`), the client authentication JWT (`jwt`, signed with that key and valid for 5 minutes) and the OAuth2 client (`client`)
    */
   generateRfc7523ClientAuthNArtefacts(
     clientId: string,
     aud?: string,
-    jwk?: JwkRsa,
+    jwk?: JwkPrivate,
     options?: { save: boolean }
   ): Promise<{
-    jwk: JwkRsa;
+    jwk: JwkPrivate;
     jwks: JwksInterface;
     jwt: any;
     client: OAuth2ClientSkeleton;
@@ -196,12 +196,12 @@ export default (state: State): Admin => {
     async generateRfc7523AuthZGrantArtefacts(
       clientId: string,
       iss: string,
-      jwk: JwkRsa,
+      jwk: JwkPrivate,
       sub: string,
       scope: string[] = ['fr:am:*', 'fr:idm:*', 'openid'],
       options = { save: false }
     ): Promise<{
-      jwk: JwkRsa;
+      jwk: JwkPrivate;
       jwks: JwksInterface;
       client: OAuth2ClientSkeleton;
       issuer: OAuth2TrustedJwtIssuerSkeleton;
@@ -219,7 +219,7 @@ export default (state: State): Admin => {
     executeRfc7523AuthZGrantFlow(
       clientId: string,
       iss: string,
-      jwk: JwkRsa,
+      jwk: JwkPrivate,
       sub: string,
       scope: string[] = ['fr:am:*', 'fr:idm:*', 'openid']
     ): Promise<AccessTokenResponseType> {
@@ -235,10 +235,10 @@ export default (state: State): Admin => {
     async generateRfc7523ClientAuthNArtefacts(
       clientId: string,
       aud?: string,
-      jwk?: JwkRsa,
+      jwk?: JwkPrivate,
       options?: { save: boolean }
     ): Promise<{
-      jwk: JwkRsa;
+      jwk: JwkPrivate;
       jwks: JwksInterface;
       jwt: any;
       client: OAuth2ClientSkeleton;
@@ -1735,13 +1735,13 @@ export async function generateRfc7523AuthZGrantArtefacts({
 }: {
   clientId: string;
   iss: string;
-  jwk?: JwkRsa;
+  jwk?: JwkPrivate;
   sub?: string;
   scope?: string[];
   options?: { save: boolean };
   state: State;
 }): Promise<{
-  jwk: JwkRsa;
+  jwk: JwkPrivate;
   jwks: JwksInterface;
   client: OAuth2ClientSkeleton;
   issuer: OAuth2TrustedJwtIssuerSkeleton;
@@ -1832,7 +1832,7 @@ export async function executeRfc7523AuthZGrantFlow({
 }: {
   clientId: string;
   iss: string;
-  jwk: JwkRsa;
+  jwk: JwkPrivate;
   sub: string;
   scope?: string[];
   state: State;
@@ -1868,11 +1868,11 @@ export async function generateRfc7523ClientAuthNArtefacts({
 }: {
   clientId: string;
   aud?: string;
-  jwk?: JwkRsa;
+  jwk?: JwkPrivate;
   options?: { save: boolean };
   state: State;
 }): Promise<{
-  jwk: JwkRsa;
+  jwk: JwkPrivate;
   jwks: JwksInterface;
   jwt: any;
   client: OAuth2ClientSkeleton;

@@ -167,11 +167,31 @@ describe('a finding that belongs to no realm in a baseline', () => {
     expect(() => compareSecurityBaseline([withRealm], { now: NOW })).toThrow(
       'A finding cannot be put in a baseline'
     );
+    expect(() =>
+      compareSecurityBaseline([finding({ realm: ' ' })], { now: NOW })
+    ).toThrow('A finding cannot be put in a baseline');
+  });
+
+  it('takes a finding of the whole of Access Management, which belongs to no realm, and no realm resolves it', () => {
     const { realm: _realm, ...noRealm } = finding();
     void _realm;
-    expect(() => compareSecurityBaseline([noRealm], { now: NOW })).toThrow(
-      'A finding cannot be put in a baseline'
-    );
+    const first = compareSecurityBaseline([noRealm], { now: NOW });
+    const [record] = Object.values(first.nextBaseline.findings);
+    expect(record.component).toBe('am');
+    expect(Object.hasOwn(record, 'realm')).toBe(false);
+    const narrowed = compareSecurityBaseline([], {
+      baseline: first.nextBaseline,
+      realm: '/',
+      prune: true,
+      now: NOW,
+    });
+    expect(narrowed.gone).toEqual([]);
+    expect(narrowed.nextBaseline.findings).toEqual(first.nextBaseline.findings);
+    const again = compareSecurityBaseline([noRealm], {
+      baseline: first.nextBaseline,
+      now: NOW,
+    });
+    expect(again.findings[0].status).toBe('known');
   });
 });
 

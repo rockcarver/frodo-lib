@@ -284,6 +284,36 @@ describe('the MCP metadata of the offered security capabilities', () => {
     );
   });
 
+  it('says in the notes of find, load and status that the profile is nist and the day is today, and that neither can be given', () => {
+    for (const id of [
+      'security.find',
+      'security.checks.load',
+      'security.checks.status',
+    ]) {
+      const notes = CAPABILITY_META[id].notes ?? '';
+      expect({ id, notes }).toEqual({
+        id,
+        notes: expect.stringContaining('nist'),
+      });
+      expect({ id, notes }).toEqual({
+        id,
+        notes: expect.stringMatching(/today/),
+      });
+      expect({ id, notes }).toEqual({
+        id,
+        notes: expect.stringMatching(
+          /(A profile or a date cannot be given|a profile, a date)/
+        ),
+      });
+    }
+  });
+
+  it('says how to read less when the result of load is large', () => {
+    expect(CAPABILITY_META['security.checks.load'].largeResultHint).toContain(
+      '`security.checks.status`'
+    );
+  });
+
   it('says in the note of validate what it does and that its work is for an author of custom layers, and in that of describe that it only echoes', () => {
     const validate = CAPABILITY_META['security.checks.validate'].notes ?? '';
     expect(validate).toContain(
@@ -323,7 +353,7 @@ describe('the MCP metadata of the offered security capabilities', () => {
       );
       // nothing that a caller could use to weaken a scan or to change what it reads
       expect(JSON.stringify(schema)).not.toMatch(
-        /layers|policy|versions|baseline|timeoutMs|failOn|readSource|listers|readRealms/
+        /layers|policy|profile|asOf|versions|baseline|timeoutMs|failOn|readSource|listers|readRealms/
       );
     }
   );
@@ -361,7 +391,7 @@ describe('the MCP metadata of the offered security capabilities', () => {
     }
   });
 
-  it('types every item of the lists of scan as text, and the components as one of am and idm', () => {
+  it('types every item of the lists of scan as text, and the components as one of am, idm and cloud', () => {
     const properties = optionsSchema(SCAN).properties ?? {};
     for (const key of ['checks', 'families', 'findingIds']) {
       expect({ key, schema: properties[key] }).toEqual({
@@ -371,7 +401,7 @@ describe('the MCP metadata of the offered security capabilities', () => {
     }
     expect(properties.components).toEqual({
       type: 'array',
-      items: { type: 'string', enum: ['am', 'idm'] },
+      items: { type: 'string', enum: ['am', 'idm', 'cloud'] },
     });
     expect(properties.realm).toEqual({ type: 'string' });
   });

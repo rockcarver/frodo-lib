@@ -5,8 +5,8 @@
  *
  * The rule for secrets of a pull (core record 0032) through the pulls and splits that have a step of their own: every one says
  * what it wrote a variable for, a refusal costs the object and not the pull, and no text that is cut out into a file of its own
- * holds a secret. Some types are still `pending`: each test sets the rule of its type to `replace` and puts it back, so that
- * the step is proven before the type says it. Every value is made up, and `CANARY` is the value that must reach no file, no
+ * holds a secret. A test sets the rule of its type to `replace` and puts it back, so that the step is proven also for a type
+ * that says `none`. Every value is made up, and `CANARY` is the value that must reach no file, no
  * finding and no error.
  */
 import { sampleInput } from '../test/utils/ApplicationFileSetKit';

@@ -20,6 +20,7 @@ import {
   declaredSecurityChecks,
   loadSecurityCatalogue,
   resolveSecurityVersions,
+  securityLayerContext,
   type LoadSecurityCatalogueOptions,
 } from './Catalogue';
 import policyDefaultsJson from './catalogue/policy.defaults.json' with { type: 'json' };
@@ -46,7 +47,13 @@ import {
 } from './Journal';
 import { securityLevelChoiceOf, securityMitigationEntriesOf } from './Levels';
 import { resolveSecurityWritePlans } from './Mitigate';
-import { copyOfSecurityLayers, mergePolicy, prepareSecurity } from './Prepare';
+import {
+  copyOfSecurityLayers,
+  mergePolicy,
+  prepareSecurity,
+  securityPolicyChanges,
+} from './Prepare';
+import { resolveSecurityProfile } from './Profiles';
 import { revertSecurityMitigations } from './Revert';
 import { securityOwnMember } from './Safety';
 import type {
@@ -61,10 +68,12 @@ import type {
   SecurityFinding,
   SecurityLoadedCatalogue,
   SecurityMitigationLevel,
+  SecurityProfileInput,
   SecurityRisk,
   SecurityScanReport,
   SecuritySourceNotApplicable,
   SecuritySourceReader,
+  SecurityUpcomingStep,
   SecurityVersions,
   SecurityWriteApproval,
   SecurityWritePlan,
@@ -74,15 +83,15 @@ import { createSecuritySourceReader } from './Sources';
 
 export type SecurityChecks = {
   /**
-   * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.
-   * @param {LoadSecurityCatalogueOptions} options Layers, policy, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting
-   * @returns {SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, and problems
-   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting
+   * @returns {SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, problems, the evaluation day and the profiles
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile cannot be used or the as-of day is not today or later
    */
   load(options?: LoadSecurityCatalogueOptions): SecurityLoadedCatalogue;
   /**
-   * Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here.
-   * @param {LoadSecurityCatalogueOptions} options Layers, policy and version settings
+   * Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here. A profile that is given is validated too and its problems are reported; it selects nothing, so that every check is tested. The tests of a bundled check run with the shipped policy values, the ones they were written for, whatever the profile or the policy sets; the tests of a check of a customer layer run with the policy of the call.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile and version settings
    * @returns {Promise<SecurityChecksValidationResult>} a promise resolving to the problems, definitions not loaded, inline-test results, layer provenance, and disabled and overridden checks
    * @throws {FrodoError} if the supplied versions are not usable semantic versions
    */
@@ -90,17 +99,17 @@ export type SecurityChecks = {
     options?: LoadSecurityCatalogueOptions
   ): Promise<SecurityChecksValidationResult>;
   /**
-   * Describe the catalogue version, its layers and the definitions not loaded, without reading a tenant.
-   * @param {LoadSecurityCatalogueOptions} options Layers, policy and version settings
-   * @returns {SecurityCatalogueStatus} the catalogue version, layers, runtime versions, definitions not loaded, and disabled and overridden checks
-   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   * Describe the catalogue version, its layers, the definitions not loaded and the profile in force, without reading a tenant.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day and version settings
+   * @returns {SecurityCatalogueStatus} the catalogue version, layers, runtime versions, definitions not loaded, disabled and overridden checks, the evaluation day and the profile in force
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile cannot be used or the as-of day is not today or later
    */
   status(options?: LoadSecurityCatalogueOptions): SecurityCatalogueStatus;
 };
 
 export type SecurityBaselines = {
   /**
-   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A comparison resolves and prunes only the records of the components it covered (`components`, all when left out) and, for a record of the component `am`, of the realm it was narrowed to; a record that has no realm (every record of another component) is never resolved or pruned by a realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there. A record is about a finding when the two have one identity: the same component, check, realm (in its canonical form), subject type and subject id as the finding shows it. The id that a scan prints is a handle, a label for a person to quote; it is the key that the next baseline files a record under, and it is never read to decide whether a record is about a finding, so a record is found again whatever id its finding has now. Two findings of one identity cannot be told apart: each is reported as new, none is written, and a record of that identity is neither changed nor resolved. A finding that has a record is `reopened` when its risk is higher than that of the record, when the acknowledgement has expired or the record was marked mitigated, when there is a way to Success that no gate stops and that the record does not hold (`newSteps` names its steps), and, where one side has no ways, when the fingerprint differs; it is also reopened when it comes back after its record was resolved or superseded. Ways that are gone do not reopen it (`reduced`), and neither does a rename of a step. Of an acknowledged finding, what the check read and differs from what was accepted is listed in `changed` until it is accepted again. The records that no finding is about any more are listed in `gone`: `superseded` when another bundled journey check now reports the same journey (the new finding names them in `supersedes`), `withdrawn` when everything that was read is as it was, so that a newer library or catalogue, or a changed policy, no longer reports it, and `resolved` otherwise. A record that holds digests of what was read is judged only when the `subjects` of the run say what is there now: without them, or when a subject is there and could not be read whole, the record is left as it is. `prune` removes the resolved and the superseded records and keeps the withdrawn ones. The first comparison that finds a record without ways writes them as they are now, so what is there then is accepted with the record; `multipleWays` lists the acknowledged journey findings for which there is more than one way. The records of the next baseline are in the order of their keys by UTF-16 code unit, whatever the locale.
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am`, `idm` and `cloud`, and has a realm only when the component is `am` (a finding about the whole of Access Management has none); a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A comparison resolves and prunes only the records of the components it covered (`components`, all when left out) and, for a record of the component `am`, of the realm it was narrowed to; a record that has no realm (every record of another component) is never resolved or pruned by a realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there. A record is about a finding when the two have one identity: the same component, check, realm (in its canonical form), subject type and subject id as the finding shows it. The id that a scan prints is a handle, a label for a person to quote; it is the key that the next baseline files a record under, and it is never read to decide whether a record is about a finding, so a record is found again whatever id its finding has now. Two findings of one identity cannot be told apart: each is reported as new, none is written, and a record of that identity is neither changed nor resolved. A record of a dated finding holds `next`, the day on which its risk rises next and what it rises to; it changes only when a step passes or the profile changes, and the evaluation day is not written, so that a baseline changes at a step and not daily. A reopened finding whose risk rose on a day after its record was last seen says that day in `dated`. A finding that has a record is `reopened` when its risk is higher than that of the record, when the acknowledgement has expired or the record was marked mitigated, when there is a way to Success that no gate stops and that the record does not hold (`newSteps` names its steps), and, where one side has no ways, when the fingerprint differs; it is also reopened when it comes back after its record was resolved or superseded. Ways that are gone do not reopen it (`reduced`), and neither does a rename of a step. Of an acknowledged finding, what the check read and differs from what was accepted is listed in `changed` until it is accepted again. The records that no finding is about any more are listed in `gone`: `superseded` when another bundled journey check now reports the same journey (the new finding names them in `supersedes`), `withdrawn` when everything that was read is as it was, so that a newer library or catalogue, or a changed policy, no longer reports it, and `resolved` otherwise. A record that holds digests of what was read is judged only when the `subjects` of the run say what is there now: without them, or when a subject is there and could not be read whole, the record is left as it is. `prune` removes the resolved and the superseded records and keeps the withdrawn ones. The first comparison that finds a record without ways writes them as they are now, so what is there then is accepted with the record; `multipleWays` lists the acknowledged journey findings for which there is more than one way. The records of the next baseline are in the order of their keys by UTF-16 code unit, whatever the locale.
    * @experimental
    * @param {SecurityFinding[]} findings Current security findings
    * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
@@ -112,7 +121,7 @@ export type SecurityBaselines = {
     options?: CompareSecurityBaselineOptions
   ): ReturnType<typeof compareSecurityBaseline>;
   /**
-   * Acknowledge one finding, or every finding of one check in one realm (or of a check that has no realm), in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The finding of an id is the record filed under that key, by equality (the start of an id selects nothing); the key is the handle that a scan printed, which a later comparison may replace. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.
+   * Acknowledge one finding, or every finding of one check in one realm (or of a check that has no realm), in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. An acknowledgement ends when a step raises the risk, so a record whose `next` step has passed is refused: the baseline is compared again first. The input is not changed. The finding of an id is the record filed under that key, by equality (the start of an id selects nothing); the key is the handle that a scan printed, which a later comparison may replace. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.
    * @experimental
    * @param {SecurityBaseline} baseline Baseline to update
    * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check only when the records of that check are in more than one realm, and refused for a check whose records belong to no realm), owner, reason and expiry
@@ -130,7 +139,7 @@ export type SecurityMitigations = {
    * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. A plan is made for one level of the finding: the level of the `level` option, which is level 1 when it is left out and never another, so that nothing is chosen for the caller. A finding that has no plan at that level is refused with a fixed text, and the plan lists the `levels` that the finding has, with no value in them: the level, whether it is the hard stop, and the strategy. The plan of a hard stop always holds a sentence of the library, among its confirmations, that says that it blocks further use of the flaw from now on, ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened; the digest of the plan covers the confirmations and, from level 2 on, the level, so an approval of one level never applies another. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
-   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, the level, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
+   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, the level, realm, policy, profile, layers, runtime versions, the custom-automatic setting and the source reader
    * @returns {Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings
    * @throws {FrodoError} if an entry of the findings is not a finding (it needs a text `id`, `check` and `realm`), if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (a level that is not a whole number from 1 to 5 or the text `hard-stop`, an invalid policy value, unusable versions)
    */
@@ -142,7 +151,7 @@ export type SecurityMitigations = {
    * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. One level is applied, the level of the `level` option: level 1 when it is left out and never another, so that nothing is escalated, and a finding that has no plan at that level is refused with a fixed text and nothing written. The approval of a finding is for the level of its plan: an approval of one level is never an approval of another. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used. A finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data: a member that only a prototype holds, a member that is not enumerable and a member that is not text are a member that is not there (the finding is then refused as not a finding or as changed, and the approval as not well formed: it fails closed), and a getter, a proxy, a hole in a list and an entry that is not enumerable are refused, and nothing of the caller is called while the findings and the approvals are read. The journal, the parameters, the policy, the versions and the layers are copied once with `structuredClone`: a getter in them is read once and its value is the one used, a proxy or a value that cannot be copied is refused. The options object itself is copied with `Object.assign`, so a getter of the options is read once. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
-   * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, level, realm, policy, layers and runtime versions of the plan
+   * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, level, realm, policy, profile, layers and runtime versions of the plan
    * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each finding, in the order of the findings
    * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable, the approvals or the findings are not a list or cannot be read (a proxy, a list with a hole, an entry or a member that is a getter), the layers are not a list or cannot be copied (a proxy, a value that cannot be copied), the parameters or the policy are not an object, an entry of the findings is not a finding (its realm must be a realm name), the findings are from more than one realm or from another realm than the one given, the realm given is not a realm name, or another option is not usable (a level that is not a whole number from 1 to 5 or the text `hard-stop`, an invalid policy value, unusable versions); no message holds a value that the caller wrote (the id of a finding and the entry of a result, with its realm, its subject and the version of the library, are the caller's own data and come back in the results)
    */
@@ -169,20 +178,20 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. With a baseline the scan also reads what tells the records that are gone apart (see `baseline.compare`); the records of the bundled journey checks are judged only when every one of them that applies ran, so a scan of selected checks leaves them as they are. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.
+   * Scan one realm with the bundled checks and optional customer layers, under a profile (`nist` when none is named): the profile says which checks run, their risk and policy values, and the dates of the checks that follow a schedule. A finding of a dated check says its `schedule`, and the report counts in `upcoming` how many findings rise on each later day. With `asOf`, a day that is today or later, the risks and the acceptance expiry are those of that day, so is the exit code, and the report says `preview` and has no `nextBaseline`. The scan only reads: it never changes a tenant, a file or a connection profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am`, `idm` and `cloud`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. With a baseline the scan also reads what tells the records that are gone apart (see `baseline.compare`); the records of the bundled journey checks are judged only when every one of them that applies ran, so a scan of selected checks leaves them as they are. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. The certificate checks of the component `cloud` read the certificates of a Cloud Environment with one request, which needs the scope `fr:idc:certificate:read` (a session without it, such as a browser or device login, leaves the scan incomplete); on other deployments the checks are skipped. The checks of the published keys read the keys that the OAuth 2.0 provider of the realm publishes, without a credential, at an address made of the host and the realm (a realm without a provider publishes none). The SAML checks read the list of the providers of the realm and, for each hosted entity, its configuration and the metadata that the platform exports; one entity that cannot be read makes the source unreadable. The checks of the secret mappings read the mappings of the secret stores of the realm (the store `ESV` on Cloud; the global secret stores are not read) and judge each by its label; `coverage.secretLabelsUnknown` counts the labels whose key the library cannot tell. On Cloud, `secrets.mapping-secret-missing` reads those mappings and the list of the ESV secrets, which holds no value, and reports a mapping that names a secret which does not exist; a mapping list or a secret list that cannot be read leaves the scan incomplete, and so does a session without the scope `fr:idc:esv:read` (a service account and a browser login on the built-in client with its default scopes have it; a login with a client of your own, or one whose client refused the default scopes, does not). Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.
    * @experimental
-   * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
-   * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
-   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family, components that are empty, not a list or name a component that does not exist, or a realm together with components that do not include `am`)
+   * @param {ScanSecurityOptions} options Profile, as-of day, realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
+   * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the profile in force, the next baseline (not for a preview) and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
+   * @throws {FrodoError} if an option is not usable (an unknown or invalid profile, an as-of day before today, an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family, components that are empty, not a list or name a component that does not exist, or a realm together with components that do not include `am`)
    */
   scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>;
   /**
-   * EXPERIMENTAL: find the finding that an id names, without a scan. A finding id is searched, not decoded: the family in it names the checks it can be, the realm is given or one of the realms of the deployment, and the subjects of a check are made from the realm or are the elements of one list (the journeys, the OAuth 2.0 clients) that is read once; the pairs of a check and a subject whose digest starts like the id are the candidates. Only the sources of the checks of the candidates are read. The journeys source is read for the candidates and the journeys they evaluate, so that it reads the pages and the inner evaluators of every journey (the callers of a journey are found in them) and the gates of the journeys of that closure, or of every journey when the read is widened (a cycle of two journeys or more, a chain longer than the analysis follows), so that it reads no more than a scan. It does not read all nodes of the realm with one request, as a scan does, which takes most of the time of a scan of a large realm: it reads the nodes that it needs one by one or in lists by type (the pages, the inner evaluators and the nodes that are not named at the first version of their type), with the same result, and reads all nodes with one request after all when it cannot be sure of that (a widened read, more nodes than the limit of reads, a node that journeys name under two types, a read that fails, a node that is found neither way); the OAuth 2.0 clients are listed whole, as a scan lists them, and the clients the id can name are evaluated. The checks are then evaluated by the engine of the scan over what was read, so a finding is the one that a full scan makes, with the id, fingerprint, risk, evidence and mitigation that the scan gives it (a longer id when another finding shares the short one), and its status is the one that the identity of the finding has in the baseline that was given. The result says that it is scoped and never makes a baseline or a record resolved: a run over some subjects says nothing about the others. An id that names nothing is `not-found` after the lists were read, and never leads to a scan. A baseline record is no evidence: a finding whose subject is gone is not found. The id and the realm are refused before anything is read when they cannot be an id or a realm, with a fixed sentence that holds nothing of what was typed; an empty `realm` is refused, because for a scan it means the default realm. `located.typed` repeats the first 40 characters of the typed id, quoted and escaped, as data, also when the id is refused, so that a secret that was pasted in the place of an id by mistake is repeated in them and the result is handled as the text that was typed is. A `timeoutMs` gives up on a list that is not done by then and makes the result incomplete; the library's own list of the clients then stops asking for pages at the next client, and a lister of your own that never calls the `keep` of its request is not stopped. Options that cannot be read, and layers that are not a list, make the call throw a `FrodoError`, as a scan does, while a `readRealms` or a lister that throws, rejects or is a hostile object only makes the result incomplete. `findingIds` of `scan` stays a filter of the findings of a scan and does not narrow what it reads.
+   * EXPERIMENTAL: find the finding that an id names, without a scan. A finding id is searched, not decoded: the family in it names the checks it can be, the realm is given or one of the realms of the deployment, and the subjects of a check are made from the realm or are the elements of one list (the journeys, the OAuth 2.0 clients) that is read once; the pairs of a check and a subject whose digest starts like the id are the candidates. Only the sources of the checks of the candidates are read. The journeys source is read for the candidates and the journeys they evaluate, so that it reads the pages and the inner evaluators of every journey (the callers of a journey are found in them) and the gates of the journeys of that closure, or of every journey when the read is widened (a cycle of two journeys or more, a chain longer than the analysis follows), so that it reads no more than a scan. It does not read all nodes of the realm with one request, as a scan does, which takes most of the time of a scan of a large realm: it reads the nodes that it needs one by one or in lists by type (the pages, the inner evaluators and the nodes that are not named at the first version of their type), with the same result, and reads all nodes with one request after all when it cannot be sure of that (a widened read, more nodes than the limit of reads, a node that journeys name under two types, a read that fails, a node that is found neither way); the OAuth 2.0 clients are listed whole, as a scan lists them, and the clients the id can name are evaluated. The checks are then evaluated by the engine of the scan over what was read, so a finding is the one that a full scan makes, with the id, fingerprint, risk, evidence and mitigation that the scan gives it (a longer id when another finding shares the short one), and its status is the one that the identity of the finding has in the baseline that was given. The result says that it is scoped and never makes a baseline or a record resolved: a run over some subjects says nothing about the others. An id that names nothing is `not-found` after the lists were read, and never leads to a scan. A baseline record is no evidence: a finding whose subject is gone is not found. The id and the realm are refused before anything is read when they cannot be an id or a realm, with a fixed sentence that holds nothing of what was typed; an empty `realm` is refused, because for a scan it means the default realm. `located.typed` repeats the first 40 characters of the typed id, quoted and escaped, as data, also when the id is refused, so that a secret that was pasted in the place of an id by mistake is repeated in them and the result is handled as the text that was typed is. A `timeoutMs` gives up on a list that is not done by then and makes the result incomplete; the library's own list of the clients then stops asking for pages at the next client, and a lister of your own that never calls the `keep` of its request is not stopped. The result says the profile in force, the evaluation day and whether it was previewed with `asOf`. Options that cannot be read, and layers that are not a list, make the call throw a `FrodoError`, as a scan does, while a `readRealms` or a lister that throws, rejects or is a hostile object only makes the result incomplete. `findingIds` of `scan` stays a filter of the findings of a scan and does not narrow what it reads.
    * @experimental
    * @param {string} id A finding id as a scan prints it, `SEC-<family>-<8 to 64 upper case hex digits>`
-   * @param {SecurityFindOptions} options Realm, baseline, policy, layers, versions, custom-automatic setting, failure threshold, date, source reader, listers, realms and time limit
+   * @param {SecurityFindOptions} options Profile, as-of day, realm, baseline, policy, layers, versions, custom-automatic setting, failure threshold, date, source reader, listers, realms and time limit
    * @returns {Promise<SecurityFindResult>} a promise resolving to the status, the findings with their baseline status, the scope and the coverage of the search, and what was located
-   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, a baseline that is not usable, an invalid policy, unusable versions or layers); an id or a realm that cannot be searched is a refused result, not an error
+   * @throws {FrodoError} if an option is not usable (an unknown or invalid profile, an as-of day before today, an unknown risk in failOn, a baseline that is not usable, an invalid policy, unusable versions or layers); an id or a realm that cannot be searched is a refused result, not an error
    */
   find(id: string, options?: SecurityFindOptions): Promise<SecurityFindResult>;
   /**
@@ -200,10 +209,23 @@ export type Security = {
 };
 
 export interface ScanSecurityOptions {
+  /**
+   * The profile in force: the id of a bundled profile (`nist`, `pqc-strict`)
+   * or a profile document; `nist` when left out. An unknown or invalid profile
+   * refuses the scan.
+   * @experimental
+   */
+  profile?: SecurityProfileInput;
+  /**
+   * Preview the dated risks and acceptance expiry of a day, `YYYY-MM-DD`,
+   * today or later: the report says `preview` and has no `nextBaseline`.
+   * @experimental
+   */
+  asOf?: string;
   /** The realm to scan; `alpha`, `/alpha` and `/alpha/` are the same realm. Defaults to the deployment's default realm. Refused when `components` does not include `am`: the other components have no realm. */
   realm?: string;
   /**
-   * The components to cover: `am`, `idm`, or both. All of them when it is left
+   * The components to cover: `am`, `idm`, `cloud`. All of them when it is left
    * out. The list is copied once; it must not be empty and must name only
    * components that exist.
    * @experimental
@@ -223,6 +245,12 @@ export interface ScanSecurityOptions {
   pruneBaseline?: boolean;
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
+  /**
+   * What today is, the current time when left out: for tests and replays. A
+   * past time gives the risks of that day with a baseline that would be
+   * written, so a command or a pipeline does not pass it; `asOf` previews a
+   * later day.
+   */
   now?: Date;
   readSource?: SecuritySourceReader;
 }
@@ -235,6 +263,8 @@ export interface PlanSecurityMitigationOptions {
   realm?: string;
   /** The policy overrides; pass the policy that the scan was made with. */
   policy?: Record<string, unknown>;
+  /** The profile; pass the profile that the scan was made with, its policy values included. */
+  profile?: SecurityProfileInput;
   /** The customer layers; pass the layers that the scan was made with, or the findings of a layer come back `refused`. */
   layers?: SecurityCatalogueInput[];
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
@@ -351,6 +381,36 @@ function securityResolvableChecks(
 }
 
 /**
+ * For each later day on which findings rise, how many of them rise to what: from
+ * the dates of the check of each finding, the earliest day first.
+ */
+function securityUpcomingSteps(
+  findings: SecurityFinding[],
+  checks: SecurityCheck[]
+): SecurityUpcomingStep[] {
+  const rises = new Map(
+    checks.map((check) => [
+      check.id,
+      (securityOwnMember(check, 'riskDates') as SecurityCheck['riskDates'])
+        ?.rises ?? [],
+    ])
+  );
+  const steps = new Map<string, SecurityUpcomingStep>();
+  for (const finding of findings) {
+    if (!securityOwnMember(finding, 'schedule')) continue;
+    for (const { on, risk } of rises.get(finding.check) ?? []) {
+      const key = `${on} ${risk}`;
+      const step = steps.get(key) ?? { on, risk, findings: 0 };
+      step.findings++;
+      steps.set(key, step);
+    }
+  }
+  return [...steps.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, step]) => step);
+}
+
+/**
  * Scan one realm with declarative checks and explicit source coverage. The host of the connection goes into the environment of the
  * report and of the baseline that the scan makes, without its user info: a host typed as `https://user:password@host/am` shows as
  * `https://host/am`, and a host without user info is written as it is.
@@ -371,6 +431,8 @@ export async function scanSecurity({
   versions,
   now = new Date(),
   readSource,
+  profile,
+  asOf,
   state,
 }: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
   assertSecurityRisk(failOn, 'failOn');
@@ -384,15 +446,26 @@ export async function scanSecurity({
   // A baseline that cannot be used is refused before the first source is read.
   if (baseline !== undefined && baseline !== null)
     validateSecurityBaseline(baseline);
-  const { deployment, targetRealm, runtimeVersions, policy, loaded } =
-    prepareSecurity({
-      realm,
-      policy: policyOverride,
-      layers: layersCopy,
-      versions,
-      allowCustomAutomatic,
-      state,
-    });
+  const {
+    deployment,
+    targetRealm,
+    runtimeVersions,
+    policy,
+    loaded,
+    evaluatedOn,
+    preview,
+    readAt,
+  } = prepareSecurity({
+    realm,
+    policy: policyOverride,
+    layers: layersCopy,
+    versions,
+    allowCustomAutomatic,
+    profile,
+    asOf,
+    now,
+    state,
+  });
   const selectedChecks = loaded.checks.filter(
     (check) =>
       (!checkIds || checkIds.includes(check.id)) &&
@@ -412,6 +485,7 @@ export async function scanSecurity({
   const knownIds = new Set(loaded.checks.map((check) => check.id));
   for (const entry of loaded.notLoaded) knownIds.add(entry.id);
   for (const entry of loaded.disabled) knownIds.add(entry.id);
+  for (const id of loaded.profile.notRun) knownIds.add(id);
   const knownFamilies = new Set(
     declaredChecks
       .filter((check) => typeof check?.family === 'string')
@@ -427,8 +501,17 @@ export async function scanSecurity({
     throw new FrodoError(
       `Unknown security check or family: ${unknown.join(', ')}`
     );
+  let secretLabelsUnknown: number | undefined;
   const sourceReader =
-    readSource ?? createSecuritySourceReader({ realm: scanRealm, state });
+    readSource ??
+    createSecuritySourceReader({
+      realm: scanRealm,
+      state,
+      now: readAt,
+      onUnknownSecretLabels: (count) => {
+        secretLabelsUnknown = count;
+      },
+    });
   try {
     const evaluated = await runSecurityChecks({
       checks: selectedChecks,
@@ -446,8 +529,14 @@ export async function scanSecurity({
       }),
     });
     const compared = compareSecurityBaseline(evaluated.findings, {
+      // a journey check that the profile leaves out did not run either
       evaluatedChecks: securityResolvableChecks(
-        loaded.checks,
+        [
+          ...loaded.checks,
+          ...BUILTIN_SECURITY_CATALOGUE.checks.filter((check) =>
+            loaded.profile.notRun.includes(check.id)
+          ),
+        ],
         evaluated.evaluatedChecks,
         deployment
       ),
@@ -455,7 +544,7 @@ export async function scanSecurity({
       realm: scanRealm,
       components: selected,
       baseline,
-      now,
+      now: readAt,
       failOn,
       prune: pruneBaseline,
       metadata: {
@@ -474,6 +563,7 @@ export async function scanSecurity({
             layers: loaded.layers,
           },
         },
+        profile: { id: loaded.profile.id, sha256: loaded.profile.sha256 },
         policySha256: createHash('sha256')
           .update(JSON.stringify(policy))
           .digest('hex'),
@@ -517,6 +607,10 @@ export async function scanSecurity({
     return {
       schema: 1,
       tool: runtimeVersions,
+      evaluatedOn,
+      preview,
+      profile: loaded.profile,
+      upcoming: securityUpcomingSteps(comparedFindings, loaded.checks),
       environment: {
         host: removeUserInfo(state.getHost()),
         deployment,
@@ -531,6 +625,7 @@ export async function scanSecurity({
         problems: loaded.problems,
         disabled: loaded.disabled,
         overridden: loaded.overridden,
+        policyChanged: securityPolicyChanges(policy),
       },
       notApplicable: evaluated.notApplicable,
       coverage: {
@@ -548,6 +643,7 @@ export async function scanSecurity({
         checksOverridden: loaded.overridden.length,
         checksNotApplicable: evaluated.notApplicable.length,
         sourcesNotApplicable,
+        ...(secretLabelsUnknown === undefined ? {} : { secretLabelsUnknown }),
       },
       summary: {
         total: comparedFindings.length,
@@ -562,7 +658,8 @@ export async function scanSecurity({
       failOn,
       exitCode,
       deploymentValidated: deployment === 'cloud',
-      nextBaseline: compared.nextBaseline,
+      // a preview writes nothing
+      ...(preview ? {} : { nextBaseline: compared.nextBaseline }),
     };
   } catch (error) {
     if (error instanceof FrodoError) throw error;
@@ -645,6 +742,7 @@ export async function planMitigation({
   allowCustomAutomatic,
   readSource,
   level,
+  profile,
   state,
 }: PlanSecurityMitigationOptions & {
   findings: SecurityFinding[];
@@ -660,6 +758,7 @@ export async function planMitigation({
     layers,
     versions,
     allowCustomAutomatic,
+    profile,
     state,
   });
   const sourceReader =
@@ -837,6 +936,7 @@ const NOT_A_REALM = 'The realm is not a realm name';
 interface WriteCallOptions {
   realm: string | undefined;
   policy: Record<string, unknown> | undefined;
+  profile: SecurityProfileInput | undefined;
   layers: SecurityCatalogueInput[] | undefined;
   versions: SecurityVersions | undefined;
   allowCustomAutomatic: boolean | undefined;
@@ -853,6 +953,7 @@ interface WriteCallOptions {
 function prepareWriteCall({
   realm,
   policy,
+  profile,
   layers,
   versions,
   allowCustomAutomatic,
@@ -868,9 +969,11 @@ function prepareWriteCall({
     return prepareSecurity({
       realm,
       policy,
+      profile,
       layers,
       versions,
       allowCustomAutomatic,
+      quiet: true,
       state,
     });
   } catch (error) {
@@ -894,6 +997,7 @@ export async function applyMitigation(
     versions,
     allowCustomAutomatic,
     level,
+    profile,
     state,
   }: ApplySecurityMitigationOptions & {
     findings: SecurityFinding[];
@@ -950,10 +1054,15 @@ export async function applyMitigation(
     versions === undefined
       ? undefined
       : copyOfCallerData(versions, 'The versions');
+  const profileAsked =
+    profile === undefined
+      ? undefined
+      : copyOfCallerData(profile, 'The profile');
   const { deployment, targetRealm, runtimeVersions, policy, loaded } =
     prepareWriteCall({
       realm: findingsRealm,
       policy: policyAsked,
+      profile: profileAsked,
       layers: layersAsked,
       versions: versionsAsked,
       allowCustomAutomatic,
@@ -1013,6 +1122,7 @@ export async function revertMitigation(
     {
       realm,
       policy: undefined,
+      profile: undefined,
       layers: undefined,
       versions: undefined,
       allowCustomAutomatic: undefined,
@@ -1059,7 +1169,12 @@ export function loadChecks(
   return loadSecurityCatalogue(options);
 }
 
-/** Validate catalogue definitions and run all loaded inline tests. */
+/**
+ * Validate catalogue definitions and run all loaded inline tests. A profile
+ * that is given is validated too; it selects nothing, so that every check is
+ * tested. The tests of a bundled check run with the shipped policy values, those
+ * of a check of a customer layer with the policy of the call.
+ */
 export async function validateChecks({
   state,
   ...options
@@ -1068,22 +1183,43 @@ export async function validateChecks({
 }): Promise<SecurityChecksValidationResult> {
   void state;
   const versions = resolveSecurityVersions(options.versions);
-  const policy = mergePolicy(options.policy);
+  const layers = copyOfSecurityLayers(options.layers ?? []);
+  const { checks, namespaces } = securityLayerContext(layers);
+  const profileProblems: string[] = [];
+  let profilePolicy: Record<string, unknown> = {};
+  try {
+    profilePolicy = resolveSecurityProfile(
+      securityOwnMember(options, 'profile'),
+      { checks, namespaces, versions }
+    ).policy;
+  } catch (error) {
+    if (!(error instanceof FrodoError)) throw error;
+    profileProblems.push(error.message);
+  }
+  const policy = mergePolicy(options.policy, profilePolicy);
   const loaded = loadSecurityCatalogue({
     ...options,
+    profile: undefined,
+    layers,
     policy,
     versions,
     mode: 'author',
   });
   const problems = [
+    ...profileProblems,
     ...loaded.problems,
     ...securityPolicyProblems(
       policy,
-      policyDefaultsJson as Record<string, unknown>
+      policyDefaultsJson as Record<string, unknown>,
+      { namespaces }
     ),
   ];
   const testResults: SecurityCheckTestResult[] = [];
+  const shipped = mergePolicy(undefined);
   for (const check of loaded.checks) {
+    // the inline tests of a bundled check state what it finds under the shipped
+    // values: a stricter value of a profile or a policy would fail them
+    const testPolicy = check.origin === 'custom' ? policy : shipped;
     // the levels with a script that a fixture simulated, and whether a fixture that expects a finding failed
     const simulatedLevels = new Set<number>();
     let findingFixtureFailed = false;
@@ -1096,7 +1232,7 @@ export async function validateChecks({
       try {
         const { findings, unreadable } = await runSecurityChecks({
           checks: [check],
-          policy,
+          policy: testPolicy,
           deployment: check.applies.deployments[0],
           readSource: () => structuredClone(fixture.data),
           params: { [check.id]: fixture.params ?? {} },
@@ -1141,7 +1277,7 @@ export async function validateChecks({
                 finding,
                 level: entry.level,
                 data: fixture.data,
-                policy,
+                policy: testPolicy,
                 deployment: check.applies.deployments[0],
                 params: { [check.id]: fixture.params ?? {} },
               });
@@ -1196,6 +1332,8 @@ export function statusChecks({
     notLoaded: loaded.notLoaded,
     disabled: loaded.disabled,
     overridden: loaded.overridden,
+    evaluatedOn: loaded.evaluatedOn,
+    profile: loaded.profile,
   };
 }
 

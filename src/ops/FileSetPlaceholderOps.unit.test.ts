@@ -20,7 +20,6 @@ import {
 import FileSetPlaceholderOps from './FileSetPlaceholderOps';
 import { FrodoError } from './FrodoError';
 import { pushEndpointsConfig } from './IdmConfigOps';
-import { keySetFillValues } from './internal/AgentKeySets';
 import { mergeList, readFileSetJson } from './internal/FileSetEngine';
 
 afterEach(restoreAdapter);
@@ -154,66 +153,59 @@ describe('fillFileSetPlaceholders: a whole jwkSet', () => {
     ...VALUES.map(([, v]) => v),
   ];
 
-  /** The read of one file by the list read of a type with key sets. */
-  const keySetRead = async (text: string, state: State) => {
+  /** The read of one file by the list read of a type. */
+  const listRead = async (text: string, state: State) => {
     const [read] = await mergeList({
       folder: 'things',
       idPrefix: '',
       type: { key: 'zion', volume: 'bounded', secrets: 'none' as const },
       reader: readerOf({ 'things/a.json': text }),
       state,
-      fillValuesOf: keySetFillValues,
     });
     return read;
   };
 
   it.each(TEXTS)(
-    'fills %s as the read of a type with key sets and of a type without',
+    'fills %s as the read of one file and of a list does, with `keySets` or without',
     async (text) => {
       for (const value of SETS) {
         const { state, fill } = fillOn({ N: value });
 
         const plain = await outcomeOf(() => JSON.parse(fill(text)));
-        const pushedPlain = await outcomeOf(() =>
+        const keyed = await outcomeOf(() =>
+          JSON.parse(fill(text, { keySets: true }))
+        );
+        const pushed = await outcomeOf(() =>
           readFileSetJson({
             reader: readerOf({ 'a.json': text }),
             path: 'a.json',
             state,
           })
         );
-        expect([value, 'data' in plain]).toEqual([
-          value,
-          'data' in pushedPlain,
-        ]);
-        if ('data' in pushedPlain) expect(plain).toEqual(pushedPlain);
+        const read = await listRead(text, state);
 
-        const keyed = await outcomeOf(() =>
-          JSON.parse(fill(text, { keySets: true }))
-        );
-        const read = await keySetRead(text, state);
+        expect([value, keyed]).toEqual([value, plain]);
+        expect([value, 'data' in plain]).toEqual([value, 'data' in pushed]);
+        if ('data' in pushed) expect(plain).toEqual(pushed);
         // the list read also refuses what a push refuses on top (an `_id`, a member name); only the text of a value is the fill's
-        const parses = !/Error parsing JSON|is not one JSON value/.test(
-          String(read.error)
-        );
-        expect([value, 'data' in keyed]).toEqual([value, parses]);
-        if (read.object) expect(keyed).toEqual({ data: read.object });
+        if (read.object) expect(plain).toEqual({ data: read.object });
       }
     }
   );
 
-  it('takes a key set that was escaped by hand only with `keySets`', () => {
-    const { fill } = fillOn({ N: '{\\"keys\\":[]}' });
-    const jwkSetOf = (filled: string) => JSON.parse(filled).jwkSet;
+  it.each([
+    ['as it is', '{"keys":[]}'],
+    ['escaped by hand', '{\\"keys\\":[]}'],
+  ])('takes a key set %s, with `keySets` or without', (_what, value) => {
+    const { fill } = fillOn({ N: value });
 
-    expect(jwkSetOf(fill(TEXTS[0], { keySets: true }))).toBe('{"keys":[]}');
-    expect(jwkSetOf(fill(TEXTS[0]))).toBe('{\\"keys\\":[]}');
-    expect(jwkSetOf(fill(TEXTS[0], { keySets: false }))).toBe(
-      '{\\"keys\\":[]}'
-    );
+    for (const options of [undefined, { keySets: true }, { keySets: false }]) {
+      expect(JSON.parse(fill(TEXTS[0], options)).jwkSet).toBe('{"keys":[]}');
+    }
   });
 
   it('leaves the values of the state as they were, also when the fill fails', () => {
-    // a key set that is not escaped yet: the fill holds another form of it while it runs
+    // a key set that is put in escaped: the value of the state itself is not changed
     const env = { N: '{"keys":[]}', OTHER: 'o' };
     const { state, fill } = fillOn(env);
 

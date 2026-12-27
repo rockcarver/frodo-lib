@@ -10,6 +10,7 @@ import type { SecurityComponent, SecuritySourceName } from './SecurityTypes';
 const COMPONENT_LABELS: ReadonlyMap<SecurityComponent, string> = new Map([
   ['am', 'AM'],
   ['idm', 'IDM'],
+  ['cloud', 'Cloud Environment'],
 ]);
 
 /**
@@ -26,6 +27,11 @@ const SOURCE_COMPONENTS: ReadonlyMap<SecuritySourceName, SecurityComponent> =
     ['password-policy', 'am'],
     ['journeys', 'am'],
     ['idm-access', 'idm'],
+    ['env-certificates', 'cloud'],
+    ['oauth2-jwks', 'am'],
+    ['saml-entities', 'am'],
+    ['secret-mappings', 'am'],
+    ['secret-mapping-targets', 'am'],
   ]);
 
 /**
@@ -95,8 +101,8 @@ export function securityComponents(): SecurityComponent[] {
  * what is checked is what is used), and anything else is refused with a fixed
  * text that names no value: a value that is not a list, a proxy, a list with a
  * hole or a getter in it, a list of more than 16 entries, an empty list, and
- * an entry that is not exactly the word of a component (`am` and `idm`; no
- * trimming and no change of case).
+ * an entry that is not exactly the word of a component (`am`, `idm` and
+ * `cloud`; no trimming and no change of case).
  *
  * @internal
  * @param value - What the caller gave, or `undefined`.
