@@ -9,17 +9,21 @@
  * (the golden folder, the realms, the overrides, the selection, the key sets, the order of a push, the texts that hold `${`) is
  * in the shared suite `ConfigTypeRegistry.realmLists.unit.test.ts`.
  *
- * The requests are the ones that the command line made for the clients before the move: the list of the clients of a realm once,
- * then one read for each client by its id, and one write for each file.
+ * The clients are read page by page, because a deployment that registers them dynamically can have more of them than can be
+ * held: the pull gives a file set for each page of the list, and the push reads the files in batches. Besides the page size and
+ * the cookie of the list, the requests are the ones that the command line made for the clients: the list, then one read for each
+ * client by its id, and one write for each file.
  *
  * Hermetic: made-up clients, a tenant that is an axios adapter, a reader over memory; no tenant, no recording.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import axios, { type AxiosAdapter } from 'axios';
 import {
   amRealm,
-  listAnswer,
+  REALMS_ROUTE,
+  realmsAnswer,
   routedTenant,
   type Route,
 } from '../test/utils/AgentFamilyKit';
@@ -33,10 +37,13 @@ import { toPlainShape } from './internal/AgentFileShape';
 import { applicationVariableName } from './internal/OAuth2ClientFile';
 import {
   mergeOAuth2ClientsConfig,
+  OAuth2ClientPaginationError,
   pullOAuth2ClientsConfig,
   pushOAuth2ClientsConfig,
+  readOAuth2ClientPages,
   splitOAuth2ClientsConfig,
 } from './OAuth2ClientOps';
+import { type PullPage } from './OpsTypes';
 
 afterEach(restoreAdapter);
 
@@ -59,9 +66,22 @@ const goldenFile = (realm: string, name: string): string =>
     'utf8'
   );
 
+/**
+ * A tenant that answers each request by its verb and its whole url: the size and the cookie of a page of a list are parameters
+ * of the request, which the adapter of the kit does not see in the url.
+ */
+function pagedTenant(routes: Record<string, Route | undefined>) {
+  const tenant = routedTenant(routes);
+  const inner = axios.defaults.adapter as AxiosAdapter;
+  axios.defaults.adapter = (config) =>
+    inner({ ...config, url: axios.getUri(config), params: undefined });
+  return tenant;
+}
+
 const BASE = (realm: string) =>
   `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
-const LIST = (realm: string) => `GET ${BASE(realm)}?_queryFilter=true`;
+const LIST = (realm: string, cookie?: string) =>
+  `GET ${BASE(realm)}?_queryFilter=true&_pageSize=100${cookie ? `&_pagedResultsCookie=${cookie}` : ''}`;
 const ONE = (realm: string, id: string) => `GET ${BASE(realm)}/${id}`;
 const PUT = (realm: string, id: string) => `PUT ${BASE(realm)}/${id}`;
 const PATH = (name: string) =>
@@ -268,82 +288,547 @@ function sorted(value: unknown): unknown {
   );
 }
 
+/** A page of the list of clients with the ids given, and the cookie of the next page when there is one. */
+const listPage = (ids: string[], cookie?: string) => ({
+  data: {
+    result: ids.map((_id) => ({ _id })),
+    resultCount: ids.length,
+    pagedResultsCookie: cookie ?? null,
+    remainingPagedResults: -1,
+  },
+});
+
+/** A route that answers the read of each of the clients of the realm that are given. */
+const clientRoutes = (
+  realm: string,
+  ...clients: Record<string, unknown>[]
+): Record<string, Route> =>
+  Object.fromEntries(
+    clients.map((one) => [ONE(realm, one._id as string), { data: one }])
+  );
+
+const notAvailable = {
+  status: 403,
+  data: {
+    code: 403,
+    reason: 'Forbidden',
+    message:
+      'This operation is not available in PingOne Advanced Identity Cloud.',
+  },
+};
+
+/** Every item of an iteration, and the error that ended it, if one did. */
+async function drain<T>(
+  items: AsyncIterable<T>
+): Promise<{ all: T[]; error?: any }> {
+  const all: T[] = [];
+  try {
+    for await (const item of items) all.push(item);
+  } catch (error) {
+    return { all, error };
+  }
+  return { all };
+}
+
+const filesOf = (pages: PullPage[]) =>
+  pages.flatMap((page) => page.fileSet.files);
+const idsOf = (pages: PullPage[]) =>
+  filesOf(pages).map((file) => JSON.parse(file.content)._id);
+const findingsOf = (pages: PullPage[]) =>
+  pages.flatMap((page) => page.findings);
+const completedOf = (pages: PullPage[]) =>
+  pages.flatMap((page) => page.completedFolders);
+const FOLDER = (realm: string) =>
+  `realms/${realm}/realm-config/agents/OAuth2Client`;
+
+/** The resource versions that the requests from now on ask for. */
+function askedVersions(): string[] {
+  const inner = axios.defaults.adapter as AxiosAdapter;
+  const versions: string[] = [];
+  axios.defaults.adapter = async (config) => {
+    versions.push(String(config.headers['Accept-API-Version']));
+    return inner(config);
+  };
+  return versions;
+}
+
+/** A public client, which has no secret. */
+const publicClient = (id: string, more: Record<string, unknown> = {}) =>
+  client(id, { clientType: { inherited: false, value: 'Public' } }, more);
+
+describe('the paged read of the clients', () => {
+  it('asks for one page after the other with the cookie of the page before, with resource version 2.0', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['a', 'b'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['c'], 'two'),
+      [LIST('alpha', 'two')]: listPage([]),
+    });
+    tenant.state.setRealm('alpha');
+    const versions = askedVersions();
+
+    const { all, error } = await drain(
+      readOAuth2ClientPages({ state: tenant.state })
+    );
+
+    expect(error).toBeUndefined();
+    expect(all.map((page) => page.map(({ _id }) => _id))).toEqual([
+      ['a', 'b'],
+      ['c'],
+      [],
+    ]);
+    expect(tenant.seen()).toEqual([
+      LIST('alpha'),
+      LIST('alpha', 'one'),
+      LIST('alpha', 'two'),
+    ]);
+    expect(new Set(versions)).toEqual(new Set(['protocol=2.1,resource=2.0']));
+  });
+
+  it('asks for a page of the size that is named', async () => {
+    const small = `GET ${BASE('alpha')}?_queryFilter=true&_pageSize=4`;
+    const tenant = pagedTenant({ [small]: listPage(['a']) });
+    tenant.state.setRealm('alpha');
+
+    await drain(readOAuth2ClientPages({ pageSize: 4, state: tenant.state }));
+
+    expect(tenant.seen()).toEqual([small]);
+  });
+
+  it('stops at a page that cannot be read, with the cookie to resume from, and resumes there', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: { status: 500, data: {} },
+    });
+    tenant.state.setRealm('alpha');
+
+    const { all, error } = await drain(
+      readOAuth2ClientPages({ state: tenant.state })
+    );
+
+    expect(all).toHaveLength(1);
+    expect(error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect(error.lastGoodCookie).toBe('one');
+    expect(error.realm).toBe('alpha');
+    expect(error.message).not.toContain('one');
+    // neither the token nor the request is in the error
+    expect(everythingOf(error)).not.toContain('sample-bearer-token');
+
+    tenant.route({ [LIST('alpha', 'one')]: listPage(['b']) });
+    const resumed = await drain(
+      readOAuth2ClientPages({
+        pageCookie: error.lastGoodCookie,
+        state: tenant.state,
+      })
+    );
+
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.all.map((page) => page.map(({ _id }) => _id))).toEqual([
+      ['b'],
+    ]);
+  });
+
+  it.each([
+    [
+      'repeats a cookie',
+      { [LIST('alpha', 'one')]: listPage(['b'], 'one') },
+      'no cookie that leads to the next page',
+    ],
+    [
+      'says that more remain and gives no cookie',
+      {
+        [LIST('alpha', 'one')]: {
+          data: {
+            result: [{ _id: 'b' }],
+            pagedResultsCookie: null,
+            remainingPagedResults: 5,
+          },
+        },
+      },
+      'was cut',
+    ],
+    [
+      'answers something that is not a page',
+      { [LIST('alpha', 'one')]: { data: 'a login page' } },
+      'not a page',
+    ],
+  ])(
+    'fails for a list that %s: no short list looks complete',
+    async (_words, routes, message) => {
+      const tenant = pagedTenant({
+        [LIST('alpha')]: listPage(['a'], 'one'),
+        ...routes,
+      });
+      tenant.state.setRealm('alpha');
+
+      const { all, error } = await drain(
+        readOAuth2ClientPages({ state: tenant.state })
+      );
+
+      expect(all).toHaveLength(1);
+      expect(error.getCombinedMessage()).toContain(message);
+      expect(error.lastGoodCookie).toBe('one');
+    }
+  );
+
+  it('asks with resource version 1.0 when the first page of 2.0 is answered with 404, and pages with it', async () => {
+    let calls = 0;
+    const tenant = pagedTenant({
+      [LIST('alpha')]: () =>
+        (calls += 1) === 1
+          ? { status: 404, data: { message: 'Not Found' } }
+          : listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['b']),
+    });
+    tenant.state.setRealm('alpha');
+    const versions = askedVersions();
+
+    const { all, error } = await drain(
+      readOAuth2ClientPages({ state: tenant.state })
+    );
+
+    expect(error).toBeUndefined();
+    expect(all).toHaveLength(2);
+    expect(versions).toEqual([
+      'protocol=2.1,resource=2.0',
+      'protocol=2.1,resource=1.0',
+      'protocol=2.1,resource=1.0',
+    ]);
+  });
+
+  it('does not ask with 1.0 again for a later page, and fails when both versions are answered with 404', async () => {
+    const later = pagedTenant({
+      [LIST('alpha')]: listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: { status: 404, data: {} },
+    });
+    later.state.setRealm('alpha');
+    await drain(readOAuth2ClientPages({ state: later.state }));
+    expect(later.seen()).toEqual([LIST('alpha'), LIST('alpha', 'one')]);
+
+    const none = pagedTenant({ [LIST('alpha')]: { status: 404, data: {} } });
+    none.state.setRealm('alpha');
+    const { error } = await drain(readOAuth2ClientPages({ state: none.state }));
+
+    expect(error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect(error.lastGoodCookie).toBeUndefined();
+    expect(none.seen()).toEqual([LIST('alpha'), LIST('alpha')]);
+  });
+
+  it('fails with the code of the operation that is not available for a realm that does not offer the clients', async () => {
+    const tenant = pagedTenant({ [LIST('alpha')]: notAvailable });
+    tenant.state.setRealm('alpha');
+
+    const { error } = await drain(
+      readOAuth2ClientPages({ state: tenant.state })
+    );
+
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+  });
+
+  it('reads every page from the realm that the iteration started in, and leaves the realm of the caller between pages', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['b']),
+    });
+    tenant.state.setRealm('alpha');
+    const between: string[] = [];
+
+    for await (const page of readOAuth2ClientPages({ state: tenant.state })) {
+      tenant.state.setRealm('bravo');
+      between.push(tenant.state.getRealm() + page[0]._id);
+    }
+
+    expect(between).toEqual(['bravoa', 'bravob']);
+    expect(tenant.seen()).toEqual([LIST('alpha'), LIST('alpha', 'one')]);
+    expect(tenant.state.getRealm()).toBe('bravo');
+  });
+});
+
 describe('the pull', () => {
-  it('lists the clients of the realm once and reads each by its id, in the order of the ids', async () => {
-    const tenant = routedTenant({
-      [LIST('alpha')]: listAnswer({ _id: 'zion' }, { _id: 'neo' }),
-      [ONE('alpha', 'neo')]: { data: client('neo') },
-      [ONE('alpha', 'zion')]: { data: client('zion') },
+  const twoPages = () =>
+    pagedTenant({
+      [LIST('alpha')]: listPage(['zion', 'neo'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['matrix']),
+      ...clientRoutes('alpha', client('neo'), client('zion'), client('matrix')),
     });
 
-    const result = await pullOAuth2ClientsConfig({
+  it('gives one file set for each page of the list, reads each client of it by its id, and names the folder after the last', async () => {
+    const tenant = twoPages();
+
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(error).toBeUndefined();
+    expect(tenant.seen()).toEqual([
+      LIST('alpha'),
+      ONE('alpha', 'neo'),
+      ONE('alpha', 'zion'),
+      LIST('alpha', 'one'),
+      ONE('alpha', 'matrix'),
+    ]);
+    expect(all.map((page) => idsOf([page]))).toEqual([
+      ['neo', 'zion'],
+      ['matrix'],
+      [],
+    ]);
+    // no page owns a folder, and only the last says that the folder of the realm is complete
+    expect(all.map((page) => page.fileSet.ownedFolders)).toEqual([[], [], []]);
+    expect(all.map((page) => page.completedFolders)).toEqual([
+      [],
+      [],
+      [FOLDER('alpha')],
+    ]);
+    expect(findingsOf(all).map(({ id }) => id)).toEqual([
+      'alpha/neo',
+      'alpha/zion',
+      'alpha/matrix',
+    ]);
+  });
+
+  it('reads no page before the caller asks for it', async () => {
+    const tenant = twoPages();
+
+    for await (const page of pullOAuth2ClientsConfig({
       realm: 'alpha',
       state: tenant.state,
-    });
+    })) {
+      expect(idsOf([page])).toEqual(['neo', 'zion']);
+      break;
+    }
 
     expect(tenant.seen()).toEqual([
       LIST('alpha'),
       ONE('alpha', 'neo'),
       ONE('alpha', 'zion'),
     ]);
-    expect(result.findings.map(({ id }) => id)).toEqual([
-      'alpha/neo',
-      'alpha/zion',
-    ]);
   });
 
-  it('says for a list that was cut that the realm could not be read, and writes nothing of it', async () => {
-    const tenant = routedTenant({
-      [LIST('alpha')]: {
-        data: { result: [{ _id: 'zion' }], pagedResultsCookie: 'more' },
-      },
+  it('throws out of the pages for a page of the list that cannot be read, and resumes after the last one that was', async () => {
+    const tenant = twoPages();
+    tenant.route({ [LIST('alpha', 'one')]: { status: 500, data: {} } });
+
+    const first = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(idsOf(first.all)).toEqual(['neo', 'zion']);
+    expect(completedOf(first.all)).toEqual([]);
+    expect(first.error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect([first.error.realm, first.error.lastGoodCookie]).toEqual([
+      'alpha',
+      'one',
+    ]);
+
+    tenant.route({ [LIST('alpha', 'one')]: listPage(['matrix']) });
+    const rest = await drain(
+      pullOAuth2ClientsConfig({
+        realm: 'alpha',
+        pageCookie: first.error.lastGoodCookie,
+        state: tenant.state,
+      })
+    );
+
+    expect(rest.error).toBeUndefined();
+    expect(idsOf(rest.all)).toEqual(['matrix']);
+    // a pull that did not read every page cannot say that the folder is complete
+    expect(completedOf(rest.all)).toEqual([]);
+  });
+
+  it.each([
+    ['no realm', {}],
+    ['a selection', { realm: 'alpha', select: { alpha: ['zion'] } }],
+  ])(
+    'refuses a page cookie with %s, before any request',
+    async (_words, options) => {
+      const tenant = pagedTenant({});
+
+      const { error } = await drain(
+        pullOAuth2ClientsConfig({
+          ...options,
+          pageCookie: 'one',
+          state: tenant.state,
+        })
+      );
+
+      expect(error.message).toContain('A page cookie is a place in the list');
+      expect(tenant.seen()).toEqual([]);
+    }
+  );
+
+  it('throws for a list of realms that cannot be read, and for the realm that fails, after the realms before it', async () => {
+    const noRealms = pagedTenant({
+      [REALMS_ROUTE]: { status: 500, data: {} },
+    });
+    const list = await drain(
+      pullOAuth2ClientsConfig({ state: noRealms.state })
+    );
+    expect(list.all).toEqual([]);
+    expect(list.error.message).toBe('Error reading the list of realms');
+    expect(list.error.realm).toBeUndefined();
+
+    const tenant = pagedTenant({
+      [REALMS_ROUTE]: realmsAnswer('/', 'alpha', 'bravo'),
+      [LIST('alpha')]: listPage(['neo']),
+      ...clientRoutes('alpha', client('neo')),
+      [LIST('bravo')]: { status: 500, data: {} },
+    });
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ state: tenant.state })
+    );
+    expect(idsOf(all)).toEqual(['neo']);
+    expect(completedOf(all)).toEqual([FOLDER('alpha')]);
+    expect(error.realm).toBe('bravo');
+  });
+
+  it('says for a realm that does not offer the clients that it does not offer the type, completes no folder, and goes on', async () => {
+    const tenant = pagedTenant({
+      [REALMS_ROUTE]: realmsAnswer('/', 'alpha', 'bravo'),
+      [LIST('alpha')]: notAvailable,
+      [LIST('bravo')]: listPage(['neo']),
+      ...clientRoutes('bravo', client('neo')),
     });
 
-    const result = await pullOAuth2ClientsConfig({
-      realm: 'alpha',
-      state: tenant.state,
-    });
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ state: tenant.state })
+    );
 
-    expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
-    expect(result.findings).toEqual([
+    expect(error).toBeUndefined();
+    expect(findingsOf(all)[0]).toEqual({
+      kind: 'notice',
+      id: 'alpha',
+      message: 'the realm does not offer this type of object',
+    });
+    expect(idsOf(all)).toEqual(['neo']);
+    expect(completedOf(all)).toEqual([FOLDER('bravo')]);
+  });
+
+  it('completes the folder of a realm that has no client, on a page without a file', async () => {
+    const tenant = pagedTenant({ [LIST('alpha')]: listPage([]) });
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(all).toEqual([
       {
-        kind: 'unreadable',
-        id: 'alpha',
-        message: 'the realm could not be read',
+        fileSet: { files: [], ownedFolders: [] },
+        findings: [],
+        completedFolders: [FOLDER('alpha')],
       },
     ]);
   });
 
-  it('says for a realm that does not offer the clients that it does not offer the type', async () => {
-    const tenant = routedTenant({
-      [LIST('alpha')]: {
-        status: 403,
-        data: {
-          code: 403,
-          reason: 'Forbidden',
-          message:
-            'This operation is not available in PingOne Advanced Identity Cloud.',
+  it('keeps one file for two clients of two pages whose names are one name, and says so', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['Zion'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['zion']),
+      ...clientRoutes('alpha', client('Zion'), client('zion')),
+    });
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(idsOf(all)).toEqual(['Zion']);
+    expect(findingsOf(all).map(({ kind, id }) => [kind, id])).toEqual([
+      ['notice', 'alpha/Zion'],
+      ['collision', 'alpha/zion'],
+    ]);
+    expect(findingsOf(all)[1]).toMatchObject({ firstId: 'alpha/Zion' });
+  });
+
+  it('gives a client that the list gives twice once, with no second finding', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['neo'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['neo']),
+      ...clientRoutes('alpha', client('neo')),
+    });
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(idsOf(all)).toEqual(['neo']);
+    expect(findingsOf(all)).toHaveLength(1);
+  });
+
+  it('applies an override to the client of any page, and tells an entry that matched none once, after the last page', async () => {
+    const tenant = twoPages();
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({
+        realm: 'alpha',
+        overrides: {
+          alpha: [
+            { id: 'MATRIX', overrides: { userpassword: '${MATRIX_SECRET}' } },
+            { id: 'ghost', overrides: { userpassword: '${GHOST}' } },
+          ],
         },
-      },
-    });
+        state: tenant.state,
+      })
+    );
 
-    const result = await pullOAuth2ClientsConfig({
-      realm: 'alpha',
-      state: tenant.state,
-    });
-
-    expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
-    expect(result.findings).toEqual([
+    expect(JSON.parse(filesOf(all)[2].content).userpassword).toBe(
+      '${MATRIX_SECRET}'
+    );
+    expect(
+      findingsOf(all).filter(({ message }) =>
+        message.includes('matched no object')
+      )
+    ).toEqual([
       {
         kind: 'notice',
-        id: 'alpha',
-        message: 'the realm does not offer this type of object',
+        id: 'alpha/ghost',
+        message:
+          'this entry of the overrides matched no object, so its overrides were not applied',
       },
     ]);
+    expect(all.at(-1)?.findings).toHaveLength(1);
+  });
+
+  it('tells the variable of a key set that clients of two pages share', async () => {
+    const jwkSet = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
+    const holder = (id: string) =>
+      publicClient(id, { signEncOAuth2ClientConfig: { jwkSet } });
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['zion-a'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['zion_a']),
+      ...clientRoutes('alpha', holder('zion-a'), holder('zion_a')),
+    });
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(findingsOf(all).at(-1)?.message).toContain(
+      'the variable ZION_A_JWKSET is also the variable of another object'
+    );
+  });
+
+  it('reads the clients that are selected by their ids, 100 to a page, with no list and no folder', async () => {
+    const ids = Array.from(
+      { length: 150 },
+      (_one, index) => `zion-${String(index).padStart(3, '0')}`
+    );
+    const tenant = pagedTenant(
+      clientRoutes('alpha', ...ids.map((id) => publicClient(id)))
+    );
+
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({
+        realm: 'alpha',
+        select: { alpha: ids },
+        state: tenant.state,
+      })
+    );
+
+    expect(all.map((page) => page.fileSet.files.length)).toEqual([100, 50]);
+    expect(completedOf(all)).toEqual([]);
+    expect(tenant.seen()).toHaveLength(150);
   });
 
   it('gives the variable of the secret to a client that was read by its id and that inherits its type', async () => {
-    const tenant = routedTenant({
+    const tenant = pagedTenant({
       [ONE('alpha', 'zion')]: {
         data: client('zion', {
           clientType: { inherited: true, value: 'Confidential' },
@@ -351,13 +836,15 @@ describe('the pull', () => {
       },
     });
 
-    const result = await pullOAuth2ClientsConfig({
-      realm: 'alpha',
-      select: { alpha: ['zion'] },
-      state: tenant.state,
-    });
+    const { all } = await drain(
+      pullOAuth2ClientsConfig({
+        realm: 'alpha',
+        select: { alpha: ['zion'] },
+        state: tenant.state,
+      })
+    );
 
-    expect(JSON.parse(result.fileSet.files[0].content).userpassword).toBe(
+    expect(JSON.parse(filesOf(all)[0].content).userpassword).toBe(
       '${APP_ALPHA_ZION_CLIENT_SECRET}'
     );
   });
@@ -365,7 +852,7 @@ describe('the pull', () => {
 
 /** A tenant that takes every write, and answers a read of a client with the client that is given. */
 function pushTenant(routes: Record<string, Route> = {}) {
-  return routedTenant({
+  return pagedTenant({
     'PUT *': ({ body }) => ({ data: body as never }),
     ...routes,
   });
@@ -598,7 +1085,7 @@ describe('the push', () => {
   });
 
   it('holds the secret in no part of the outcome of a write that the tenant refused', async () => {
-    const tenant = routedTenant({
+    const tenant = pagedTenant({
       [PUT('alpha', 'zion')]: {
         status: 400,
         data: { message: 'Invalid attribute specified.' },
@@ -618,9 +1105,78 @@ describe('the push', () => {
   });
 });
 
+describe('the push of many files', () => {
+  const name = (index: number) => `zion-${String(index).padStart(3, '0')}`;
+  const publicFile = (id: string) =>
+    fileOf({ _id: id, coreOAuth2ClientConfig: { clientType: 'Public' } });
+
+  it('reads no more than 100 files before it writes them', async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 250 }, (_one, index) => [
+        PATH(name(index)),
+        publicFile(name(index)),
+      ])
+    );
+    const inner = readerOf(files);
+    let read = 0;
+    const readAtWrite: number[] = [];
+    const tenant = pagedTenant({
+      'PUT *': ({ body }) => {
+        readAtWrite.push(read);
+        return { data: body as never };
+      },
+    });
+
+    const outcomes = await pushOAuth2ClientsConfig({
+      reader: {
+        listDirectory: (path) => inner.listDirectory(path),
+        readFile: (path) => {
+          read += 1;
+          return inner.readFile(path);
+        },
+      },
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(outcomes).toHaveLength(250);
+    expect([readAtWrite[0], readAtWrite[100], readAtWrite[200]]).toEqual([
+      100, 200, 250,
+    ]);
+  });
+
+  it.each([
+    ['the same id', name(0)],
+    ['an id that differs only in case', name(0).toUpperCase()],
+  ])(
+    'writes once when a file of a later batch holds %s',
+    async (_words, again) => {
+      const tenant = pushTenant();
+
+      const outcomes = await push(tenant, {
+        ...Object.fromEntries(
+          Array.from({ length: 100 }, (_one, index) => [
+            name(index),
+            publicFile(name(index)),
+          ])
+        ),
+        'zz-again': publicFile(again),
+      });
+
+      const failed = outcomes.filter(({ error }) => error);
+      expect(failed.map(({ id }) => id)).toEqual([`alpha/${again}`]);
+      expect(messageOf(failed[0].error)).toContain(
+        `The file ${PATH('zz-again')} holds an _id that the file ${PATH(name(0))} holds too`
+      );
+      expect(tenant.requests()).toHaveLength(100);
+    }
+  );
+});
+
 describe('the merge', () => {
   it('reads the files of the clients of each realm, and refuses a file whose variable of a secret is empty', async () => {
-    const { state } = routedTenant({});
+    const { state } = pagedTenant({});
     state.setEnv('ZION_SECRET', '');
 
     const merged = await mergeOAuth2ClientsConfig({

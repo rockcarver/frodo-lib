@@ -320,6 +320,7 @@ export type {
   OAuth2ClientExportInterface,
   OAuth2ClientExportOptions,
   OAuth2ClientImportOptions,
+  OAuth2ClientPaginationError,
 } from './ops/OAuth2ClientOps';
 
 export type {
@@ -337,6 +338,7 @@ export type {
   ObjectReference,
   ObjectSelector,
   PullFinding,
+  PullPage,
   PullResult,
   PushOutcome,
   ReferenceDependency,

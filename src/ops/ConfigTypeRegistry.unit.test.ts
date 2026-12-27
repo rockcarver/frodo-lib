@@ -364,16 +364,20 @@ describe('the registry of configuration types', () => {
       declaration?.members
         .find((m) => m.name?.getText() === member)
         ?.getChildren()
-        .find((child) => ts.isTypeReferenceNode(child))
+        .find(
+          (child) => ts.isTypeReferenceNode(child) || ts.isUnionTypeNode(child)
+        )
         ?.getText();
 
-    expect(typeOf('pull')).toBe('FileSetPull');
+    // a pull gives the whole file set, or, for an unbounded type, its pages
+    expect(typeOf('pull')).toBe('FileSetPull | FileSetPagedPull');
     expect(typeOf('push')).toBe('FileSetPush');
     // the two types say what the owner modules give: the file set and the findings of a pull, the outcomes of a push
     const types = parsedSource('ops/OpsTypes.ts')
       .getText()
       .replace(/\s+/g, ' ');
     expect(types).toContain('}) => Promise<PullResult>');
+    expect(types).toContain('}) => AsyncIterable<PullPage>');
     expect(types).toContain('}) => Promise<PushOutcome[]>');
   });
 
@@ -483,7 +487,6 @@ describe('the registry of configuration types', () => {
       trustedJwtIssuersConfigType,
       softwarePublishersConfigType,
       agentsConfigType,
-      oauth2ClientsConfigType,
       aiAgentsConfigType,
       customNodesConfigType,
       emailTemplatesConfigType,
@@ -963,7 +966,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the OAuth2 clients, once, with the fields that their owner gave them: a type of every realm, not static, after the agents, and no volume', () => {
+  it('lists the OAuth2 clients, once, with the fields that their owner gave them: a type of every realm, not static, after the agents, and unbounded', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === oauth2ClientsConfigType)
     ).toHaveLength(1);
@@ -976,6 +979,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1365,
       pull: pullOAuth2ClientsConfig,
       push: pushOAuth2ClientsConfig,
+      volume: 'unbounded',
       secrets: 'replace',
     });
   });

@@ -54,7 +54,7 @@ import {
   restoreAdapter,
   ROUND_TRIP_TEXTS,
 } from '../test/utils/FileSetTestKit';
-import { type FileSetReader } from '../utils/FileSetUtils';
+import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   agentsConfigType,
@@ -96,6 +96,7 @@ import {
 } from './OAuth2TrustedJwtIssuerOps';
 import {
   type ConfigTypeDescriptor,
+  type PullPage,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -138,6 +139,11 @@ type Row = {
   splitsTheAnswers?: false;
   selectOf(select: Record<string, string[]>): unknown;
   canBeUnavailable: boolean;
+  /**
+   * True for a type that is unbounded: its pull gives pages (the row joins them), a list that cannot be read throws out of them
+   * and is no finding, and two realms that have one folder are a finding. What is about its pages is in the suite of the type.
+   */
+  paged?: true;
   pullTenant(
     realm: string,
     objects: Tenant[],
@@ -578,6 +584,21 @@ const AI_AGENTS_ROW: Row = {
       })),
 };
 
+/** The pages of a pull, as the one result that they are together. */
+async function joinedPages(
+  pages: AsyncIterable<PullPage>
+): Promise<PullResult> {
+  const all: PullPage[] = [];
+  for await (const page of pages) all.push(page);
+  return {
+    fileSet: buildFileSet({
+      files: all.flatMap((page) => page.fileSet.files),
+      ownedFolders: all.flatMap((page) => page.completedFolders),
+    }),
+    findings: all.flatMap((page) => page.findings),
+  };
+}
+
 const CLIENT_ROW: Row = {
   key: 'oauth-clients',
   agentType: 'OAuth2Client',
@@ -587,7 +608,12 @@ const CLIENT_ROW: Row = {
   pullName: 'pullOAuth2ClientsConfig',
   pushName: 'pushOAuth2ClientsConfig',
   ownerModule: 'src/ops/OAuth2ClientOps.ts',
-  pull: pullOAuth2ClientsConfig,
+  pull: (arguments_) =>
+    joinedPages(
+      pullOAuth2ClientsConfig(
+        arguments_ as Parameters<typeof pullOAuth2ClientsConfig>[0]
+      )
+    ),
   push: pushOAuth2ClientsConfig,
   split: ({ objects, overrides }) =>
     splitOAuth2ClientsConfig({ clients: objects, overrides }),
@@ -603,9 +629,12 @@ const CLIENT_ROW: Row = {
   })),
   // a realm that does not offer the clients is about this type alone: its own suite has it
   canBeUnavailable: false,
+  paged: true,
   selectOf: (select) => select,
   pullTenant: (realm, objects) => {
     const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    // the list is read a page at a time, one page holds what these tests have; the size of the page is a parameter of the
+    // request, which the adapter of the kit does not see in the url
     const list = `GET ${base}?_queryFilter=true`;
     const routes: Record<string, Route> = {
       [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
@@ -737,7 +766,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(row.descriptor.importOrder).toBe(
         1000 + row.descriptor.exportOrder
       );
-      expect(row.descriptor.volume).toBeUndefined();
+      expect(row.descriptor.volume).toBe(row.paged ? 'unbounded' : undefined);
       expect(row.descriptor.pull?.name).toBe(row.pullName);
       expect(row.descriptor.push?.name).toBe(row.pushName);
     });
@@ -855,6 +884,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('leaves a realm that fails to the finding of that realm, with the status, and pulls the others: it owns no folder', async () => {
+      if (row.paged) return;
       const entities = objects();
       const expectation = allRealms(row, entities);
       const tenant = routedTenant(expectation.routes);
@@ -890,6 +920,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('sends nothing with a token of another scope: every realm is a finding, and no request goes out', async () => {
+      if (row.paged) return;
       const entities = objects();
       const tenant = routedTenant(allRealms(row, entities).routes, {
         scope: 'fr:idm:*',
@@ -946,6 +977,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('still fails the whole pull for two realms that have one folder on a file system that ignores case: no type of this suite looks for such realms, and none gives a finding for them', async () => {
+      if (row.paged) return;
       const upper = row.pullTenant('Alpha', [{ _id: 'Zion' }]);
       const lower = row.pullTenant('alpha', [{ _id: 'Zion' }]);
       const tenant = routedTenant({
@@ -1014,6 +1046,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('is one finding that names the list of realms, with the status and nothing of the request, when the list of realms cannot be read', async () => {
+      if (row.paged) return;
       const tenant = routedTenant({
         [REALMS_ROUTE]: { status: 500, data: { message: 'secret detail' } },
       });
@@ -1044,7 +1077,11 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const failing = routedTenant({});
       failing.state.setRealm('callers-realm');
-      await row.pull({ realm: 'alpha', state: failing.state });
+      await row
+        .pull({ realm: 'alpha', state: failing.state })
+        .catch((error) => {
+          if (!row.paged) throw error;
+        });
       expect(failing.state.getRealm()).toBe('callers-realm');
     });
 

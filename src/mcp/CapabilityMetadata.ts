@@ -898,6 +898,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'agent.pushSoftwarePublishersConfig': { excluded: true },
   'agent.pullAgentsConfig': { excluded: true },
   'agent.pushAgentsConfig': { excluded: true },
+  // the pages of a list and of a pull are iterated by the caller, which a tool result cannot be
+  'oauth2oidc.client.readOAuth2ClientPages': { excluded: true },
   'oauth2oidc.client.pullOAuth2ClientsConfig': { excluded: true },
   'oauth2oidc.client.pushOAuth2ClientsConfig': { excluded: true },
   'agent.pullAiAgentsConfig': { excluded: true },

@@ -4300,9 +4300,19 @@ releases missed):
 - New in 5.x: `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` and
   `pushOAuth2ClientsConfig` (the OAuth2 clients as a file set, one file for
   each client, `realms/<realm>/realm-config/agents/OAuth2Client/<id>.json`; the
-  type `oauth-clients` of `frodo.config.getSupportedConfigTypes()`). They carry
-  the logic that the config-manager pull and push of the OAuth2 clients of
-  frodo-cli had, with the same files and requests but for what follows:
+  type `oauth-clients` of `frodo.config.getSupportedConfigTypes()`), and
+  `readOAuth2ClientPages` (the list of the clients of a realm, page by page).
+  A realm can have more clients than can be held, so the pull gives pages:
+  read it with `for await`, and write the file set of each page as it arrives.
+  No page owns a folder; a page names in `completedFolders` the folders of
+  which every client was pulled. A page of a list that cannot be read throws an
+  `OAuth2ClientPaginationError` with `realm` and `lastGoodCookie`, which
+  resume the pull. The pull and the push carry the logic that the
+  config-manager pull and push of the OAuth2 clients of frodo-cli had, with
+  the same files but for what follows:
+  - The list of the clients is read with `_pageSize=100` and resource version
+    2.0 (1.0 when the first page is answered with 404), where the command read
+    the whole list with one request. The push reads the files 100 at a time.
   - The secret of a confidential client is not written: its file holds
     `"userpassword": "${APP_<REALM>_<NAME>_CLIENT_SECRET}"`, where `<NAME>` is
     the id of the client, named as the client of an application of that name is.
@@ -4325,8 +4335,6 @@ releases missed):
   - A push writes no empty secret: a placeholder at a member that holds a
     secret whose value is empty fails its file. `pushApplicationsConfig` does
     the same for the client of an application (it sent an empty key set before).
-  - A pull holds all clients of a realm in memory, as the command did, and fails
-    for a realm whose list is cut.
 
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
