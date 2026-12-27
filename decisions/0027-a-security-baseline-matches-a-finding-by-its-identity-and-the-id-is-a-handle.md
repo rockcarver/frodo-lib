@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-17
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1327
+seal: sha256-g1:89e9ea40d260e8675709fdbc033d64c0c3c50aa6cc21e7f6b3bf0054a7feb328
 ---
 
 # A security baseline matches a finding by its identity, and the id is a handle
