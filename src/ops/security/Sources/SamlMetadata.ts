@@ -199,8 +199,14 @@ export function readSamlMetadata(document: unknown): SamlMetadata {
 
   const inside = (local: string): boolean =>
     open.some((entry) => entry.local === local);
+  /** What each list holds, so that a list of many different values is made in one pass. */
+  const held = new Map<string[], Set<string>>();
   const add = (list: string[], value: string) => {
-    if (!list.includes(value)) list.push(value);
+    let values = held.get(list);
+    if (values === undefined) held.set(list, (values = new Set()));
+    if (values.has(value)) return;
+    values.add(value);
+    list.push(value);
   };
   const algorithmOf = (element: Element): string => {
     const algorithm = element.attributes.get('Algorithm');

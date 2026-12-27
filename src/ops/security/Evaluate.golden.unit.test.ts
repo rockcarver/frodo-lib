@@ -937,6 +937,11 @@ const GOLDEN: Record<string, string> = {
     '8f93d7df115dfe0d3280',
   'secrets.encryption-mapping-quantum-vulnerable: a signing label':
     '8f93d7df115dfe0d3280',
+  'secrets.mapping-secret-missing: the active secret is missing':
+    'c111806ece74248d8b42',
+  'secrets.mapping-secret-missing: an older secret is missing':
+    '23634cbfadb1ba56af33',
+  'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
 };
 
 describe('what a scan produces does not change', () => {

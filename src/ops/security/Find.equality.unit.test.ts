@@ -114,6 +114,7 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
     'oauth2-jwks': lister('oauth2-jwks'),
     'saml-entities': lister('saml-entities'),
     'secret-mappings': lister('secret-mappings'),
+    'secret-mapping-targets': lister('secret-mapping-targets'),
   };
 };
 

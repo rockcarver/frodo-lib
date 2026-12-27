@@ -135,6 +135,7 @@ describe('the checks on the records of the sources', () => {
         store: 'ESV',
         purpose: 'signing',
         family: 'eddsa',
+        keyTypes: ['OKP'],
       },
     ],
   };
@@ -199,6 +200,31 @@ describe('the checks on the records of the sources', () => {
       'saml.encryption-quantum-vulnerable': 'high',
       'secrets.signing-mapping-quantum-vulnerable': 'medium',
     });
+  });
+
+  it('take the quantum-vulnerable key types of the policy, in the checks of the secret mappings too', async () => {
+    const mapped = (label: string, keyTypes: string[]) => ({
+      _id: `ESV/${label}`,
+      label,
+      store: 'ESV',
+      purpose: label.endsWith('.encryption') ? 'encryption' : 'signing',
+      family: 'asymmetric',
+      keyTypes,
+    });
+    const report = await scan(
+      {
+        'secret-mappings': [
+          mapped('am.a.signing', ['RSA']),
+          mapped('am.b.signing', ['EC']),
+          mapped('am.c.encryption', ['RSA']),
+          mapped('am.d.encryption', ['RSA', 'EC', 'OKP', 'DH']),
+        ],
+      },
+      { policy: { crypto: { keys: { quantumVulnerableTypes: ['EC'] } } } }
+    );
+    expect(report.findings.map((finding) => finding.subject.id).sort()).toEqual(
+      ['ESV/am.b.signing', 'ESV/am.d.encryption']
+    );
   });
 
   it('take the shortest RSA key of the policy', async () => {

@@ -15,7 +15,8 @@ export type SecuritySourceName =
   | 'env-certificates'
   | 'oauth2-jwks'
   | 'saml-entities'
-  | 'secret-mappings';
+  | 'secret-mappings'
+  | 'secret-mapping-targets';
 /**
  * The part of the platform that a finding is about: `am` (Access Management),
  * `idm` (Identity Management) or `cloud` (Cloud Environment). A check belongs
