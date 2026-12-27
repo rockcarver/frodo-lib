@@ -1,11 +1,12 @@
+import { RequestFormSkeleton } from '../../api/cloud/iga/IgaRequestFormApi';
 import * as IgaRequestTypeApi from '../../api/cloud/iga/IgaRequestTypeApi';
 import { RequestTypeSchemas } from '../../api/cloud/iga/IgaRequestTypeApi';
 import { state } from '../../index';
-import * as IgaRequestTypeOps from '../../ops/cloud/iga/IgaRequestTypeOps';
 import {
   autoSetupPolly,
   setupPollyRecordingContext,
 } from '../../utils/AutoSetupPolly';
+import { stageRequestForm, stageRequestType } from './SharedSetup';
 
 const EXAMPLE_SCHEMAS: RequestTypeSchemas = {
   common: [
@@ -14,6 +15,16 @@ const EXAMPLE_SCHEMAS: RequestTypeSchemas = {
         type: 'system',
         displayName: 'commonRequest',
         properties: {
+          sourceRequestId: {
+            isRequired: false,
+            isInternal: true,
+            display: {
+              name: 'sourceRequestId',
+              isVisible: true,
+              order: 2,
+              description: 'Source or parent request of the current request',
+            },
+          },
           justification: {
             isRequired: false,
             isInternal: true,
@@ -121,6 +132,9 @@ const EXAMPLE_SCHEMAS: RequestTypeSchemas = {
         },
       },
       properties: {
+        sourceRequestId: {
+          type: 'text',
+        },
         justification: {
           type: 'text',
         },
@@ -369,31 +383,84 @@ export const requestType6: IgaRequestTypeApi.RequestTypeSkeleton = {
   },
 };
 
-export async function stageRequestType(
-  type: IgaRequestTypeApi.RequestTypeSkeleton,
-  createNew = false
-) {
-  try {
-    await IgaRequestTypeOps.deleteRequestType({
-      typeId: type.id,
-      state,
-    });
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  } catch (error) {
-    // ignore
-  } finally {
-    if (createNew) {
-      await IgaRequestTypeOps.createRequestType({
-        typeData: type,
-        state,
-      });
-    }
-  }
-}
+export const requestType7: IgaRequestTypeApi.RequestTypeSkeleton = {
+  id: '53fe3a98-a93f-4daf-a84d-78c398a4cbab',
+  displayName: 'test_request_type_7',
+  workflow: {},
+};
+
+export const requestType8: IgaRequestTypeApi.RequestTypeSkeleton = {
+  id: 'd10e3312-458a-44cb-8224-ff0a68544393',
+  displayName: 'test_request_type_8',
+  workflow: {},
+};
+
+export const requestType9: IgaRequestTypeApi.RequestTypeSkeleton = {
+  id: '11596a32-86a0-4561-a17e-1272abd98075',
+  displayName: 'test_request_type_9',
+  workflow: {},
+};
+
+export const requestType10: IgaRequestTypeApi.RequestTypeSkeleton = {
+  id: '69eed039-54b1-40ac-a6aa-8aa633453073',
+  displayName: 'test_request_type_10',
+  workflow: {},
+  description: 'test description',
+  custom: true,
+  schemas: EXAMPLE_SCHEMAS,
+};
+
+const formId1 = 'fd109710-a56e-4e90-b6f1-ba79ca3931ba';
+
+export const requestTypeForm1: RequestFormSkeleton = {
+  id: formId1,
+  name: 'test_request_type_form_1',
+  type: 'request',
+  description: 'This is a test request form',
+  categories: {
+    applicationType: null,
+    objectType: null,
+    operation: 'create',
+    requestType: requestType9.id,
+  },
+  form: {},
+  assignments: [
+    {
+      formId: formId1,
+      objectId: `requestType/${requestType7.id}`,
+    },
+    {
+      formId: formId1,
+      objectId: `requestType/${requestType8.id}`,
+    },
+  ],
+};
+
+// a form that is not staged: the import of the type tests creates it
+export const requestTypeImportForm: RequestFormSkeleton = {
+  id: '0b9d1c57-4e0a-4a52-9d0e-2c61f4a3b7e8',
+  name: 'test_request_type_form_2',
+  type: 'request',
+  description: 'This is a test request form',
+  categories: {
+    applicationType: null,
+    objectType: null,
+    operation: 'create',
+    requestType: requestType2.id,
+  },
+  form: {},
+  assignments: [
+    {
+      formId: '0b9d1c57-4e0a-4a52-9d0e-2c61f4a3b7e8',
+      objectId: `requestType/${requestType2.id}`,
+    },
+  ],
+};
 
 export function setup() {
   const ctx = autoSetupPolly();
   beforeEach(async () => {
+    state.setForceUpdate(true);
     if (process.env.FRODO_POLLY_MODE === 'record') {
       setupPollyRecordingContext(ctx);
     }
@@ -405,14 +472,26 @@ export function setup() {
       await stageRequestType(requestType1);
       // setup requestType2 - delete if exists, then create
       await stageRequestType(requestType2, true);
-      // setup requestType3 - delete if exists, then create
-      await stageRequestType(requestType3, true);
+      // requestType3 is the built-in type createEntitlement: it is not staged, so that a recording run does not delete or
+      // write what the tenant holds
       // setup requestType4 - delete if exists
       await stageRequestType(requestType4);
       // setup requestType5 - delete if exists, then create
       await stageRequestType(requestType5, true);
       // setup requestType6 - delete if exists, then create
       await stageRequestType(requestType6, true);
+      // setup requestType7 - delete if exists, then create
+      await stageRequestType(requestType7, true);
+      // setup requestType8 - delete if exists, then create
+      await stageRequestType(requestType8, true);
+      // setup requestType9 - delete if exists, then create
+      await stageRequestType(requestType9, true);
+      // setup requestType10 - delete if exists, then create
+      await stageRequestType(requestType10, true);
+      // setup requestTypeForm1 - delete if exists, then create
+      await stageRequestForm(requestTypeForm1, true);
+      // setup requestTypeImportForm - delete if exists
+      await stageRequestForm(requestTypeImportForm);
     }
   });
   // in recording mode, delete test data after recording
@@ -420,10 +499,15 @@ export function setup() {
     if (process.env.FRODO_POLLY_MODE === 'record') {
       await stageRequestType(requestType1);
       await stageRequestType(requestType2);
-      await stageRequestType(requestType3);
       await stageRequestType(requestType4);
       await stageRequestType(requestType5);
       await stageRequestType(requestType6);
+      await stageRequestForm(requestTypeForm1);
+      await stageRequestForm(requestTypeImportForm);
+      await stageRequestType(requestType7);
+      await stageRequestType(requestType8);
+      await stageRequestType(requestType9);
+      await stageRequestType(requestType10);
     }
   });
 }
