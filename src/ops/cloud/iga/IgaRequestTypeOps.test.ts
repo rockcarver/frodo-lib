@@ -46,6 +46,7 @@ import { state } from '../../../index';
 import * as TestData from '../../../test/setup/IgaRequestTypeSetup';
 import { snapshotResultCallback } from '../../../test/utils/TestUtils';
 import { cloneDeep } from '../../../utils/JsonUtils';
+import { readRequestFormByName } from './IgaRequestFormOps';
 import * as IgaRequestTypeOps from './IgaRequestTypeOps';
 
 describe('IgaRequestTypeOps', () => {
@@ -423,6 +424,12 @@ describe('IgaRequestTypeOps', () => {
           state,
         });
         expect(response).toMatchSnapshot();
+        // the form of the file was imported: fails when the tenant holds no form of the name
+        const form = await readRequestFormByName({
+          formName: TestData.requestTypeImportForm.name,
+          state,
+        });
+        expect(form.name).toBe(TestData.requestTypeImportForm.name);
       });
 
       test('7: Import all changed request types', async () => {
