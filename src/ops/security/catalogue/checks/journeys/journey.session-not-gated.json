@@ -97,10 +97,10 @@
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This disables the journey. Seen on a Cloud development tenant: within seconds, a start of it by name is refused and a journey that evaluates it fails, so expect anything that uses it to stop working. The library does not turn it on again: turn it on by hand when it is safe. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This disables the journey. Seen on a Cloud development tenant: within seconds, a start of it by name is refused and a journey that evaluates it fails, so expect anything that uses it to stop working. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
-      "reversible": false,
+      "reversible": true,
       "manual": {
         "docs": [
           "node:identity-store",

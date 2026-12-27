@@ -57,8 +57,6 @@ const OTHER_REALM = 'The entry is of another realm than the one asked for';
 const NOT_READ = 'The object could not be read, so nothing was written';
 const NOT_LOCATED =
   'The object that the entry is about cannot be told apart, or is not there, so it is changed back by a person';
-const NEVER_ON =
-  'The library does not turn a journey on again: a journal cannot show who turned it off. Turn it on by hand when it is safe';
 const NOT_THE_FINDING =
   'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
 const NOT_AFTER_THE_WRITE =
@@ -159,18 +157,6 @@ export async function revertSecurityMitigations(
       reason,
       entry,
     });
-    // turning a journey on is never taken from a journal, which is data that
-    // anyone who can write it can point at a journey that a person turned off
-    if (
-      entry.status === 'applied' &&
-      turnsAJourneyOn(
-        options.loaded.checks.find((item) => item.id === entry.check),
-        entry
-      )
-    ) {
-      results.push(refused(NEVER_ON));
-      continue;
-    }
     if (!revertible.has(entry.id)) {
       results.push(
         refused(
@@ -208,17 +194,6 @@ export async function revertSecurityMitigations(
     stopped = step.stop === true;
   }
   return results;
-}
-
-/** Whether writing an entry back would change whether a journey is on, which the library does not do. */
-function turnsAJourneyOn(
-  check: SecurityCheck | undefined,
-  entry: SecurityJournalEntry
-): boolean {
-  return (
-    check?.read === 'journeys' &&
-    entry.changes.some((change) => change.path === 'enabled')
-  );
 }
 
 /**

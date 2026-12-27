@@ -264,27 +264,23 @@ describe('the journey checks that offer levels', () => {
   );
 
   it.each(WITH_LEVELS)(
-    '%s says at level 1 to allow two minutes, and at the hard stop that callers fail and that the library does not turn it on again',
+    '%s says at level 1 to allow two minutes, and at the hard stop that callers fail',
     (id) => {
       const [first, , third] = checkOf(id).mitigation.map((entry) =>
         (entry.preconditions ?? []).map((item) => item.message).join(' ')
       );
       expect(first).toContain('about two minutes after the change');
       expect(third).toContain('a journey that evaluates it fails');
-      expect(third).toContain('The library does not turn it on again');
     }
   );
 
-  it.each(WITH_LEVELS)(
-    '%s says which levels the library can undo: not the hard stop',
-    (id) => {
-      expect(checkOf(id).mitigation.map((entry) => entry.reversible)).toEqual([
-        true,
-        true,
-        false,
-      ]);
-    }
-  );
+  it.each(WITH_LEVELS)('%s can be undone at every level', (id) => {
+    expect(checkOf(id).mitigation.map((entry) => entry.reversible)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
 
   it('has a row for level 1 and for the hard stop of each of them, and none for level 2', () => {
     for (const id of WITH_LEVELS)
