@@ -72,15 +72,30 @@ describe('the writer of the authentication settings', () => {
     expect(frodo.state.getRealm()).toBe('bravo');
   });
 
-  it('sends the whole object it is given, once, to the settings of that realm and not to the global settings', async () => {
+  it('sends the whole object it is given without its revision, once, to the settings of that realm and not to the global settings', async () => {
     const { frodo, writer } = writerOf();
     const body = { ...authenticationSettings(), extra: 'kept' };
+    const given = structuredClone(body);
     await writer.write(body);
+    const { _rev, ...sent } = given;
+    expect(_rev).toBe('1');
     expect(tenant.requests).toEqual([
-      { method: 'PUT', path: REALM_PATH, body },
+      { method: 'PUT', path: REALM_PATH, body: sent },
     ]);
-    expect(tenant.held.alpha).toEqual(body);
+    expect(tenant.held.alpha).toEqual({ ...sent, _rev: '1+' });
+    // the object of the caller is left as it was
+    expect(body).toEqual(given);
     expect(frodo.state.getRealm()).toBe('bravo');
+  });
+
+  it('leaves out the revision of the object only, not a member of that name below it', async () => {
+    const { writer } = writerOf();
+    const body: Record<string, any> = authenticationSettings();
+    body.trees._rev = 'kept';
+    await writer.write(body);
+    expect((tenant.requests[0].body as Record<string, any>).trees._rev).toBe(
+      'kept'
+    );
   });
 
   it('sends the object as it is, a shared secret reference included', async () => {

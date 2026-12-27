@@ -44,6 +44,7 @@ import type {
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import { securityWriteFailureCause } from './Sources/Cause';
 import {
   isSecurityElementSource,
   securityRevertProblem,
@@ -329,10 +330,12 @@ async function revertOne(
   }
 
   let requestFailed = false;
+  let cause = '';
   try {
     await writer.write(body);
-  } catch {
+  } catch (error) {
     requestFailed = true;
+    cause = securityWriteFailureCause(error);
   }
   const back = await readWhole(writer);
   if (!back.ok)
@@ -364,7 +367,7 @@ async function revertOne(
   ) {
     // nothing changed: the entry is what it was before the revert
     status = 'failed';
-    reason = REQUEST_FAILED;
+    reason = `${REQUEST_FAILED}${cause}`;
     journaled = structuredClone(before);
   } else {
     status = 'unexpected';

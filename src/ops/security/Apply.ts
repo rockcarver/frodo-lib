@@ -48,6 +48,7 @@ import type {
   SecurityWritePlanStatus,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import { securityWriteFailureCause } from './Sources/Cause';
 import { checkSecurityWriteApproval } from './WriteApproval';
 import {
   createSecuritySourceWriter,
@@ -691,10 +692,12 @@ async function applyOne(
 
   // the request, and then a read whatever it answered
   let requestFailed = false;
+  let cause = '';
   try {
     await target.write(body);
-  } catch {
+  } catch (error) {
     requestFailed = true;
+    cause = securityWriteFailureCause(error);
   }
   const back = await readWhole(target);
   if (!back.ok)
@@ -734,7 +737,7 @@ async function applyOne(
     securityStoredObjectDifferences(current, actual).total === 0
   ) {
     status = 'failed';
-    reason = REQUEST_FAILED;
+    reason = `${REQUEST_FAILED}${cause}`;
   } else {
     status = 'unexpected';
     differences = fromBody.paths;
