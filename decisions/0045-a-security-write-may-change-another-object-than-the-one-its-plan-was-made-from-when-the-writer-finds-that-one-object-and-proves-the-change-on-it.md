@@ -20,6 +20,8 @@ issues:
 - **A writer may name another object than the data of the plan.** The plan is made from the source as its check reads it, and the writer finds, for the element of the finding, the one object that it writes, by the name that the element has itself. A name that a request cannot carry as it is, is not written.
 - **The object is read once more, and the change is made and proven on it.** What is sent is that object with exactly the planned property set, proven on the two objects and not on the plan. An object whose own name is not the name asked for, or a property that holds anything else than what the writer expects, writes nothing.
 - **A journal entry keeps the subject, and a revert finds the object again by it.** The subject of an entry is the cut and masked text of the name, so a revert takes the one object that reads as that text, and refuses when there is not exactly one.
+- **A revert takes that object only for an entry whose finding id is the id of a finding about it.** An entry that was pointed at another object does not hold its id.
+- **A change that turned a journey off is never reverted by the library,** whatever the entry says of itself, and the level that makes it says that it is not reversible. A journal is data that a caller can write, so it cannot show who turned the journey off; a person turns it on.
 - **What the check is run on after the write is derived from the object that was read back,** by the writer, and the finding must be gone from it.
 - **Everything else of the writer record stands:** the list of writes, the environment, the approval, the journal before the request, the read-back of every path.
 
