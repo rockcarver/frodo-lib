@@ -99,7 +99,7 @@ export type RequestForm = {
     formData: RequestFormSkeleton
   ): Promise<RequestFormSkeleton | null>;
   /**
-   * Import request forms and their assignments. A request form of the file is written to the form with its id. The tenant gives a new request form an id of its own, so when no form has that id, the form of the same name that is assigned to one of the same objects is used (for a form that is assigned to nothing: the form of the same name and type that is assigned to nothing). A form is created when there is none, and the import of that form fails when there are several. With force update off, a form and its assignments that the tenant holds already are not written and not returned.
+   * Import request forms and their assignments. A request form of the file is written to the form with its id. The tenant gives a new request form an id of its own, so when no form has that id, a form of the same name is used: one that is assigned to one of the same objects; else one of the same type that names the same request type in its categories; else one of the same type and categories that is assigned to nothing. A form is created when there is none, and the import of that form fails when there are several. With force update off, a form and its assignments that the tenant holds already are not written and not returned.
    * @param {RequestFormExportInterface} importData request form import data
    * @param {string} formId The request form id. If supplied, only the request form of that id is imported. Takes priority over formName if it is provided.
    * @param {string} formName The request form name. If supplied, only the request form(s) of that name is imported.
@@ -593,8 +593,7 @@ async function writeRequestForm({
 /**
  * The request form of the tenant that the import of a request form of a file is written to, or null when the write is to create
  * one. The tenant gives a new request form an id of its own, so the id of the file does not stand for the same form in another
- * tenant, nor in the same tenant once an import has created it: without a form of that id it is the form of the same name that
- * is assigned to one of the same objects.
+ * tenant, nor in the same tenant once an import has created it: without a form of that id it is a form of the same name.
  */
 async function findImportTarget({
   form,
@@ -619,29 +618,69 @@ async function findImportTarget({
     form.name,
     (candidate) => candidate.name
   );
-  const objectIds = new Set(
-    (form.assignments ?? []).map((assignment) => assignment.objectId)
-  );
-  if (form.categories?.requestType) {
-    objectIds.add(`requestType/${form.categories.requestType}`);
-  }
-  const matches: RequestFormSkeleton[] = [];
+  const candidates: { candidate: RequestFormSkeleton; objectIds: string[] }[] =
+    [];
   for (const candidate of named) {
     const assignments = await getRequestFormAssignments({
       formId: candidate.id,
       state,
     });
-    const isMatch = objectIds.size
-      ? assignments.some((assignment) => objectIds.has(assignment.objectId))
-      : !assignments.length && candidate.type === form.type;
-    if (isMatch) matches.push(candidate);
+    candidates.push({
+      candidate,
+      objectIds: assignments.map((assignment) => assignment.objectId),
+    });
   }
-  if (matches.length > 1) {
-    throw new FrodoError(
-      `No request form has the id '${form.id}', and ${matches.length} request forms named '${form.name}' are assigned like it (${matches.map((match) => match.id).join(', ')}). Delete or rename all but one of them, then import again.`
-    );
+  const requestTypeId = form.categories?.requestType;
+  const wanted = new Set(
+    (form.assignments ?? []).map((assignment) => assignment.objectId)
+  );
+  if (requestTypeId) wanted.add(`requestType/${requestTypeId}`);
+  // the first of these rules that finds a form decides
+  const rules: ((entry: (typeof candidates)[number]) => boolean)[] = [
+    // assigned to one of the same objects
+    ({ objectIds }) => objectIds.some((objectId) => wanted.has(objectId)),
+    // the categories of a form do not assign it: it names its request type there
+    ({ candidate }) =>
+      !!requestTypeId &&
+      candidate.type === form.type &&
+      candidate.categories?.requestType === requestTypeId,
+    // assigned to nothing: a form of no object, or the one of an import whose assignments failed
+    ({ candidate, objectIds }) =>
+      !objectIds.length &&
+      candidate.type === form.type &&
+      haveSameCategories(candidate, form),
+  ];
+  for (const rule of rules) {
+    const matches = candidates.filter(rule).map((entry) => entry.candidate);
+    if (matches.length > 1) {
+      throw new FrodoError(
+        `No request form has the id '${form.id}', and ${matches.length} request forms named '${form.name}' match it (${matches.map((match) => match.id).join(', ')}). Delete or rename all but one of them, then import again.`
+      );
+    }
+    if (matches.length) {
+      return { formId: matches[0].id, remote: matches[0] };
+    }
   }
-  return matches.length ? { formId: matches[0].id, remote: matches[0] } : null;
+  return null;
+}
+
+/** True when two request forms are of the same categories: the tenant holds an absent one as null or leaves it out. */
+function haveSameCategories(
+  one: RequestFormSkeleton,
+  other: RequestFormSkeleton
+): boolean {
+  return (
+    [
+      'applicationType',
+      'objectType',
+      'operation',
+      'lcmType',
+      'requestType',
+    ] as const
+  ).every(
+    (name) =>
+      (one.categories?.[name] ?? null) === (other.categories?.[name] ?? null)
+  );
 }
 
 /**

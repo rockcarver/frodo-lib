@@ -4,6 +4,7 @@
  * - a `PUT` of a request form that does not exist creates one with an id of the tenant's choice;
  * - a request form or request type that does not exist answers 404;
  * - an object has at most one request form, so assigning a form to it takes it from the form that had it;
+ * - an assignment to an object that does not exist is accepted;
  * - the assignments are found by the start of the object id.
  */
 type Json = Record<string, any>;
@@ -85,10 +86,6 @@ export function createFakeGovernance() {
       assignments = assignments.filter((a) => a.objectId !== objectId);
       if (parsed.searchParams.get('_action') === 'assign') {
         if (!forms.has(formId)) throw notFound(`Request Form ${formId}`);
-        const type = /^requestType\/(.*)$/.exec(objectId);
-        if (type && !types.has(type[1])) {
-          throw notFound(`Request Type ${type[1]}`);
-        }
         assignments.push({ formId, objectId });
       }
       return { formId, objectId };

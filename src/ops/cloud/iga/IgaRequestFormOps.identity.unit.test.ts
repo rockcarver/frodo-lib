@@ -124,7 +124,7 @@ describe('which request form the import of a file writes to', () => {
     expect(put.body).not.toHaveProperty('_rev');
   });
 
-  test('several forms of the name assigned like it: nothing is written, the other forms are imported', async () => {
+  test('several forms of the name assigned to the same objects: nothing is written, the other forms are imported', async () => {
     tenant.addForm(formOf('a'), 'requestType/t1');
     tenant.addForm(formOf('b'), 'requestType/t2');
     const both = formOf(
@@ -140,7 +140,7 @@ describe('which request form the import of a file writes to', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toBe('Error importing request form zion form');
     expect(errors[0].originalErrors[0].message).toContain(
-      "No request form has the id 'file-id', and 2 request forms named 'zion form' are assigned like it (a, b)."
+      "No request form has the id 'file-id', and 2 request forms named 'zion form' match it (a, b)."
     );
     expect(tenant.assignmentsOf('a')).toEqual(['requestType/t1']);
     expect(tenant.assignmentsOf('b')).toEqual(['requestType/t2']);
@@ -171,6 +171,54 @@ describe('which request form the import of a file writes to', () => {
     const response = await importForms(fileOf(formOf('file-id')));
     expect(response.map((form) => form.id)).toEqual(['new-form-1']);
   });
+
+  const categorised = formOf('file-id', {
+    categories: { operation: 'create', requestType: 't1' },
+  });
+
+  test('a form that names its request type only in its categories is not created twice', async () => {
+    await importForms(fileOf(categorised));
+    const response = await importForms(fileOf(categorised));
+    expect(response.map((form) => form.id)).toEqual(['new-form-1']);
+    expect([...tenant.forms.keys()]).toEqual(['new-form-1']);
+  });
+
+  test('the form that is assigned comes before one that only names the type in its categories', async () => {
+    tenant.addForm(formOf('named', { categories: categorised.categories }));
+    tenant.addForm(formOf('assigned'), 'requestType/t1');
+    const response = await importForms(fileOf(fileForm));
+    expect(response.map((form) => form.id)).toEqual(['assigned']);
+  });
+
+  test('a retry after a failed assignment writes to the form of the first import', async () => {
+    tenant.failures.add('POST requestFormAssignments');
+    await importForms(fileOf(fileForm), () => undefined);
+    tenant.failures.clear();
+    const response = await importForms(fileOf(fileForm));
+    expect(response.map((form) => form.id)).toEqual(['new-form-1']);
+    expect([...tenant.forms.keys()]).toEqual(['new-form-1']);
+    expect(tenant.assignmentsOf('new-form-1')).toEqual(['requestType/t1']);
+  });
+
+  test.each([
+    ['another form type', { type: 'lcmRequest' }],
+    ['other categories', { categories: { operation: 'update' } }],
+  ])(
+    'a form of the name that is assigned to nothing and of %s is left alone',
+    async (_what, difference) => {
+      tenant.addForm(formOf('draft', difference));
+      for (const form of [fileForm, formOf('other-file-id')]) {
+        await importForms(fileOf(form));
+      }
+      expect(tenant.forms.get('draft')).not.toHaveProperty('assignments');
+      expect(tenant.calls).not.toContainEqual(
+        expect.objectContaining({
+          method: 'PUT',
+          path: 'requestForms/draft',
+        })
+      );
+    }
+  );
 
   test('the request type of the categories finds the form that is assigned to it', async () => {
     tenant.addForm(formOf('a'), 'requestType/t1');
@@ -224,15 +272,11 @@ describe('the assignments of an imported request form', () => {
   });
 
   test('a failed assignment is handed to the callback, and the written form is returned', async () => {
+    tenant.failures.add('POST requestFormAssignments');
     const errors: any[] = [];
-    const response = await importForms(
-      fileOf(
-        formOf('file-id', assignedTo('file-id', 'requestType/no-such-type'))
-      ),
-      (error) => {
-        if (error) errors.push(error.message);
-      }
-    );
+    const response = await importForms(fileOf(fileForm), (error) => {
+      if (error) errors.push(error.message);
+    });
     expect(errors).toEqual([
       'Error importing assignments for request form zion form',
     ]);
