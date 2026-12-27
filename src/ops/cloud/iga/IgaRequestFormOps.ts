@@ -20,8 +20,10 @@ import {
   debugMessage,
   stopProgressIndicator,
   updateProgressIndicator,
+  verboseMessage,
 } from '../../../utils/Console';
 import {
+  getErrorCallback,
   getMetadata,
   getResult,
   transformScriptArraysToStrings,
@@ -31,7 +33,7 @@ import {
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { assertAddressableTarget } from '../../../utils/RequestPathUtils';
 import { queryApplications } from '../../ApplicationOps';
-import { FrodoError } from '../../FrodoError';
+import { FrodoError, isNotFoundError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
 import { assertPathBeforeWrites } from '../../internal/RequestPathPrecondition';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
@@ -87,7 +89,7 @@ export type RequestForm = {
     resultCallback?: ResultCallback<RequestFormExportInterface>
   ): Promise<RequestFormExportInterface>;
   /**
-   * Update request form
+   * Update request form. With force update off nothing is written when the tenant holds the same request form. An id that no request form has creates a request form with an id that the tenant chooses.
    * @param {string} formId the request form id
    * @param {RequestFormSkeleton} formData the request form object
    * @returns {Promise<RequestFormSkeleton | null>} a promise that resolves to a request form object if an update is made, or null if no update is made
@@ -97,7 +99,7 @@ export type RequestForm = {
     formData: RequestFormSkeleton
   ): Promise<RequestFormSkeleton | null>;
   /**
-   * Import request forms
+   * Import request forms and their assignments. A request form of the file is written to the form with its id. The tenant gives a new request form an id of its own, so when no form has that id, the form of the same name that is assigned to one of the same objects is used (for a form that is assigned to nothing: the form of the same name and type that is assigned to nothing). A form is created when there is none, and the import of that form fails when there are several. With force update off, a form and its assignments that the tenant holds already are not written and not returned.
    * @param {RequestFormExportInterface} importData request form import data
    * @param {string} formId The request form id. If supplied, only the request form of that id is imported. Takes priority over formName if it is provided.
    * @param {string} formName The request form name. If supplied, only the request form(s) of that name is imported.
@@ -548,21 +550,134 @@ export async function updateRequestForm({
   state: State;
 }): Promise<RequestFormSkeleton | null> {
   try {
-    const formDataCopy = { ...formData };
-    delete formDataCopy.assignments;
-    transformScriptArraysToStrings(formDataCopy.form);
-    return await updateRemote({
-      data: formDataCopy,
-      type: 'request form',
+    return await writeRequestForm({
+      formId,
+      formData,
       readFn: async () => await readRequestForm({ formId, state }),
-      updateFn: async () =>
-        await putRequestForm({ formId, formData: formDataCopy, state }),
-      ignoreAttributes: ['metadata'],
       state,
     });
   } catch (error) {
     throw new FrodoError(`Error updating request form '${formId}'`, error);
   }
+}
+
+/**
+ * Write a request form, without its assignments. With force update off and a way to read what the tenant holds, nothing is written
+ * when both are the same.
+ */
+async function writeRequestForm({
+  formId,
+  formData,
+  readFn,
+  state,
+}: {
+  formId: string;
+  formData: RequestFormSkeleton;
+  readFn?: () => Promise<RequestFormSkeleton>;
+  state: State;
+}): Promise<RequestFormSkeleton | null> {
+  const formDataCopy = { ...formData };
+  delete formDataCopy.assignments;
+  transformScriptArraysToStrings(formDataCopy.form);
+  return await updateRemote({
+    data: formDataCopy,
+    type: 'request form',
+    readFn,
+    updateFn: async () =>
+      await putRequestForm({ formId, formData: formDataCopy, state }),
+    ignoreAttributes: ['metadata'],
+    state,
+  });
+}
+
+/**
+ * The request form of the tenant that the import of a request form of a file is written to, or null when the write is to create
+ * one. The tenant gives a new request form an id of its own, so the id of the file does not stand for the same form in another
+ * tenant, nor in the same tenant once an import has created it: without a form of that id it is the form of the same name that
+ * is assigned to one of the same objects.
+ */
+async function findImportTarget({
+  form,
+  state,
+}: {
+  form: RequestFormSkeleton;
+  state: State;
+}): Promise<{ formId: string; remote: RequestFormSkeleton } | null> {
+  try {
+    const remote = await getRequestForm({ formId: form.id, state });
+    return { formId: form.id, remote };
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      throw new FrodoError(`Error reading request form ${form.id}`, error);
+    }
+  }
+  const named = keepExactMatches(
+    await queryRequestForms({
+      queryFilter: `name eq "${escapeFilterValue(form.name, '"')}"`,
+      state,
+    }),
+    form.name,
+    (candidate) => candidate.name
+  );
+  const objectIds = new Set(
+    (form.assignments ?? []).map((assignment) => assignment.objectId)
+  );
+  if (form.categories?.requestType) {
+    objectIds.add(`requestType/${form.categories.requestType}`);
+  }
+  const matches: RequestFormSkeleton[] = [];
+  for (const candidate of named) {
+    const assignments = await getRequestFormAssignments({
+      formId: candidate.id,
+      state,
+    });
+    const isMatch = objectIds.size
+      ? assignments.some((assignment) => objectIds.has(assignment.objectId))
+      : !assignments.length && candidate.type === form.type;
+    if (isMatch) matches.push(candidate);
+  }
+  if (matches.length > 1) {
+    throw new FrodoError(
+      `No request form has the id '${form.id}', and ${matches.length} request forms named '${form.name}' are assigned like it (${matches.map((match) => match.id).join(', ')}). Delete or rename all but one of them, then import again.`
+    );
+  }
+  return matches.length ? { formId: matches[0].id, remote: matches[0] } : null;
+}
+
+/**
+ * Write the request form of a file to the tenant. Returns the id of the form in the tenant, and the written form, which is null
+ * when the tenant holds the same one already.
+ */
+async function writeImportedRequestForm({
+  form,
+  state,
+}: {
+  form: RequestFormSkeleton;
+  state: State;
+}): Promise<{ formId: string; written: RequestFormSkeleton | null }> {
+  const target = await findImportTarget({ form, state });
+  let formData = form;
+  if (target && target.formId !== form.id) {
+    // the id and the revision of the file are not those of the form that is written
+    formData = { ...form, id: target.formId };
+    delete formData._rev;
+  }
+  const written = await writeRequestForm({
+    formId: target ? target.formId : form.id,
+    formData,
+    readFn: target ? async () => target.remote : undefined,
+    state,
+  });
+  const formId = target ? target.formId : written.id;
+  if (written && formId !== form.id) {
+    verboseMessage({
+      message: target
+        ? `Request form '${form.name}' of the file (id '${form.id}') was written to the request form '${formId}' of the same name.`
+        : `Request form '${form.name}' was created with the id '${formId}'; the file has the id '${form.id}'.`,
+      state,
+    });
+  }
+  return { formId, written };
 }
 
 /**
@@ -616,71 +731,66 @@ export async function importRequestForms({
   }
   // Import request forms
   const response = [];
+  const report = (message: string, error: Error) => {
+    if (!resultCallback) throw new FrodoError(message, error);
+    resultCallback(new FrodoError(message, error), undefined);
+  };
   for (const existingId of Object.keys(importData.requestForm)) {
     const form = importData.requestForm[existingId];
     const shouldNotImport =
       (formId && formId !== form.id) || (formName && formName !== form.name);
     if (shouldNotImport) continue;
-    let result = await getResult(
-      resultCallback,
+    const outcome = await getResult(
+      resultCallback && getErrorCallback(resultCallback),
       `Error importing request form ${form.name}`,
-      updateRequestForm,
-      {
-        formId: form.id,
-        formData: form,
-        state,
-      }
+      writeImportedRequestForm,
+      { form, state }
     );
-    if (!result) continue;
+    if (!outcome) continue;
+    // Import assignments, also for a form that needed no update
+    let assigned = false;
     try {
-      // Import assignments
-      if (form.assignments && form.assignments.length) {
-        const currentAssignments = state.getForceUpdate()
+      if (form.assignments?.length) {
+        const current = state.getForceUpdate()
           ? []
           : await getRequestFormAssignments({
-              formId: result.id,
+              formId: outcome.formId,
               state,
             });
-        let updated = false;
         for (const assignment of form.assignments) {
-          if (
-            currentAssignments.find(
-              (a) =>
-                a.objectId === assignment.objectId && a.formId === result.id
-            )
-          )
-            continue;
-          updated = true;
+          if (current.some((a) => a.objectId === assignment.objectId)) continue;
           await assignRequestForm({
-            formId: result.id,
+            formId: outcome.formId,
             objectId: assignment.objectId,
             state,
           });
-        }
-        // If assignments are updated, we still want to return the request form
-        if (updated && !result) {
-          result = await readRequestForm({ formId: result.id, state });
+          assigned = true;
         }
       }
+    } catch (error) {
+      report(
+        `Error importing assignments for request form ${form.name}`,
+        error
+      );
+    }
+    if (!outcome.written && !assigned) continue;
+    let result = outcome.written;
+    try {
+      result ??= await readRequestForm({ formId: outcome.formId, state });
       // Get all assignments in case there are others not included in the import
       result.assignments = await getRequestFormAssignments({
-        formId: result.id,
+        formId: outcome.formId,
         state,
       });
-    } catch (e) {
-      if (resultCallback) {
-        resultCallback(e, undefined);
-      } else {
-        throw new FrodoError(
-          `Error importing assignments for request form ${form.name}`,
-          e
-        );
-      }
+    } catch (error) {
+      report(`Error reading request form ${form.name} after import`, error);
     }
+    if (!result) continue;
+    resultCallback?.(undefined, result);
     response.push(result);
   }
   debugMessage({ message: `IgaRequestFormOps.importRequestForms: end`, state });
-  return response.filter((f) => f);
+  return response;
 }
 
 /**
@@ -952,7 +1062,7 @@ async function prepareFormForExport({
       form.assignments
         .filter((a) => a.objectId.startsWith('requestType/'))
         .map((a) => a.objectId.split('/').pop())
-        .concat(form.categories.requestType ?? [])
+        .concat(form.categories?.requestType ?? [])
     );
     exportData.requestType = Object.fromEntries(
       (
