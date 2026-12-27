@@ -608,6 +608,52 @@ describe('a profile that cannot be used refuses the run', () => {
     expect(good.ok).toBe(true);
   });
 
+  it('tests a bundled check in validate with the shipped values, and a check of a customer with the values of the call', async () => {
+    const stricter = {
+      crypto: { minRsaBits: 3072 },
+      password: { minLength: 16 },
+      session: { maxIdleMinutes: 5, maxSessionMinutes: 60 },
+    };
+    // a check of a customer whose test holds under the stricter value only
+    const layer = {
+      catalogue: 'acme',
+      namespace: 'acme',
+      checks: [
+        {
+          ...BUILTIN_SECURITY_CATALOGUE.checks.find(
+            (check) => check.id === 'oauth2.jwks-rsa-key-short'
+          ),
+          id: 'acme.rsa-key-short',
+          family: 'XAC',
+          tests: [
+            {
+              name: 'a key of 2048 bits is short',
+              data: [{ _id: 'sig RSA 2048', kty: 'RSA', bits: 2048 }],
+              expect: 'finding' as const,
+            },
+          ],
+        },
+      ],
+    };
+    for (const values of [
+      { profile: custom({ policy: stricter }) },
+      { policy: stricter },
+    ]) {
+      const result = await validateChecks({
+        state,
+        versions,
+        layers: [layer],
+        ...values,
+      });
+      expect(result.problems).toEqual([]);
+      expect(result.testResults.filter((entry) => !entry.ok)).toEqual([]);
+      expect(result.testResults).toContainEqual(
+        expect.objectContaining({ check: 'acme.rsa-key-short', ok: true })
+      );
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it('tests every check in validate, whatever the profile selects', async () => {
     const all = await validateChecks({ state, versions });
     const narrow = await validateChecks({

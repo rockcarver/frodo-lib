@@ -1006,6 +1006,18 @@ export function createSecuritySubjectListers(
 ): SecuritySubjectListers {
   const viewOf = (realm: string | undefined): State =>
     realm === undefined ? state : deriveState(state, { getRealm: () => realm });
+  // the two sources of the secret mappings have the same subjects, so the mappings are listed once for a realm
+  const mappingsOf: SecuritySubjectLister = async ({ realm }) => {
+    const mappings =
+      (realm === undefined ? undefined : hold?.secretMappings?.get(realm)) ??
+      (await (readers.readSecretMappings ?? readSecretMappingsSecuritySource)({
+        state: viewOf(realm),
+      }));
+    if (realm !== undefined) hold?.secretMappings?.set(realm, mappings);
+    return {
+      ids: mappings.map((mapping) => (mapping as { _id: string })._id),
+    };
+  };
   return {
     journeys: async ({ realm }) => {
       const view = viewOf(realm);
@@ -1088,12 +1100,7 @@ export function createSecuritySubjectListers(
       }
       return { ids: samlSubjectsOf(stubs) };
     },
-    'secret-mappings': async ({ realm }) => {
-      const mappings = await (
-        readers.readSecretMappings ?? readSecretMappingsSecuritySource
-      )({ state: viewOf(realm) });
-      if (realm !== undefined) hold?.secretMappings?.set(realm, mappings);
-      return { ids: mappings.map((mapping) => mapping._id) };
-    },
+    'secret-mappings': mappingsOf,
+    'secret-mapping-targets': mappingsOf,
   };
 }

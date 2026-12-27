@@ -67,6 +67,7 @@ export const SECURITY_SUPPORTED = {
     'oauth2-jwks',
     'saml-entities',
     'secret-mappings',
+    'secret-mapping-targets',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [

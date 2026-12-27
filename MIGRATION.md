@@ -286,6 +286,14 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case), the library
+  also read `npm_config_proxy`, `npm_config_http_proxy`,
+  `npm_config_https_proxy` and `npm_config_no_proxy`, which npm sets for the
+  programs it starts (`npm run`, `npx`) from its own configuration. They are
+  ignored now, so a proxy that only npm's configuration named is no longer
+  used: the request goes straight to the target. To migrate, set `HTTPS_PROXY`
+  (and `HTTP_PROXY` and `NO_PROXY` as needed).
 - **`--curlirize` output and error views hide the headers of an exporter.** In a
   body that has an `endpoint` beside its `headers` (a log exporter), every header
   value is written as `<redacted>`; the names and values that only name another
@@ -3309,6 +3317,18 @@ releases missed):
     and reads the keys and the mappings of each;
   - the families `FED` (federation) and `KEY` hold these checks, and a report
     may hold `coverage.secretLabelsUnknown`;
+  - on a Cloud deployment the check `secrets.mapping-secret-missing` (high)
+    reports a secret mapping of a realm that names an ESV secret which does not
+    exist. It also reads the list of the ESV secrets (metadata, no value) once
+    for each realm, with the scope `fr:idc:esv:read`. A service account has the
+    scope by default, and so does a browser login on the built-in client with
+    its default scopes. A session without it leaves such a scan incomplete: a
+    login whose client refused the default scopes and asked again for fewer (its
+    access profile reports `DEFAULT_SCOPES_REDUCED`), a login with a client of
+    your own (`loginClientId`), which asks for `fr:am:* fr:idm:*` only, or a
+    login with a scope of your own that leaves it out. Log in again with the
+    scope, or leave the check out with a profile that excludes it
+    (`select.exclude`);
   - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
     `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
     day. A finding of a dated check has `schedule`, its record `next`, a

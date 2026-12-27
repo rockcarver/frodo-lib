@@ -1273,6 +1273,7 @@ describe('runtime versions', () => {
     'sources.oauth2-jwks': '5.0.0-98',
     'sources.saml-entities': '5.0.0-98',
     'sources.secret-mappings': '5.0.0-98',
+    'sources.secret-mapping-targets': '5.0.0-98',
   };
 
   it('states for each capability the library version that first ships it', () => {
