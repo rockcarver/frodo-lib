@@ -853,7 +853,7 @@ export async function importWorkflows({
         importRequestTypes,
         {
           importData,
-          options: { onlyCustom: false },
+          options: { deps: false, onlyCustom: false },
           state,
         }
       );
@@ -1233,6 +1233,7 @@ async function getWorkflowRequestFormAndTypeDependencies({
           exportRequestType({
             typeId: t.id,
             options: {
+              deps: true,
               onlyCustom: false,
               useStringArrays: options.useStringArrays,
             },
