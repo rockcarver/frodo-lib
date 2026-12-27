@@ -183,6 +183,17 @@ describe('which request form the import of a file writes to', () => {
     expect([...tenant.forms.keys()]).toEqual(['new-form-1']);
   });
 
+  test('a form that names the type in its categories is found also when it is assigned to another object', async () => {
+    tenant.addForm(
+      formOf('named', { categories: categorised.categories }),
+      'requestType/t2'
+    );
+    const response = await importForms(fileOf(categorised));
+    expect(response.map((form) => form.id)).toEqual(['named']);
+    expect([...tenant.forms.keys()]).toEqual(['named']);
+    expect(tenant.assignmentsOf('named')).toEqual(['requestType/t2']);
+  });
+
   test('the form that is assigned comes before one that only names the type in its categories', async () => {
     tenant.addForm(formOf('named', { categories: categorised.categories }));
     tenant.addForm(formOf('assigned'), 'requestType/t1');
