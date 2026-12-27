@@ -197,8 +197,8 @@ releases missed):
     (`${OAUTH_CIMD_PROFILES_...}`).
   - `aiagents`: a private key set keeps its variable. A `userpassword` or another
     secret in the clear gets a variable (`${AIAGENTS_...}`).
-  - `applications`: the variables of the client secret and of the key set
-    (`${APP_...}`) keep their names. Another secret of the record or of the
+  - `applications`: this does not change the variables of the client secret and
+    of the key set (`${APP_...}`). Another secret of the record or of the
     client, such as a `password`, gets a variable (`${APPLICATIONS_...}`). The
     `key` of the single sign-on of a SAML application (`ssoEntities.key`) is an
     id and stays as it is. The settings of the user interface of an application
@@ -4149,15 +4149,13 @@ releases missed):
   optional `select`, the `id` or the `name` of one application. What it does:
   - The secret of a confidential OAuth2 client is the variable
     `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`, and a key set with private key
-    material the variable `APP_<REALM>_<NAME>_JWKSET` with the name of the
-    application. A realm of letters and digits and a client id or name of
-    letters, digits and hyphens are written in upper case with each hyphen as
-    an underscore; any other, and a variable longer than 100
-    characters, ends with a checksum of the exact realm and id or name. Two
-    applications of a realm whose names differ only in case get no variable,
-    and the clients of two applications whose client ids differ only in case
-    get none for their secret: the client that would need one is not written,
-    and a finding says so.
+    material the variable `APP_<REALM>_<CLIENT ID>_JWKSET`. A realm of letters
+    and digits and a client id of letters, digits and hyphens are written in
+    upper case with each hyphen as an underscore; any other, and a variable
+    longer than 100 characters, ends with a checksum of the exact realm and
+    client id. Two applications of a realm whose names differ only in case, or
+    whose client ids do, get no variable: the client that would need one is not
+    written, and a finding says so.
   - The secrets of a connector and of a SAML2 provider are references to ESVs,
     named as the pulls of the connector definitions and of the SAML2 providers
     name them. A push needs those ESVs.
@@ -4320,17 +4318,22 @@ releases missed):
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
 
-- **Changed in the 5.0.0 prereleases, breaking for their files: the variable
-  of a client secret is named after the client id, never after the name of an
-  application.** `pullApplicationsConfig` writes
-  `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` where it wrote
-  `APP_<REALM>_<NAME>_CLIENT_SECRET` with the name of the application, and
-  `pullOAuth2ClientsConfig` writes the same variable for the same client. With
-  the name, an application and another client whose id is that name got one
-  variable, so one of the two could get the secret of the other. A tree that was
+- **Changed in the 5.0.0 prereleases, breaking for their files: the variables
+  of the client secret and of the key set of an OAuth2 client are named after
+  the realm and the client id, never after the name of an application.** They
+  are `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` and
+  `APP_<REALM>_<CLIENT ID>_JWKSET`, the same from `pullApplicationsConfig` and
+  from `pullOAuth2ClientsConfig`. `pullApplicationsConfig` wrote
+  `APP_<REALM>_<NAME>_CLIENT_SECRET` and `APP_<REALM>_<NAME>_JWKSET` with the
+  name of the application, so that an application and another client whose id
+  is that name got one variable, and one of the two could get the secret of the
+  other. The pull of OAuth2 clients of frodo-cli wrote `<ID>_JWKSET`, without a
+  realm, so that one client id of two realms got one variable. A tree that was
   pulled before is pushed with the names that its files hold until it is pulled
   again; then set the variables that the new files name. The variables of the
-  key set and of the other secrets of an application keep its name.
+  other secrets keep their names (they already hold the realm), and so do the
+  key sets of other objects than OAuth2 clients (`<ID>_JWKSET`: agents, trusted
+  JWT issuers, software publishers, CIMD profiles).
 
 - **`updateAccessToken` is the name of a secret.** It holds the registration
   access token of an OAuth2 client that registered itself. It is treated as the
@@ -4361,8 +4364,9 @@ releases missed):
     that the applications give the same client.
     A push needs that variable for every such client. A `userpassword` that an
     override gives as one placeholder stays. A key set with private key
-    material keeps its variable `${<ID>_JWKSET}`, and any other secret gets a
-    variable `${OAUTH_CLIENTS_...}`.
+    material gets the variable `${APP_<REALM>_<CLIENT ID>_JWKSET}` (the command
+    wrote `${<ID>_JWKSET}`), and any other secret gets a variable
+    `${OAUTH_CLIENTS_...}`.
   - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
     command sent a top-level `userpassword` as it stood) and writes with
     `updateOAuth2Client`, which leaves out the attributes that a tenant refuses

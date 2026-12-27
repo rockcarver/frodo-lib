@@ -7,7 +7,8 @@
  * A trusted JWT issuer, a software publisher, a remote consent agent and an OAuth2 client have a `jwkSet`: the JSON Web Key Set of
  * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a
  * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv`) a pull must not write it into a file that goes into
- * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
+ * version control: it writes the placeholder `${<ID>_JWKSET}` instead (for an OAuth2 client of a file set
+ * `${APP_<REALM>_<CLIENT ID>_JWKSET}`, which the step is told) and says so, and a push fills the placeholder from the
  * variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
  * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private
  * key: it is not written either, and the finding says that it could not be read. What is deeper than 16 levels, longer than 1 MiB or
@@ -59,12 +60,15 @@ export function redactedKeySetNotice(redacted: RedactedKeySet): string {
  * variable, and a push would then fill the key set of the one into the other (a wrong key into a trust anchor). The second object
  * gets a notice that says the variable is shared. The variable is the one of a realm: the same id in two realms is no collision.
  * Make one step for each pull and each split.
+ * @param {(realm: string, id: string) => string} variableOf Optional. The variable of the first key set of an object, for a type with names of its own. Default: the one that the id names (`keySetVariable`)
  * @returns {AfterOverrides} the step
  */
-export function redactKeySetsAfterOverrides(): AfterOverrides {
+export function redactKeySetsAfterOverrides(
+  variableOf?: (realm: string, id: string) => string
+): AfterOverrides {
   const owners = new Map<string, string>();
   return ({ id, data, realm = '', group = '' }) =>
-    redactKeySets(data, id).flatMap((redacted) => {
+    redactKeySets(data, id, variableOf?.(realm, id)).flatMap((redacted) => {
       const notices = [redactedKeySetNotice(redacted)];
       // a variable is the variable of a realm: the same id in two realms is the same variable of two tenants' realms, which a
       // push fills one realm at a time, with the values that the state holds for it

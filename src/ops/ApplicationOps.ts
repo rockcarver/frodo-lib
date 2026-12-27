@@ -536,7 +536,7 @@ export type Application = {
     applicationName: string
   ): Promise<ApplicationStatusChangeResult>;
   /**
-   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm, `<CLIENT_ID>` the id of the client (never the name of the application) and `<NAME>` the name of the application, in upper case. A realm folder of letters and digits and a client id or name of letters, digits and hyphens stay readable (each hyphen is an underscore); any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id or name, so that two of them do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case get no variable, and the clients of two applications whose client ids differ only in case get none for their secret: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). Nothing is written: the caller writes the file set where it wants it.
+   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client (never the name of the application), in upper case. A realm folder of letters and digits and a client id of letters, digits and hyphens stay readable (each hyphen is an underscore); any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and client id, so that two of them do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case, or whose client ids do, get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is read as for all of them, and only the selected application is read further, so that the folders and variables that two applications would share are decided as in a pull of all of them. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and the findings
@@ -4355,7 +4355,6 @@ function filesOfApplication({
         try {
           file = clientFileOfApplication({
             client,
-            name: checked.name,
             clientId: checked.oidcId,
             realmFolder,
             checksum,
@@ -4368,20 +4367,16 @@ function filesOfApplication({
             message: `OAuth2 client: ${error.message}`,
           });
         }
-        // names that differ only in case get no variable at all; client ids that do, which would give one variable for
-        // two secrets, get none for the secret
-        const secretVariable = applicationVariableName(
-          realmFolder,
-          checked.oidcId,
-          'CLIENT_SECRET',
-          checksum
-        );
+        // the variables of a client are named after its id: two ids that differ only in case would give one variable for
+        // two clients, so neither gets one, and names that differ only in case get none either
         const shared =
-          twins.name && file && file.variables.length > 0
-            ? 'another application of the realm has this name but for its case, so no variable is written for either'
-            : twins.clientId && file?.variables.includes(secretVariable)
-              ? 'the client of another application of the realm has this client id but for its case, and both would share the variable of the secret'
-              : undefined;
+          file === undefined || file.variables.length === 0
+            ? undefined
+            : twins.name
+              ? 'another application of the realm has this name but for its case, so no variable is written for either'
+              : twins.clientId
+                ? 'the client of another application of the realm has this client id but for its case, and both would share its variables'
+                : undefined;
         if (file === undefined) {
           // what keeps it out is said above
         } else if (shared !== undefined) {
@@ -4536,7 +4531,7 @@ function splitApplicationsOfRealm({
   realmFolder: string;
   partial: boolean;
   connectors: ReturnType<typeof splitConnectorFileTexts>;
-  /** For each variable, what its value is of (see `variableOwner`). */
+  /** For each variable, the client that its value is of, `<realm folder>/<client id>`. */
   variables: Map<string, string>;
   checksum?: (text: string, length: number) => string;
 }): {
@@ -4652,16 +4647,17 @@ function splitApplicationsOfRealm({
       }))
     );
     for (const variable of application.variables) {
+      // the variables of a client file are those of its client, which two applications of one client share with right
+      const client = `${realmFolder}/${checked.oidcId}`;
       const owner = variables.get(variable);
-      const stands = variableOwner(realmFolder, checked, variable, checksum);
       if (owner === undefined) {
-        variables.set(variable, stands);
-      } else if (owner !== stands) {
+        variables.set(variable, client);
+      } else if (owner !== client) {
         findings.push({
           kind: 'notice',
           id,
           ...about,
-          message: `the variable ${variable} is also the variable of another application: a push fills both from it, so they would get the same value, and one of the two has to be given another name or client id`,
+          message: `the variable ${variable} is also the variable of another application: a push fills both from it, so they would get the same value, and the client of one of the two has to be given another id`,
         });
       }
     }
@@ -4677,26 +4673,9 @@ function splitApplicationsOfRealm({
 }
 
 /**
- * What the value of a variable of the client file of an application is of: the client for its secret, which two applications
- * of one client share with right, else the application.
- */
-function variableOwner(
-  realmFolder: string,
-  { name, oidcId }: CheckedApplication,
-  variable: string,
-  checksum?: (text: string, length: number) => string
-): string {
-  return oidcId !== undefined &&
-    variable ===
-      applicationVariableName(realmFolder, oidcId, 'CLIENT_SECRET', checksum)
-    ? `client ${realmFolder}/${oidcId}`
-    : `application ${realmFolder}/${name}`;
-}
-
-/**
- * The variables that the applications of a narrowed read that were not selected would have, each with what its value is of
- * (see `variableOwner`). Only their records were read, so each one with an OAuth2 client counts with every variable that its
- * client file could name: the secret, the key set and a second key set.
+ * The variables that the applications of a narrowed read that were not selected would have, each with its client,
+ * `<realm folder>/<client id>`. Only their records were read, so each one with an OAuth2 client counts with every variable that
+ * its client file could name: the secret, the key set and a second key set.
  */
 function variablesOfNotSelected(
   applications: Record<string, unknown>,
@@ -4712,23 +4691,14 @@ function variablesOfNotSelected(
         ? undefined
         : checkApplicationRecord(record.value);
       if (checked === undefined || 'refusal' in checked) return [];
-      if (checked.oidcId === undefined) return [];
-      const secret = applicationVariableName(
-        realmFolder,
-        checked.oidcId,
-        'CLIENT_SECRET',
-        checksum
+      const { oidcId } = checked;
+      if (oidcId === undefined) return [];
+      const variableOf = (suffix: 'CLIENT_SECRET' | 'JWKSET') =>
+        applicationVariableName(realmFolder, oidcId, suffix, checksum);
+      const keySet = variableOf('JWKSET');
+      return [variableOf('CLIENT_SECRET'), keySet, `${keySet}_2`].map(
+        (variable) => [variable, `${realmFolder}/${oidcId}`]
       );
-      const keySet = applicationVariableName(
-        realmFolder,
-        checked.name,
-        'JWKSET',
-        checksum
-      );
-      return [secret, keySet, `${keySet}_2`].map((variable) => [
-        variable,
-        variableOwner(realmFolder, checked, variable, checksum),
-      ]);
     });
   });
 }

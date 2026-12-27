@@ -276,7 +276,7 @@ describe('the split of the applications', () => {
     const keySetOf = (result: PullResult) =>
       JSON.parse(textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`])
         .signEncOAuth2ClientConfig.jwkSet;
-    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E}');
+    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET}');
     expect(everythingIn(held)).not.toContain('sample-private-part');
     expect(keySetOf(kept)).toContain('sample-modulus');
   });

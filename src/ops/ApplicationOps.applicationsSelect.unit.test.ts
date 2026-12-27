@@ -450,10 +450,10 @@ describe('a variable that the clients of two applications share', () => {
   it.each(['JWKSET', 'JWKSET_2'])(
     'counts the %s of the one that was not read',
     (suffix) => {
-      // every name ends with one checksum here, so that the key set variables of two names meet
+      // every id ends with one checksum here, so that the key set variables of two client ids meet
       const checksum = () => 'aaaaaaaa';
       const jwkSet = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
-      const mine = application(ONE, 'selected');
+      const mine = application('selected', ONE);
       const result = splitApplicationsConfig({
         applications: {
           alpha: [
@@ -467,7 +467,7 @@ describe('a variable that the clients of two applications share', () => {
               },
             },
             {
-              record: application(OTHER, 'other').record,
+              record: application('other', OTHER).record,
               notSelected: true,
             },
           ],

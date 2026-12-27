@@ -46,30 +46,28 @@ export type ClientReader = (parameters: {
 }) => Promise<unknown>;
 
 /**
- * The name of the variable that stands for a secret of an OAuth2 client, `APP_<REALM>_<NAME>_<SUFFIX>`. For the client secret,
- * `<NAME>` is the id of the client, always, also for the client of an application: a client has one secret and one variable,
- * and no other client of the realm gets it (the id is unique, the name of an application is not the id of its client). The
- * variable of the key set of the client of an application has the name of the application. A
- * realm folder of letters and digits and a name of letters, digits and hyphens stay readable: they are written in upper case,
- * each hyphen as an underscore. Any other realm or name, and a variable that would be longer than `ESV_NAME_LIMIT`
- * characters, ends with the checksum of the exact realm folder and name, so that two realms and names do not give one variable
- * (`Zion HR`, `Zion.HR` and `Zion-HR` give three). Two names that differ only in case give one variable when they are readable,
- * which the splits refuse (their files would be one file). The variable depends on the realm and the name only, never on what
- * else is read.
+ * The name of the variable that stands for the secret or the key set of an OAuth2 client, `APP_<REALM>_<CLIENT ID>_<SUFFIX>`,
+ * on its own and as the client of an application alike, never by the name of an application: a client has one variable for each,
+ * and no other client gets it (the id is unique in its realm, and the realm is part of the variable). A realm folder of letters
+ * and digits and a client id of letters, digits and hyphens stay readable: they are written in upper case, each hyphen as an
+ * underscore. Any other realm or id, and a variable that would be longer than `ESV_NAME_LIMIT` characters, ends with the
+ * checksum of the exact realm folder and id, so that two realms and ids do not give one variable (`Zion HR`, `Zion.HR` and
+ * `Zion-HR` give three). Two ids that differ only in case give one variable when they are readable, which the splits refuse.
+ * The variable depends on the realm and the id only, never on what else is read.
  * @param {string} realmFolder the folder of the realm
- * @param {string} name the id of the client; for the key set of the client of an application, the name of the application
+ * @param {string} clientId the id of the client
  * @param {'CLIENT_SECRET' | 'JWKSET'} suffix what the variable stands for
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function; a test gives another one to make two names meet
  * @returns {string} the name of the variable
  */
 export function applicationVariableName(
   realmFolder: string,
-  name: string,
+  clientId: string,
   suffix: 'CLIENT_SECRET' | 'JWKSET',
   checksum: (text: string, length: number) => string = checksumOf
 ): string {
-  if (/^[A-Za-z0-9]+$/.test(realmFolder) && /^[A-Za-z0-9-]+$/.test(name)) {
-    const readable = `APP_${realmFolder}_${name}_${suffix}`
+  if (/^[A-Za-z0-9]+$/.test(realmFolder) && /^[A-Za-z0-9-]+$/.test(clientId)) {
+    const readable = `APP_${realmFolder}_${clientId}_${suffix}`
       .toUpperCase()
       .replace(/-/g, '_');
     if (readable.length <= ESV_NAME_LIMIT) return readable;
@@ -80,8 +78,8 @@ export function applicationVariableName(
       .replace(/[^A-Z0-9]+/g, '_')
       .replace(/^_|_$/g, '');
   // the checksum ends the variable, and a readable one ends with its suffix, so the two forms never meet
-  const tail = `_${suffix}_${checksum(`${realmFolder}\u0000${name}`, 8).toUpperCase()}`;
-  const start = ['APP', words(realmFolder), words(name)]
+  const tail = `_${suffix}_${checksum(`${realmFolder}\u0000${clientId}`, 8).toUpperCase()}`;
+  const start = ['APP', words(realmFolder), words(clientId)]
     .filter(Boolean)
     .join('_');
   return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
@@ -175,10 +173,9 @@ export function writeClientSecretVariable(
  * The file of the OAuth2 client of an application: the plain shape, with every `${` escaped, the secret of a confidential client
  * as a placeholder and a key set that holds private or secret key material as a placeholder. A password that the client holds
  * anyway is not written either. A client on its own gets its file from the split of the clients (`OAuth2ClientOps.ts`), which
- * names the variable of its key set and of its other secrets otherwise.
+ * names the variables of its secret and of its key set the same, and those of its other secrets otherwise.
  * @param {Record<string, unknown>} client the client, as plain data
- * @param {string} name the name of the application, which names the variable of the key set
- * @param {string} clientId the id of the client, which names the variable of its secret
+ * @param {string} clientId the id of the client, which names the variables of its secret and of its key set
  * @param {string} realmFolder the folder of the realm, which names the variables
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables
  * @param {SecretsOfObject} secrets what the rule of the applications for secrets needs to know, which is applied to the client
@@ -186,14 +183,12 @@ export function writeClientSecretVariable(
  */
 export function clientFileOfApplication({
   client,
-  name,
   clientId,
   realmFolder,
   checksum,
   secrets,
 }: {
   client: Record<string, unknown>;
-  name: string;
   clientId: string;
   realmFolder: string;
   checksum?: (text: string, length: number) => string;
@@ -221,8 +216,13 @@ export function clientFileOfApplication({
       `OAuth2 client: The secret is not written: the file has \${${secret}} in its place, and a push fills it from the variable of that name`
     );
   }
-  const keySet = applicationVariableName(realmFolder, name, 'JWKSET', checksum);
-  for (const redacted of redactKeySets(data, name, keySet)) {
+  const keySet = applicationVariableName(
+    realmFolder,
+    clientId,
+    'JWKSET',
+    checksum
+  );
+  for (const redacted of redactKeySets(data, clientId, keySet)) {
     variables.push(redacted.variable);
     notices.push(`OAuth2 client: ${redactedKeySetNotice(redacted)}`);
   }

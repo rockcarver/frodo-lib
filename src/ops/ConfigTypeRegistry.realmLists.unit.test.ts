@@ -74,6 +74,7 @@ import {
   splitSoftwarePublishersConfig,
 } from './AgentOps';
 import { type RealmOverrides } from './internal/FileSetEngine';
+import { applicationVariableName } from './internal/OAuth2ClientFile';
 import {
   cimdProfilesConfigType,
   mergeCimdProfilesConfig,
@@ -144,6 +145,8 @@ type Row = {
    * and is no finding, and two realms that have one folder are a finding. What is about its pages is in the suite of the type.
    */
   paged?: true;
+  /** The variable of the key set of an object of the realm `alpha`. Default: the one that its id names. */
+  keySet?(id: string): string;
   pullTenant(
     realm: string,
     objects: Tenant[],
@@ -630,6 +633,11 @@ const CLIENT_ROW: Row = {
   // a realm that does not offer the clients is about this type alone: its own suite has it
   canBeUnavailable: false,
   paged: true,
+  // a client names its key set after the realm and its id; an id that a variable cannot say as it is gets a checksum
+  keySet: (id) =>
+    /^[a-z0-9-]+$/.test(id)
+      ? `APP_ALPHA_${id.toUpperCase().replace(/-/g, '_')}_JWKSET`
+      : applicationVariableName('alpha', id, 'JWKSET'),
   selectOf: (select) => select,
   pullTenant: (realm, objects) => {
     const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
@@ -754,6 +762,10 @@ const privateKeySet = JSON.stringify({
 
 describe.each(ROWS)('the type $key: shared rows', (row) => {
   const objects = (): never => entitiesOf(row);
+  const keySetOf = (id: string): string =>
+    row.keySet?.(id) ?? `${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_JWKSET`;
+  /** The placeholder of the key set of the object `zion`. */
+  const ZION = `\${${keySetOf('zion')}}`;
 
   describe('the descriptor and the facade', () => {
     it('is a type of every realm, dynamic, with the order numbers that follow the rule of the types that are not static', () => {
@@ -1224,14 +1236,13 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
         _id: 'zion',
-        signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+        signEncOAuth2ClientConfig: { jwkSet: ZION },
       });
       expect(result.findings).toEqual([
         {
           kind: 'notice',
           id: 'alpha/zion',
-          message:
-            'signEncOAuth2ClientConfig.jwkSet holds private or secret key material, so it is not written: the file has ${ZION_JWKSET} in its place, and a push fills it from the variable of that name',
+          message: `signEncOAuth2ClientConfig.jwkSet holds private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`,
         },
       ]);
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
@@ -1251,7 +1262,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
         _id: 'zion',
-        jwkSet: '${ZION_JWKSET}',
+        jwkSet: ZION,
       });
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
@@ -1276,14 +1287,13 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          jwkSet: '${ZION_JWKSET}',
+          jwkSet: ZION,
         });
         expect(result.findings).toEqual([
           {
             kind: 'notice',
             id: 'alpha/zion',
-            message:
-              'jwkSet holds private or secret key material, so it is not written: the file has ${ZION_JWKSET} in its place, and a push fills it from the variable of that name',
+            message: `jwkSet holds private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`,
           },
         ]);
         expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
@@ -1301,9 +1311,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           state: tenant.state,
         });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
         expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
       });
     });
@@ -1330,7 +1338,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          jwkSet: '${ZION_JWKSET}',
+          jwkSet: ZION,
         });
         expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
           ['notice', 'alpha/zion'],
@@ -1368,7 +1376,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         ],
       ];
       const reasonOf = (field: string) =>
-        `${field} is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has \${ZION_JWKSET} in its place, and a push fills it from the variable of that name`;
+        `${field} is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`;
 
       it.each(forms)(
         'is never written, as the answer of the tenant: %s, and a notice says that it could not be read',
@@ -1385,7 +1393,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            jwkSet: '${ZION_JWKSET}',
+            jwkSet: ZION,
           });
           expect(result.findings).toEqual([
             { kind: 'notice', id: 'alpha/zion', message: reasonOf('jwkSet') },
@@ -1407,9 +1415,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
       );
@@ -1427,7 +1433,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+          signEncOAuth2ClientConfig: { jwkSet: ZION },
         });
         expect(result.findings).toEqual([
           {
@@ -1544,7 +1550,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            jwkSet: '${ZION_JWKSET}',
+            jwkSet: ZION,
           });
           expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
             ['notice', 'alpha/zion'],
@@ -1565,9 +1571,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
       );
@@ -1587,7 +1591,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+            signEncOAuth2ClientConfig: { jwkSet: ZION },
           });
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1633,9 +1637,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(result.findings.map(({ kind }) => kind)).toEqual(['notice']);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1656,7 +1658,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+            signEncOAuth2ClientConfig: { jwkSet: ZION },
           });
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1709,9 +1711,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
       });
 
       it.each([
@@ -1734,9 +1734,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(result.findings).toHaveLength(1);
         }
       );
@@ -1801,7 +1799,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         expect(result.fileSet.files).toHaveLength(2);
         expect(
           result.fileSet.files.map((file) => JSON.parse(file.content).jwkSet)
-        ).toEqual(['${A_DEEP_JWKSET}', undefined]);
+        ).toEqual([`\${${keySetOf('a-deep')}}`, undefined]);
         expect(result.findings).toHaveLength(1);
         expect(result.findings[0]).toMatchObject({
           kind: 'notice',
@@ -1823,9 +1821,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           state: tenant.state,
         });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
       });
     });
 
@@ -1841,12 +1837,19 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       const own = (id: string) =>
         result.findings.filter((finding) => finding.id === id);
       expect(own('alpha/zion-issuer')).toHaveLength(1);
-      expect(own('alpha/zion_issuer').map(({ kind }) => kind)).toEqual([
-        'notice',
-        'notice',
-      ]);
-      expect(own('alpha/zion_issuer')[1].message).toBe(
-        'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+      expect(own('alpha/zion_issuer')[0].kind).toBe('notice');
+      // the names of a type that says an id as it is, or with a checksum, do not meet
+      const shared = keySetOf('zion-issuer') === keySetOf('zion_issuer');
+      expect(
+        own('alpha/zion_issuer')
+          .slice(1)
+          .map(({ message }) => message)
+      ).toEqual(
+        shared
+          ? [
+              `the variable ${keySetOf('zion-issuer')} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`,
+            ]
+          : []
       );
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });

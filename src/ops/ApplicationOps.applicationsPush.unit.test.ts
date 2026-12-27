@@ -256,15 +256,19 @@ describe('what a push writes', () => {
     ]);
   });
 
-  it('sends the secret of a file that a pull wrote earlier, whose variable is named after the application', async () => {
+  it('sends the secret and the key set of a file that a pull wrote earlier, whose variables are named after the application', async () => {
     const earlier = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+    const earlierKeys = 'APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E';
+    const keys = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
     const tenant = pushTenant();
     tenant.state.setEnv(earlier, `${SECRET}-earlier`);
+    tenant.state.setEnv(earlierKeys, keys);
 
     const outcomes = await push(
       tenant,
       changed(`${PORTAL}/oauth2-client.json`, (client) => {
         client.userpassword = `\${${earlier}}`;
+        client.signEncOAuth2ClientConfig.jwkSet = `\${${earlierKeys}}`;
       }),
       only('Zion Portal')
     );
@@ -272,6 +276,7 @@ describe('what a push writes', () => {
     expect(failed(outcomes)).toEqual([]);
     const [body] = bodies(tenant, 'OAuth2Client/zion-portal');
     expect(body.coreOAuth2ClientConfig.userpassword).toBe(`${SECRET}-earlier`);
+    expect(body.signEncOAuth2ClientConfig.jwkSet).toBe(keys);
   });
 
   it('adds no secret to a client whose file holds none', async () => {

@@ -88,7 +88,8 @@ export type Secrets = {
   /**
    * An agent, a trusted JWT issuer, an OAuth2 client or a CIMD profile as a file may hold it: a key set (`jwkSet`, also in
    * `signEncOAuth2ClientConfig`) that holds private or secret key material, or that is a text which cannot be read as a key
-   * set, gets the placeholder `${<ID>_JWKSET}` in its place; a push fills it from the variable of that name. A set of public
+   * set, gets the placeholder `${<ID>_JWKSET}` in its place; a push fills it from the variable of that name (the file sets of
+   * the OAuth2 clients and of the applications name it `APP_<REALM>_<CLIENT ID>_JWKSET` instead). A set of public
    * keys, one that is not set and a placeholder stay. The object is not changed: the result holds a copy of what
    * `JSON.stringify` reads from it.
    * @param {{ data: Record<string, unknown>, id: string, variable?: string }} options the object, its id, which names the variable, and optionally the name of the variable for a caller with names of its own

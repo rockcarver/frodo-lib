@@ -913,18 +913,22 @@ describe('the pull', () => {
     const jwkSet = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
     const holder = (id: string) =>
       publicClient(id, { signEncOAuth2ClientConfig: { jwkSet } });
+    // two ids whose checksums meet, found by a search over ids of the same words
+    const [one, other] = ['Zion ~++@HR', 'Zion,,(+!HR'];
     const tenant = pagedTenant({
-      [LIST('alpha')]: listPage(['zion-a'], 'one'),
-      [LIST('alpha', 'one')]: listPage(['zion_a']),
-      ...clientRoutes('alpha', holder('zion-a'), holder('zion_a')),
+      [LIST('alpha')]: listPage([one], 'one'),
+      [LIST('alpha', 'one')]: listPage([other]),
+      [ONE('alpha', one)]: { data: holder(one) },
+      [ONE('alpha', other)]: { data: holder(other) },
     });
 
     const { all } = await drain(
       pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
     );
 
+    expect(filesOf(all)).toHaveLength(2);
     expect(findingsOf(all).at(-1)?.message).toContain(
-      'the variable ZION_A_JWKSET is also the variable of another object'
+      'the variable APP_ALPHA_ZION_HR_JWKSET_95238026 is also the variable of another object'
     );
   });
 
@@ -1235,8 +1239,12 @@ describe('an application and another client whose id is the name of the applicat
     name: 'portal',
     ssoEntities: { oidcId: 'portal-v2' },
   };
-  const owned = client('portal-v2');
-  const other = client('portal');
+  // each has a secret and a private key set of its own
+  const keySetOf = (k: string) => JSON.stringify({ keys: [{ kty: 'oct', k }] });
+  const holding = (id: string, k: string) =>
+    client(id, {}, { signEncOAuth2ClientConfig: { jwkSet: keySetOf(k) } });
+  const owned = holding('portal-v2', 'c2FtcGxlLXYy');
+  const other = holding('portal', 'c2FtcGxl');
   const pulled = () => {
     const applications = splitApplicationsConfig({
       applications: { alpha: [{ record, client: owned }] },
@@ -1246,25 +1254,34 @@ describe('an application and another client whose id is the name of the applicat
     }).fileSet.files;
     return { applications, clients };
   };
-  const secretOf = (files: { path: string; content: string }[], end: string) =>
-    JSON.parse(files.find(({ path }) => path.endsWith(end)).content)
-      .userpassword;
+  const variablesOf = (
+    files: { path: string; content: string }[],
+    end: string
+  ) => {
+    const data = JSON.parse(
+      files.find(({ path }) => path.endsWith(end)).content
+    );
+    return [data.userpassword, data.signEncOAuth2ClientConfig.jwkSet];
+  };
 
-  it('have a variable each, and the client of the application has one in both file sets', () => {
+  it('have variables each, and the client of the application has the same in both file sets', () => {
     const { applications, clients } = pulled();
+    const ofPortalV2 = [
+      '${APP_ALPHA_PORTAL_V2_CLIENT_SECRET}',
+      '${APP_ALPHA_PORTAL_V2_JWKSET}',
+    ];
 
-    expect(secretOf(applications, '/oauth2-client.json')).toBe(
-      '${APP_ALPHA_PORTAL_V2_CLIENT_SECRET}'
+    expect(variablesOf(applications, '/oauth2-client.json')).toEqual(
+      ofPortalV2
     );
-    expect(secretOf(clients, '/portal-v2.json')).toBe(
-      '${APP_ALPHA_PORTAL_V2_CLIENT_SECRET}'
-    );
-    expect(secretOf(clients, '/portal.json')).toBe(
-      '${APP_ALPHA_PORTAL_CLIENT_SECRET}'
-    );
+    expect(variablesOf(clients, '/portal-v2.json')).toEqual(ofPortalV2);
+    expect(variablesOf(clients, '/portal.json')).toEqual([
+      '${APP_ALPHA_PORTAL_CLIENT_SECRET}',
+      '${APP_ALPHA_PORTAL_JWKSET}',
+    ]);
   });
 
-  it('are each pushed with their own secret, by the push of the applications and the push of the clients', async () => {
+  it('are each pushed with their own secret and key set, by the push of the applications and the push of the clients', async () => {
     const { applications, clients } = pulled();
     const tenant = pushTenant({
       [APPLICATIONS('alpha')]: { data: { result: [], resultCount: 0 } },
@@ -1273,6 +1290,8 @@ describe('an application and another client whose id is the name of the applicat
     });
     tenant.state.setEnv('APP_ALPHA_PORTAL_V2_CLIENT_SECRET', `${SECRET}-v2`);
     tenant.state.setEnv('APP_ALPHA_PORTAL_CLIENT_SECRET', SECRET);
+    tenant.state.setEnv('APP_ALPHA_PORTAL_V2_JWKSET', keySetOf('djI'));
+    tenant.state.setEnv('APP_ALPHA_PORTAL_JWKSET', keySetOf('djE'));
     const readerFor = (files: { path: string; content: string }[]) =>
       readerOf(
         Object.fromEntries(files.map(({ path, content }) => [path, content]))
@@ -1300,10 +1319,29 @@ describe('an application and another client whose id is the name of the applicat
         .filter(({ path }) => path.includes('/agents/OAuth2Client/'))
         .map(({ path, body }) => [
           path.split('/').at(-1),
-          (body as Record<string, any>).coreOAuth2ClientConfig.userpassword,
+          [
+            (body as Record<string, any>).coreOAuth2ClientConfig.userpassword,
+            (body as Record<string, any>).signEncOAuth2ClientConfig.jwkSet,
+          ],
         ])
     );
-    expect(sent).toEqual({ 'portal-v2': `${SECRET}-v2`, portal: SECRET });
+    expect(sent).toEqual({
+      'portal-v2': [`${SECRET}-v2`, keySetOf('djI')],
+      portal: [SECRET, keySetOf('djE')],
+    });
+  });
+
+  it('have the realm in the name, so that one client id of two realms has two variables', () => {
+    const { fileSet } = splitOAuth2ClientsConfig({
+      clients: { alpha: [other], bravo: [other] },
+    });
+
+    expect(
+      fileSet.files.map(
+        ({ content }) =>
+          JSON.parse(content).signEncOAuth2ClientConfig.jwkSet as string
+      )
+    ).toEqual(['${APP_ALPHA_PORTAL_JWKSET}', '${APP_BRAVO_PORTAL_JWKSET}']);
   });
 });
 
