@@ -484,14 +484,18 @@ export interface SecurityMitigationPlan {
  *   saw (its fingerprint differs); there are no writes.
  * - `gone`: the finding is not there any more; there are no writes.
  * - `unreadable`: the source of the check could not be read, or its answer
- *   could not be evaluated; there are no writes.
+ *   could not be evaluated, or, for a change to a journey, what names the
+ *   journey could not be read in full; there are no writes.
  * - `refused`: the library will not plan writes, and says why in `reason`: the
  *   check is not loaded, a parameter is not valid, the deployment does not
  *   offer the source or the check, the id of the finding does not belong to its
  *   check or matches more than one finding of it now, the mitigation resolves
  *   to no write, the writes do not make the finding go away, an assertion of
- *   the mitigation does not hold on the copy, or the copy cannot be evaluated
- *   with the writes applied.
+ *   the mitigation does not hold on the copy, the copy cannot be evaluated with
+ *   the writes applied, or, for a change to a journey, something that names the
+ *   journey forbids it (the default or administrator journey of the realm is not
+ *   disabled or made a journey without a session, and a journey that something
+ *   other than a journey needs is not made an inner journey only).
  *
  * @experimental
  */
@@ -529,7 +533,7 @@ export interface SecurityWritePlan {
   level?: number;
   /** The levels that the finding has a plan for on the fresh read, from the lowest, with no value in them: what a caller can ask for when the level it asked for is not there. Present once the finding was found again. */
   levels?: SecurityMitigationLevel[];
-  /** The printable plan of the finding on the fresh read (the plan of the level that was asked for), cut and masked like the plans of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
+  /** The printable plan of the finding on the fresh read (the plan of the level that was asked for), cut and masked like the plans of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved, and `unreadable` when what names a journey could not be read. Its confirmations include what the library adds: what names a journey, and the sentence for a deployment that does not report whether it accepts direct changes. */
   report?: SecurityMitigationPlan;
   /** What the simulation of the writes on a copy of the live data answered; present when the writes were simulated. */
   simulation?: {
@@ -542,12 +546,14 @@ export interface SecurityWritePlan {
   /** Why the status is `refused`, `unreadable`, `gone` or `changed`. */
   reason?: string;
   /**
-   * A digest of what a person is asked to approve: the raw `writes` and the
-   * `confirm` messages of the `report`, as they are now. Present only when the
-   * status is `ready`. It is lower case hexadecimal text (SHA-256) and holds
-   * none of the values it covers. A caller that approves the plan passes it
-   * back in a {@link SecurityWriteApproval}; a plan whose writes or `confirm`
-   * messages differ has another digest, and the approval no longer matches.
+   * A digest of what a person is asked to approve: the raw `writes`, the
+   * `confirm` messages of the `report` and, for a change to a journey,
+   * everything that names the journey (also what the messages do not list), as
+   * they are now. Present only when the status is `ready`. It is lower case
+   * hexadecimal text (SHA-256) and holds none of the values it covers. A caller
+   * that approves the plan passes it back in a {@link SecurityWriteApproval}; a
+   * plan whose writes, `confirm` messages or names differ has another digest,
+   * and the approval no longer matches.
    */
   writesDigest?: string;
 }
