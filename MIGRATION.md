@@ -41,6 +41,13 @@ releases missed):
   feature scope at all and the request is refused; the outcome is then
   `not-applicable` as before. Installing and uninstalling still need
   `fr:idc:feature:*`.
+- **A refused call to the features API no longer logs in with the user name and
+  password of the connection.** When a session lacked a scope, the library went
+  on to the next credential that it holds, a user name and password included.
+  Such a login asks for no scope of the features API, so it ended at the same
+  refusal, after it had asked for a second factor where the account has one. It
+  is left out now for these scopes. A service account is still tried, and every
+  other scope behaves as before.
 - **An export encrypts the secrets that the tenant answers in the clear.**
   Every `export*` function of the library (the facade), and what it hands to a
   result callback, holds `{ "$frodoSecret": { "version": 1, "algorithm":

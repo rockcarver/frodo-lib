@@ -30,6 +30,7 @@ import {
 import {
   buildAccessProfile,
   listAccessAreas,
+  scopeSatisfies,
   type AccessAreaDescriptor,
   type AccessProfile,
   type AccessProfileAdaptationCode,
@@ -80,6 +81,7 @@ import {
 } from './PrivilegeEscalationOps';
 import {
   assertAmSessionAvailable,
+  InsufficientScopeError,
   resolveAvailableScope,
 } from './RequiredScopesOps';
 import { getSessionInfo } from './SessionOps';
@@ -2653,6 +2655,25 @@ const WITHHELD =
   'The sign-in was chosen, so no other credential was used in its place.';
 
 /**
+ * Whether a user name and password login could not carry what a refused call needs, for the scopes of the features
+ * API. Such a login asks for a fixed list of scopes that holds none of them, and the features routes take a bearer
+ * token only, so no session cookie stands in: the login would end at the same refusal, after it has asked for a second
+ * factor. A service account can carry these scopes, so the ladder still goes to one.
+ * @param {Error} error the refusal of the scope check, when there is one
+ * @returns {boolean} true when a user login cannot help
+ */
+function isBeyondPasswordLogin(error: Error | undefined): boolean {
+  if (!(error instanceof InsufficientScopeError)) return false;
+  return (error.missingScopes ?? []).some(
+    (missing) =>
+      (missing === s.FeatureReadScope || missing === s.FeatureFullScope) &&
+      !CLOUD_ADMIN_DEFAULT_SCOPES.some((asked) =>
+        scopeSatisfies(asked, missing)
+      )
+  );
+}
+
+/**
  * Builds the closure installed via `state.setPrivilegeEscalationHandler()`
  * at the end of a successful `getTokens()` call — see item 1+21's
  * escalation ladder. Only ever escalates to a credential that can complete
@@ -2665,6 +2686,10 @@ const WITHHELD =
  * A sign-in that the caller or the connection profile chose (`chosen`) is the
  * only one: the handler takes no other credential, so the call fails with its
  * own error, which also says that a credential that is held was not used.
+ *
+ * A user name and password login is left out when the refused call needs a
+ * scope that such a login never obtains (see `isBeyondPasswordLogin`): the
+ * ladder goes to a credential with more scope, and that login has none there.
  *
  * @remarks
  * Lazy in a second, more important sense than just "no classification
@@ -2713,7 +2738,12 @@ function buildPrivilegeEscalationHandler({
     ) {
       untriedSources.push('svcacct');
     }
-    if (!tried.has('user') && state.getUsername() && state.getPassword()) {
+    if (
+      !tried.has('user') &&
+      state.getUsername() &&
+      state.getPassword() &&
+      !isBeyondPasswordLogin(error)
+    ) {
       untriedSources.push('user');
     }
     if (chosen) {
