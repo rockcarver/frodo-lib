@@ -46,9 +46,16 @@ export interface EnvFeatureActionResponse {
 
 /**
  * Get all features of the environment and their status.
+ * @param {string} [accessToken] a token to send instead of the one of the session; the pre-flight scope check of the session is then not made
  * @returns {Promise<{ result: EnvFeatureInterface[] }>} a promise that resolves to an object containing an array of feature objects
  */
-export async function getEnvFeatures({ state }: { state: State }): Promise<{
+export async function getEnvFeatures({
+  accessToken,
+  state,
+}: {
+  accessToken?: string;
+  state: State;
+}): Promise<{
   result: EnvFeatureInterface[];
 }> {
   const urlString = util.format(
@@ -58,6 +65,9 @@ export async function getEnvFeatures({ state }: { state: State }): Promise<{
   const { data } = await generateEnvApi({
     resource: getApiConfig(),
     requiredScopes: [Constants.AVAILABLE_SCOPES.FeatureReadScope],
+    requestOverride: accessToken
+      ? { headers: { Authorization: `Bearer ${accessToken}` } }
+      : {},
     state,
   }).get(urlString, {
     withCredentials: true,

@@ -8007,7 +8007,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "EnvFeature",
     methodName: "readEnvFeatures",
     signature: "readEnvFeatures(): Promise<EnvFeatureInterface[]>",
-    description: "Read all features of the environment and their status. A refused or failed read throws a `FrodoError` (a credential without the scope `fr:idc:feature:read` fails before a request is sent, with the code `INSUFFICIENT_SCOPE`): an empty list means that the environment has no features. Each entry holds only what the platform sent as its own fields: `_id`, `availableVersions`, `status` and, when installed, `installedVersion`.",
+    description: "Read all features of the environment and their status. A refused or failed read throws a `FrodoError` (a credential without the scope `fr:idc:feature:read` fails before a request is sent, with the code `INSUFFICIENT_SCOPE`; a session of a service account whose token lacks it first asks once for a token with that scope alone, for an account that was granted the read scope only): an empty list means that the environment has no features. Each entry holds only what the platform sent as its own fields: `_id`, `availableVersions`, `status` and, when installed, `installedVersion`.",
     params: [],
     returns: "{Promise<EnvFeatureInterface[]>} a promise that resolves to an array of feature objects",
   },

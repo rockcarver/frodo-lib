@@ -96,7 +96,8 @@ jest.unstable_mockModule('./ManagedObjectOps', () => ({
 
 const { getTokens, getTokensInteractive } = await import('./AuthenticateOps');
 const { default: StateImpl } = await import('../shared/State');
-const { InsufficientScopeError } = await import('./RequiredScopesOps');
+const { assertHasRequiredScope, InsufficientScopeError } =
+  await import('./RequiredScopesOps');
 
 const WITHHELD = 'no other credential was used in its place';
 
@@ -249,5 +250,108 @@ describe('a chosen sign-in is not exchanged for another credential', () => {
 
     expect(step).toHaveBeenCalled();
     expect(result.message).not.toContain(WITHHELD);
+  });
+});
+
+describe('a user login that cannot carry the scope is not tried', () => {
+  const FEATURE_READ = 'fr:idc:feature:read';
+  const FEATURE_FULL = 'fr:idc:feature:*';
+
+  /** The refusal that the scope check makes for a session without the scopes. */
+  function refusalOf(
+    state: ReturnType<typeof stateWith>,
+    requiredScopes: string[]
+  ) {
+    try {
+      assertHasRequiredScope({
+        requiredScopes,
+        grantedScope: 'fr:am:* fr:idm:*',
+        state,
+      });
+    } catch (error) {
+      return error as InstanceType<typeof InsufficientScopeError>;
+    }
+    throw new Error('the check did not refuse');
+  }
+
+  const refuse = async (
+    state: ReturnType<typeof stateWith>,
+    requiredScopes: string[]
+  ) => {
+    const error = refusalOf(state, requiredScopes);
+    const escalated = await state.getPrivilegeEscalationHandler()(error);
+    return { escalated, error };
+  };
+
+  /** A session of the service account, with a user name and password held beside it. */
+  async function serviceAccountSession() {
+    const state = stateWith('cloud');
+    await getTokens({ autoRefresh: false, state });
+    expect(state.getActiveCredentialSource()).toBe('svcacct');
+    step.mockClear();
+    return state;
+  }
+
+  test('the scope check says which scopes are missing', () => {
+    const state = stateWith('cloud');
+    expect(refusalOf(state, ['fr:am:*', FEATURE_READ]).missingScopes).toEqual([
+      FEATURE_READ,
+    ]);
+  });
+
+  test.each([
+    ['the read scope of the features API', [FEATURE_READ]],
+    ['the full scope of the features API', [FEATURE_FULL]],
+    ['another scope and one of the features API', ['made:up', FEATURE_FULL]],
+  ])(
+    'for %s no user login is made and the session keeps its credential',
+    async (_name, requiredScopes) => {
+      const state = await serviceAccountSession();
+
+      const { escalated, error } = await refuse(state, requiredScopes);
+
+      expect(escalated).toBe(false);
+      expect(step).not.toHaveBeenCalled();
+      expect(state.getActiveCredentialSource()).toBe('svcacct');
+      expect(error.message).not.toContain(WITHHELD);
+    }
+  );
+
+  test('for any other scope the user login is made as before', async () => {
+    const state = await serviceAccountSession();
+
+    await refuse(state, ['fr:idc:dataset:*']);
+
+    expect(step).toHaveBeenCalled();
+  });
+
+  test('a service account is still the next credential for a scope of the features API', async () => {
+    const state = stateWith('cloud');
+    const held = state.getServiceAccountId();
+    state.setServiceAccountId(undefined);
+    await getTokens({ autoRefresh: false, state });
+    expect(state.getActiveCredentialSource()).toBe('user');
+    state.setServiceAccountId(held);
+    accessToken.mockClear();
+
+    const { escalated } = await refuse(state, [FEATURE_READ]);
+
+    expect(escalated).toBe(true);
+    expect(serviceAccountRequests()).toBe(1);
+    expect(state.getActiveCredentialSource()).toBe('svcacct');
+  });
+
+  test('a chosen service account is not said to have withheld a login that could not help', async () => {
+    const state = stateWith('cloud');
+    await getTokens({
+      credentialOverride: 'svcacct',
+      autoRefresh: false,
+      state,
+    });
+
+    const { escalated, error } = await refuse(state, [FEATURE_READ]);
+
+    expect(escalated).toBe(false);
+    expect(error.message).not.toContain(WITHHELD);
   });
 });
