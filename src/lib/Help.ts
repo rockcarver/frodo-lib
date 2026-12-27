@@ -8238,7 +8238,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Feature",
     methodName: "readFeatures",
     signature: "readFeatures(): Promise<FeatureList>",
-    description: "Read the features of both frameworks: one row per feature, `{ id, source, status, installedVersion, availableVersions }`, and one outcome per source. `source` is `idm` or `cloud`. A cloud row has the platform's `status`; an IDM row has none (`status` is `undefined`, and the library never fills it in). The outcome of a source is `ok`, `not-applicable` (the credential cannot read it: a login that lacks the scope `fr:idc:feature:read` fails before a request is sent, and the source is reported with the reason, not read and not hidden) or `failed` (with the error). The other source is read in every case, so a login that cannot read the cloud features gets the IDM rows. A source that was not read adds no rows: it is never an empty list, and when no source could be read at all the call throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept in the state, only `hasFeature` keeps one.",
+    description: "Read the features of both frameworks: one row per feature, `{ id, source, status, installedVersion, availableVersions }`, and one outcome per source. `source` is `idm` or `cloud`. A cloud row has the platform's `status`; an IDM row has none (`status` is `undefined`, and the library never fills it in). The outcome of a source is `ok`, `not-applicable` (the credential cannot read it: a login that lacks the scope `fr:idc:feature:read` fails before a request is sent, and the source is reported with the reason, not read and not hidden) or `failed` (with the error). The other source is read in every case, so a login that cannot read the cloud features gets the IDM rows. A source that was not read adds no rows: it is never an empty list, and when no source could be read at all the call throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept.",
     params: [],
     returns: "{Promise<FeatureList>} a promise that resolves to the rows and the outcome of each source",
   },
@@ -8276,16 +8276,6 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "options", type: "EnvFeatureActionOptions", description: "`wait`, `timeout` and `interval` (milliseconds) and `signal`", required: false },
     ],
     returns: "{Promise<FeatureActionResult>} a promise that resolves to the source that did it and its result",
-  },
-  {
-    typeName: "Feature",
-    methodName: "hasFeature",
-    signature: "hasFeature(featureId: string): Promise<boolean>",
-    description: "Check if feature is available. Unlike readFeatures, it does not fail when the list cannot be read: it answers false, because it is used to decide whether to offer a function, and a credential that may not read the list must not lose functions that it may use. The failure is written to the debug output and the list is not requested again for the same host.",
-    params: [
-      { name: "featureId", type: "string", description: "feature id (e.g. 'service-accounts')", required: true },
-    ],
-    returns: "{Promise<boolean>} a promise that resolves to true if the feature is available and to false otherwise (also when the list cannot be read)",
   },
   {
     typeName: "IdmFeature",
@@ -8800,14 +8790,6 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "select", type: "ObjectSelector", description: "Optional. The secret to look at, as `{ id }`; every secret when it is left out", required: false },
     ],
     returns: "{Promise<SecretsPrunePlan>} what the prune keeps, the versions that it would delete for each secret, and one outcome for each file",
-  },
-  {
-    typeName: "ServiceAccount",
-    methodName: "isServiceAccountsFeatureAvailable",
-    signature: "isServiceAccountsFeatureAvailable(): Promise<boolean>",
-    description: "Check if service accounts are available",
-    params: [],
-    returns: "{Promise<boolean>} true if service accounts are available, false otherwise",
   },
   {
     typeName: "ServiceAccount",

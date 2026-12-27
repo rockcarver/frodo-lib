@@ -27,6 +27,9 @@ releases missed):
 - `frodo.cloud.variable`: `getVariable`, `getVariables`, `putVariable`, `setVariableDescription` — replaced by `readVariable`, `readVariables`, `createVariable`/`updateVariable`, `updateVariableDescription` (same module)
 - `frodo.authn.journey`: `isCustomJourney`, `isPremiumJourney`, `isCloudOnlyJourney`, `getJourneyClassification` — removed without replacement; Frodo no longer classifies journeys as custom/standard/cloud-only/premium (deprecated since 4.0.0). The `JourneyClassificationType` type and `JourneyClassification` enum were removed with them
 - `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
+- `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` — removed without replacement. It answered from the tenant's feature list, which the admin UI does not consult before it shows service accounts, and a list that could not be read looked the same as a missing feature. Create the service account (`createServiceAccount`) and handle the error
+- `frodo.cloud.feature.hasFeature` — removed; it had no other use than the check above. To ask whether the environment has a feature, read the list (`frodo.cloud.env.readEnvFeatures()`, or `frodo.cloud.feature.readFeatures()` and the rows with `source: 'cloud'`): a refused read is then an error or an outcome, not `false`
+- `state.getFeatures` and `state.setFeatures`, and the `features` option of `createInstance`, which only held the list that `hasFeature` read — removed without replacement
 
 **Behavior changes**:
 
@@ -1057,9 +1060,7 @@ releases missed):
   `GET /feature` only (it answered the same entries as the environment route on
   the tenant where this was measured). It now reads both lists: every call makes
   two requests, and nothing is kept between calls (before, the list of one
-  request was kept per state and `state.getFeatures()` held it; now only
-  `frodo.cloud.feature.hasFeature` still reads `GET /feature` and fills it, so
-  a caller of both makes three requests). `rows` holds one row per feature,
+  request was kept per state). `rows` holds one row per feature,
   `{ id, source, status, installedVersion, availableVersions }`, with `source`
   `idm` or `cloud`; an IDM row has no `status` (the IDM list has none, and the
   library does not make one up: read `installedVersion`), a cloud row has the
@@ -1073,9 +1074,6 @@ releases missed):
   features from a credential that may not read them), and its code is
   `INSUFFICIENT_SCOPE` when every source lacked its scope. A caller that used
   the array reads the rows with `source: 'cloud'`, under `id` (it was `_id`).
-  Nothing was removed: `frodo.cloud.feature.hasFeature` (it still answers
-  `false` when the list cannot be read) and
-  `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` are unchanged.
   New: `readFeature`, `installFeature` and `uninstallFeature` of
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
@@ -4693,13 +4691,6 @@ import { type TreeSkeleton } from '@rockcarver/frodo-lib/types/api/TreeApi';
 // after
 import { type TreeSkeleton } from '@rockcarver/frodo-lib';
 ```
-
-`frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable()` is
-**deprecated** since 5.0.0. It answers from the tenant's feature list, which is
-not authoritative for service accounts: the admin UI does not consult it
-before it shows them, and a failed read of the list is indistinguishable from
-a missing feature. Create the service account and handle the error instead.
-frodo-cli no longer calls it.
 
 #### One ES module build instead of two
 

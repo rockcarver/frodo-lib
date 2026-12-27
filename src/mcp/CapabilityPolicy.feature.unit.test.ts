@@ -138,7 +138,6 @@ describe('the profiles', () => {
     const apps = inProfile('apps');
     expect(apps.has('cloud.feature.readFeatures')).toBe(true);
     expect(apps.has('cloud.feature.readFeature')).toBe(true);
-    expect(apps.has('cloud.feature.hasFeature')).toBe(true);
     for (const id of WRITES) expect(apps.has(id)).toBe(false);
   });
 

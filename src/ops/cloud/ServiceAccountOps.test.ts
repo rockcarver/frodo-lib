@@ -56,31 +56,6 @@ describe('ServiceAccountOps', () => {
     }
   });
 
-  describe('isServiceAccountsFeatureAvailable()', () => {
-    test('0: Method is implemented', async () => {
-      expect(ServiceAccountOps.isServiceAccountsFeatureAvailable).toBeDefined();
-    });
-
-    test('1: Check tenant supporting service accounts', async () => {
-      const response =
-        await ServiceAccountOps.isServiceAccountsFeatureAvailable({
-          state,
-        });
-      expect(response).toBeTruthy();
-    });
-
-    // test('2: Check tenant not supporting service accounts', async () => {
-    //   (context.polly as Polly).server.any().on('request', (req) => {
-    //     req.overrideRecordingName(
-    //       'ServiceAccountOps/isServiceAccountsFeatureAvailable()/2: Check tenant not supporting service accounts'
-    //     );
-    //     console.log(`+++++polly: recordingName: ${req.recordingName}`);
-    //   });
-    //   const response = await ServiceAccount.isServiceAccountsFeatureAvailable();
-    //   expect(response).toBeFalsy();
-    // });
-  });
-
   describe('createServiceAccount()', () => {
     test('0: Method is implemented', async () => {
       expect(ServiceAccountOps.createServiceAccount).toBeDefined();

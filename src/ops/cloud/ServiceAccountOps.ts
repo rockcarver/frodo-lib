@@ -10,19 +10,8 @@ import { getFreshSaBearerToken } from '../AuthenticateOps';
 import { FrodoError } from '../FrodoError';
 import { JwkPrivate, JwksInterface } from '../JoseOps';
 import { AccessTokenMetaType } from '../OAuth2OidcOps';
-import { hasFeature } from './FeatureOps';
 
 export type ServiceAccount = {
-  /**
-   * Check if service accounts are available
-   * @deprecated since v5.0.0. The answer is not authoritative: it comes from
-   * the tenant's feature list, which the admin UI does not consult before it
-   * shows service accounts, and a failed read looks the same as a missing
-   * feature. Create the service account and handle the error instead; frodo-cli
-   * no longer calls this.
-   * @returns {Promise<boolean>} true if service accounts are available, false otherwise
-   */
-  isServiceAccountsFeatureAvailable(): Promise<boolean>;
   /**
    * Create service account
    * @param {string} name Human-readable name of service account
@@ -59,9 +48,6 @@ export type ServiceAccount = {
 
 export default (state: State): ServiceAccount => {
   return {
-    async isServiceAccountsFeatureAvailable(): Promise<boolean> {
-      return isServiceAccountsFeatureAvailable({ state });
-    },
     async createServiceAccount(
       name: string,
       description: string,
@@ -160,35 +146,6 @@ export type ServiceAccountType = IdObjectSkeletonInterface & {
   scopes: string[];
   jwks: string;
 };
-
-/**
- * Check if service accounts are available
- * @deprecated since v5.0.0. The answer is not authoritative: it comes from
- * the tenant's feature list, which the admin UI does not consult before it
- * shows service accounts, and a failed read looks the same as a missing
- * feature. Create the service account and handle the error instead; frodo-cli
- * no longer calls this.
- * @returns {Promise<boolean>} true if service accounts are available, false otherwise
- */
-export async function isServiceAccountsFeatureAvailable({
-  state,
-}: {
-  state: State;
-}): Promise<boolean> {
-  debugMessage({
-    message: `ServiceAccountOps.isServiceAccountsFeatureAvailable: start`,
-    state,
-  });
-  const featureAvailable = await hasFeature({
-    featureId: 'service-accounts',
-    state,
-  });
-  debugMessage({
-    message: `ServiceAccountOps.isServiceAccountsFeatureAvailable: end, available=${featureAvailable}`,
-    state,
-  });
-  return featureAvailable;
-}
 
 /**
  * Create service account
