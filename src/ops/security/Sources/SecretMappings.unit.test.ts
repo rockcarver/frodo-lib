@@ -417,8 +417,9 @@ describe('the records of the mappings and the ESV secrets that they name', () =>
         to('am.older.gone', ['esv-marker-here', 'esv-marker-old']),
         to('am.active.gone', ['esv-marker-new', 'esv-marker-here']),
         to('am.all.here', ['esv-marker-here']),
-        // an alias may name a secret without the prefix of its id
+        // the platform looks a secret up by its whole id: without the prefix, or in other letters, it is not there
         to('am.without.prefix', ['marker-here']),
+        to('am.other.letters', ['ESV-marker-here']),
         to('am.no.alias', []),
       ],
       page(['esv-marker-here'])
@@ -432,7 +433,8 @@ describe('the records of the mappings and the ESV secrets that they name', () =>
       ['am.older.gone', 'ESV', 2, 1, false],
       ['am.active.gone', 'ESV', 2, 1, true],
       ['am.all.here', 'ESV', 1, 0, false],
-      ['am.without.prefix', 'ESV', 1, 0, false],
+      ['am.without.prefix', 'ESV', 1, 1, true],
+      ['am.other.letters', 'ESV', 1, 1, true],
       ['am.no.alias', 'ESV', 0, 0, false],
     ]);
     expect(records[0]).toEqual({

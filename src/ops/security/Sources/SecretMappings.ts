@@ -301,8 +301,9 @@ async function readSecretNames(
  * ESV secrets that they name exist, as the security source reads them (Advanced
  * Identity Cloud): one record for each label, with the number of aliases, the
  * number of those that name no ESV secret and whether the first alias, the
- * active one, is one of them. An alias names a secret by its id, with or without
- * the prefix `esv-`. The mappings are read first, then the list of the ESV
+ * active one, is one of them. An alias names a secret by its whole id, the
+ * prefix `esv-` included, as the platform looks it up: an alias that differs from
+ * an id in any way names no secret. The mappings are read first, then the list of the ESV
  * secrets; either list that cannot be read makes the source unreadable. No alias
  * and no name of a secret is part of a record or of a failure.
  *
@@ -328,8 +329,7 @@ export async function readSecretMappingTargetsSecuritySource(
     (mapping, what) => ({ aliases: aliasesOf(mapping, what) })
   );
   const secrets = await readSecretNames(state, readers.readSecrets);
-  const missing = (alias: string) =>
-    !secrets.has(alias) && !secrets.has(`esv-${alias}`);
+  const missing = (alias: string) => !secrets.has(alias);
   return mappings.map(({ _id, label, store, aliases }) => ({
     _id,
     label,
