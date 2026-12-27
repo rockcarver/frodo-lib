@@ -105,8 +105,9 @@ describe('an entry that was applied', () => {
     ]);
     const expected = structuredClone(now);
     expected.trees.authenticationTreeCookieHttpOnly = false;
-    expect(putsOf().at(-1)!.body).toEqual(expected);
-    expect(tenant.held.alpha).toEqual(expected);
+    const { _rev, ...body } = expected;
+    expect(putsOf().at(-1)!.body).toEqual(body);
+    expect(tenant.held.alpha).toEqual({ ...body, _rev: `${_rev}+` });
     expect(tenant.held.alpha.accountlockout.loginFailureCount).toBe(9);
     expect(putsOf().at(-1)!.path).toBe(
       '/am/json/realms/root/realms/alpha/realm-config/authentication'
@@ -629,13 +630,27 @@ describe('what the read-back says of a revert', () => {
     expect(result.differences).toEqual([COOKIE_PATH]);
   });
 
+  it('gives what the platform said in the reason of a failed revert', async () => {
+    const setup = await applied();
+    tenant.writes.push({
+      status: 400,
+      message: 'Invalid attribute specified.',
+    });
+    const [result] = await setup.revert();
+    expect(result).toMatchObject({
+      status: 'failed',
+      reason:
+        'The platform did not take the change (HTTP 400: Invalid attribute specified)',
+    });
+  });
+
   it('is failed, and the entry is what it was, when the platform refuses and nothing changed', async () => {
     const setup = await applied();
     tenant.writes.push({ status: 500 });
     const [result] = await setup.revert();
     expect(result).toMatchObject({
       status: 'failed',
-      reason: 'The platform did not take the change',
+      reason: 'The platform did not take the change (HTTP 500: No)',
     });
     expect(result.entry).toEqual(setup.entry);
     expect(

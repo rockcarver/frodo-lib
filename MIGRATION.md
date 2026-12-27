@@ -3223,7 +3223,11 @@ releases missed):
   session) and level 3, the hard stop (disable). A finding of the first two
   checks on a journey that no journey calls has no level 1, so a call that asks
   for level 1, the default, is answered `refused` with the levels that it has.
-  Nothing writes a journey yet: `apply` refuses it before any request.
+- **A journey can be made inner tree only, or disabled.** `apply` of
+  `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
+  of the three journey checks on a Cloud tenant, and refuses level 2 with
+  "This level has not been shown to work yet". `revert` puts both back, so a
+  revert of a hard stop turns the journey on again.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with

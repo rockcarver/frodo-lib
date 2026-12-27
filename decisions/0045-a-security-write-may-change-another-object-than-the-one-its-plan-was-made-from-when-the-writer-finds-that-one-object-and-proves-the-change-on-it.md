@@ -20,6 +20,8 @@ issues:
 - **A writer may name another object than the data of the plan.** The plan is made from the source as its check reads it, and the writer finds, for the element of the finding, the one object that it writes, by the name that the element has itself. A name that a request cannot carry as it is, is not written.
 - **The object is read once more, and the change is made and proven on it.** What is sent is that object with exactly the planned property set, proven on the two objects and not on the plan. An object whose own name is not the name asked for, or a property that holds anything else than what the writer expects, writes nothing.
 - **A journal entry keeps the subject, and a revert finds the object again by it.** The subject of an entry is the cut and masked text of the name, so a revert takes the one object that reads as that text, and refuses when there is not exactly one.
+- **A revert takes that object only for an entry whose finding id is the id of a finding about it.** An entry that was pointed at another object does not hold its id.
+- **A change that turned a journey off is reverted like any other change.** The property must still hold what the library wrote, and no further guard or approval is asked: a revert turns the journey on again.
 - **What the check is run on after the write is derived from the object that was read back,** by the writer, and the finding must be gone from it.
 - **Everything else of the writer record stands:** the list of writes, the environment, the approval, the journal before the request, the read-back of every path.
 
@@ -27,6 +29,7 @@ issues:
 
 - A writer of this sort reads two objects for each write: the source that the plan is made from, and the object that it writes. The check that is run after the write does not read the source again.
 - A change that someone makes to another property of the object between the two reads is kept, and a change of the planned property refuses the write.
+- **Accepted risk: a revert can turn on a journey that a person meant to stay off.** A journal is data that a caller can write, and a journey that a person turned off again after the library did looks the same as one that the library turned off, so a stale or edited journal can turn it on. A caller that reverts asks the person about each entry, and may let the person answer ahead.
 
 ## Alternatives considered
 

@@ -42,7 +42,7 @@
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it: anything that starts it by its name is expected to stop working, and nothing else is expected to use it. Not confirmed on a real deployment: that a start by name is then refused. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it: anything that starts it by its name stops working, and nothing else is expected to use it. Seen on a Cloud development tenant: a start by name of a journey set this way was refused when tried about two minutes after the change. How much sooner it is refused was not measured, so allow two minutes before you rely on it. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,
@@ -66,7 +66,7 @@
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This sets the journey to create no session when it ends in success. Not confirmed on a real deployment: that the journey still starts and runs, whether it can still hand an authenticated result to a caller that needs no session (for example at the end of an OAuth 2.0 authorization), and that a journey which calls it keeps its own session behaviour. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This sets the journey to create no session when it ends in success. Not confirmed on a real deployment: that the journey still starts and runs, whether it can still hand an authenticated result to a caller that needs no session (for example at the end of an OAuth 2.0 authorization), and that a journey which calls it keeps its own session behaviour. Until then this level cannot be applied. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,
@@ -91,7 +91,7 @@
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This disables the journey. Anything that uses it is expected to stop working. Not confirmed on a real deployment: what a start of it by name then answers, and whether the journeys that call it keep evaluating it. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This disables the journey. Seen on a Cloud development tenant: within seconds, a start of it by name is refused and a journey that evaluates it fails, so expect anything that uses it to stop working. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,

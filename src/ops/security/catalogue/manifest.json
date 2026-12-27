@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.26",
+  "version": "2026.12.27",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
   "checks": 40,
   "files": {
-    "catalogue.json": "7e23155b15ece045e0e6b9efb67bda71b8ec1b23ac630dfc358640ff88ad49f3",
+    "catalogue.json": "6f7da344e5d3dca529b1ce8c14e71d5f1d66c578aab50d0538d574b0a42bf5ce",
     "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "ad136f04a93a8653147c13e7577a7b4d0a59a4afd1e657cf6927640dd38a91bf",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
@@ -22,9 +22,9 @@
     "checks/password-policy/password.min-length.json": "84f40a205b92a73a6deb2fc8927848d02f5d4af7c65608542f815f241aaf30aa",
     "checks/password-policy/password.no-repeated-characters.json": "f491fe0a80cfe6d121d5e5e94cb0a983462eeaf8e49b749b067537222c3e9e56",
     "checks/password-policy/password.no-dictionary.json": "24f235e63c44483f5737b6de6b0d464a407f26a39fad3299d8283707f56d9b5d",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e4f25eb0ab5de4a2e92ec053c08e6d3fa1aae3ac8d888c8bb7d53d53d274636",
-    "checks/journeys/journey.session-not-gated.json": "a2b9f1852f2dbd6d300e8c6bf3e4c292e4ba0206c2175e9a2116ef2914d8f1d6",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "a0cac5370f7d94ee3c42fadd711ad3a2480b32c304d8510f8829426d0fa1259f",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "3e1e7ca48685614cab62c364b20cb2b92b3e9273413e4d523963e4525a4194cb",
+    "checks/journeys/journey.session-not-gated.json": "4644e0e1e19d75911356715a13025d9698eafe21975ac94e331a04f344ce6a53",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "46dedb88d9233393710dd98243b5b4f70944346ee0e935406225c09a40d6bb82",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -78,6 +78,11 @@
     {
       "version": "2026.12.26",
       "note": "adds the profiles nist and pqc-strict, the dated post-quantum inventory checks of OAuth 2.0 (tokens, clients, published keys), SAML 2.0 and secret mappings, the RSA1_5, client keys over HTTP, short published RSA key and SHA-1 SAML checks, the Identity Management access rule check, two checks of expired and expiring Cloud Environment certificates, and the check of a secret mapping that names an ESV secret that does not exist; three journey checks offer a level for inner tree only, no session and the hard stop (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2026.12.27",
+      "note": "the levels inner tree only and the hard stop of three journey checks can be applied on a Cloud tenant, and their texts say what was seen there (40 checks)",
       "checks": 40
     }
   ]

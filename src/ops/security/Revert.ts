@@ -16,8 +16,14 @@ import {
   type SecurityWriteStep,
 } from './Apply';
 import { canonicalSecurityRealm } from './Baseline';
+import { securityComponentOfSource } from './Components';
 import { checkSecurityDeployment } from './Environment';
-import { securityGet, securitySetPath } from './Evaluate';
+import {
+  securityFindingDigest,
+  securityFindingIdMatches,
+  securityGet,
+  securitySetPath,
+} from './Evaluate';
 import {
   findRevertibleSecurityJournalEntries,
   securityJournalRevertProblem,
@@ -32,14 +38,17 @@ import {
 } from './ReadBack';
 import type { SecurityWriteResult } from './SecurityOps';
 import type {
+  SecurityCheck,
   SecurityDeployment,
   SecurityLoadedCatalogue,
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import { securityWriteFailureCause } from './Sources/Cause';
 import {
   isSecurityElementSource,
   securityRevertProblem,
+  type SecurityElementWriter,
   type SecuritySourceWriter,
 } from './Writers';
 
@@ -49,6 +58,8 @@ const OTHER_REALM = 'The entry is of another realm than the one asked for';
 const NOT_READ = 'The object could not be read, so nothing was written';
 const NOT_LOCATED =
   'The object that the entry is about cannot be told apart, or is not there, so it is changed back by a person';
+const NOT_THE_FINDING =
+  'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
 const NOT_AFTER_THE_WRITE =
   'The property is not what it was after the write, so it is left as it is';
 const PROOF_FAILED =
@@ -186,6 +197,29 @@ export async function revertSecurityMitigations(
   return results;
 }
 
+/**
+ * Whether the finding id of an entry is the id of a finding of its check about
+ * this object, in the realm of the entry: an entry whose subject was changed to
+ * another object does not hold its id.
+ */
+function isFindingOf(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry,
+  subjectId: string
+): boolean {
+  return securityFindingIdMatches(
+    entry.findingId,
+    check.family,
+    securityFindingDigest({
+      component: securityComponentOfSource(check.read),
+      check: check.id,
+      realm: canonicalSecurityRealm(entry.realm),
+      subjectType: check.subject.type,
+      subjectId,
+    })
+  );
+}
+
 /** Revert one entry that may be reverted. */
 async function revertOne(
   context: SecurityWriteContext,
@@ -232,13 +266,15 @@ async function revertOne(
   // the object that is written: the object of the source, or the one that the subject of the entry names
   let writer: SecuritySourceWriter;
   if (isSecurityElementSource(source)) {
-    let found: SecuritySourceWriter | undefined;
+    let found: SecurityElementWriter | undefined;
     try {
       found = await source.find(entry.subject);
     } catch {
       return { result: result('unreadable', NOT_READ) };
     }
     if (!found) return refuse(NOT_LOCATED);
+    if (!isFindingOf(check, entry, found.subjectId))
+      return refuse(NOT_THE_FINDING);
     writer = found;
   } else writer = source;
 
@@ -294,10 +330,12 @@ async function revertOne(
   }
 
   let requestFailed = false;
+  let cause = '';
   try {
     await writer.write(body);
-  } catch {
+  } catch (error) {
     requestFailed = true;
+    cause = securityWriteFailureCause(error);
   }
   const back = await readWhole(writer);
   if (!back.ok)
@@ -329,7 +367,7 @@ async function revertOne(
   ) {
     // nothing changed: the entry is what it was before the revert
     status = 'failed';
-    reason = REQUEST_FAILED;
+    reason = `${REQUEST_FAILED}${cause}`;
     journaled = structuredClone(before);
   } else {
     status = 'unexpected';

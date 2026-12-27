@@ -62,6 +62,10 @@ const withCookie = (settings: Record<string, any>, to = true) => {
 };
 const putsOf = () =>
   tenant.requests.filter((request) => request.method === 'PUT');
+/** The settings as a write sends them: without their revision. */
+const sent = ({ _rev, ...settings }: Record<string, any>) => settings;
+/** The revision that the tenant gives the object when it stores it. */
+const NEXT_REVISION = '1+';
 
 /** Everything that a call of apply needs, for the realm alpha. */
 async function ready(check = TREE_COOKIE, extra: Record<string, unknown> = {}) {
@@ -88,16 +92,19 @@ describe('an approved finding of the tree cookie flag', () => {
     expect(result).toMatchObject({ findingId: finding.id, status: 'applied' });
     expect(result.reason).toBeUndefined();
     expect(putsOf()).toHaveLength(1);
-    // every member goes back as it was read: the secret reference, the other sections, the identity of the object
-    expect(putsOf()[0].body).toEqual(withCookie(before));
+    // every member goes back as it was read, the revision excepted, which the platform refuses: the secret reference, the other sections, the identity of the object
+    expect(before._rev).toBe('1');
     expect(putsOf()[0].body).toEqual({
-      ...before,
+      ...sent(before),
       trees: { ...before.trees, authenticationTreeCookieHttpOnly: true },
     });
     expect((putsOf()[0].body as any).security.sharedSecret).toEqual({
       $string: '&{am.authentication.shared.secret}',
     });
-    expect(tenant.held.alpha).toEqual(withCookie(before));
+    expect(tenant.held.alpha).toEqual({
+      ...withCookie(before),
+      _rev: NEXT_REVISION,
+    });
     // the request goes to the settings of the realm, never the global ones
     expect(putsOf()[0].path).toBe(
       '/am/json/realms/root/realms/alpha/realm-config/authentication'
@@ -251,7 +258,7 @@ describe('an approved finding of the tree cookie flag', () => {
     });
     expect(result.status).toBe('applied');
     expect(putsOf()).toHaveLength(1);
-    expect(putsOf()[0].body).toEqual(withCookie(before));
+    expect(putsOf()[0].body).toEqual(sent(withCookie(before)));
   });
 
   it('overwrites a change that someone else makes between the read and the request, and does not see it', async () => {
@@ -857,7 +864,9 @@ describe('what the read-back says', () => {
         'get',
       ]);
       expect(tenant.held.alpha).toEqual(
-        what === 'ignores the write' ? before : stored(withCookie(before))
+        what === 'ignores the write'
+          ? before
+          : { ...stored(sent(withCookie(before))), _rev: NEXT_REVISION }
       );
       // paths only: no value of the object is in the result
       expect(JSON.stringify(result)).not.toContain(CHANGED);
@@ -871,7 +880,7 @@ describe('what the read-back says', () => {
     const [result] = await setup.apply();
     expect(result).toMatchObject({
       status: 'failed',
-      reason: 'The platform did not take the change',
+      reason: 'The platform did not take the change (HTTP 500: No)',
     });
     expect(result.entry?.status).toBe('failed');
     expect(
@@ -879,6 +888,25 @@ describe('what the read-back says', () => {
     ).toEqual(['pending', 'failed']);
     expect(tenant.held.alpha).toEqual(before);
     expect(putsOf()).toHaveLength(1);
+  });
+
+  it('gives what the platform said in the reason, on one line, cut and masked', async () => {
+    const setup = await ready();
+    tenant.writes.push({
+      status: 400,
+      message:
+        'Invalid attribute specified.\n\u001b[31mred password=placeholder-secret-0007 ' +
+        'x'.repeat(2000),
+    });
+    const [result] = await setup.apply();
+    expect(result.status).toBe('failed');
+    expect(result.reason).toMatch(
+      /^The platform did not take the change \(HTTP 400: Invalid attribute specified\. \[31mred password=\*\*\* x+\)$/
+    );
+    expect(result.reason!.length).toBeLessThan(4200);
+    expect(result.reason).not.toContain('placeholder-secret-0007');
+    // the journal holds no text of the platform
+    expect(JSON.stringify(result.entry)).not.toContain('Invalid attribute');
   });
 
   it('is applied, with the reason, when the request failed and the read-back shows the change', async () => {
@@ -991,12 +1019,13 @@ describe('two findings of one object', () => {
       'get',
     ]);
     const [first, second] = putsOf();
-    expect(first.body).toEqual(withCookie(before));
+    expect(first.body).toEqual(sent(withCookie(before)));
     // the second request holds the change of the first and its own, and nothing else
     const expected = withCookie(before);
     expected.accountlockout.loginFailureLockoutMode = true;
-    expect(second.body).toEqual(expected);
-    expect(tenant.held.alpha).toEqual(expected);
+    expect(second.body).toEqual(sent(expected));
+    // two writes, and the tenant gave the object a new revision at each
+    expect(tenant.held.alpha).toEqual({ ...expected, _rev: '1++' });
     // the entries of one call share the run, and have an id each
     const entries = setup.probe.calls.at(-1)!.journal.entries;
     expect(entries.map((entry) => entry.status)).toEqual([
@@ -1035,7 +1064,11 @@ describe('two findings of one object', () => {
     expect(tenant.held.alpha.accountlockout.loginFailureLockoutMode).toBe(
       false
     );
-    expect(tenant.held.alpha).toEqual({ ...withCookie(before), added: 1 });
+    expect(tenant.held.alpha).toEqual({
+      ...withCookie(before),
+      _rev: NEXT_REVISION,
+      added: 1,
+    });
     expect(setup.probe.calls.at(-1)!.journal.entries).toHaveLength(1);
   });
 

@@ -20,6 +20,7 @@ import type {
 import {
   ALLOWED_SECURITY_WRITES,
   securityCheckProblem,
+  securityLevelProblem,
   securityRevertProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
@@ -33,6 +34,19 @@ const state = StateImpl({
 });
 const CHECK = 'authn.tree-cookie-not-httponly';
 const PATH = 'trees.authenticationTreeCookieHttpOnly';
+
+/** The whole list: the cookie flag, and level 1 and the hard stop of the three journey checks. */
+const LIST = [
+  { check: CHECK, path: PATH, from: false, to: true },
+  ...[
+    'journey.session-not-gated',
+    'journey.gate-outcome-reaches-success',
+    'journey.session-not-gated-no-subject',
+  ].flatMap((check) => [
+    { check, path: 'innerTreeOnly', from: false, to: true },
+    { check, path: 'enabled', from: true, to: false },
+  ]),
+];
 
 const NOT_CUSTOM =
   'A check of a customer layer is never written by the library';
@@ -56,10 +70,8 @@ const problem = (
 ) => securityWritesProblem({ check, origin, writes });
 
 describe('the list of writes', () => {
-  it('has one row: the tree cookie flag, false to true', () => {
-    expect(ALLOWED_SECURITY_WRITES).toEqual([
-      { check: CHECK, path: PATH, from: false, to: true },
-    ]);
+  it('has the tree cookie flag, and level 1 and the hard stop of the three journey checks, and no level 2', () => {
+    expect(ALLOWED_SECURITY_WRITES).toEqual(LIST);
   });
 
   it('names a bundled guarded and reversible check, and a path that the source may show', () => {
@@ -221,6 +233,37 @@ describe('the writes of a plan against the list', () => {
   });
 });
 
+describe('a level of a check that is on the list', () => {
+  const NOT_SHOWN_LEVEL = 'This level has not been shown to work yet';
+  const check = 'journey.session-not-gated';
+
+  it.each<[string, (string | undefined)[], unknown]>([
+    ['a property with a row', ['innerTreeOnly'], null],
+    ['two properties with rows', ['innerTreeOnly', 'enabled'], null],
+    ['no write at all, as a level done by hand has', [], null],
+    ['a property with no row', ['noSession'], NOT_SHOWN_LEVEL],
+    [
+      'a property with a row and one with none',
+      ['enabled', 'noSession'],
+      NOT_SHOWN_LEVEL,
+    ],
+    ['a step that names no property', [undefined], NOT_SHOWN_LEVEL],
+    ['a property of another check', [PATH], NOT_SHOWN_LEVEL],
+  ])('is judged by what it writes: %s', (_what, paths, answer) => {
+    expect(securityLevelProblem({ check, paths })).toBe(answer);
+  });
+
+  it('is judged by the list that a test gives in place of the list of the library', () => {
+    expect(
+      securityLevelProblem({
+        check,
+        paths: ['noSession'],
+        allowed: [{ check, path: 'noSession', from: false, to: true }],
+      })
+    ).toBeNull();
+  });
+});
+
 describe('rows of one check that name different types of deployment', () => {
   const NOT_SHOWN =
     'The change has not been shown to work on this type of deployment';
@@ -292,9 +335,7 @@ describe('the list cannot be changed while the library runs', () => {
     expect(() => {
       (ALLOWED_SECURITY_WRITES[0] as SecurityAllowedWrite).to = false;
     }).toThrow(TypeError);
-    expect(ALLOWED_SECURITY_WRITES).toEqual([
-      { check: CHECK, path: PATH, from: false, to: true },
-    ]);
+    expect(ALLOWED_SECURITY_WRITES).toEqual(LIST);
   });
 });
 
