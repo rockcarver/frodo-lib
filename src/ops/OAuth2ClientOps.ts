@@ -1746,9 +1746,12 @@ async function readersOfBatches(
   for (let at = 0; at < sorted.length; at += CLIENTS_PER_PAGE) {
     const batch = sorted.slice(at, at + CLIENTS_PER_PAGE);
     readers.push({
-      listDirectory: async (path) =>
-        path === folder ? batch : reader.listDirectory(path),
-      readFile: (path) => reader.readFile(path),
+      async listDirectory(path) {
+        return path === folder ? batch : reader.listDirectory(path);
+      },
+      async readFile(path) {
+        return reader.readFile(path);
+      },
     });
   }
   return readers;

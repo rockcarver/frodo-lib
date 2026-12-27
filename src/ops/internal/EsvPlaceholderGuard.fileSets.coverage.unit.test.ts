@@ -94,6 +94,8 @@ const HANDED_ON: ReadLists['handedOn'] = {
     'a reader that watches the JSON that readFileSetJson reads, which parses it with parseFileSetText',
   'ops/IdmConfigOps.ts#method readFile':
     'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
+  'ops/OAuth2ClientOps.ts#method readFile':
+    'the reader of one batch of the files of the clients, which hands each text on to the merge of a list, which parses it with parseFileSetText',
   'ops/cloud/SecretsOps.ts#method readFile':
     'a reader that reads each file once for the two goes of a merge of a list, which parses what it gives with parseFileSetText',
   'ops/Saml2Ops.ts#method readFile':
