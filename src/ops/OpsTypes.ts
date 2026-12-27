@@ -193,9 +193,10 @@ export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
  * pull together are the pull, and a caller writes each page as it arrives.
  * - `fileSet`: the files of the objects of the page. It owns no folder: no one page holds all the objects of a folder.
  * - `findings`: what is not in the files of the page, and why.
- * - `completedFolders`: the folders of which every object is now in this page or in an earlier one. A caller that removes what
- *   the tenant no longer has keeps the paths of the files of every page, and removes from these folders the files that no page
- *   listed.
+ * - `completedFolders`: the folders of which every object was read, and is now in this page or in an earlier one, or has a
+ *   finding that says why it has no file. A folder of which an object could not be read is not completed. A caller that
+ *   removes what the tenant no longer has keeps the paths of the files of every page, and removes from these folders the files
+ *   that no page listed.
  */
 export type PullPage = PullResult & { completedFolders: string[] };
 

@@ -102,6 +102,8 @@ const CONFIDENTIAL_NAMES = [
   'jwtKey',
   'jwtPem',
   'toolsInventoryUrl',
+  // the registration access token of an OAuth2 client
+  'updateAccessToken',
 ];
 const NAMES = [...OLD_NAMES, ...NEW_NAMES, ...CONFIDENTIAL_NAMES];
 
@@ -279,6 +281,7 @@ describe('the names of the members that hold a secret', () => {
         'jwtkey',
         'jwtpem',
         'toolsinventoryurl',
+        'updateaccesstoken',
       ].sort()
     );
     for (const name of SECRET_MEMBER_NAMES) {

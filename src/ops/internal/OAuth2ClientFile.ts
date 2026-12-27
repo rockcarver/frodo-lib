@@ -46,8 +46,10 @@ export type ClientReader = (parameters: {
 }) => Promise<unknown>;
 
 /**
- * The name of the variable that stands for a secret of an OAuth2 client, `APP_<REALM>_<NAME>_<SUFFIX>`, where `<NAME>` is the
- * name of the application for the client of an application, and the id of the client for a client on its own. A
+ * The name of the variable that stands for a secret of an OAuth2 client, `APP_<REALM>_<NAME>_<SUFFIX>`. For the client secret,
+ * `<NAME>` is the id of the client, always, also for the client of an application: a client has one secret and one variable,
+ * and no other client of the realm gets it (the id is unique, the name of an application is not the id of its client). The
+ * variable of the key set of the client of an application has the name of the application. A
  * realm folder of letters and digits and a name of letters, digits and hyphens stay readable: they are written in upper case,
  * each hyphen as an underscore. Any other realm or name, and a variable that would be longer than `ESV_NAME_LIMIT`
  * characters, ends with the checksum of the exact realm folder and name, so that two realms and names do not give one variable
@@ -55,7 +57,7 @@ export type ClientReader = (parameters: {
  * which the splits refuse (their files would be one file). The variable depends on the realm and the name only, never on what
  * else is read.
  * @param {string} realmFolder the folder of the realm
- * @param {string} name the name of the application, or the id of the client
+ * @param {string} name the id of the client; for the key set of the client of an application, the name of the application
  * @param {'CLIENT_SECRET' | 'JWKSET'} suffix what the variable stands for
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function; a test gives another one to make two names meet
  * @returns {string} the name of the variable
@@ -175,7 +177,8 @@ export function writeClientSecretVariable(
  * anyway is not written either. A client on its own gets its file from the split of the clients (`OAuth2ClientOps.ts`), which
  * names the variable of its key set and of its other secrets otherwise.
  * @param {Record<string, unknown>} client the client, as plain data
- * @param {string} name the name of the application, which names the variables
+ * @param {string} name the name of the application, which names the variable of the key set
+ * @param {string} clientId the id of the client, which names the variable of its secret
  * @param {string} realmFolder the folder of the realm, which names the variables
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables
  * @param {SecretsOfObject} secrets what the rule of the applications for secrets needs to know, which is applied to the client
@@ -184,12 +187,14 @@ export function writeClientSecretVariable(
 export function clientFileOfApplication({
   client,
   name,
+  clientId,
   realmFolder,
   checksum,
   secrets,
 }: {
   client: Record<string, unknown>;
   name: string;
+  clientId: string;
   realmFolder: string;
   checksum?: (text: string, length: number) => string;
   secrets: SecretsOfObject;
@@ -202,7 +207,7 @@ export function clientFileOfApplication({
   const variables: string[] = [];
   const secret = applicationVariableName(
     realmFolder,
-    name,
+    clientId,
     'CLIENT_SECRET',
     checksum
   );

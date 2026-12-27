@@ -221,9 +221,7 @@ describe('the split of the applications', () => {
     }
     expect(
       textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`]
-    ).toContain(
-      '"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E}"'
-    );
+    ).toContain('"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET}"');
   });
 
   it.each([
@@ -311,10 +309,11 @@ describe('the split of the applications', () => {
       .filter((text) => text.includes('userpassword'))
       .map((text) => JSON.parse(text).userpassword)
       .sort();
+    // the client id names the variable, not the name of the application
     expect(clients).toEqual([
-      '${APP_ALPHA_ZION_APP_CLIENT_SECRET}',
-      '${APP_BRAVO_ZION_APP_CLIENT_SECRET}',
-      '${APP_ROOT_ZION_APP_CLIENT_SECRET}',
+      '${APP_ALPHA_ZION_CLIENT_SECRET}',
+      '${APP_BRAVO_ZION_CLIENT_SECRET}',
+      '${APP_ROOT_ZION_CLIENT_SECRET}',
     ]);
     expect(
       result.findings.filter(({ message }) =>

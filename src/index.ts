@@ -320,7 +320,6 @@ export type {
   OAuth2ClientExportInterface,
   OAuth2ClientExportOptions,
   OAuth2ClientImportOptions,
-  OAuth2ClientPaginationError,
 } from './ops/OAuth2ClientOps';
 
 export type {
@@ -345,6 +344,8 @@ export type {
   ServiceObjectSearch,
   ServiceObjectsSelection,
 } from './ops/OpsTypes';
+
+export type { PaginationError } from './ops/PaginationError';
 
 export type {
   PolicyExportInterface,

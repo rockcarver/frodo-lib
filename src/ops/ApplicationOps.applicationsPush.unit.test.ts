@@ -50,7 +50,7 @@ afterEach(restoreAdapter);
 
 /** The values that fill the placeholders of the client, which must be in the request that writes it and nowhere else. */
 const SECRET = 'canary-client-secret-7f3a19';
-const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET';
 
 const FILES = join(APPLICATIONS_GOLDEN, 'files');
 
@@ -254,6 +254,24 @@ describe('what a push writes', () => {
     expect(body.coreOAuth2ClientConfig.clientName).toEqual([
       'Zion – naïve ${oracle}',
     ]);
+  });
+
+  it('sends the secret of a file that a pull wrote earlier, whose variable is named after the application', async () => {
+    const earlier = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+    const tenant = pushTenant();
+    tenant.state.setEnv(earlier, `${SECRET}-earlier`);
+
+    const outcomes = await push(
+      tenant,
+      changed(`${PORTAL}/oauth2-client.json`, (client) => {
+        client.userpassword = `\${${earlier}}`;
+      }),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    const [body] = bodies(tenant, 'OAuth2Client/zion-portal');
+    expect(body.coreOAuth2ClientConfig.userpassword).toBe(`${SECRET}-earlier`);
   });
 
   it('adds no secret to a client whose file holds none', async () => {

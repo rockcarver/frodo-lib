@@ -27,23 +27,29 @@ import {
   routedTenant,
   type Route,
 } from '../test/utils/AgentFamilyKit';
+import { APPLICATIONS } from '../test/utils/ApplicationFileSetKit';
 import {
   everythingOf,
+  reachableTextOf,
   readerOf,
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
+import {
+  pushApplicationsConfig,
+  splitApplicationsConfig,
+} from './ApplicationOps';
 import { type FrodoError } from './FrodoError';
 import { toPlainShape } from './internal/AgentFileShape';
 import { applicationVariableName } from './internal/OAuth2ClientFile';
 import {
   mergeOAuth2ClientsConfig,
-  OAuth2ClientPaginationError,
   pullOAuth2ClientsConfig,
   pushOAuth2ClientsConfig,
   readOAuth2ClientPages,
   splitOAuth2ClientsConfig,
 } from './OAuth2ClientOps';
 import { type PullPage } from './OpsTypes';
+import { PaginationError } from './PaginationError';
 
 afterEach(restoreAdapter);
 
@@ -141,13 +147,56 @@ describe('the secret of a client in a file set', () => {
     ]);
   });
 
-  it('is named as the applications name the secret of the client of an application of that name', () => {
+  it('is named by the client id, as the applications name the secret of the client that one of them owns', () => {
     for (const id of ['zion-worker', 'Zion.Worker', 'x'.repeat(120)]) {
       expect(split(client(id)).data.userpassword).toBe(
         `\${${applicationVariableName('alpha', id, 'CLIENT_SECRET')}}`
       );
     }
   });
+
+  it.each([
+    ['of the writable shape', { inherited: false, value: SECRET }],
+    ['of the plain shape', SECRET],
+  ])(
+    'writes a variable for the registration access token of a client, %s',
+    (_what, updateAccessToken) => {
+      const registered = client(
+        'zion-dynamic',
+        {},
+        { advancedOAuth2ClientConfig: { updateAccessToken } }
+      );
+      const own = split(registered);
+      const owned = splitApplicationsConfig({
+        applications: {
+          alpha: [
+            {
+              record: {
+                _id: 'zion-record',
+                name: 'Zion',
+                ssoEntities: { oidcId: 'zion-dynamic' },
+              },
+              client: registered,
+            },
+          ],
+        },
+      });
+
+      expect(own.data.advancedOAuth2ClientConfig.updateAccessToken).toMatch(
+        /^\$\{OAUTH_CLIENTS_ALPHA_[A-Z0-9_]*UPDATEACCESSTOKEN[A-Z0-9_]*\}$/
+      );
+      const [applicationClient] = owned.fileSet.files.filter(({ path }) =>
+        path.endsWith('/oauth2-client.json')
+      );
+      expect(
+        JSON.parse(applicationClient.content as string)
+          .advancedOAuth2ClientConfig.updateAccessToken
+      ).toMatch(
+        /^\$\{APPLICATIONS_ALPHA_[A-Z0-9_]*UPDATEACCESSTOKEN[A-Z0-9_]*\}$/
+      );
+      expect(JSON.stringify([own, owned])).not.toContain(SECRET);
+    }
+  );
 
   it('is written for a client that inherits that it is confidential, although the plain shape leaves the type out', () => {
     const { data } = split(
@@ -406,7 +455,7 @@ describe('the paged read of the clients', () => {
     );
 
     expect(all).toHaveLength(1);
-    expect(error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect(error).toBeInstanceOf(PaginationError);
     expect(error.lastGoodCookie).toBe('one');
     expect(error.realm).toBe('alpha');
     expect(error.message).not.toContain('one');
@@ -508,9 +557,41 @@ describe('the paged read of the clients', () => {
     none.state.setRealm('alpha');
     const { error } = await drain(readOAuth2ClientPages({ state: none.state }));
 
-    expect(error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect(error).toBeInstanceOf(PaginationError);
     expect(error.lastGoodCookie).toBeUndefined();
     expect(none.seen()).toEqual([LIST('alpha'), LIST('alpha')]);
+  });
+
+  it.each([400, 401, 500])(
+    'does not ask with 1.0 when the first page is answered with %s',
+    async (status) => {
+      const tenant = pagedTenant({ [LIST('alpha')]: { status, data: {} } });
+      tenant.state.setRealm('alpha');
+      const versions = askedVersions();
+
+      const { error } = await drain(
+        readOAuth2ClientPages({ state: tenant.state })
+      );
+
+      expect(error).toBeInstanceOf(PaginationError);
+      expect(versions).toEqual(versions.map(() => 'protocol=2.1,resource=2.0'));
+      expect(versions.length).toBeGreaterThan(0);
+    }
+  );
+
+  it('holds no request and no token anywhere in the error of a page', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: { status: 500, data: {} },
+    });
+    tenant.state.setRealm('alpha');
+
+    const { error } = await drain(
+      readOAuth2ClientPages({ state: tenant.state })
+    );
+
+    expect(error).toBeInstanceOf(PaginationError);
+    expect(reachableTextOf(error)).not.toContain('sample-bearer-token');
   });
 
   it('fails with the code of the operation that is not available for a realm that does not offer the clients', async () => {
@@ -613,7 +694,7 @@ describe('the pull', () => {
 
     expect(idsOf(first.all)).toEqual(['neo', 'zion']);
     expect(completedOf(first.all)).toEqual([]);
-    expect(first.error).toBeInstanceOf(OAuth2ClientPaginationError);
+    expect(first.error).toBeInstanceOf(PaginationError);
     expect([first.error.realm, first.error.lastGoodCookie]).toEqual([
       'alpha',
       'one',
@@ -699,6 +780,48 @@ describe('the pull', () => {
       message: 'the realm does not offer this type of object',
     });
     expect(idsOf(all)).toEqual(['neo']);
+    expect(completedOf(all)).toEqual([FOLDER('bravo')]);
+  });
+
+  it('fails for a later page that is answered "not available", and does not take the realm for one without the type', async () => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(['a'], 'one'),
+      [LIST('alpha', 'one')]: notAvailable,
+      ...clientRoutes('alpha', client('a')),
+    });
+
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+
+    expect(error).toBeInstanceOf(PaginationError);
+    expect(error.lastGoodCookie).toBe('one');
+    expect(completedOf(all)).toEqual([]);
+    expect(findingsOf(all).map(({ message }) => message)).not.toContainEqual(
+      expect.stringContaining('does not offer')
+    );
+  });
+
+  it('completes no folder of a realm of which one client could not be read, and completes the others', async () => {
+    const tenant = pagedTenant({
+      [REALMS_ROUTE]: realmsAnswer('alpha', 'bravo'),
+      [LIST('alpha')]: listPage(['a', 'b'], 'one'),
+      [LIST('alpha', 'one')]: listPage(['c']),
+      [LIST('bravo')]: listPage(['d']),
+      ...clientRoutes('alpha', client('a'), client('c')),
+      [ONE('alpha', 'b')]: { status: 503, data: {} },
+      ...clientRoutes('bravo', client('d')),
+    });
+
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ state: tenant.state })
+    );
+
+    expect(error).toBeUndefined();
+    expect(findingsOf(all).filter(({ kind }) => kind === 'unreadable')).toEqual(
+      [expect.objectContaining({ id: 'alpha/b' })]
+    );
+    expect(idsOf(all)).toEqual(['a', 'c', 'd']);
     expect(completedOf(all)).toEqual([FOLDER('bravo')]);
   });
 
@@ -1102,6 +1225,85 @@ describe('the push', () => {
     expect(outcomes[0].error).toBeDefined();
     expect(everythingOf(outcomes[0].error)).not.toContain(SECRET);
     expect(JSON.stringify(outcomes)).not.toContain(SECRET);
+  });
+});
+
+describe('an application and another client whose id is the name of the application', () => {
+  // the application `portal` owns the client `portal-v2`, and `portal` is a client of its own
+  const record = {
+    _id: 'portal-record',
+    name: 'portal',
+    ssoEntities: { oidcId: 'portal-v2' },
+  };
+  const owned = client('portal-v2');
+  const other = client('portal');
+  const pulled = () => {
+    const applications = splitApplicationsConfig({
+      applications: { alpha: [{ record, client: owned }] },
+    }).fileSet.files;
+    const clients = splitOAuth2ClientsConfig({
+      clients: { alpha: [owned, other] },
+    }).fileSet.files;
+    return { applications, clients };
+  };
+  const secretOf = (files: { path: string; content: string }[], end: string) =>
+    JSON.parse(files.find(({ path }) => path.endsWith(end)).content)
+      .userpassword;
+
+  it('have a variable each, and the client of the application has one in both file sets', () => {
+    const { applications, clients } = pulled();
+
+    expect(secretOf(applications, '/oauth2-client.json')).toBe(
+      '${APP_ALPHA_PORTAL_V2_CLIENT_SECRET}'
+    );
+    expect(secretOf(clients, '/portal-v2.json')).toBe(
+      '${APP_ALPHA_PORTAL_V2_CLIENT_SECRET}'
+    );
+    expect(secretOf(clients, '/portal.json')).toBe(
+      '${APP_ALPHA_PORTAL_CLIENT_SECRET}'
+    );
+  });
+
+  it('are each pushed with their own secret, by the push of the applications and the push of the clients', async () => {
+    const { applications, clients } = pulled();
+    const tenant = pushTenant({
+      [APPLICATIONS('alpha')]: { data: { result: [], resultCount: 0 } },
+      'GET /openidm/config/sync': { data: { _id: 'sync', mappings: [] } },
+      'POST *': ({ body }) => ({ data: body as never }),
+    });
+    tenant.state.setEnv('APP_ALPHA_PORTAL_V2_CLIENT_SECRET', `${SECRET}-v2`);
+    tenant.state.setEnv('APP_ALPHA_PORTAL_CLIENT_SECRET', SECRET);
+    const readerFor = (files: { path: string; content: string }[]) =>
+      readerOf(
+        Object.fromEntries(files.map(({ path, content }) => [path, content]))
+      );
+
+    const outcomes = [
+      ...(await pushApplicationsConfig({
+        reader: readerFor(applications),
+        realm: 'alpha',
+        state: tenant.state,
+      })),
+      ...(await pushOAuth2ClientsConfig({
+        reader: readerFor(
+          clients.filter(({ path }) => path.endsWith('/portal.json'))
+        ),
+        realm: 'alpha',
+        state: tenant.state,
+      })),
+    ];
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const sent = Object.fromEntries(
+      tenant
+        .requests()
+        .filter(({ path }) => path.includes('/agents/OAuth2Client/'))
+        .map(({ path, body }) => [
+          path.split('/').at(-1),
+          (body as Record<string, any>).coreOAuth2ClientConfig.userpassword,
+        ])
+    );
+    expect(sent).toEqual({ 'portal-v2': `${SECRET}-v2`, portal: SECRET });
   });
 });
 

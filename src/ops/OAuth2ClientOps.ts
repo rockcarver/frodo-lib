@@ -90,6 +90,7 @@ import {
   type PushOutcome,
   type ResultCallback,
 } from './OpsTypes';
+import { PaginationError } from './PaginationError';
 import { getRealms } from './RealmOps';
 import { readScript, updateScript } from './ScriptOps';
 
@@ -203,11 +204,11 @@ export type OAuth2Client = {
     resultCallback?: ResultCallback<OAuth2ClientSkeleton>
   ): Promise<OAuth2ClientSkeleton[]>;
   /**
-   * Read the OAuth2 clients of the realm page by page, with `for await`: each page is what one request of the list answered, in the shape of the list, and no more than one page is held by the library. The pages follow the cookie that each answer gives until it gives none; a list that was cut and gives no cookie fails, so that no short list looks complete. The list is read with resource version 2.0, which a deployment with scalable clients needs, and with 1.0 when the first page of 2.0 is answered with 404. A page that cannot be read throws an `OAuth2ClientPaginationError` out of the iteration, whose `lastGoodCookie` is the place to resume from: give it as `pageCookie`.
+   * Read the OAuth2 clients of the realm page by page, with `for await`: each page is what one request of the list answered, in the shape of the list, and no more than one page is held by the library. The pages follow the cookie that each answer gives until it gives none; a list that was cut and gives no cookie fails, so that no short list looks complete. The list is read with resource version 2.0, which a deployment with scalable clients needs, and with 1.0 when the first page of 2.0 is answered with 404. A page that cannot be read throws a `PaginationError` out of the iteration, whose `lastGoodCookie` is the place to resume from: give it as `pageCookie`.
    * @param {number} pageSize Optional. The most clients of a page, from 1 to 1000. Default: 100
    * @param {string} pageCookie Optional. The cookie of a page, to resume after that page
    * @returns {AsyncIterable<OAuth2ClientSkeleton[]>} the clients of each page
-   * @throws {OAuth2ClientPaginationError} from the iteration, if a page cannot be read
+   * @throws {PaginationError} from the iteration, if a page cannot be read
    * @throws {FrodoError} from the iteration, with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients
    */
   readOAuth2ClientPages(
@@ -215,13 +216,13 @@ export type OAuth2Client = {
     pageCookie?: string
   ): AsyncIterable<OAuth2ClientSkeleton[]>;
   /**
-   * Pull the OAuth2 clients of every realm (or of one realm, or the ones that are named) as a file set, page by page, with `for await`: a realm that registers clients dynamically can have more of them than can be held, so the pull gives one page at a time and the caller writes each page as it arrives. There is one file for each client, `realms/<realm folder>/realm-config/agents/OAuth2Client/<name>.json`, where the folder of the root realm is `root`. A page is `{ fileSet, findings, completedFolders }`. Its file set owns no folder, because no one page holds all the clients of a folder; `completedFolders` names the folder of a realm once every page of that realm was read, on a page of its own after its last page. A caller that removes what the tenant no longer has keeps the paths of the files of every page, and removes from a completed folder the files that no page listed. No folder is completed for a selection, for a pull that resumes from a cookie, or for a realm that does not offer the type. The pull reads the list of the clients of a realm a page of at most 100 at a time (the requests of `readOAuth2ClientPages`) and reads each client of the page with `readOAuth2Client`, in the order of the ids; what it keeps over the pages is the name of each file and the variables that it gave. The file is the client in the plain shape (a property that is set on the client as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the client after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a client by its id, ignoring case. A secret is never written. A confidential client (what it states, else what it inherits, after the overrides), and a client that holds a password all the same, gets the variable `${APP_<REALM>_<NAME>_CLIENT_SECRET}` in `userpassword`, where `<REALM>` is the folder of the realm and `<NAME>` the id of the client, in upper case: the variable that `pullApplicationsConfig` gives the client of an application that has that name (a realm folder of letters and digits and a name of letters, digits and hyphens stay readable, each hyphen as an underscore; any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id). A `userpassword` that an override gives as one whole placeholder or reference stays as it is. A key set (`jwkSet`) that holds private or secret key material, or that could not be read as one, is written as `${<ID>_JWKSET}`. Any other secret gets a variable `${OAUTH_CLIENTS_<REALM>_<ID>_<PLACE>}` of the rule of the pull for secrets (`frodo.utils.secrets`). Each variable is a `notice` finding that names the place and the variable and never the value. What cannot be read or written is a finding of its page and not an error, so one bad entry does not stop the others: a client whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another client has, on this page or an earlier one (a client that the list gives twice is in the pull once). A realm that does not offer OAuth2 clients, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no client (told after the last page of its realm) are findings of the kind `notice`. A page of a list, or the list of realms, that cannot be read is not a finding: it throws an `OAuth2ClientPaginationError` out of the iteration, with the `realm` and the `lastGoodCookie`; give the realm, and the cookie as `pageCookie`, to resume after the last page that was read. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file sets where it wants them.
+   * Pull the OAuth2 clients of every realm (or of one realm, or the ones that are named) as a file set, page by page, with `for await`: a realm that registers clients dynamically can have more of them than can be held, so the pull gives one page at a time and the caller writes each page as it arrives. There is one file for each client, `realms/<realm folder>/realm-config/agents/OAuth2Client/<name>.json`, where the folder of the root realm is `root`. A page is `{ fileSet, findings, completedFolders }`. Its file set owns no folder, because no one page holds all the clients of a folder; `completedFolders` names the folder of a realm once every page of that realm was read, and every client of it too, on a page of its own after its last page. A caller that removes what the tenant no longer has keeps the paths of the files of every page, and removes from a completed folder the files that no page listed. No folder is completed for a selection, for a pull that resumes from a cookie, for a realm that does not offer the type, or for a realm of which a client could not be read (a finding of the kind `unreadable`, also one that was deleted between the list and its read): a client that is still there keeps its file. The pull reads the list of the clients of a realm a page of at most 100 at a time (the requests of `readOAuth2ClientPages`) and reads each client of the page with `readOAuth2Client`, in the order of the ids; what it keeps over the pages is the name of each file and the variables that it gave. The file is the client in the plain shape (a property that is set on the client as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the client after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a client by its id, ignoring case. A secret is never written. A confidential client (what it states, else what it inherits, after the overrides), and a client that holds a password all the same, gets the variable `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}` in `userpassword`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client, in upper case: `pullApplicationsConfig` gives the client of an application the same variable (a realm folder of letters and digits and a name of letters, digits and hyphens stay readable, each hyphen as an underscore; any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id). A `userpassword` that an override gives as one whole placeholder or reference stays as it is. A key set (`jwkSet`) that holds private or secret key material, or that could not be read as one, is written as `${<ID>_JWKSET}`. Any other secret gets a variable `${OAUTH_CLIENTS_<REALM>_<ID>_<PLACE>}` of the rule of the pull for secrets (`frodo.utils.secrets`). Each variable is a `notice` finding that names the place and the variable and never the value. What cannot be read or written is a finding of its page and not an error, so one bad entry does not stop the others: a client whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another client has, on this page or an earlier one (a client that the list gives twice is in the pull once). A realm that does not offer OAuth2 clients, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no client (told after the last page of its realm) are findings of the kind `notice`. A page of a list, or the list of realms, that cannot be read is not a finding: it throws a `PaginationError` out of the iteration, with the `realm` and the `lastGoodCookie`; give the realm, and the cookie as `pageCookie`, to resume after the last page that was read. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file sets where it wants them.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {Record<string, string[]>} select Optional. The ids of the clients to read, for each realm; the list of the clients is not read, each client is read by its id, 100 to a page, and a realm that it does not name is not read. An id that no client of the realm has, or that is not an id of the type, is a finding for it
    * @param {RealmOverrides} overrides Optional. The overrides of the clients, for each realm: a list of entries, each with the id of a client and the values to merge into it
    * @param {string} pageCookie Optional. The `lastGoodCookie` of an error, to resume the pull of its realm after that page; it needs the realm, and no selection
    * @returns {AsyncIterable<PullPage>} the pages of the pull
-   * @throws {OAuth2ClientPaginationError} from the iteration, if a page of a list, or the list of realms, cannot be read
+   * @throws {PaginationError} from the iteration, if a page of a list, or the list of realms, cannot be read
    * @throws {FrodoError} from the iteration, if a page cookie is given without one realm, or with a selection
    */
   pullOAuth2ClientsConfig(
@@ -405,28 +406,6 @@ export async function readOAuth2Clients({
 }
 
 /**
- * A page of a list of OAuth2 clients that could not be read, or the list of realms. The cookie is data and is not in the message:
- * give `lastGoodCookie` as `pageCookie`, with the realm, to resume after the last page that was read.
- */
-export class OAuth2ClientPaginationError extends FrodoError {
-  /** The cookie of the last page that was read; none when no page was read. */
-  lastGoodCookie?: string;
-  /** The realm whose clients were being read; none when the list of realms could not be read. */
-  realm?: string;
-
-  constructor(
-    message: string,
-    error: Error,
-    lastGoodCookie?: string,
-    realm?: string
-  ) {
-    super(message, error);
-    this.lastGoodCookie = lastGoodCookie;
-    this.realm = realm;
-  }
-}
-
-/**
  * The pages of the list of the OAuth2 clients of one realm, read with resource version 2.0, which a deployment with scalable
  * clients needs (https://docs.pingidentity.com/pingam/8.1/am-oauth2/oauth2-scalable-clients.html). A deployment that answers
  * the first page of 2.0 with 404 is asked again with 1.0. The state is set to the realm for each request only, so that what a
@@ -505,7 +484,7 @@ async function* clientPagesOfRealm({
     if (pages === 0 && isOperationNotAvailable(error)) {
       throw wrapFailure(`Error reading ${what}`, withoutRequest(error));
     }
-    throw new OAuth2ClientPaginationError(
+    throw new PaginationError(
       `Error reading ${what}`,
       withoutRequest(error),
       lastGoodCookie,
@@ -521,7 +500,7 @@ async function* clientPagesOfRealm({
  * @param {string} pageCookie Optional. The cookie of a page, to resume after that page
  * @param {State} state the state
  * @returns {AsyncGenerator<OAuth2ClientSkeleton[]>} the clients of each page, as the list answers them
- * @throws {OAuth2ClientPaginationError} from the iteration, if a page cannot be read
+ * @throws {PaginationError} from the iteration, if a page cannot be read
  * @throws {FrodoError} from the iteration, with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients
  */
 export async function* readOAuth2ClientPages({
@@ -1525,10 +1504,7 @@ async function* clientsOfRealm({
     }
   } catch (error) {
     // a later page that fails is a page that cannot be read, whatever the answer says
-    if (
-      error instanceof OAuth2ClientPaginationError ||
-      !isOperationNotAvailable(error)
-    ) {
+    if (error instanceof PaginationError || !isOperationNotAvailable(error)) {
       throw error;
     }
     noteSkipped({
@@ -1595,7 +1571,7 @@ function withoutNamesOfEarlierPages({
  * @param {string} pageCookie Optional. The cookie of a page of the list of the one realm, to resume after that page
  * @param {State} state the state
  * @returns {AsyncGenerator<PullPage>} the pages
- * @throws {OAuth2ClientPaginationError} from the iteration, if a page of the list, or the list of realms, cannot be read
+ * @throws {PaginationError} from the iteration, if a page of the list, or the list of realms, cannot be read
  * @throws {FrodoError} from the iteration, if a page cookie is given without one realm, or with a selection
  */
 export async function* pullOAuth2ClientsConfig({
@@ -1644,7 +1620,7 @@ export async function* pullOAuth2ClientsConfig({
       state,
     });
   } catch (error) {
-    throw new OAuth2ClientPaginationError(
+    throw new PaginationError(
       'Error reading the list of realms',
       withoutRequest(error)
     );
@@ -1669,6 +1645,8 @@ export async function* pullOAuth2ClientsConfig({
     }
     const matched = new Set<string>();
     let offered = true;
+    // a client that could not be read is still there: a caller that cleans a completed folder would remove its file
+    let allRead = true;
     for await (const { read, answered } of clientsOfRealm({
       realm: visit,
       select,
@@ -1693,6 +1671,7 @@ export async function* pullOAuth2ClientsConfig({
         partial: true,
       });
       types.clear();
+      allRead &&= !split.findings.some(({ kind }) => kind === 'unreadable');
       const page = withoutNamesOfEarlierPages({
         page: split,
         names,
@@ -1713,9 +1692,10 @@ export async function* pullOAuth2ClientsConfig({
       afterOverrides,
       partial: true,
     });
-    const completedFolders = offered
-      ? [agentFolderOf(realmFolder, OAUTH2_CLIENT_AGENT_TYPE)]
-      : [];
+    const completedFolders =
+      offered && allRead
+        ? [agentFolderOf(realmFolder, OAUTH2_CLIENT_AGENT_TYPE)]
+        : [];
     if (findings.length > 0 || completedFolders.length > 0) {
       yield { fileSet: noFiles, findings, completedFolders };
     }

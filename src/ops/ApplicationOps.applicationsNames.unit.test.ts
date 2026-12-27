@@ -221,6 +221,28 @@ describe('two applications of a realm whose names differ only in case', () => {
     expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
+  it('are told of by their client ids too: two that differ only in case get no variable for the secret', () => {
+    const result = split([
+      application('Zion', 'one', confidential('portal')),
+      application('Matrix', 'two', confidential('Portal')),
+      application('Trinity', 'three', confidential('trinity')),
+    ]);
+
+    expect(variablesOf(result)).toEqual({
+      Trinity: '${APP_ALPHA_TRINITY_CLIENT_SECRET}',
+    });
+    expect(
+      failures(result)
+        .map(({ id }) => id)
+        .sort()
+    ).toEqual(['alpha/Matrix', 'alpha/Zion']);
+    expect(failures(result).map(({ message }) => message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('this client id but for its case'),
+      ])
+    );
+  });
+
   it('are written when neither needs a variable', () => {
     const result = split([
       application('Zion', 'one', confidential('zion-one', 'Public')),

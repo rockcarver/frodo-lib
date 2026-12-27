@@ -4147,15 +4147,17 @@ releases missed):
   `realms/<realm>/applications/<name>/`, and, for what applications share,
   `scripts` and `realm-config/saml/COT`. It takes an optional realm and an
   optional `select`, the `id` or the `name` of one application. What it does:
-  - The secret of a confidential OAuth2 client and a key set with private key
-    material are variables with the folder of the realm and the name of the
-    application: `APP_<REALM>_<NAME>_CLIENT_SECRET` and
-    `APP_<REALM>_<NAME>_JWKSET`. A realm of letters and digits and a name of
+  - The secret of a confidential OAuth2 client is the variable
+    `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`, and a key set with private key
+    material the variable `APP_<REALM>_<NAME>_JWKSET` with the name of the
+    application. A realm of letters and digits and a client id or name of
     letters, digits and hyphens are written in upper case with each hyphen as
-    an underscore; any other realm or name, and a variable longer than 100
-    characters, ends with a checksum of the exact realm and name. Two
-    applications of a realm whose names differ only in case get no variable:
-    the client that would need one is not written, and a finding says so.
+    an underscore; any other, and a variable longer than 100
+    characters, ends with a checksum of the exact realm and id or name. Two
+    applications of a realm whose names differ only in case get no variable,
+    and the clients of two applications whose client ids differ only in case
+    get none for their secret: the client that would need one is not written,
+    and a finding says so.
   - The secrets of a connector and of a SAML2 provider are references to ESVs,
     named as the pulls of the connector definitions and of the SAML2 providers
     name them. A push needs those ESVs.
@@ -4318,6 +4320,26 @@ releases missed):
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
 
+- **Changed in the 5.0.0 prereleases, breaking for their files: the variable
+  of a client secret is named after the client id, never after the name of an
+  application.** `pullApplicationsConfig` writes
+  `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` where it wrote
+  `APP_<REALM>_<NAME>_CLIENT_SECRET` with the name of the application, and
+  `pullOAuth2ClientsConfig` writes the same variable for the same client. With
+  the name, an application and another client whose id is that name got one
+  variable, so one of the two could get the secret of the other. A tree that was
+  pulled before is pushed with the names that its files hold until it is pulled
+  again; then set the variables that the new files name. The variables of the
+  key set and of the other secrets of an application keep its name.
+
+- **`updateAccessToken` is the name of a secret.** It holds the registration
+  access token of an OAuth2 client that registered itself. It is treated as the
+  other member names that hold a secret are (in any case, with or without `_`
+  and `-`): the file of a client, of its own or of an application, has a
+  variable in its place when the tenant answers a value, which a push needs, and
+  the value is hidden in the answers to a failed request, in the results of the
+  MCP tools and in recordings.
+
 - New in 5.x: `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` and
   `pushOAuth2ClientsConfig` (the OAuth2 clients as a file set, one file for
   each client, `realms/<realm>/realm-config/agents/OAuth2Client/<id>.json`; the
@@ -4326,17 +4348,17 @@ releases missed):
   A realm can have more clients than can be held, so the pull gives pages:
   read it with `for await`, and write the file set of each page as it arrives.
   No page owns a folder; a page names in `completedFolders` the folders of
-  which every client was pulled. A page of a list that cannot be read throws an
-  `OAuth2ClientPaginationError` with `realm` and `lastGoodCookie`, which
-  resume the pull. The pull and the push carry the logic that the
+  which every client was read; a folder with a client that could not be read is
+  not one of them. A page of a list that cannot be read throws a
+  `PaginationError` with `realm` and `lastGoodCookie`, which resume the pull. The pull and the push carry the logic that the
   config-manager pull and push of the OAuth2 clients of frodo-cli had, with
   the same files but for what follows:
   - The list of the clients is read with `_pageSize=100` and resource version
     2.0 (1.0 when the first page is answered with 404), where the command read
     the whole list with one request. The push reads the files 100 at a time.
   - The secret of a confidential client is not written: its file holds
-    `"userpassword": "${APP_<REALM>_<NAME>_CLIENT_SECRET}"`, where `<NAME>` is
-    the id of the client, named as the client of an application of that name is.
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"`, the variable
+    that the applications give the same client.
     A push needs that variable for every such client. A `userpassword` that an
     override gives as one placeholder stays. A key set with private key
     material keeps its variable `${<ID>_JWKSET}`, and any other secret gets a
@@ -4349,7 +4371,7 @@ releases missed):
     and writes nothing for it, because the write replaces the client. A file
     that a command pulled without an override for the secret is such a file:
     pull it again, or add
-    `"userpassword": "${APP_<REALM>_<NAME>_CLIENT_SECRET}"` to it. A public
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to it. A public
     client needs none, and neither does a client that authenticates with `none`,
     `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and
     signs and encrypts no token with its secret.
