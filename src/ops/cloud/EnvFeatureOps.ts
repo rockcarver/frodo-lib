@@ -5,9 +5,12 @@ import {
   EnvFeatureActionResponse,
   EnvFeatureInterface,
 } from '../../api/cloud/EnvFeatureApi';
+import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { featureIdProblem } from '../../utils/FeatureIdUtils';
+import { scopeSatisfies } from '../AccessProfileOps';
+import { getSaBearerTokenForScope } from '../AuthenticateOps';
 import { FrodoError } from '../FrodoError';
 
 /** The words that the platform uses for a feature that is installed and for one that is not. */
@@ -128,7 +131,9 @@ export type EnvFeatureActionResult = {
 export type EnvFeature = {
   /**
    * Read all features of the environment and their status. A refused or failed read throws a `FrodoError` (a credential
-   * without the scope `fr:idc:feature:read` fails before a request is sent, with the code `INSUFFICIENT_SCOPE`): an
+   * without the scope `fr:idc:feature:read` fails before a request is sent, with the code `INSUFFICIENT_SCOPE`; a
+   * session of a service account whose token lacks it first asks once for a token with that scope alone, for an account
+   * that was granted the read scope only): an
    * empty list means that the environment has no features. Each entry holds only what the platform sent as its own
    * fields: `_id`, `availableVersions`, `status` and, when installed, `installedVersion`.
    * @experimental
@@ -332,6 +337,33 @@ function featuresOf(body: unknown): EnvFeatureInterface[] {
 }
 
 /**
+ * The token that reads the features of the environment when the token of the session cannot: a session of a service
+ * account whose token has neither the read scope nor the full scope of the features API asks for a token with the read
+ * scope alone, because the account may have been granted that one only. Every other session, and every session whose
+ * token can read, gets `undefined`, and no request is made.
+ * @param {State} state library state
+ * @returns {Promise<string | undefined>} the token, or undefined when the token of the session is the one to use
+ */
+async function featureReadToken(state: State): Promise<string | undefined> {
+  const scope = Constants.AVAILABLE_SCOPES.FeatureReadScope;
+  try {
+    const granted = state.getBearerTokenMeta()?.scope;
+    if (
+      state.getActiveCredentialSource() !== 'svcacct' ||
+      !granted ||
+      granted.split(' ').some((one) => scopeSatisfies(one, scope))
+    ) {
+      return undefined;
+    }
+    return await getSaBearerTokenForScope({ scope, state });
+  } catch {
+    // a session that cannot be told apart reads with its own token, and the
+    // pre-flight check of the read says what that token lacks
+    return undefined;
+  }
+}
+
+/**
  * Read all features of the environment and their status.
  * @param {object} params parameters object
  * @param {State} params.state library state
@@ -344,7 +376,10 @@ export async function readEnvFeatures({
 }): Promise<EnvFeatureInterface[]> {
   let answer: unknown;
   try {
-    answer = await _getEnvFeatures({ state });
+    answer = await _getEnvFeatures({
+      accessToken: await featureReadToken(state),
+      state,
+    });
   } catch (error) {
     throw wrapFailure('Error reading environment features', error);
   }

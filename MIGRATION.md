@@ -30,6 +30,17 @@ releases missed):
 
 **Behavior changes**:
 
+- **A service account that was granted only `fr:idc:feature:read` can read the
+  features of the environment.** A login asks for `fr:idc:feature:*`, which the
+  platform refuses such an account, and never asked for the read scope, so the
+  features of the environment were reported `not-applicable`. When the token of a
+  service account session has neither scope, the read now asks once for a token
+  with `fr:idc:feature:read` alone and reads with it (`readEnvFeatures`,
+  `readEnvFeature`, and the reads of `frodo.cloud.feature`). Such a session makes
+  one more token request for each of these reads, also when the account has no
+  feature scope at all and the request is refused; the outcome is then
+  `not-applicable` as before. Installing and uninstalling still need
+  `fr:idc:feature:*`.
 - **An export encrypts the secrets that the tenant answers in the clear.**
   Every `export*` function of the library (the facade), and what it hands to a
   result callback, holds `{ "$frodoSecret": { "version": 1, "algorithm":

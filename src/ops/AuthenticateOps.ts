@@ -1627,6 +1627,46 @@ function signingAlgorithmRefusalOf(
 }
 
 /**
+ * A token of the service account of the state with one scope only, for a read that the token of the session has no
+ * scope for. The list that a login asks for holds the full scope of an API and not always its read scope, so an account
+ * that was granted the read scope alone is never asked for it. The token is not cached and not kept in the state. An
+ * account that does not have the scope, and any other failure of the request, gives `undefined`: one request, no retry,
+ * and the pre-flight check of the read then says what the session lacks.
+ * @param {object} params parameters object
+ * @param {string} params.scope the one scope to ask for
+ * @param {State} params.state library state
+ * @returns {Promise<string | undefined>} the access token, or undefined when the platform did not give one
+ */
+export async function getSaBearerTokenForScope({
+  scope,
+  state,
+}: {
+  scope: string;
+  state: State;
+}): Promise<string | undefined> {
+  try {
+    const payload = createPayload(state.getServiceAccountId(), state.getHost());
+    const jwt = await createSignedJwtToken(
+      payload,
+      state.getServiceAccountJwk()
+    );
+    const response = await accessToken({
+      amBaseUrl: state.getHost(),
+      data: `assertion=${jwt}&client_id=service-account&grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&scope=${scope}`,
+      config: {},
+      state,
+    });
+    return response?.access_token;
+  } catch (error) {
+    debugMessage({
+      message: `AuthenticateOps.getSaBearerTokenForScope: no token for [${scope}]: ${(error as Error).message}`,
+      state,
+    });
+    return undefined;
+  }
+}
+
+/**
  * Get fresh access token for service account
  * @param {State} state library state
  * @returns {Promise<AccessTokenResponseType>} response object containg token, scope, type, and expiration in seconds
