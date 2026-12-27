@@ -1682,9 +1682,11 @@ describe('what a plan can reach', () => {
     expect([...names].sort()).toEqual(
       [
         'FrodoError',
+        'JOURNEY_REFERENCE_SOURCES',
         'OAuth2ClientSkeleton',
         'PagedResult',
         'canSecretStoreHaveMappings',
+        'findJourneyReferences',
         'getEnvInfo',
         'getJwkSet',
         'getOAuth2Clients',

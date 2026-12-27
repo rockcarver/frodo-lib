@@ -2,6 +2,7 @@ import type { State } from '../../shared/State';
 import {
   readWhole,
   saveSecurityJournal,
+  securityAnswerRefuses,
   securityCredentialOf,
   securityDiffersExactlyBy,
   securityEnvironmentRefusal,
@@ -15,6 +16,7 @@ import {
   type SecurityWriteStep,
 } from './Apply';
 import { canonicalSecurityRealm } from './Baseline';
+import { checkSecurityDeployment } from './Environment';
 import { securityGet, securitySetPath } from './Evaluate';
 import {
   findRevertibleSecurityJournalEntries,
@@ -35,6 +37,7 @@ import type {
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import { securityRevertProblem } from './Writers';
 
 const NOT_LOADED = 'The check of the entry is not loaded';
 const NO_WRITER = 'The library has no writer for the source of this check';
@@ -198,6 +201,17 @@ async function revertOne(
   // the source is the one of the check of the loaded catalogue, never what the entry says
   const check = context.loaded.checks.find((item) => item.id === entry.check);
   if (!check) return refuse(NOT_LOADED);
+  // the type of the deployment and the list of writes for that type, before anything is asked
+  const deployed = checkSecurityDeployment(context.deployment);
+  if (securityAnswerRefuses(deployed)) return refuse(deployed.reason);
+  const unlisted = securityRevertProblem({
+    check: entry.check,
+    origin: securityOriginOf(check),
+    changes: entry.changes,
+    deployment: context.deployment,
+    allowed: context.allowed,
+  });
+  if (unlisted) return refuse(unlisted);
   const credential = securityCredentialOf(context.state);
   if (!credential) return refuse(NO_IDENTITY);
   const writer = context.writerFor({

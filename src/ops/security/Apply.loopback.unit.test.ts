@@ -436,7 +436,7 @@ describe('what is refused with no request that writes', () => {
         });
         expect(result.status).toBe('refused');
         expect(result.reason).toBe(
-          'Direct changes are made to a Cloud tenant only'
+          'The change has not been shown to work on this type of deployment'
         );
         expect(sinceMark(tenant, mark)).toEqual([]);
         expect(probe.calls).toHaveLength(0);
