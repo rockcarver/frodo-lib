@@ -69,6 +69,8 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   'clientsecret',
   'assertion',
   'access_token',
+  // the registration access token of an OAuth2 client
+  'update_access_token',
   'id_token',
   'refresh_token',
   'subject_token',
@@ -217,6 +219,8 @@ export const ADDED_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'jwtkey',
   'jwtpem',
   'toolsinventoryurl',
+  // the registration access token of an OAuth2 client that registered itself
+  'updateaccesstoken',
 ]);
 
 /**
@@ -226,7 +230,8 @@ export const ADDED_SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
  * `privateKey` and `token`; `proxyPassword`, `httpProxyPassword`, `trustStorePassword`, `alternateKeyStorePassword`,
  * `clientCertPassword`, `domainConnectPassword`, `keyPassword`, `passphrase`, `credentials`, `customSensitiveConfiguration`,
  * `secretKey`, `secretAccessKey`, `refreshToken`, `authToken`, `bearerToken`, `oauthClientSecret`, `oauthRefreshToken`,
- * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. The second group are the names of the
+ * `adminApiKey`, `aicClientPrivateKey`, `jwtKey`, `jwtPem`, `toolsInventoryUrl` and `updateAccessToken` (the registration access
+ * token of an OAuth2 client, which a client that registered itself changes itself with). The second group are the names of the
  * confidential properties (guarded strings) of the connectors in the connector reference of the platform, and `keyPassword` and
  * `trustStorePassword`, which hold a secret by what they are called. A certificate is public and is not in the list, although
  * the reference types two of them as confidential (`jwtCert`, `x509certificate`). A name that only holds one of these names

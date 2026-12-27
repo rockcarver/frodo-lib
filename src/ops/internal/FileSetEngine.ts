@@ -1825,9 +1825,9 @@ export type ListRead = {
 };
 
 /**
- * Throw for a type that is unbounded, so that the functions for a list of objects never read, list or write anything for one: a
- * file set holds the whole of a type in memory, and a type with more objects than that has no file set. A type that names no
- * volume is bounded.
+ * Throw for a type that is unbounded, so that the functions for a whole list of objects never read, list or write anything for
+ * one: they hold the whole of a list in memory, and a type can have more objects than that. The owner of such a type gives them
+ * one page, or one batch of files, at a time, as a list that is bounded. A type that names no volume is bounded.
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type, as its descriptor says
  * @throws {FrodoError} if the volume of the type is `unbounded`
  */
@@ -1836,7 +1836,7 @@ export function assertBounded(
 ): void {
   if (type.volume === 'unbounded') {
     throw new FrodoError(
-      `The configuration type '${type.key}' is unbounded: a file set holds the whole of a type in memory, so a type that can have more objects than that is not pulled to a file set and not pushed from one.`
+      `The configuration type '${type.key}' is unbounded: the functions for a whole list hold it in memory, so they do not take a type that can have more objects than that. Its own pull and push read it page by page.`
     );
   }
 }

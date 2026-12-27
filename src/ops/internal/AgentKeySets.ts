@@ -7,8 +7,8 @@
  * A trusted JWT issuer, a software publisher, a remote consent agent and an OAuth2 client have a `jwkSet`: the JSON Web Key Set of
  * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a
  * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv`) a pull must not write it into a file that goes into
- * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
- * variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
+ * version control: it writes the placeholder `${APP_<REALM>_<ID>_JWKSET}` instead (see `agentVariableName`) and says so, and a
+ * push fills the placeholder from the variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
  * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private
  * key: it is not written either, and the finding says that it could not be read. What is deeper than 16 levels, longer than 1 MiB or
  * larger than 100,000 parts is not a key set either, and the reader never throws: what it cannot walk is `unreadable`. The raw
@@ -24,6 +24,7 @@ import {
   redactKeySets,
   type RedactedKeySet,
 } from '../../utils/secrets/KeySets';
+import { agentVariableName } from './AgentVariableName';
 import { type AfterOverrides } from './FileSetEngine';
 
 // the key set check and the replacement are part of the rules for secrets; the pulls and pushes of the agent types read them here
@@ -53,30 +54,29 @@ export function redactedKeySetNotice(redacted: RedactedKeySet): string {
 
 /**
  * The step of a pull after the overrides are merged in: every key set of the object that holds private or secret key material is
- * replaced by its placeholder, and each replacement is a notice. It is the last step before the file is written, so a key set that
- * an override put in is replaced too. The step remembers the variable of every replacement: the name of a variable is made of the
- * id (`zion-issuer`, `zion_issuer` and `zion.issuer` all give `ZION_ISSUER_JWKSET`), so two objects of one pull can name one
- * variable, and a push would then fill the key set of the one into the other (a wrong key into a trust anchor). The second object
- * gets a notice that says the variable is shared. The variable is the one of a realm: the same id in two realms is no collision.
+ * replaced by its placeholder, `${APP_<REALM>_<ID>_JWKSET}`, and each replacement is a notice. It is the last step before the
+ * file is written, so a key set that an override put in is replaced too. The step remembers the variable of every replacement:
+ * two ids give one variable when they differ only in case, or when their checksums meet, and a push would then fill the key set
+ * of the one into the other (a wrong key into a trust anchor). The second object gets a notice that says the variable is shared.
  * Make one step for each pull and each split.
  * @returns {AfterOverrides} the step
  */
 export function redactKeySetsAfterOverrides(): AfterOverrides {
   const owners = new Map<string, string>();
   return ({ id, data, realm = '', group = '' }) =>
-    redactKeySets(data, id).flatMap((redacted) => {
-      const notices = [redactedKeySetNotice(redacted)];
-      // a variable is the variable of a realm: the same id in two realms is the same variable of two tenants' realms, which a
-      // push fills one realm at a time, with the values that the state holds for it
-      const variable = `${realm}\u0000${redacted.variable}`;
-      const owner = `${group}\u0000${id}`;
-      const earlier = owners.get(variable);
-      if (earlier === undefined) owners.set(variable, owner);
-      else if (earlier !== owner) {
-        notices.push(
-          `the variable ${redacted.variable} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`
-        );
+    redactKeySets(data, id, agentVariableName(realm, id, 'JWKSET')).flatMap(
+      (redacted) => {
+        const notices = [redactedKeySetNotice(redacted)];
+        // the variable holds the realm, so that two objects share one only within a realm
+        const owner = `${group}\u0000${id}`;
+        const earlier = owners.get(redacted.variable);
+        if (earlier === undefined) owners.set(redacted.variable, owner);
+        else if (earlier !== owner) {
+          notices.push(
+            `the variable ${redacted.variable} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`
+          );
+        }
+        return notices;
       }
-      return notices;
-    });
+    );
 }

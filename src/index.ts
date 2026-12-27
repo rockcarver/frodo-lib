@@ -337,12 +337,15 @@ export type {
   ObjectReference,
   ObjectSelector,
   PullFinding,
+  PullPage,
   PullResult,
   PushOutcome,
   ReferenceDependency,
   ServiceObjectSearch,
   ServiceObjectsSelection,
 } from './ops/OpsTypes';
+
+export type { PaginationError } from './ops/PaginationError';
 
 export type {
   PolicyExportInterface,

@@ -1060,14 +1060,16 @@ describe('the sentence for a key set that was not written', () => {
     const data = { jwkSet: secretSet, other: 1 };
     const step = redactKeySetsAfterOverrides();
 
-    expect(step({ id: 'zion-issuer', data })).toEqual([
+    expect(step({ id: 'zion-issuer', data, realm: 'alpha' })).toEqual([
       redactedKeySetNotice({
         field: 'jwkSet',
-        variable: 'ZION_ISSUER_JWKSET',
+        variable: 'APP_ALPHA_ZION_ISSUER_JWKSET',
       }),
     ]);
-    expect(data.jwkSet).toBe('${ZION_ISSUER_JWKSET}');
-    expect(step({ id: 'zion', data: { other: 1 } })).toEqual([]);
+    expect(data.jwkSet).toBe('${APP_ALPHA_ZION_ISSUER_JWKSET}');
+    expect(step({ id: 'zion', data: { other: 1 }, realm: 'alpha' })).toEqual(
+      []
+    );
   });
 
   describe('two objects of one realm that name one variable', () => {
@@ -1078,18 +1080,18 @@ describe('the sentence for a key set that was not written', () => {
       group: 'TrustedJwtIssuer',
     });
 
-    it('get a notice for the second, which says the variable is shared: `zion-issuer`, `zion_issuer` and `zion.issuer` all give one name', () => {
+    it('get a notice for the second, which says the variable is shared: ids that differ only in case give one name', () => {
       const step = redactKeySetsAfterOverrides();
 
       const first = step(shared('zion-issuer'));
-      const second = step(shared('zion_issuer'));
-      const third = step(shared('zion.issuer'));
+      const second = step(shared('Zion-Issuer'));
+      const third = step(shared('ZION-ISSUER'));
 
       expect(first).toHaveLength(1);
       for (const notices of [second, third]) {
         expect(notices).toHaveLength(2);
         expect(notices[1]).toBe(
-          'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+          'the variable APP_ALPHA_ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
         );
       }
     });
@@ -1114,9 +1116,16 @@ describe('the sentence for a key set that was not written', () => {
 });
 
 describe('the module stays pure', () => {
+  it('and so does the module of the variable names, which the step uses', () => {
+    expect(importSpecifiersOf('src/ops/internal/AgentVariableName.ts')).toEqual(
+      ['../../utils/secrets/ReplaceSecrets']
+    );
+  });
+
   it('imports nothing but the rules for secrets and the types of the engine: no state, no file system, no output', () => {
     expect(importSpecifiersOf('src/ops/internal/AgentKeySets.ts')).toEqual([
       '../../utils/secrets/KeySets',
+      './AgentVariableName',
       './FileSetEngine',
       '../../utils/secrets/KeySets',
     ]);

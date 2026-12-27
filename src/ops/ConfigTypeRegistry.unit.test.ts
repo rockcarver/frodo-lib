@@ -161,6 +161,11 @@ import {
   pushCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 import {
+  oauth2ClientsConfigType,
+  pullOAuth2ClientsConfig,
+  pushOAuth2ClientsConfig,
+} from './OAuth2ClientOps';
+import {
   pullTrustedJwtIssuersConfig,
   pushTrustedJwtIssuersConfig,
   trustedJwtIssuersConfigType,
@@ -359,16 +364,20 @@ describe('the registry of configuration types', () => {
       declaration?.members
         .find((m) => m.name?.getText() === member)
         ?.getChildren()
-        .find((child) => ts.isTypeReferenceNode(child))
+        .find(
+          (child) => ts.isTypeReferenceNode(child) || ts.isUnionTypeNode(child)
+        )
         ?.getText();
 
-    expect(typeOf('pull')).toBe('FileSetPull');
+    // a pull gives the whole file set, or, for an unbounded type, its pages
+    expect(typeOf('pull')).toBe('FileSetPull | FileSetPagedPull');
     expect(typeOf('push')).toBe('FileSetPush');
     // the two types say what the owner modules give: the file set and the findings of a pull, the outcomes of a push
     const types = parsedSource('ops/OpsTypes.ts')
       .getText()
       .replace(/\s+/g, ' ');
     expect(types).toContain('}) => Promise<PullResult>');
+    expect(types).toContain('}) => AsyncIterable<PullPage>');
     expect(types).toContain('}) => Promise<PushOutcome[]>');
   });
 
@@ -957,6 +966,24 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the OAuth2 clients, once, with the fields that their owner gave them: a type of every realm, not static, after the agents, and unbounded', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === oauth2ClientsConfigType)
+    ).toHaveLength(1);
+    expect(oauth2ClientsConfigType).toEqual({
+      key: 'oauth-clients',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 365,
+      importOrder: 1365,
+      pull: pullOAuth2ClientsConfig,
+      push: pushOAuth2ClientsConfig,
+      volume: 'unbounded',
+      secrets: 'replace',
+    });
+  });
+
   it('lists the AI agents, once, with the fields that their owner gave them: a type of every realm, not static, after the applications, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === aiAgentsConfigType)
@@ -1306,7 +1333,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the OAuth2 clients, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1350,6 +1377,7 @@ describe('the registry of configuration types', () => {
       ['oauth-software-publishers', 340, 1340],
       ['connector-definitions', 350, 40],
       ['agents', 360, 1360],
+      ['oauth-clients', 365, 1365],
       ['connector-mappings', 370, 50],
       ['saml-providers', 380, 1380],
       ['saml-circles-of-trust', 385, 1385],
@@ -1420,6 +1448,8 @@ describe('the registry of configuration types', () => {
         'pushSoftwarePublishersConfig',
         'pullAgentsConfig',
         'pushAgentsConfig',
+        'pullOAuth2ClientsConfig',
+        'pushOAuth2ClientsConfig',
         'pullAiAgentsConfig',
         'pushAiAgentsConfig',
         'pullSecretMappingsConfig',
@@ -1563,6 +1593,7 @@ describe('the module stays pure', () => {
       './MappingOps',
       './NodeOps',
       './OAuth2CIMDProfileOps',
+      './OAuth2ClientOps',
       './OAuth2TrustedJwtIssuerOps',
       './PolicySetOps',
       './RemoteProxyOps',
@@ -1595,6 +1626,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./MappingOps');
     expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
+    expect(imports).toContain('./OAuth2ClientOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./PolicySetOps');
     expect(imports).toContain('./RemoteProxyOps');

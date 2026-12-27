@@ -50,7 +50,7 @@ afterEach(restoreAdapter);
 
 /** The values that fill the placeholders of the client, which must be in the request that writes it and nowhere else. */
 const SECRET = 'canary-client-secret-7f3a19';
-const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET';
 
 const FILES = join(APPLICATIONS_GOLDEN, 'files');
 
@@ -256,6 +256,29 @@ describe('what a push writes', () => {
     ]);
   });
 
+  it('sends the secret and the key set of a file that a pull wrote earlier, whose variables are named after the application', async () => {
+    const earlier = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+    const earlierKeys = 'APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E';
+    const keys = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
+    const tenant = pushTenant();
+    tenant.state.setEnv(earlier, `${SECRET}-earlier`);
+    tenant.state.setEnv(earlierKeys, keys);
+
+    const outcomes = await push(
+      tenant,
+      changed(`${PORTAL}/oauth2-client.json`, (client) => {
+        client.userpassword = `\${${earlier}}`;
+        client.signEncOAuth2ClientConfig.jwkSet = `\${${earlierKeys}}`;
+      }),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    const [body] = bodies(tenant, 'OAuth2Client/zion-portal');
+    expect(body.coreOAuth2ClientConfig.userpassword).toBe(`${SECRET}-earlier`);
+    expect(body.signEncOAuth2ClientConfig.jwkSet).toBe(keys);
+  });
+
   it('adds no secret to a client whose file holds none', async () => {
     const tenant = pushTenant();
 
@@ -327,6 +350,34 @@ describe('what a push writes', () => {
       expect(
         bodies(tenant, 'OAuth2Client')[0].signEncOAuth2ClientConfig.jwkSet
       ).toBe(KEYS);
+    }
+  );
+
+  it.each([
+    ['the secret of the client', VARIABLE],
+    ['a key set', 'APP_ALPHA_ZION_PORTAL_JWKSET'],
+  ])(
+    'sends nothing for an application when the value for %s is empty',
+    async (_words, variable) => {
+      const tenant = pushTenant();
+      tenant.state.setEnv('APP_ALPHA_ZION_PORTAL_JWKSET', '{"keys":[]}');
+      tenant.state.setEnv(variable, '');
+
+      const outcomes = await push(
+        tenant,
+        changed(`${PORTAL}/oauth2-client.json`, (client) => {
+          client.signEncOAuth2ClientConfig = {
+            jwkSet: '${APP_ALPHA_ZION_PORTAL_JWKSET}',
+          };
+        }),
+        only('Zion Portal')
+      );
+
+      // the value of the other variable is there, so the empty one is what refuses the file
+      expect(failureOf(outcomes)).toContain(
+        'holds a placeholder at a member that holds a secret, and the value for it is empty'
+      );
+      expect(tenant.requests()).toEqual([]);
     }
   );
 
