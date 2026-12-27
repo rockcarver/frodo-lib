@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-21
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -8,6 +8,7 @@ applies-to:
 issues:
   - rockcarver/frodo-lib#1204
   - rockcarver/frodo-lib#1114
+seal: sha256-g1:226574626993b98b473f8b455d70e7386caf2db6162eb3d75f4fabaa2cb6a6dd
 ---
 
 # The push of a file set takes no per-object result callback
