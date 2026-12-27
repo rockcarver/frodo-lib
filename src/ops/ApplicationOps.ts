@@ -94,6 +94,7 @@ import {
   splitConnectorFileTexts,
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { agentVariableName } from './internal/AgentVariableName';
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   noteEsvNamesWrittenInFile,
@@ -125,7 +126,6 @@ import {
 } from './internal/FileSetEngine';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
 import {
-  applicationVariableName,
   assertClientHasItsSecret,
   clientFileChecks,
   clientFileOfApplication,
@@ -4694,7 +4694,7 @@ function variablesOfNotSelected(
       const { oidcId } = checked;
       if (oidcId === undefined) return [];
       const variableOf = (suffix: 'CLIENT_SECRET' | 'JWKSET') =>
-        applicationVariableName(realmFolder, oidcId, suffix, checksum);
+        agentVariableName(realmFolder, oidcId, suffix, checksum);
       const keySet = variableOf('JWKSET');
       return [variableOf('CLIENT_SECRET'), keySet, `${keySet}_2`].map(
         (variable) => [variable, `${realmFolder}/${oidcId}`]
@@ -5936,7 +5936,7 @@ async function applicationToPush({
       client: application.client.data,
       path: `${folder}/oauth2-client.json`,
       clientId: application.client.id,
-      variable: applicationVariableName(
+      variable: agentVariableName(
         realmFolder,
         application.client.id,
         'CLIENT_SECRET'

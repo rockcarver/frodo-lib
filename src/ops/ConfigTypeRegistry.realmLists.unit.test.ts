@@ -73,8 +73,8 @@ import {
   splitAiAgentsConfig,
   splitSoftwarePublishersConfig,
 } from './AgentOps';
+import { agentVariableName } from './internal/AgentVariableName';
 import { type RealmOverrides } from './internal/FileSetEngine';
-import { applicationVariableName } from './internal/OAuth2ClientFile';
 import {
   cimdProfilesConfigType,
   mergeCimdProfilesConfig,
@@ -145,8 +145,6 @@ type Row = {
    * and is no finding, and two realms that have one folder are a finding. What is about its pages is in the suite of the type.
    */
   paged?: true;
-  /** The variable of the key set of an object of the realm `alpha`. Default: the one that its id names. */
-  keySet?(id: string): string;
   pullTenant(
     realm: string,
     objects: Tenant[],
@@ -633,11 +631,6 @@ const CLIENT_ROW: Row = {
   // a realm that does not offer the clients is about this type alone: its own suite has it
   canBeUnavailable: false,
   paged: true,
-  // a client names its key set after the realm and its id; an id that a variable cannot say as it is gets a checksum
-  keySet: (id) =>
-    /^[a-z0-9-]+$/.test(id)
-      ? `APP_ALPHA_${id.toUpperCase().replace(/-/g, '_')}_JWKSET`
-      : applicationVariableName('alpha', id, 'JWKSET'),
   selectOf: (select) => select,
   pullTenant: (realm, objects) => {
     const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
@@ -762,8 +755,11 @@ const privateKeySet = JSON.stringify({
 
 describe.each(ROWS)('the type $key: shared rows', (row) => {
   const objects = (): never => entitiesOf(row);
+  // a key set is named after the realm and the id; an id that a variable cannot say as it is gets a checksum
   const keySetOf = (id: string): string =>
-    row.keySet?.(id) ?? `${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_JWKSET`;
+    /^[a-z0-9-]+$/.test(id)
+      ? `APP_ALPHA_${id.toUpperCase().replace(/-/g, '_')}_JWKSET`
+      : agentVariableName('alpha', id, 'JWKSET');
   /** The placeholder of the key set of the object `zion`. */
   const ZION = `\${${keySetOf('zion')}}`;
 
@@ -1826,42 +1822,32 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('says for the second of two objects of a realm that name one variable that the variable is shared, because a push would fill both from it', async () => {
+      // two ids whose checksums meet, found by a search over ids of the same words
+      const [one, other] = ['Zion.@,.~HR', 'Zion=@+()HR'];
       const expectation = row.pullTenant('alpha', [
-        { _id: 'zion-issuer', jwkSet: privateKeySet },
-        { _id: 'zion_issuer', jwkSet: privateKeySet },
+        { _id: one, jwkSet: privateKeySet },
+        { _id: other, jwkSet: privateKeySet },
       ]);
       const tenant = routedTenant(expectation.routes);
 
       const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
       const own = (id: string) =>
-        result.findings.filter((finding) => finding.id === id);
-      expect(own('alpha/zion-issuer')).toHaveLength(1);
-      expect(own('alpha/zion_issuer')[0].kind).toBe('notice');
-      // the names of a type that says an id as it is, or with a checksum, do not meet
-      const shared = keySetOf('zion-issuer') === keySetOf('zion_issuer');
-      expect(
-        own('alpha/zion_issuer')
-          .slice(1)
-          .map(({ message }) => message)
-      ).toEqual(
-        shared
-          ? [
-              `the variable ${keySetOf('zion-issuer')} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`,
-            ]
-          : []
+        result.findings.filter((finding) => finding.id === `alpha/${id}`);
+      expect(keySetOf(one)).toBe('APP_ALPHA_ZION_HR_JWKSET_D553BFC3');
+      expect(keySetOf(other)).toBe(keySetOf(one));
+      expect(own(one)).toHaveLength(1);
+      expect(own(other).map(({ kind }) => kind)).toEqual(['notice', 'notice']);
+      expect(own(other)[1].message).toBe(
+        `the variable ${keySetOf(one)} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`
       );
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
 
-    it('does not say that a variable is shared by two objects of two realms: a push fills one realm at a time', async () => {
-      // `zion-issuer` and `zion_issuer` name one variable, but they are in two realms
-      const alpha = row.pullTenant('alpha', [
-        { _id: 'zion-issuer', jwkSet: privateKeySet },
-      ]);
-      const bravo = row.pullTenant('bravo', [
-        { _id: 'zion_issuer', jwkSet: privateKeySet },
-      ]);
+    it('names the key sets of one id in two realms with two variables, and says of neither that it is shared', async () => {
+      const objects = [{ _id: 'zion-issuer', jwkSet: privateKeySet }];
+      const alpha = row.pullTenant('alpha', objects);
+      const bravo = row.pullTenant('bravo', objects);
       const tenant = routedTenant({
         ...alpha.routes,
         ...bravo.routes,
@@ -1870,11 +1856,14 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const result = await row.pull({ state: tenant.state });
 
-      expect(result.findings.map(({ id }) => id)).toEqual([
-        'alpha/zion-issuer',
-        'bravo/zion_issuer',
+      expect(
+        result.fileSet.files.map(
+          ({ content }) => JSON.parse(content as string).jwkSet
+        )
+      ).toEqual([
+        '${APP_ALPHA_ZION_ISSUER_JWKSET}',
+        '${APP_BRAVO_ZION_ISSUER_JWKSET}',
       ]);
-      expect(result.findings.every(({ kind }) => kind === 'notice')).toBe(true);
       expect(
         result.findings.some(({ message }) =>
           message.includes('is also the variable')
@@ -1930,6 +1919,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('is filled on a push from the variable of that name as the key set it is, quotes and all', async () => {
+      // a name without the realm, as a pull wrote it earlier: a file that holds it is pushed as before
       const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
       const expectation = row.pushTenant('alpha', ['zion']);
       const tenant = routedTenant(expectation.routes);

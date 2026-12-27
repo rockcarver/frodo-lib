@@ -40,6 +40,7 @@ import {
   selectedIds,
 } from './internal/AgentFileShape';
 import { redactKeySetsAfterOverrides } from './internal/AgentKeySets';
+import { agentVariableName } from './internal/AgentVariableName';
 import {
   httpStatusBelow,
   inRealm,
@@ -66,7 +67,6 @@ import {
   type RealmSpecOf,
 } from './internal/FileSetEngine';
 import {
-  applicationVariableName,
   assertClientHasItsSecret,
   clientFileChecks,
   clientToSend,
@@ -1295,16 +1295,14 @@ function noteClientTypes(
 
 /**
  * The step of a split of the clients after the overrides are merged in: the secret of each client gets its variable, and a key
- * set with private material gets its own, both named after the realm and the client id (see `applicationVariableName` and
+ * set with private material gets its own, both named after the realm and the client id (see `agentVariableName` and
  * `redactKeySetsAfterOverrides`). Make one step for each pull and each split.
  */
 function clientStepAfterOverrides(types: Map<string, string>): AfterOverrides {
-  const keySets = redactKeySetsAfterOverrides((realm, id) =>
-    applicationVariableName(realm, id, 'JWKSET')
-  );
+  const keySets = redactKeySetsAfterOverrides();
   return (parameters) => {
     const { id, data, realm = '' } = parameters;
-    const variable = applicationVariableName(realm, id, 'CLIENT_SECRET');
+    const variable = agentVariableName(realm, id, 'CLIENT_SECRET');
     const type =
       textOf(
         propertyOfClient(data, 'coreOAuth2ClientConfig', 'clientType').value
@@ -1795,7 +1793,7 @@ export async function pushOAuth2ClientsConfig({
       client: clientData,
       path,
       clientId: id,
-      variable: applicationVariableName(
+      variable: agentVariableName(
         realmFolderIfName(visit) as string,
         id,
         'CLIENT_SECRET'

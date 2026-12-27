@@ -30,7 +30,7 @@ import {
   splitApplicationsConfig,
   type ApplicationContents,
 } from './ApplicationOps';
-import { applicationVariableName } from './internal/OAuth2ClientFile';
+import { agentVariableName } from './internal/AgentVariableName';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 afterEach(restoreAdapter);
@@ -84,9 +84,7 @@ describe('the variable of a secret of an application', () => {
     ['alpha', 'zion--hr', 'APP_ALPHA_ZION__HR_CLIENT_SECRET'],
     ['root', 'zion', 'APP_ROOT_ZION_CLIENT_SECRET'],
   ])('of the realm %s and the name %j is %s', (realm, name, variable) => {
-    expect(applicationVariableName(realm, name, 'CLIENT_SECRET')).toBe(
-      variable
-    );
+    expect(agentVariableName(realm, name, 'CLIENT_SECRET')).toBe(variable);
   });
 
   // every pair of a realm and a name that these words make, and names that imitate the form with a checksum
@@ -124,7 +122,7 @@ describe('the variable of a secret of an application', () => {
       for (const realm of realms) {
         for (const name of new Set(names)) {
           pairs += 1;
-          const variable = applicationVariableName(realm, name, suffix);
+          const variable = agentVariableName(realm, name, suffix);
           expect(variable).toMatch(/^APP_[A-Z0-9_]+$/);
           expect(variable.length).toBeLessThanOrEqual(100);
           const [otherRealm, otherName] = owners.get(variable) ?? [realm, name];
@@ -144,19 +142,19 @@ describe('the variable of a secret of an application', () => {
 
   it('keeps its checksum when it is cut to the longest length', () => {
     for (const name of ['x'.repeat(200), `${'x'.repeat(100)} zion`]) {
-      const variable = applicationVariableName('alpha', name, 'CLIENT_SECRET');
+      const variable = agentVariableName('alpha', name, 'CLIENT_SECRET');
 
       expect(variable).toHaveLength(100);
       expect(variable).toMatch(/^APP_ALPHA_X+_CLIENT_SECRET_[0-9A-F]{8}$/);
     }
     // a readable variable that just fits stays readable, and one character more gets a checksum
     const fits = 'x'.repeat(100 - 'APP_ALPHA__CLIENT_SECRET'.length);
-    expect(applicationVariableName('alpha', fits, 'CLIENT_SECRET')).toBe(
+    expect(agentVariableName('alpha', fits, 'CLIENT_SECRET')).toBe(
       `APP_ALPHA_${fits.toUpperCase()}_CLIENT_SECRET`
     );
-    expect(
-      applicationVariableName('alpha', `${fits}x`, 'CLIENT_SECRET')
-    ).toMatch(/_CLIENT_SECRET_[0-9A-F]{8}$/);
+    expect(agentVariableName('alpha', `${fits}x`, 'CLIENT_SECRET')).toMatch(
+      /_CLIENT_SECRET_[0-9A-F]{8}$/
+    );
   });
 
   const trio = ['Zion-HR', 'Zion HR', 'Zion.HR'];

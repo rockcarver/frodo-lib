@@ -124,8 +124,8 @@ releases missed):
     script). This also applies to the scripts that the journeys and the
     applications pull.
   - `agents`: the password of an agent (`userpassword`) that the tenant answers
-    in the clear gets a variable. A private key set keeps the variable that it had
-    (`${<ID>_JWKSET}`).
+    in the clear gets a variable. A private key set keeps a variable of its own
+    (see the entry on the variables of key sets).
   - `schedules`: a secret in the configuration of a schedule (the globals or the
     context of its script) gets a variable; a schedule whose script holds a
     private key or an address with a password gets no file.
@@ -187,15 +187,15 @@ releases missed):
     no file and a `refused` finding before. A boolean at a member called like a
     secret is written as it is; a number there and a `basicAuth` that is not an
     object still give no file.
-  - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
-    other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
-  - `oauth-software-publishers`: a private key set keeps its variable. A
+  - `oauth-issuers`: a private key set keeps a variable of its own. Any other
+    secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps a variable of its own. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
-  - `oauth-cimd-profiles`: a private key set keeps its variable. A
+  - `oauth-cimd-profiles`: a private key set keeps a variable of its own. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_CIMD_PROFILES_...}`).
-  - `aiagents`: a private key set keeps its variable. A `userpassword` or another
+  - `aiagents`: a private key set keeps a variable of its own. A `userpassword` or another
     secret in the clear gets a variable (`${AIAGENTS_...}`).
   - `applications`: this does not change the variables of the client secret and
     of the key set (`${APP_...}`). Another secret of the record or of the
@@ -4319,21 +4319,31 @@ releases missed):
     the push of its type, with the checks of that push.
 
 - **Changed in the 5.0.0 prereleases, breaking for their files: the variables
-  of the client secret and of the key set of an OAuth2 client are named after
-  the realm and the client id, never after the name of an application.** They
-  are `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` and
-  `APP_<REALM>_<CLIENT ID>_JWKSET`, the same from `pullApplicationsConfig` and
-  from `pullOAuth2ClientsConfig`. `pullApplicationsConfig` wrote
-  `APP_<REALM>_<NAME>_CLIENT_SECRET` and `APP_<REALM>_<NAME>_JWKSET` with the
-  name of the application, so that an application and another client whose id
-  is that name got one variable, and one of the two could get the secret of the
-  other. The pull of OAuth2 clients of frodo-cli wrote `<ID>_JWKSET`, without a
-  realm, so that one client id of two realms got one variable. A tree that was
-  pulled before is pushed with the names that its files hold until it is pulled
-  again; then set the variables that the new files name. The variables of the
-  other secrets keep their names (they already hold the realm), and so do the
-  key sets of other objects than OAuth2 clients (`<ID>_JWKSET`: agents, trusted
-  JWT issuers, software publishers, CIMD profiles).
+  of client secrets and of key sets are named after the realm and the id, never
+  after the name of an application.** A private key set is
+  `APP_<REALM>_<ID>_JWKSET` in every file set that has one: OAuth2 clients,
+  applications, agents, AI agents, trusted JWT issuers, software publishers and
+  CIMD profiles, where `<ID>` is the id of the object (of the client, for an
+  application). The secret of a client is `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`,
+  the same from `pullApplicationsConfig` and from `pullOAuth2ClientsConfig`.
+  Before:
+  - The key sets of agents, AI agents, trusted JWT issuers, software publishers
+    and CIMD profiles, and of the OAuth2 clients that the pull of frodo-cli
+    wrote, were `<ID>_JWKSET`, without a realm, so that one id of two realms got
+    one variable.
+  - `pullApplicationsConfig` wrote `APP_<REALM>_<NAME>_CLIENT_SECRET` and
+    `APP_<REALM>_<NAME>_JWKSET` with the name of the application, so that an
+    application and another client whose id is that name got one variable, and
+    one of the two could get the secret of the other.
+
+  A file that was pulled before is pushed with the names that it holds until it
+  is pulled again; then set the variables that the new files name. A realm of
+  letters and digits and an id of letters, digits and hyphens stay readable (a
+  hyphen is `_`); any other ends with a checksum of the exact realm and id, so
+  that `zion-issuer` and `zion_issuer` no longer share a variable. The variables
+  of the other secrets keep their names, which hold the realm already.
+  `frodo.utils.secrets.replaceKeySets`, which is not told a realm, still names
+  `<ID>_JWKSET` unless the caller names the variable.
 
 - **`updateAccessToken` is the name of a secret.** It holds the registration
   access token of an OAuth2 client that registered itself. It is treated as the

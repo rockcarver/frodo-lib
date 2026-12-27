@@ -29,7 +29,7 @@ import {
   pullApplicationsConfig,
   splitApplicationsConfig,
 } from './ApplicationOps';
-import { applicationVariableName } from './internal/OAuth2ClientFile';
+import { agentVariableName } from './internal/AgentVariableName';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 const ALPHA = 'realms/alpha/applications';
@@ -369,9 +369,7 @@ describe('a variable that the clients of two applications share', () => {
 
   it('is what the two client ids give', () => {
     expect(
-      [ONE, OTHER].map((id) =>
-        applicationVariableName('alpha', id, 'CLIENT_SECRET')
-      )
+      [ONE, OTHER].map((id) => agentVariableName('alpha', id, 'CLIENT_SECRET'))
     ).toEqual([VARIABLE, VARIABLE]);
   });
 
@@ -426,9 +424,9 @@ describe('a variable that the clients of two applications share', () => {
       ['alpha_eu', 'HR.=,_~'],
       ['alpha', 'EU@!@_~HR'],
     ];
-    expect(
-      applicationVariableName(first[0], first[1], 'CLIENT_SECRET')
-    ).toEqual(applicationVariableName(second[0], second[1], 'CLIENT_SECRET'));
+    expect(agentVariableName(first[0], first[1], 'CLIENT_SECRET')).toEqual(
+      agentVariableName(second[0], second[1], 'CLIENT_SECRET')
+    );
     const result = splitApplicationsConfig({
       applications: {
         [first[0]]: [application('selected', first[1])],

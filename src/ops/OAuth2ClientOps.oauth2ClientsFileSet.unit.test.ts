@@ -40,7 +40,7 @@ import {
 } from './ApplicationOps';
 import { type FrodoError } from './FrodoError';
 import { toPlainShape } from './internal/AgentFileShape';
-import { applicationVariableName } from './internal/OAuth2ClientFile';
+import { agentVariableName } from './internal/AgentVariableName';
 import {
   mergeOAuth2ClientsConfig,
   pullOAuth2ClientsConfig,
@@ -150,7 +150,7 @@ describe('the secret of a client in a file set', () => {
   it('is named by the client id, as the applications name the secret of the client that one of them owns', () => {
     for (const id of ['zion-worker', 'Zion.Worker', 'x'.repeat(120)]) {
       expect(split(client(id)).data.userpassword).toBe(
-        `\${${applicationVariableName('alpha', id, 'CLIENT_SECRET')}}`
+        `\${${agentVariableName('alpha', id, 'CLIENT_SECRET')}}`
       );
     }
   });

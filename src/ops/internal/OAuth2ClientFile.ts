@@ -12,8 +12,6 @@ import {
   serializeExportJson,
 } from '../../utils/ExportFileFormatUtils';
 import {
-  checksumOf,
-  ESV_NAME_LIMIT,
   isObject,
   isSecretMemberName,
 } from '../../utils/secrets/ReplaceSecrets';
@@ -26,6 +24,7 @@ import { WHOLE_REFERENCE } from '../../utils/secrets/SecretShapes';
 import { FrodoError, isNotFoundError } from '../FrodoError';
 import { toPlainShape } from './AgentFileShape';
 import { redactedKeySetNotice, redactKeySets } from './AgentKeySets';
+import { agentVariableName } from './AgentVariableName';
 import {
   inRealm,
   ownMemberOf,
@@ -44,46 +43,6 @@ export type ClientReader = (parameters: {
   clientId: string;
   state: State;
 }) => Promise<unknown>;
-
-/**
- * The name of the variable that stands for the secret or the key set of an OAuth2 client, `APP_<REALM>_<CLIENT ID>_<SUFFIX>`,
- * on its own and as the client of an application alike, never by the name of an application: a client has one variable for each,
- * and no other client gets it (the id is unique in its realm, and the realm is part of the variable). A realm folder of letters
- * and digits and a client id of letters, digits and hyphens stay readable: they are written in upper case, each hyphen as an
- * underscore. Any other realm or id, and a variable that would be longer than `ESV_NAME_LIMIT` characters, ends with the
- * checksum of the exact realm folder and id, so that two realms and ids do not give one variable (`Zion HR`, `Zion.HR` and
- * `Zion-HR` give three). Two ids that differ only in case give one variable when they are readable, which the splits refuse.
- * The variable depends on the realm and the id only, never on what else is read.
- * @param {string} realmFolder the folder of the realm
- * @param {string} clientId the id of the client
- * @param {'CLIENT_SECRET' | 'JWKSET'} suffix what the variable stands for
- * @param {(text: string, length: number) => string} checksum Optional. The checksum function; a test gives another one to make two names meet
- * @returns {string} the name of the variable
- */
-export function applicationVariableName(
-  realmFolder: string,
-  clientId: string,
-  suffix: 'CLIENT_SECRET' | 'JWKSET',
-  checksum: (text: string, length: number) => string = checksumOf
-): string {
-  if (/^[A-Za-z0-9]+$/.test(realmFolder) && /^[A-Za-z0-9-]+$/.test(clientId)) {
-    const readable = `APP_${realmFolder}_${clientId}_${suffix}`
-      .toUpperCase()
-      .replace(/-/g, '_');
-    if (readable.length <= ESV_NAME_LIMIT) return readable;
-  }
-  const words = (text: string) =>
-    text
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_|_$/g, '');
-  // the checksum ends the variable, and a readable one ends with its suffix, so the two forms never meet
-  const tail = `_${suffix}_${checksum(`${realmFolder}\u0000${clientId}`, 8).toUpperCase()}`;
-  const start = ['APP', words(realmFolder), words(clientId)]
-    .filter(Boolean)
-    .join('_');
-  return `${start.slice(0, ESV_NAME_LIMIT - tail.length).replace(/_$/, '')}${tail}`;
-}
 
 /** A member of an OAuth2 client without the writable shape around it, and whether that shape says that it is inherited. */
 function unwrapped(member: unknown): { value: unknown; inherited: boolean } {
@@ -200,7 +159,7 @@ export function clientFileOfApplication({
   >;
   const notices: string[] = [];
   const variables: string[] = [];
-  const secret = applicationVariableName(
+  const secret = agentVariableName(
     realmFolder,
     clientId,
     'CLIENT_SECRET',
@@ -216,12 +175,7 @@ export function clientFileOfApplication({
       `OAuth2 client: The secret is not written: the file has \${${secret}} in its place, and a push fills it from the variable of that name`
     );
   }
-  const keySet = applicationVariableName(
-    realmFolder,
-    clientId,
-    'JWKSET',
-    checksum
-  );
+  const keySet = agentVariableName(realmFolder, clientId, 'JWKSET', checksum);
   for (const redacted of redactKeySets(data, clientId, keySet)) {
     variables.push(redacted.variable);
     notices.push(`OAuth2 client: ${redactedKeySetNotice(redacted)}`);
