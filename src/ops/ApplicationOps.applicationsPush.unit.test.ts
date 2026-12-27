@@ -285,7 +285,8 @@ describe('what a push writes', () => {
     await push(tenant, goldenFiles(), { realm: 'bravo' });
 
     const [body] = bodies(tenant, 'OAuth2Client/matrix-spa');
-    expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    // `null` keeps the secret that the tenant holds, as a write of an export does
+    expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
     expect(body).not.toHaveProperty('userpassword');
   });
 
@@ -1222,7 +1223,7 @@ function expectPushedWithoutSecret({
   expect(failed(outcomes)).toEqual([]);
   const [body] = bodies(tenant, 'OAuth2Client');
   expect(body).not.toHaveProperty('userpassword');
-  expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+  expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
 }
 
 /** Refused with nothing written, for the reason given. */

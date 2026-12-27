@@ -230,8 +230,8 @@ const CLIENT_MEMBERS_NOT_SENT = [
  * The OAuth2 client that is sent for the client of a file: without what the platform sets, and with the secret of the file
  * (`userpassword`, where a pull writes it) in `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of an
  * OAuth2 client. Only a text that is not empty is a secret, in the plain shape or the writable one; anything else that the file
- * holds in one of the two places is not sent. Internal: the push of the clients and the push of the applications send what it
- * answers.
+ * holds in one of the two places is not sent, and without a secret the member is `null`, which keeps the one of the tenant.
+ * Internal: the push of the clients and the push of the applications send what it answers.
  * @param {Record<string, unknown>} client the object of the file, with its placeholders filled; it is not changed
  * @param {string} path the path of the file, for the message
  * @returns {Record<string, unknown>} a new object to send
@@ -258,17 +258,12 @@ export function clientToSend(
       `The file ${path} holds two different secrets, userpassword and coreOAuth2ClientConfig.userpassword.`
     );
   }
-  const sent: Record<string, unknown> = { ...core };
-  delete sent.userpassword;
-  if (secret !== undefined || other !== undefined) {
-    sent.userpassword = secret ?? other;
-  }
-  if (
-    Object.keys(sent).length > 0 ||
-    Object.hasOwn(data, 'coreOAuth2ClientConfig')
-  ) {
-    data.coreOAuth2ClientConfig = sent;
-  }
+  // with no secret to send, the member is `null`, as an export of the client holds it: a write of that keeps the secret that
+  // the tenant holds, which a write without the member was not shown to do
+  data.coreOAuth2ClientConfig = {
+    ...core,
+    userpassword: secret ?? other ?? null,
+  };
   return data;
 }
 
@@ -308,7 +303,7 @@ const ENCRYPTION_ALGORITHMS = [
 ] as const;
 
 /** An encryption whose key is the secret of the client, directly or to wrap the key that is used. */
-const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/;
+const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/i;
 
 /**
  * What a property of a client holds once its file is written; `askTenant` false takes the client of the tenant only when it
@@ -487,17 +482,23 @@ function propertiesAfterWrite({
 const isReferenceText = (text: string): boolean =>
   text.includes('${') || text.includes('&{');
 
-/** Whether a member names a signature whose key is the secret, or one that cannot be told. */
-const maySignWithSecret = (value: unknown): boolean => {
-  const algorithm = textOf(value) ?? '';
-  return /^HS\d/.test(algorithm) || isReferenceText(algorithm);
-};
+/** The algorithms that a member names, one or a list of them, without the blanks around a name. */
+const algorithmsOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).map((name) =>
+    typeof name === 'string' ? name.trim() : ''
+  );
 
-/** Whether a member names an encryption whose key is the secret, or one that cannot be told. */
-const mayEncryptWithSecret = (value: unknown): boolean => {
-  const algorithm = textOf(value) ?? '';
-  return SECRET_KEY_ENCRYPTION.test(algorithm) || isReferenceText(algorithm);
-};
+/** Whether a member names a signature whose key is the secret, in any case, or one that cannot be told. */
+const maySignWithSecret = (value: unknown): boolean =>
+  algorithmsOf(value).some(
+    (name) => /^HS\d/i.test(name) || isReferenceText(name)
+  );
+
+/** Whether a member names an encryption whose key is the secret, in any case, or one that cannot be told. */
+const mayEncryptWithSecret = (value: unknown): boolean =>
+  algorithmsOf(value).some(
+    (name) => SECRET_KEY_ENCRYPTION.test(name) || isReferenceText(name)
+  );
 
 /** What `idTokenEncryptionEnabled` holds when an ID token is not encrypted. */
 const NOT_ENABLED: ReadonlySet<unknown> = new Set([

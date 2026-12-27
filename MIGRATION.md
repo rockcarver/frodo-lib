@@ -4312,7 +4312,9 @@ releases missed):
   - Of two folders whose records have one name the later one is refused.
   - The secret of a client is taken from `userpassword` of its file and sent as
     `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
-    an OAuth2 client; a file with two different secrets is refused. A client
+    an OAuth2 client; a file with two different secrets is refused. Without a
+    secret the member is sent as `null`, on which Cloud keeps the stored one. A
+    client
     attribute that the server refuses as invalid is left out and the client is
     sent again, as `importOAuth2Client` does, but never without its secret.
   - Only a text that is not empty counts as the secret of a client, in the
@@ -4402,7 +4404,9 @@ releases missed):
     wrote `${<ID>_JWKSET}`), and any other secret gets a variable
     `${OAUTH_CLIENTS_...}`.
   - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
-    command sent a top-level `userpassword` as it stood) and writes with
+    command sent a top-level `userpassword` as it stood), or `null` there for a
+    file without one, on which Cloud keeps the stored secret (prereleases up to
+    -100 left the member out), and writes with
     `updateOAuth2Client`, which leaves out the attributes that a tenant refuses
     and sends the client once more (the command wrote with the agent import).
   - A push **refuses a client that needs its secret and has none in its file**,
@@ -4427,9 +4431,10 @@ releases missed):
   - A file that an earlier prerelease pulled still names the variable, and a
     push still needs it: pull again, or delete the line.
   - AM applies the method to the requests of OpenID Connect with the `openid`
-    scope only. If such a client also uses its secret for other requests, add
-    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to its file and
-    set the variable.
+    scope only, so such a client may also use a secret for other requests. A
+    push keeps the stored one and creates a new client without: to give it one,
+    add `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to its file
+    and set the variable.
   - A push now refuses two kinds of file without a secret that it used to
     write: of a `private_key_jwt` client whose
     `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like, and of a client

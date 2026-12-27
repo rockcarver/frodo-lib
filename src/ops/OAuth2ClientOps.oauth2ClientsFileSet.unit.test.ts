@@ -1039,7 +1039,7 @@ describe('the push', () => {
       .map(({ body }) => body as Record<string, any>);
     expect(portal.coreOAuth2ClientConfig.userpassword).toBe(SECRET);
     expect(worker.coreOAuth2ClientConfig.userpassword).toBe(`${SECRET}-2`);
-    expect(spa.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    expect(spa.coreOAuth2ClientConfig.userpassword).toBeNull();
     for (const body of [worker, spa, portal]) {
       expect(body).not.toHaveProperty('userpassword');
       expect(body).not.toHaveProperty('_id');
@@ -1162,7 +1162,7 @@ describe('the push', () => {
     }
   );
 
-  it('writes a confidential client that shows who it is without a secret, with no userpassword', async () => {
+  it('writes a confidential client that shows who it is without a secret, with a userpassword that is null', async () => {
     const tenant = pushTenant({
       [ONE('alpha', 'zion')]: { data: client('zion') },
     });
@@ -1179,7 +1179,7 @@ describe('the push', () => {
 
     expect(outcome.error).toBeUndefined();
     const body = tenant.requests().pop()?.body as Record<string, any>;
-    expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
     expect(body).not.toHaveProperty('userpassword');
   });
 
@@ -1526,6 +1526,31 @@ describe('a client that uses no secret', () => {
       'encrypts request objects with it',
       { requestParameterEncryptedAlg: 'A192GCMKW' },
     ],
+    [
+      'encrypts ID tokens with it, which a text turns on',
+      {
+        idTokenEncryptionEnabled: 'true',
+        idTokenEncryptionAlgorithm: 'A256KW',
+      },
+    ],
+    ['names a signature in lower case', { idTokenSignedResponseAlg: 'hs256' }],
+    [
+      'names a signature with blanks around it',
+      { userinfoSignedResponseAlg: ' HS256 ' },
+    ],
+    ['names a signature in a list', { requestParameterSignedAlg: ['HS256'] }],
+    [
+      'names the algorithm of its assertion in lower case',
+      { tokenEndpointAuthSigningAlgorithm: 'hs256' },
+    ],
+    [
+      'names an encryption in another case',
+      { userinfoEncryptedResponseAlg: 'DIR' },
+    ],
+    [
+      'names a key wrap in lower case, with blanks around it',
+      { requestParameterEncryptedAlg: ' a256kw ' },
+    ],
   ])('has the variable when it %s', (_words, members) => {
     expect(split(signing(members)).data.userpassword).toBe(VARIABLE);
   });
@@ -1679,7 +1704,7 @@ describe('a client that uses no secret', () => {
     expect(written).toHaveLength(4);
     for (const body of written) {
       expect(body).not.toHaveProperty('userpassword');
-      expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+      expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
     }
     expect(target.seen().filter((line) => line.startsWith('GET'))).toEqual([]);
   });
@@ -1696,6 +1721,24 @@ describe('a client that uses no secret', () => {
 
   it('keeps the variable of a client whose group is not among the groups', async () => {
     const { files } = await pull(tenantWith([member('zion', 'another')]));
+
+    expect(passwordOf(files, 'zion')).toBe(VARIABLE);
+  });
+
+  it('keeps the variable of a client that states its method and names a group which is not at hand', async () => {
+    // what it inherits from the group says HS256, and its file does not state that
+    const own = client(
+      'zion',
+      { agentgroup: 'another' },
+      {
+        ...method('private_key_jwt'),
+        signEncOAuth2ClientConfig: {
+          idTokenSignedResponseAlg: inherited('HS256'),
+        },
+      }
+    );
+
+    const { files } = await pull(tenantWith([own]));
 
     expect(passwordOf(files, 'zion')).toBe(VARIABLE);
   });
