@@ -1,6 +1,7 @@
 import { RequestFormSkeleton } from '../../api/cloud/iga/IgaRequestFormApi';
 import * as IgaRequestTypeApi from '../../api/cloud/iga/IgaRequestTypeApi';
 import { RequestTypeSchemas } from '../../api/cloud/iga/IgaRequestTypeApi';
+import { state } from '../../index';
 import {
   autoSetupPolly,
   setupPollyRecordingContext,
@@ -435,9 +436,31 @@ export const requestTypeForm1: RequestFormSkeleton = {
   ],
 };
 
+// a form that is not staged: the import of the type tests creates it
+export const requestTypeImportForm: RequestFormSkeleton = {
+  id: '0b9d1c57-4e0a-4a52-9d0e-2c61f4a3b7e8',
+  name: 'test_request_type_form_2',
+  type: 'request',
+  description: 'This is a test request form',
+  categories: {
+    applicationType: null,
+    objectType: null,
+    operation: 'create',
+    requestType: requestType2.id,
+  },
+  form: {},
+  assignments: [
+    {
+      formId: '0b9d1c57-4e0a-4a52-9d0e-2c61f4a3b7e8',
+      objectId: `requestType/${requestType2.id}`,
+    },
+  ],
+};
+
 export function setup() {
   const ctx = autoSetupPolly();
   beforeEach(async () => {
+    state.setForceUpdate(true);
     if (process.env.FRODO_POLLY_MODE === 'record') {
       setupPollyRecordingContext(ctx);
     }
@@ -467,6 +490,8 @@ export function setup() {
       await stageRequestType(requestType10, true);
       // setup requestTypeForm1 - delete if exists, then create
       await stageRequestForm(requestTypeForm1, true);
+      // setup requestTypeImportForm - delete if exists
+      await stageRequestForm(requestTypeImportForm);
     }
   });
   // in recording mode, delete test data after recording
@@ -479,6 +504,7 @@ export function setup() {
       await stageRequestType(requestType5);
       await stageRequestType(requestType6);
       await stageRequestForm(requestTypeForm1);
+      await stageRequestForm(requestTypeImportForm);
       await stageRequestType(requestType7);
       await stageRequestType(requestType8);
       await stageRequestType(requestType9);

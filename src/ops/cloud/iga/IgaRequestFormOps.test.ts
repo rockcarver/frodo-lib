@@ -322,7 +322,7 @@ describe('IgaRequestFormOps', () => {
         expect(response).toMatchSnapshot();
       });
 
-      test('5: Import all changed templates', async () => {
+      test('5: Import all changed forms', async () => {
         state.setForceUpdate(false);
         await stageRequestForm(TestData.requestForm2);
         await stageRequestForm(TestData.requestForm3);
@@ -364,6 +364,36 @@ describe('IgaRequestFormOps', () => {
         expect(response[0].name).toBe(TestData.requestForm3.name);
         expect(response[0].description).toBe('test new description');
         expect(response).toMatchSnapshot();
+      });
+
+      test('6: Import the same file again without a second form', async () => {
+        await stageRequestForm(TestData.requestForm2);
+        const data = {
+          requestForm: {
+            [TestData.requestForm2.id]: TestData.requestForm2,
+          },
+        };
+        const [first] = await IgaRequestFormOps.importRequestForms({
+          importData: data,
+          options: {
+            deps: false,
+          },
+          state,
+        });
+        const [second] = await IgaRequestFormOps.importRequestForms({
+          importData: data,
+          options: {
+            deps: false,
+          },
+          state,
+        });
+        expect(second.id).toBe(first.id);
+        // fails when the tenant holds more than one form of the name
+        const named = await IgaRequestFormOps.readRequestFormByName({
+          formName: TestData.requestForm2.name,
+          state,
+        });
+        expect(named.id).toBe(first.id);
       });
     });
 

@@ -408,7 +408,13 @@ describe('IgaRequestTypeOps', () => {
 
       test('6: Import request types with dependencies', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
-          importData,
+          importData: {
+            ...importData,
+            requestForm: {
+              [TestData.requestTypeImportForm.id]:
+                TestData.requestTypeImportForm,
+            },
+          },
           options: {
             deps: true,
             onlyCustom: false,

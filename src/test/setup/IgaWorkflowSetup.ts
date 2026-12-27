@@ -24,7 +24,7 @@ import {
   template4,
 } from './EmailTemplateSetup';
 import { getTestEvent, oldEventIds, stageEvent } from './IgaEventSetup';
-import { stageRequestForm, stageRequestType } from './SharedSetup';
+import { oldFormIds, stageRequestForm, stageRequestType } from './SharedSetup';
 
 export function getTestWorkflow(
   id: string,
@@ -1383,6 +1383,18 @@ export function setup() {
           identifier: 'id',
           testObjs: allEvents,
           oldObjIds: oldEventIds,
+          namesWhereMultipleRequestsMade: [],
+        },
+        // a staged request form has an id of the tenant: the recordings keep the id of the fixture
+        {
+          pathToObj: [],
+          identifier: 'id',
+          testObjs: [
+            workflowRequestForm1,
+            workflowRequestForm2,
+            workflowRequestForm3,
+          ],
+          oldObjIds: oldFormIds,
           namesWhereMultipleRequestsMade: [],
         },
       ]);
