@@ -285,7 +285,8 @@ describe('what a push writes', () => {
     await push(tenant, goldenFiles(), { realm: 'bravo' });
 
     const [body] = bodies(tenant, 'OAuth2Client/matrix-spa');
-    expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    // `null` keeps the secret that the tenant holds, as a write of an export does
+    expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
     expect(body).not.toHaveProperty('userpassword');
   });
 
@@ -1222,7 +1223,7 @@ function expectPushedWithoutSecret({
   expect(failed(outcomes)).toEqual([]);
   const [body] = bodies(tenant, 'OAuth2Client');
   expect(body).not.toHaveProperty('userpassword');
-  expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+  expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
 }
 
 /** Refused with nothing written, for the reason given. */
@@ -1531,6 +1532,11 @@ describe('a confidential client whose file holds no secret', () => {
       ['tokenIntrospectionEncryptedResponseAlg', 'A128KW'],
       ['authorizationResponseEncryptionAlgorithm', 'A256KW'],
       ['requestParameterEncryptedAlg', 'A192GCMKW'],
+      // AM takes no other algorithm from the client then, so its assertion is signed with the secret
+      ['tokenEndpointAuthSigningAlgorithm', 'HS256'],
+      // what a reference stands for cannot be told
+      ['idTokenSignedResponseAlg', '&{esv.zion.alg}'],
+      ['userinfoEncryptedResponseAlg', '&{esv.zion.alg}'],
     ])('is refused for %s %s', async (property, value) => {
       const pushed = await pushPortal([KEY, algorithm(property, value)]);
 
@@ -1579,8 +1585,11 @@ describe('a confidential client whose file holds no secret', () => {
     it.each<[string, Change[]]>([
       ['signs with RS256', [algorithm('idTokenSignedResponseAlg', 'RS256')]],
       [
-        'names HS256 for the token endpoint only, which its method does not use',
-        [algorithm('tokenEndpointAuthSigningAlgorithm', 'HS256')],
+        'names HS256 for the token endpoint, which its method does not use',
+        [
+          method('tls_client_auth'),
+          algorithm('tokenEndpointAuthSigningAlgorithm', 'HS256'),
+        ],
       ],
       [
         'encrypts with a public key',

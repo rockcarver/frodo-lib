@@ -63,6 +63,16 @@ export function propertyOfClient(
   return unwrapped(isObject(held) ? ownMemberOf(held, property) : undefined);
 }
 
+/** What a client states itself for a property: nothing when it is inherited, unset, `null` or empty. */
+function statedProperty(
+  client: unknown,
+  section: string,
+  property: string
+): unknown {
+  const { value, inherited } = propertyOfClient(client, section, property);
+  return inherited || value === null || value === '' ? undefined : value;
+}
+
 /** A value that is a text that is not empty, or nothing. */
 export const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -95,18 +105,18 @@ const isHeld = (value: unknown): boolean =>
   value !== undefined && value !== null && value !== '';
 
 /**
- * Write the variable of the secret of a client into the data of its file: into `userpassword` when the client is confidential
+ * Write the variable of the secret of a client into the data of its file: into `userpassword` when the client needs a secret
  * or holds a password all the same, and the password that `coreOAuth2ClientConfig` holds is taken out. A password that is
  * already one whole reference (`${NAME}`, `&{esv.name}`), as an override gives it, stays where it is.
  * @param {Record<string, unknown>} data the data of the file, with every `${` of the client escaped; it is changed
  * @param {object} options the options
- * @param {boolean} options.confidential whether the client has a secret
+ * @param {boolean} options.needsSecret whether the client is confidential and may use its secret (see `clientUsesNoSecret`)
  * @param {string} options.variable the name of the variable
  * @returns {'variable' | 'removed' | undefined} `variable` when the variable was written; `removed` when a password was taken out and another place names the variable; nothing otherwise
  */
 export function writeClientSecretVariable(
   data: Record<string, unknown>,
-  { confidential, variable }: { confidential: boolean; variable: string }
+  { needsSecret, variable }: { needsSecret: boolean; variable: string }
 ): 'variable' | 'removed' | undefined {
   const core = ownMemberOf(data, 'coreOAuth2ClientConfig');
   let named = false;
@@ -123,19 +133,20 @@ export function writeClientSecretVariable(
     taken = true;
   }
   if (named) return taken ? 'removed' : undefined;
-  if (!taken && !confidential) return undefined;
+  if (!taken && !needsSecret) return undefined;
   data.userpassword = `\${${variable}}`;
   return 'variable';
 }
 
 /**
  * The file of the OAuth2 client of an application: the plain shape, with every `${` escaped, the secret of a confidential client
- * as a placeholder and a key set that holds private or secret key material as a placeholder. A password that the client holds
+ * that may use one (see `clientUsesNoSecret`) as a placeholder and a key set that holds private or secret key material as a placeholder. A password that the client holds
  * anyway is not written either. A client on its own gets its file from the split of the clients (`OAuth2ClientOps.ts`), which
  * names the variables of its secret and of its key set the same, and those of its other secrets otherwise.
  * @param {Record<string, unknown>} client the client, as plain data
  * @param {string} clientId the id of the client, which names the variables of its secret and of its key set
  * @param {string} realmFolder the folder of the realm, which names the variables
+ * @param {unknown} group Optional. The agent group that the client names, which decides whether it uses a secret
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables
  * @param {SecretsOfObject} secrets what the rule of the applications for secrets needs to know, which is applied to the client
  * @returns {{ content: string; notices: string[]; variables: string[] }} the text of the file, what was replaced, and the variables that it names
@@ -144,12 +155,14 @@ export function clientFileOfApplication({
   client,
   clientId,
   realmFolder,
+  group,
   checksum,
   secrets,
 }: {
   client: Record<string, unknown>;
   clientId: string;
   realmFolder: string;
+  group?: unknown;
   checksum?: (text: string, length: number) => string;
   secrets: SecretsOfObject;
 }): { content: string; notices: string[]; variables: string[] } {
@@ -166,7 +179,9 @@ export function clientFileOfApplication({
     checksum
   );
   const written = writeClientSecretVariable(data, {
-    confidential: isConfidentialClient(client),
+    needsSecret:
+      isConfidentialClient(client) &&
+      !clientUsesNoSecret({ data, client, group }),
     variable: secret,
   });
   if (written === 'variable') {
@@ -215,8 +230,8 @@ const CLIENT_MEMBERS_NOT_SENT = [
  * The OAuth2 client that is sent for the client of a file: without what the platform sets, and with the secret of the file
  * (`userpassword`, where a pull writes it) in `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of an
  * OAuth2 client. Only a text that is not empty is a secret, in the plain shape or the writable one; anything else that the file
- * holds in one of the two places is not sent. Internal: the push of the clients and the push of the applications send what it
- * answers.
+ * holds in one of the two places is not sent, and without a secret the member is `null`, which keeps the one of the tenant.
+ * Internal: the push of the clients and the push of the applications send what it answers.
  * @param {Record<string, unknown>} client the object of the file, with its placeholders filled; it is not changed
  * @param {string} path the path of the file, for the message
  * @returns {Record<string, unknown>} a new object to send
@@ -243,32 +258,32 @@ export function clientToSend(
       `The file ${path} holds two different secrets, userpassword and coreOAuth2ClientConfig.userpassword.`
     );
   }
-  const sent: Record<string, unknown> = { ...core };
-  delete sent.userpassword;
-  if (secret !== undefined || other !== undefined) {
-    sent.userpassword = secret ?? other;
-  }
-  if (
-    Object.keys(sent).length > 0 ||
-    Object.hasOwn(data, 'coreOAuth2ClientConfig')
-  ) {
-    data.coreOAuth2ClientConfig = sent;
-  }
+  // with no secret to send, the member is `null`, as an export of the client holds it: a write of that keeps the secret that
+  // the tenant holds, which a write without the member was not shown to do
+  data.coreOAuth2ClientConfig = {
+    ...core,
+    userpassword: secret ?? other ?? null,
+  };
   return data;
 }
 
-/** The token endpoint authentication methods with which a client shows who it is without a secret. */
-const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
-  'none',
+/** The token endpoint authentication methods with which a client shows who it is with a key or a certificate. */
+const AUTHENTICATION_WITH_KEY: ReadonlySet<string> = new Set([
   'private_key_jwt',
   'tls_client_auth',
   'self_signed_tls_client_auth',
 ]);
 
+/** The token endpoint authentication methods with which a client shows who it is without a secret. */
+const AUTHENTICATION_WITHOUT_SECRET: ReadonlySet<string> = new Set([
+  'none',
+  ...AUTHENTICATION_WITH_KEY,
+]);
+
 /**
  * The members of `signEncOAuth2ClientConfig` that name a signature of a token or a request object: with `HS256` and its like
- * the key is the secret. `tokenEndpointAuthSigningAlgorithm` is not one of them: it says how a client authenticates, which the
- * method decides.
+ * the key is the secret. `tokenEndpointAuthSigningAlgorithm` counts for `private_key_jwt` only, the one method without a
+ * secret for which AM reads it: with `HS256` and its like the assertion of the client can only be signed with the secret.
  */
 const SIGNING_ALGORITHMS = [
   'idTokenSignedResponseAlg',
@@ -288,7 +303,7 @@ const ENCRYPTION_ALGORITHMS = [
 ] as const;
 
 /** An encryption whose key is the secret of the client, directly or to wrap the key that is used. */
-const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/;
+const SECRET_KEY_ENCRYPTION = /^(dir|A\d{3}(GCM)?KW)$/i;
 
 /**
  * What a property of a client holds once its file is written; `askTenant` false takes the client of the tenant only when it
@@ -334,6 +349,47 @@ async function readClientOfTenant({
   }
 }
 
+/** The agent group that a client names. */
+export const agentGroupOfClient = (client: unknown): string | undefined =>
+  textOf(
+    propertyOfClient(client, 'coreOAuth2ClientConfig', 'agentgroup').value
+  );
+
+/**
+ * Whether a pull has to read the agent group of a client to know whether it uses a secret: it names one, and it authenticates
+ * with a key or a certificate. A client that authenticates otherwise gets the variable whatever its group holds.
+ */
+export const needsGroupForSecret = (client: unknown): boolean =>
+  agentGroupOfClient(client) !== undefined &&
+  AUTHENTICATION_WITH_KEY.has(
+    textOf(
+      propertyOfClient(
+        client,
+        'advancedOAuth2ClientConfig',
+        'tokenEndpointAuthMethod'
+      ).value
+    ) ?? ''
+  );
+
+/**
+ * The agent groups of OAuth2 clients of the realm that the state holds.
+ * @throws {FrodoError | Error} if they cannot be read, or the answer is not the whole list
+ */
+export async function readOAuth2ClientGroups({
+  state,
+}: {
+  state: State;
+}): Promise<unknown[]> {
+  const page = await getAgentGroups({ state });
+  return itemsOfPage<unknown>(page, 'agent groups').filter(
+    (entry) =>
+      textMemberOf(
+        isObject(entry) ? ownMemberOf(entry, '_type') : undefined,
+        '_id'
+      ) === 'OAuth2Client'
+  );
+}
+
 /**
  * The agent group of OAuth2 clients that a client file names, as the tenant holds it.
  * @throws {FrodoError} if the groups cannot be read or the realm has no such group, without the request that failed
@@ -352,18 +408,13 @@ async function readGroupOfClient({
   state: State;
 }): Promise<unknown> {
   try {
-    const page = await inRealm({
+    const groups = await inRealm({
       realm,
       state,
-      work: () => getAgentGroups({ state }),
+      work: () => readOAuth2ClientGroups({ state }),
     });
-    const group = itemsOfPage<unknown>(page, 'agent groups').find(
-      (entry) =>
-        textMemberOf(entry, '_id') === groupId &&
-        textMemberOf(
-          isObject(entry) ? ownMemberOf(entry, '_type') : undefined,
-          '_id'
-        ) === 'OAuth2Client'
+    const group = groups.find(
+      (entry) => textMemberOf(entry, '_id') === groupId
     );
     if (group === undefined) {
       throw new FrodoError(
@@ -403,17 +454,12 @@ function propertiesAfterWrite({
   readClient: ClientReader;
   state: State;
 }): PropertiesAfterWrite {
-  const groupId = textOf(
-    propertyOfClient(client, 'coreOAuth2ClientConfig', 'agentgroup').value
-  );
+  const groupId = agentGroupOfClient(client);
   let group: Promise<unknown> | undefined;
   let held: Promise<unknown> | undefined;
   return async (section, property, askTenant = true) => {
-    const stated = propertyOfClient(client, section, property);
-    const { value } = stated;
-    if (!stated.inherited && value !== undefined && value !== null) {
-      if (value !== '') return value;
-    }
+    const stated = statedProperty(client, section, property);
+    if (stated !== undefined) return stated;
     if (groupId !== undefined) {
       group ??= readGroupOfClient({ groupId, path, realm, owner, state });
       return propertyOfClient(await group, section, property).value;
@@ -432,31 +478,133 @@ function propertiesAfterWrite({
   };
 }
 
+/** A text that holds a reference or a placeholder: what it stands for cannot be told. */
+const isReferenceText = (text: string): boolean =>
+  text.includes('${') || text.includes('&{');
+
+/** The algorithms that a member names, one or a list of them, without the blanks around a name. */
+const algorithmsOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).map((name) =>
+    typeof name === 'string' ? name.trim() : ''
+  );
+
+/** Whether a member names a signature whose key is the secret, in any case, or one that cannot be told. */
+const maySignWithSecret = (value: unknown): boolean =>
+  algorithmsOf(value).some(
+    (name) => /^HS\d/i.test(name) || isReferenceText(name)
+  );
+
+/** Whether a member names an encryption whose key is the secret, in any case, or one that cannot be told. */
+const mayEncryptWithSecret = (value: unknown): boolean =>
+  algorithmsOf(value).some(
+    (name) => SECRET_KEY_ENCRYPTION.test(name) || isReferenceText(name)
+  );
+
+/** What `idTokenEncryptionEnabled` holds when an ID token is not encrypted. */
+const NOT_ENABLED: ReadonlySet<unknown> = new Set([
+  undefined,
+  null,
+  '',
+  false,
+  'false',
+]);
+
 /**
  * The member that makes a client use its secret for a token, whatever it authenticates with: a signature with `HS256` and its
  * like, or an encryption whose key is the secret.
- * @returns {Promise<string | undefined>} the member, or undefined when there is none
+ * @param {string} method how the client authenticates, a method that needs no secret
+ * @param {(member: string) => unknown} held what a member of `signEncOAuth2ClientConfig` holds
+ * @returns {string | undefined} the member, or undefined when there is none
  */
-async function secretUseForTokens(
+function secretUseForTokens(
+  method: string,
+  held: (member: string) => unknown
+): string | undefined {
+  const signing: string[] = [...SIGNING_ALGORITHMS];
+  if (method === 'private_key_jwt') {
+    signing.push('tokenEndpointAuthSigningAlgorithm');
+  }
+  return (
+    signing.find((member) => maySignWithSecret(held(member))) ??
+    ENCRYPTION_ALGORITHMS.find(
+      (member) =>
+        mayEncryptWithSecret(held(member)) &&
+        // an ID token is encrypted only where the client says so
+        (member !== 'idTokenEncryptionAlgorithm' ||
+          !NOT_ENABLED.has(held('idTokenEncryptionEnabled')))
+    )
+  );
+}
+
+/** `secretUseForTokens` for what a client holds once its file is written, read one member after the other. */
+async function secretUseAfterWrite(
+  method: string,
   property: PropertiesAfterWrite
 ): Promise<string | undefined> {
-  const held = (member: string) =>
-    property('signEncOAuth2ClientConfig', member, false);
-  for (const member of SIGNING_ALGORITHMS) {
-    if (/^HS\d/.test(textOf(await held(member)) ?? '')) return member;
+  const values = new Map<string, unknown>();
+  const read = async (member: string) =>
+    values.set(
+      member,
+      await property('signEncOAuth2ClientConfig', member, false)
+    );
+  for (const member of [
+    ...SIGNING_ALGORITHMS,
+    'tokenEndpointAuthSigningAlgorithm',
+    ...ENCRYPTION_ALGORITHMS,
+  ]) {
+    await read(member);
   }
-  for (const member of ENCRYPTION_ALGORITHMS) {
-    if (!SECRET_KEY_ENCRYPTION.test(textOf(await held(member)) ?? '')) continue;
-    // an ID token is encrypted only where the client says so
-    if (
-      member === 'idTokenEncryptionAlgorithm' &&
-      (await held('idTokenEncryptionEnabled')) !== true
-    ) {
-      continue;
+  if (mayEncryptWithSecret(values.get('idTokenEncryptionAlgorithm'))) {
+    await read('idTokenEncryptionEnabled');
+  }
+  return secretUseForTokens(method, (member) => values.get(member));
+}
+
+/**
+ * Whether a pull knows that a client uses no secret, so that its file needs no variable for one: it authenticates with a key
+ * or a certificate (`private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth`), and signs and encrypts no token
+ * with its secret. What decides is what a push of the file decides by (`assertClientHasItsSecret`), so that a push takes the
+ * file as it is: what the file states, else what the agent group that it names holds, else what the client inherits. This is
+ * stricter than the push in one method: a confidential client with `none` has no key to show, so it keeps its variable. A
+ * client that names a group which is not at hand keeps its variable too.
+ * @param {object} options the options
+ * @param {Record<string, unknown>} options.data the data of the file of the client
+ * @param {unknown} options.client the client, as the tenant answered it
+ * @param {unknown} options.group Optional. The agent group that the client names, as the tenant holds it
+ * @returns {boolean} true when the file needs no variable for a secret
+ */
+export function clientUsesNoSecret({
+  data,
+  client,
+  group,
+}: {
+  data: Record<string, unknown>;
+  client: unknown;
+  group?: unknown;
+}): boolean {
+  const groupId = agentGroupOfClient(data);
+  if (groupId !== undefined && textMemberOf(group, '_id') !== groupId) {
+    return false;
+  }
+  const property = (section: string, name: string): unknown => {
+    const stated = statedProperty(data, section, name);
+    if (stated !== undefined) return stated;
+    if (groupId !== undefined) {
+      return propertyOfClient(group, section, name).value;
     }
-    return member;
-  }
-  return undefined;
+    const answered = propertyOfClient(client, section, name);
+    return answered.inherited ? answered.value : undefined;
+  };
+  const method = textOf(
+    property('advancedOAuth2ClientConfig', 'tokenEndpointAuthMethod')
+  );
+  return (
+    method !== undefined &&
+    AUTHENTICATION_WITH_KEY.has(method) &&
+    secretUseForTokens(method, (member) =>
+      property('signEncOAuth2ClientConfig', member)
+    ) === undefined
+  );
 }
 
 /**
@@ -512,7 +660,9 @@ export async function assertClientHasItsSecret({
     await property('advancedOAuth2ClientConfig', 'tokenEndpointAuthMethod')
   );
   const withoutSecret = AUTHENTICATION_WITHOUT_SECRET.has(method);
-  const use = withoutSecret ? await secretUseForTokens(property) : undefined;
+  const use = withoutSecret
+    ? await secretUseAfterWrite(method, property)
+    : undefined;
   if (withoutSecret && use === undefined) return;
   let why = `The file ${path} is of a confidential client and holds no userpassword`;
   if (type === undefined) {
