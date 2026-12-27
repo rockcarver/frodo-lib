@@ -6,17 +6,25 @@
  * The plan of the mitigation of a finding on live data. No tenant and no
  * recording: the sources are answered by `readSource`, as in a scan.
  */
-import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
+import { CALLER_SECRET, revoked } from '../../test/utils/HostileOptions';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import {
+  findShortCollision,
+  findShortCollisionBetween,
+} from '../../test/utils/SecurityCollisionKit';
+import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
-import { SecuritySourceNotApplicableError } from './Evaluate';
+import {
+  securityFindingDigest,
+  SecuritySourceNotApplicableError,
+} from './Evaluate';
 import {
   planMitigation,
   scanSecurity,
@@ -117,14 +125,17 @@ const grantCheck = (
     },
     subject: { type: 'oauth2-client', id: '{element._id}' },
     evidence: ['advancedOAuth2ClientConfig.grantTypes'],
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'Remove the grant.',
-      manual: { console: 'Clients' },
-      reversible: true,
-      preconditions: [],
-      script,
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'Remove the grant.',
+        manual: { console: 'Clients' },
+        reversible: true,
+        preconditions: [],
+        script,
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     tests: [
       {
@@ -176,7 +187,9 @@ describe('every bundled check plans from its own fixtures', () => {
     expectTo?: unknown;
   };
   const cases: [string, Fixture][] = [];
-  for (const check of loaded.checks)
+  // the mitigation of a finding that belongs to no realm is not offered
+  const inRealm = loaded.checks.filter((check) => check.component === 'am');
+  for (const check of inRealm)
     for (const fixture of check.tests ?? [])
       if (fixture.expect === 'finding')
         cases.push([
@@ -229,9 +242,9 @@ describe('every bundled check plans from its own fixtures', () => {
       expect(found.findingId).toBe(findings[index].id);
       expect(found.source).toBe(check.read);
       expect(found.fingerprint).toBe(findings[index].fingerprint);
-      if (check.mitigation.strategy === 'manual') {
+      if (check.mitigation[0].strategy === 'manual') {
         expect(found).toMatchObject({ status: 'manual', writes: [] });
-        expect(found.report).toEqual(findings[index].mitigation);
+        expect(found.report).toEqual(findings[index].mitigation[0]);
         expect(found.simulation).toBeUndefined();
       } else {
         expect(found.status).toBe('ready');
@@ -243,7 +256,7 @@ describe('every bundled check plans from its own fixtures', () => {
         // nothing in these fixtures is cut or masked, so the raw writes are the printed steps
         expect(found.writes).toEqual(found.report?.steps);
         if (!Object.keys(params).length)
-          expect(found.report).toEqual(findings[index].mitigation);
+          expect(found.report).toEqual(findings[index].mitigation[0]);
         expect(found.writes.some((step) => step.writes)).toBe(true);
         if (expectTo !== undefined)
           expect(found.writes.find((step) => step.writes)?.to).toEqual(
@@ -254,8 +267,8 @@ describe('every bundled check plans from its own fixtures', () => {
   });
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {
-    const guarded = loaded.checks
-      .filter((check) => check.mitigation.strategy !== 'manual')
+    const guarded = inRealm
+      .filter((check) => check.mitigation[0].strategy !== 'manual')
       .map((check) => check.id);
     expect(guarded.length).toBeGreaterThan(0);
     expect(
@@ -267,8 +280,8 @@ describe('every bundled check plans from its own fixtures', () => {
         ),
       ].sort()
     ).toEqual([...guarded].sort());
-    const manual = loaded.checks
-      .filter((check) => check.mitigation.strategy === 'manual')
+    const manual = inRealm
+      .filter((check) => check.mitigation[0].strategy === 'manual')
       .map((check) => check.id);
     expect(
       [
@@ -386,21 +399,26 @@ describe('the writes are raw and the report is printable', () => {
         },
       ],
       {
-        mitigation: {
-          strategy: 'guarded',
-          summary: 'Set the grant.',
-          manual: { console: 'Clients' },
-          reversible: true,
-          preconditions: [],
-          script: [
-            {
-              op: 'set',
-              path: 'advancedOAuth2ClientConfig.grantTypes',
-              to: ['${param.grant}'],
+        mitigation: [
+          {
+            level: 1,
+            strategy: 'guarded',
+            summary: 'Set the grant.',
+            manual: { console: 'Clients' },
+            reversible: true,
+            preconditions: [],
+            script: [
+              {
+                op: 'set',
+                path: 'advancedOAuth2ClientConfig.grantTypes',
+                to: ['${param.grant}'],
+              },
+            ],
+            params: {
+              grant: { type: 'string', default: 'authorization_code' },
             },
-          ],
-          params: { grant: { type: 'string', default: 'authorization_code' } },
-        },
+          },
+        ],
       }
     );
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
@@ -722,7 +740,7 @@ describe('a plan is as fresh as the read it comes from', () => {
     const findings = await scan(['xx.policy'], readSource, { layers });
     expect(findings).toHaveLength(1);
     // the report shows the object as omitted, and the scan does not fail
-    expect(JSON.stringify(findings[0].mitigation.steps)).toContain(
+    expect(JSON.stringify(findings[0].mitigation[0].steps)).toContain(
       'copy of [object omitted]'
     );
     const [result] = await plan(findings, readSource, { layers });
@@ -758,14 +776,13 @@ describe('a plan is as fresh as the read it comes from', () => {
 
   it('plans a finding whose id has the longer form that colliding ids get', async () => {
     const [finding] = await lockoutFindings();
-    const digest = createHash('sha256')
-      .update(
-        ['authn.lockout-disabled', '/alpha', 'authn-settings', '/alpha'].join(
-          '\u0000'
-        )
-      )
-      .digest('hex')
-      .toUpperCase();
+    const digest = securityFindingDigest({
+      component: 'am',
+      check: 'authn.lockout-disabled',
+      realm: '/alpha',
+      subjectType: 'authn-settings',
+      subjectId: '/alpha',
+    });
     expect(finding.id).toBe(`SEC-ATH-${digest.slice(0, 8)}`);
     const longer = { ...finding, id: `SEC-ATH-${digest.slice(0, 12)}` };
     const [result] = await plan(
@@ -796,12 +813,12 @@ describe('a plan is as fresh as the read it comes from', () => {
     );
     const [result] = await plan(findings, readSource);
     expect(result).toMatchObject({ status: 'manual', writes: [] });
-    expect(result.report?.manual?.console).toBeDefined();
+    expect(result.report?.manual?.docs?.length).toBeGreaterThan(0);
   });
 
   it('plans a customer mitigation that is not allowed to run as manual, and as ready when it is allowed', async () => {
     const check = grantCheck(undefined, {
-      mitigation: { ...grantCheck().mitigation, strategy: 'automatic' },
+      mitigation: [{ ...grantCheck().mitigation[0], strategy: 'automatic' }],
     });
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
     const layers = [layerOf(check)];
@@ -839,8 +856,8 @@ describe('the finding that is passed in is trusted for four things only', () => 
     const [finding] = await scan(['authn.lockout-disabled'], readSource);
     const [honest] = await plan([finding], readSource);
     const forged = structuredClone(finding);
-    forged.mitigation.strategy = 'manual';
-    forged.mitigation.steps = [
+    forged.mitigation[0].strategy = 'manual';
+    forged.mitigation[0].steps = [
       {
         op: 'set',
         path: 'accountlockout.loginFailureLockoutMode',
@@ -848,7 +865,7 @@ describe('the finding that is passed in is trusted for four things only', () => 
         writes: true,
       },
     ];
-    forged.mitigation.preconditions = [];
+    forged.mitigation[0].preconditions = [];
     forged.subject = { type: 'authn-settings', id: 'forged' };
     forged.evidence = { forged: true };
     forged.risk = 'info';
@@ -858,6 +875,67 @@ describe('the finding that is passed in is trusted for four things only', () => 
     expect(tampered).toEqual(honest);
     expect(tampered.writes[0].to).toBe(true);
     expect(tampered.subject).toEqual(honest.subject);
+  });
+
+  it('never reads the mitigation that a finding holds, in whatever form it is', async () => {
+    const readSource = readerOf({
+      'authn-settings': {
+        accountlockout: {
+          loginFailureLockoutMode: false,
+          loginFailureCount: 5,
+        },
+      },
+    });
+    const [finding] = await scan(['authn.lockout-disabled'], readSource);
+    const [honest] = await plan([finding], readSource);
+    expect(honest.status).toBe('ready');
+    expect(honest.report).toEqual(finding.mitigation[0]);
+    const withMitigation = (mitigation: unknown) =>
+      ({ ...finding, mitigation }) as SecurityFinding;
+    const throwing = withMitigation(undefined);
+    Object.defineProperty(throwing, 'mitigation', {
+      get: () => {
+        throw new Error(CALLER_SECRET);
+      },
+      enumerable: true,
+    });
+    const absent = { ...finding } as Partial<SecurityFinding>;
+    delete absent.mitigation;
+    const forms: [string, SecurityFinding][] = [
+      [
+        'a report of an earlier release: one plan',
+        withMitigation(finding.mitigation[0]),
+      ],
+      [
+        'a list of plans that are not plans',
+        withMitigation([CALLER_SECRET, null, 5]),
+      ],
+      [
+        'a plan whose level is a text',
+        withMitigation([{ ...finding.mitigation[0], level: '1' }]),
+      ],
+      [
+        'the same level twice',
+        withMitigation([finding.mitigation[0], finding.mitigation[0]]),
+      ],
+      ['no plan', withMitigation([])],
+      ['a text', withMitigation(CALLER_SECRET)],
+      ['null', withMitigation(null)],
+      ['a revoked Proxy', withMitigation(revoked([finding.mitigation[0]]))],
+      ['a getter that throws', throwing],
+      ['none at all', absent as SecurityFinding],
+    ];
+    for (const [label, tampered] of forms) {
+      const [result] = await plan([tampered], readSource);
+      expect([label, result]).toEqual([label, honest]);
+    }
+    await withPollutedPrototypes(
+      { mitigation: [{ level: 1 }], level: 1, hardStop: true },
+      async () => {
+        const [result] = await plan([absent as SecurityFinding], readSource);
+        expect(result).toEqual(honest);
+      }
+    );
   });
 
   it('uses the check of the finding, not one that the finding invents', async () => {
@@ -1070,10 +1148,21 @@ describe('an id that does not tell one live finding of the check of the finding'
   const grants = 'advancedOAuth2ClientConfig.grantTypes';
   const uris = 'coreOAuth2ClientConfig.redirectionUris';
   // Two client ids that are the same for the first 4096 characters, and whose findings
-  // of `xx.grant` in the realm alpha share the first 8 hex characters of their id.
+  // of `xx.grant` in the realm alpha share the first 8 hex characters of their id
+  // (found by a search over the suffixes, with the function that makes the digest).
   const prefix = `${'c'.repeat(4200)}-`;
-  const first = `${prefix}3790`;
-  const second = `${prefix}27494`;
+  const shortOf = (check: string) => (id: string) =>
+    securityFindingDigest({
+      component: 'am',
+      check,
+      realm: '/alpha',
+      subjectType: 'oauth2-client',
+      subjectId: id,
+    }).slice(0, 8);
+  const [first, second] = findShortCollision(
+    shortOf('xx.grant'),
+    (index) => `${prefix}${index}`
+  );
   const withUris = (id: string, grantTypes: string[], uri: string) =>
     client(id, grantTypes, {
       coreOAuth2ClientConfig: { redirectionUris: [uri] },
@@ -1201,9 +1290,15 @@ describe('an id that does not tell one live finding of the check of the finding'
     ];
     // two clients, one for each check, whose two findings have the same id: the first
     // 8 hex characters of their digests are equal, and they are of one family
+    const [idOne, idTwo] = findShortCollisionBetween(
+      shortOf('xx.grant'),
+      shortOf('xx.grant2'),
+      (index) => `ca-${index}`,
+      (index) => `cb-${index}`
+    );
     const list = [
-      client('ca-186249', ['bad', 'keep']),
-      client('cb-18111', ['worse', 'keep2']),
+      client(idOne, ['bad', 'keep']),
+      client(idTwo, ['worse', 'keep2']),
     ];
     const readSource = readerOf({ 'oauth2-clients': list });
     const [first] = await scan(['xx.grant'], readSource, { layers });
@@ -1219,10 +1314,7 @@ describe('an id that does not tell one live finding of the check of the finding'
       }
     );
     expect(results.map((result) => result.status)).toEqual(['ready', 'ready']);
-    expect(results.map((result) => result.subject?.id)).toEqual([
-      'ca-186249',
-      'cb-18111',
-    ]);
+    expect(results.map((result) => result.subject?.id)).toEqual([idOne, idTwo]);
     expect(results[0].writes[0]).toMatchObject({
       from: ['bad', 'keep'],
       to: ['keep'],
@@ -1381,24 +1473,27 @@ describe('several checks of one source, and several sources', () => {
     const check = grantCheck([], {
       id: 'xx.man',
       family: 'XMA',
-      mitigation: {
-        strategy: 'manual',
-        summary: 'Change the grant by hand.',
-        manual: { console: 'Clients' },
-        reversible: false,
-        preconditions: [],
-      } as SecurityCheck['mitigation'],
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'manual',
+          summary: 'Change the grant by hand.',
+          manual: { console: 'Clients' },
+          reversible: false,
+          preconditions: [],
+        },
+      ] as SecurityCheck['mitigation'],
     });
     const layers = [layerOf(check)];
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
     const [finding] = await scan(['xx.man'], readSource, { layers });
     const tampered = {
       ...finding,
-      mitigation: { ...finding.mitigation, summary: 'Do something else.' },
+      mitigation: [{ ...finding.mitigation[0], summary: 'Do something else.' }],
     };
     const [result] = await plan([tampered], readSource, { layers });
     expect(result).toMatchObject({ status: 'manual', writes: [] });
-    expect(result.report).toEqual(finding.mitigation);
+    expect(result.report).toEqual(finding.mitigation[0]);
     expect(result.report?.summary).toBe('Change the grant by hand.');
   });
 });
@@ -1589,16 +1684,30 @@ describe('what a plan can reach', () => {
         'FrodoError',
         'OAuth2ClientSkeleton',
         'PagedResult',
+        'canSecretStoreHaveMappings',
         'getEnvInfo',
+        'getJwkSet',
         'getOAuth2Clients',
+        'getProvider',
+        'getRealms',
+        'getSaml2ProviderMetadata',
         'getService',
+        'isNotFoundError',
         'readAuthenticationSettings',
+        'readCertificates',
         'readConfigEntity',
+        'readCustomNodes',
         'readJourneys',
         'readNode',
+        'readNodeUnversioned',
         'readNodes',
+        'readNodesByTypeUnversioned',
         'readOAuth2Clients',
         'readOAuth2Provider',
+        'readSaml2ProviderStubs',
+        'readScripts',
+        'readSecretStoreMappings',
+        'readSecretStores',
       ].sort()
     );
     for (const name of names)

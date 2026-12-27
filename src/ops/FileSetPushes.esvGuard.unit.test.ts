@@ -9,9 +9,9 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the six pushes that
- * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes
- * and the CORS configuration). The scripts are the one type whose push checks the text of the script and no other member (as the
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the twelve pushes that
+ * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes,
+ * the journeys, the CORS configuration, the variables, the telemetry exporters, the authorization policies, the SAML2 providers and the IGA workflows). The scripts are the one type whose push checks the text of the script and no other member (as the
  * commands did): their row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
@@ -48,7 +48,7 @@ afterEach(restoreAdapter);
 
 /** The scope of the token: every api that the pushes below write to, and the one that reads the ESVs. */
 const SCOPE =
-  'fr:am:* fr:idm:* fr:idc:esv:read fr:idc:cookie-domain:* fr:idc:content-security-policy:*';
+  'fr:am:* fr:idm:* fr:iga:* fr:idc:esv:read fr:idc:esv:update fr:idc:telemetry:read fr:idc:cookie-domain:* fr:idc:content-security-policy:*';
 /** The same without the one that reads the ESVs. */
 const SCOPE_WITHOUT_ESV = SCOPE.replace(' fr:idc:esv:read', '');
 
@@ -100,7 +100,7 @@ function tenantWith(
   variables: string[] = [],
   scope: string = SCOPE
 ): RoutedTenant {
-  return routedTenant(
+  const tenant = routedTenant(
     {
       'GET /environment/variables': { data: page(variables) },
       'GET /environment/secrets': { data: page([]) },
@@ -118,6 +118,14 @@ function tenantWith(
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
+      // the push of the circles of trust reads the SAML2 providers that the realm has
+      'GET /am/json/realms/root/realms/alpha/realm-config/saml2?*':
+        listAnswer(),
+      // the push of the journeys lists the journeys that the realm has, and the answer to the write of a journey is the journey
+      'GET /am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/trees?*':
+        listAnswer(),
+      'PUT /am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/trees/*':
+        ({ body }) => ({ data: body as never }),
       'GET *': { data: {} },
       'PUT *': { data: {} },
       'POST *': { data: {} },
@@ -125,15 +133,18 @@ function tenantWith(
     },
     { scope }
   );
+  // the push of the IGA workflows writes on a tenant that has IGA only
+  tenant.state.setIsIGA(true);
+  return tenant;
 }
 
-/** The requests that asked for the ESVs. */
+/** The requests that asked for the ESVs: the two lists (a request for one variable, which the push of the variables sends, is not one of them). */
 const esvReads = (tenant: RoutedTenant) =>
   tenant
     .requests()
     .filter(
       ({ method, path }) =>
-        method === 'GET' && /^\/environment\/(variables|secrets)/.test(path)
+        method === 'GET' && /^\/environment\/(variables|secrets)$/.test(path)
     );
 
 /**
@@ -186,8 +197,10 @@ type Row = {
   make: Make;
   /** The realm to push, for a type that is pushed by realm. */
   realm?: string;
-  /** For a type whose push checks the text that its write checks, and no other member: it is left out of the cases that put the reference in a member. */
+  /** For a type whose push checks one member only (the scripts their text, the secrets the description of a secret that is created): it is left out of the cases that put the reference in any member. */
   textOnly?: true;
+  /** For a type whose push writes on a Cloud tenant only: on another deployment it skips, and sends nothing. */
+  cloudOnly?: true;
   /** What a push of one object only is given, for a push that has more than one object in the one file (the policies). */
   only?: Record<string, unknown>;
   /** The files of the two objects when they cannot be made one after the other (the policies are in one file). */
@@ -327,6 +340,12 @@ const ROWS: Row[] = [
     make: inFolder('internal-roles', (name) => name),
   },
   {
+    key: 'service-objects',
+    engine: 'list',
+    names: ['a', 'b'],
+    make: inFolder('service-objects/alpha_user', (name) => name),
+  },
+  {
     key: 'locales',
     engine: 'list',
     names: ['a', 'b'],
@@ -362,6 +381,50 @@ const ROWS: Row[] = [
     }),
   },
   {
+    // a variable is read from the tenant by its id (a request that asks for one variable, which is not one of the two lists of the
+    // ESVs) and written when it differs: the push has its own loop, so it is a push without an engine
+    key: 'variables',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`esvs/variables/${name}.json`]: json({
+        _id: `esv-${name}`,
+        description: 'a sample description',
+        expressionType: 'string',
+        valueBase64: 'a plain value',
+        ...members,
+      }),
+    }),
+  },
+  {
+    // an exporter has an `id` and not an `_id`: the push has its own loop, so it is a push without an engine
+    key: 'telemetry',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`telemetry/otlp/${name}.json`]: json({
+        id: name,
+        type: 'HTTP',
+        ...members,
+      }),
+    }),
+  },
+  {
+    // the authorization policies are three sorts of object in three steps, and the push has its own loop: the row is of the resource
+    // types, which are the first step and do not stop one another (the sets and the policies have their cases in the type's own tests)
+    key: 'authz-policies',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/authorization/resource-types/${name}.json`]: json({
+        uuid: name,
+        name,
+        ...members,
+      }),
+    }),
+  },
+  {
     // a legacy mapping: one entry of the sync configuration, written with a read and a write of the whole configuration
     key: 'connector-mappings',
     engine: 'folder for each object',
@@ -389,6 +452,24 @@ const ROWS: Row[] = [
     }),
   },
   {
+    // a secret is created with its description, which is the one text of a secret that the tenant may resolve; its values are
+    // never looked at, and the description of a secret that the tenant holds is not sent: the push has its own loop
+    key: 'secrets',
+    engine: 'no engine',
+    textOnly: true,
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`esvs/secrets/${name}.json`]: json({
+        _id: `esv-${name}`,
+        description: 'a sample description',
+        encoding: 'generic',
+        useInPlaceholders: true,
+        versions: [{ version: '1', valueBase64: 'a plain value' }],
+        ...members,
+      }),
+    }),
+  },
+  {
     key: 'scripts',
     engine: 'list in every realm',
     textOnly: true,
@@ -408,6 +489,39 @@ const ROWS: Row[] = [
       [`realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`]:
         '// the text of the file\n',
     }),
+  },
+  {
+    // an application is several objects, known by the name of its record: the push has its own loop
+    key: 'applications',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/applications/${name}/application.json`]: json({
+        name,
+        ...members,
+      }),
+    }),
+  },
+  {
+    // a provider has its entity id in `config` and no `_id` of its own: the push has its own loop, so it is a push without an engine
+    key: 'saml-providers',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/realm-config/saml/hosted/${name}.json`]: json({
+        config: { entityId: `urn:${name}`, ...members },
+        metadata: '<EntityDescriptor/>',
+      }),
+    }),
+  },
+  {
+    key: 'saml-circles-of-trust',
+    engine: 'list in every realm',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: inFolder('realms/alpha/realm-config/saml/COT', (name) => name),
   },
   {
     key: 'oauth-issuers',
@@ -533,6 +647,71 @@ const ROWS: Row[] = [
         _id: `theme-${name}`,
         name,
         isDefault: false,
+        ...members,
+      }),
+    }),
+  },
+  {
+    // the journeys of a realm are written with one call of the import: a journey that is refused is left out of it. A journey is a
+    // tree and a file for each of its nodes, and the push of a journey that names no ESV needs a tree that validates (one node, with
+    // the two outcomes connected), a node of its own for each journey, and an answer to the write of the tree that holds its `_id`
+    key: 'journeys',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => {
+      const node = `0b0b0b0b-0000-4000-8000-00000000000${name === 'a' ? 1 : 2}`;
+      const [success, failure] = [
+        '70e691a5-1e33-4ac3-a356-e7b6d60d92e0',
+        'e301438c-0bd0-429c-ab0c-66126501069a',
+      ];
+      return {
+        [`realms/alpha/journeys/${name}/${name}.json`]: json({
+          _id: name,
+          enabled: true,
+          entryNodeId: node,
+          nodes: {
+            [node]: {
+              connections: { true: success, false: failure },
+              displayName: 'Decision',
+              nodeType: 'DataStoreDecisionNode',
+              x: 1,
+              y: 2,
+            },
+          },
+          staticNodes: {
+            startNode: { x: 0, y: 0 },
+            [success]: { x: 9, y: 0 },
+            [failure]: { x: 9, y: 9 },
+          },
+          ...members,
+        }),
+        [`realms/alpha/journeys/${name}/nodes/Decision - ${node}.json`]: json({
+          _id: node,
+          _type: {
+            _id: 'DataStoreDecisionNode',
+            name: 'Data Store Decision',
+            collection: true,
+          },
+          _outcomes: [
+            { id: 'true', displayName: 'True' },
+            { id: 'false', displayName: 'False' },
+          ],
+        }),
+      };
+    },
+  },
+  {
+    // a workflow is a folder with its steps, which the push publishes with a request of its own
+    key: 'iga-workflows',
+    engine: 'no engine',
+    cloudOnly: true,
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`iga/workflows/${name}/${name}.json`]: json({
+        id: name,
+        name,
+        mutable: true,
         ...members,
       }),
     }),
@@ -670,7 +849,7 @@ describe('the rows of this table', () => {
   });
 });
 
-/** The rows whose push checks every member for the ESVs that it names (the scripts check the text only). */
+/** The rows whose push checks every member for the ESVs that it names (the scripts check the text only, the secrets a description). */
 const GENERIC_ROWS = ROWS.filter(({ textOnly }) => !textOnly);
 
 describe.each(GENERIC_ROWS)('the push of $key ($engine)', (row) => {
@@ -915,6 +1094,13 @@ describe.each(GENERIC_ROWS)('the push of $key ($engine)', (row) => {
 
       expect(outcomes.filter(({ error }) => error)).toEqual([]);
       expect(esvReads(tenant)).toEqual([]);
+      if (row.cloudOnly) {
+        expect(outcomes.map(({ skipped }) => typeof skipped)).toEqual([
+          'string',
+        ]);
+        expect(writes(tenant)).toEqual([]);
+        return;
+      }
       expect(heard).toContain(BUILT_NOT_CLOUD);
       expect(heard.join('\n')).not.toContain(VALUE);
     });
@@ -1363,6 +1549,87 @@ describe('the push of scripts checks the text that its write checks as script te
     expect(writes(tenant)).toHaveLength(1);
     expect(JSON.stringify(writes(tenant)[0])).toContain('&{esv.other.name}');
   });
+});
+
+describe('the push of secrets checks the description of a secret that it creates, and no other member', () => {
+  const secrets = ROWS.find(({ key }) => key === 'secrets') as Row;
+  const file = (members: Record<string, unknown>) => secrets.make('a', members);
+  const held = () => {
+    const tenant = tenantWith();
+    tenant.route({
+      'GET /environment/secrets': { data: page(['esv-a']) },
+      'GET /environment/secrets/esv-a': {
+        data: { _id: 'esv-a', encoding: 'generic', activeVersion: '1' },
+      },
+      'POST /environment/secrets/esv-a/versions?_action=create': {
+        data: { version: '2' },
+      },
+    });
+    return tenant;
+  };
+
+  it('refuses to create a secret whose description names a missing ESV: the error is its outcome and nothing writes it', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(REFUSAL);
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('creates it when the tenant holds the ESV', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(1);
+  });
+
+  it('writes the version of a secret that the tenant holds without a check: its description is not sent', async () => {
+    const tenant = held();
+
+    const outcomes = await pushRow(
+      secrets,
+      file({ description: MISSING }),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(1);
+    expect(
+      esvReads(tenant).filter(({ path }) => path === '/environment/variables')
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['another member', { note: MISSING }],
+    ['a member name', { [MISSING]: 'x' }],
+    ['a value', { versions: [{ version: '1', valueBase64: MISSING }] }],
+    ['the one value', { versions: undefined, valueBase64: MISSING }],
+  ])(
+    'asks for no ESV for a reference in %s, and writes the secret',
+    async (_title, members) => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushRow(secrets, file(members), tenant);
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(writes(tenant)).toHaveLength(1);
+      expect(
+        esvReads(tenant).filter(({ path }) => path === '/environment/variables')
+      ).toEqual([]);
+    }
+  );
 });
 
 describe('the push of scripts with a selection checks the text of the selected scripts only, as the push of every script checks it', () => {

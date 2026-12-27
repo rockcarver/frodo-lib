@@ -8,7 +8,7 @@ import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getFreshSaBearerToken } from '../AuthenticateOps';
 import { FrodoError } from '../FrodoError';
-import { JwkRsa, JwksInterface } from '../JoseOps';
+import { JwkPrivate, JwksInterface } from '../JoseOps';
 import { AccessTokenMetaType } from '../OAuth2OidcOps';
 import { hasFeature } from './FeatureOps';
 
@@ -48,12 +48,12 @@ export type ServiceAccount = {
   /**
    * Validate service account
    * @param {string} saId optional service account id
-   * @param {JwkRsa} saJwk optional service account JWK
+   * @param {JwkPrivate} saJwk optional service account JWK
    * @returns {Promise<AccessTokenMetaType | null>} Access token or null if validation fails
    */
   validateServiceAccount(
     saId?: string,
-    saJwk?: JwkRsa
+    saJwk?: JwkPrivate
   ): Promise<AccessTokenMetaType | null>;
 };
 
@@ -83,7 +83,7 @@ export default (state: State): ServiceAccount => {
     },
     async validateServiceAccount(
       saId?: string,
-      saJwk?: JwkRsa
+      saJwk?: JwkPrivate
     ): Promise<AccessTokenMetaType | null> {
       return validateServiceAccount({ saId, saJwk, state });
     },
@@ -108,6 +108,8 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES: string[] = [
   s.ESVReadScope,
   s.ESVRestartScope,
   s.ESVUpdateScope,
+  s.FeatureFullScope,
+  s.FeatureReadScope,
   s.IdmFullScope,
   s.IGAFullScope,
   s.PromotionScope,
@@ -122,6 +124,13 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES: string[] = [
   s.TelemetryReadScope,
 ];
 
+/**
+ * The scopes that a service account is created with, and that a login with a service account asks for when the connection
+ * has no scope list of its own. The list holds the scope of the features API (`fr:idc:feature:*`). A service account that
+ * was created without that scope is refused it by the platform (`invalid_scope`), and the library then asks once more
+ * without the scopes that the platform names: for such an account every fresh token costs one more token request, and a
+ * cached token costs none. A service account that has the scope needs one request.
+ */
 export const SERVICE_ACCOUNT_DEFAULT_SCOPES: string[] = [
   s.AmFullScope,
   s.AnalyticsFullScope,
@@ -133,6 +142,7 @@ export const SERVICE_ACCOUNT_DEFAULT_SCOPES: string[] = [
   s.CustomDomainFullScope,
   s.DatasetDeletionFullScope,
   s.ESVFullScope,
+  s.FeatureFullScope,
   s.IdmFullScope,
   s.IGAFullScope,
   s.PromotionScope,
@@ -284,7 +294,7 @@ export async function validateServiceAccount({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType | null> {
   try {

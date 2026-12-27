@@ -3,6 +3,7 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
+import { encodeTargetName } from '../../../utils/RequestPathUtils';
 import { Condition, Metadata } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 import { CertificationTemplateSkeleton } from './IgaCertificationTemplateApi';
@@ -171,7 +172,7 @@ export async function deleteEvent({
   const urlString = util.format(
     eventURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    eventId
+    encodeTargetName(eventId)
   );
   const { data } = await generateGovernanceApi({
     resource: getApiConfig(),

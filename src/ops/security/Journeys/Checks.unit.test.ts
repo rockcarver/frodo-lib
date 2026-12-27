@@ -3,9 +3,9 @@
  *
  *        npm run test:only Journeys/Checks
  *
- * The nine bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are never
+ * The ten bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are never
  * reported, and that every journey is reported by at most one check (the more specific finding wins). The fixtures inside
- * each check file show one check at a time; these tests run all nine over the same records.
+ * each check file show one check at a time; these tests run all ten over the same records.
  */
 import {
   config,
@@ -54,12 +54,14 @@ const VERDICTS: SessionGateVerdict[] = [
   'UNGATED_DEFINITE',
   'GATE_CONDITION',
   'NO_SUCCESS_PATH',
+  'EMAIL_LINK_NOT_BOUND',
 ];
 
 describe('the journey checks', () => {
-  it('are the nine of the first slice, each with a unique id', () => {
+  it('are the nine of the first slice and the email link, each with a unique id', () => {
     expect(JOURNEY_CHECKS.map((check) => check.id).sort()).toEqual([
       'journey.custom-gate-undeclared',
+      'journey.email-link-not-bound',
       'journey.gate-condition-reaches-success',
       'journey.gate-outcome-reaches-success',
       'journey.inner-journey-directly-callable',
@@ -166,22 +168,24 @@ describe('the journey checks', () => {
             ? ['journey.session-gate-unverifiable']
             : one.verdict === 'PROBABLY_GATED'
               ? ['journey.custom-gate-undeclared']
-              : one.verdict !== 'UNGATED_DEFINITE'
-                ? []
-                : one.createsAccount
-                  ? ['journey.open-registration-session']
-                  : one.sessionBound
-                    ? ['journey.session-bound-ungated']
-                    : one.identitySource
-                      ? ['journey.session-not-gated']
-                      : one.callers > 0
-                        ? ['journey.inner-journey-directly-callable']
-                        : ['journey.session-not-gated-no-subject'];
+              : one.verdict === 'EMAIL_LINK_NOT_BOUND'
+                ? ['journey.email-link-not-bound']
+                : one.verdict !== 'UNGATED_DEFINITE'
+                  ? []
+                  : one.createsAccount
+                    ? ['journey.open-registration-session']
+                    : one.sessionBound
+                      ? ['journey.session-bound-ungated']
+                      : one.identitySource
+                        ? ['journey.session-not-gated']
+                        : one.callers > 0
+                          ? ['journey.inner-journey-directly-callable']
+                          : ['journey.session-not-gated-no-subject'];
       if (JSON.stringify(ids) !== JSON.stringify(expected))
         wrong.push(`${one._id}: ${ids} instead of ${expected}`);
     }
     expect(wrong).toEqual([]);
-    expect(records).toHaveLength(6 * 2 ** 4 * 2 * 2);
+    expect(records).toHaveLength(7 * 2 ** 4 * 2 * 2);
   });
 
   it('report a journey that rests on a custom node as info and the same graph with a doubt as review', async () => {
@@ -362,6 +366,7 @@ describe('the journey checks', () => {
       'journey.session-bound-ungated': 'review',
       'journey.session-gate-unverifiable': 'review',
       'journey.custom-gate-undeclared': 'info',
+      'journey.email-link-not-bound': 'review',
     });
   });
 });

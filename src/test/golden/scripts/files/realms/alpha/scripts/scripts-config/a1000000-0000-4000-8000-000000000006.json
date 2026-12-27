@@ -1,0 +1,15 @@
+{
+  "_id": "a1000000-0000-4000-8000-000000000006",
+  "context": "AUTHENTICATION_SERVER_SIDE",
+  "createdBy": "id=neo,ou=user,dc=matrix",
+  "creationDate": 1700000000000,
+  "default": false,
+  "description": "",
+  "language": "GROOVY",
+  "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+  "lastModifiedDate": 1700086400000,
+  "name": "Matrix Groovy",
+  "script": {
+    "file": "scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy"
+  }
+}

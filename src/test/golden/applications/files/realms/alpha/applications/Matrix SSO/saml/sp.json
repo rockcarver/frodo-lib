@@ -1,0 +1,20 @@
+{
+  "config": {
+    "_id": "dXJuOm1hdHJpeDpzcA",
+    "_rev": "987",
+    "entityId": "urn:matrix:sp",
+    "serviceProvider": {
+      "assertionContent": {
+        "basicAuthentication": {
+          "enabled": true,
+          "password": "&{esv.saml.provider.alpha.urn.matrix.sp.serviceprovider.assertioncontent.basicauthentication.f36e8016}",
+          "userName": "matrix"
+        }
+      },
+      "services": {
+        "relayState": "https://matrix.example.com/\\${tail}"
+      }
+    }
+  },
+  "metadata": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<EntityDescriptor entityID=\"urn:matrix:sp\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">\n    <SPSSODescriptor/>\n</EntityDescriptor>"
+}

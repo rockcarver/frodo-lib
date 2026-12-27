@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-03
+status: accepted
+date: 2026-12-16
 decision-makers:
   - maintainers
 applies-to:
@@ -11,6 +11,7 @@ applies-to:
 issues:
   - rockcarver/frodo-lib#1114
   - rockcarver/frodo-cli#1264
+seal: sha256-g1:25c7c852060ca2584028b89d4587ff4c725aa5c363b6c677528e2d60547af5cc
 ---
 
 # A request path that leaves its route is refused in one place, before the request is sent

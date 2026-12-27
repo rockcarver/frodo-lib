@@ -1,0 +1,6 @@
+{
+  "_id": "esv-matrix-url",
+  "description": "The URL of the matrix proxy: \\${MATRIX_URL} is not a placeholder here",
+  "expressionType": "string",
+  "valueBase64": "${ESV_MATRIX_URL}"
+}

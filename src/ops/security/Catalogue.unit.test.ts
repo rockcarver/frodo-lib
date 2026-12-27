@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import {
   BUNDLED_CHECKS,
   NEWEST_VERSION,
@@ -15,6 +16,7 @@ import {
   validateSecurityCheck,
 } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { securityMitigationEntriesOf } from './Levels';
 import { scanSecurity, statusChecks, validateChecks } from './SecurityOps';
 import type {
   SecurityCatalogueDocument,
@@ -51,20 +53,23 @@ const clientCheck = (over: Partial<SecurityCheck> = {}): SecurityCheck =>
         value: ['admin'],
       },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'remove the scope',
-      manual: { console: 'Applications' },
-      reversible: true,
-      preconditions: [],
-      script: [
-        {
-          op: 'remove-values',
-          path: 'coreOAuth2ClientConfig.scopes',
-          values: ['admin'],
-        },
-      ],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'remove the scope',
+        manual: { console: 'Applications' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values: ['admin'],
+          },
+        ],
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [
       {
@@ -97,14 +102,17 @@ const passwordCheck = (
       from: 'validator',
       where: { path: 'type', op: 'eq', value: 'dictionary' },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'add it',
-      manual: { console: 'Security' },
-      reversible: true,
-      preconditions: [],
-      script,
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'add it',
+        manual: { console: 'Security' },
+        reversible: true,
+        preconditions: [],
+        script,
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [{ name: 't', data: { validator: [] }, expect: 'finding' }],
     ...over,
@@ -148,6 +156,33 @@ describe('the control definitions are valid', () => {
   });
 });
 
+describe('the component of a check', () => {
+  it('is set by the loader from the source the check reads, on every bundled check', () => {
+    const result = loadSecurityCatalogue({ policy, versions, mode: 'author' });
+    expect(result.checks).toHaveLength(BUNDLED_CHECKS);
+    for (const check of result.checks)
+      expect(check.component).toBe(
+        { 'idm-access': 'idm', 'env-certificates': 'cloud' }[check.read] ?? 'am'
+      );
+  });
+
+  it('is not written in a check: the bundled definitions carry no member of the name', () => {
+    expect(BUILTIN_SECURITY_CATALOGUE.checks).toHaveLength(BUNDLED_CHECKS);
+    for (const check of BUILTIN_SECURITY_CATALOGUE.checks)
+      expect(Object.hasOwn(check, 'component')).toBe(false);
+  });
+
+  it('is the one of the source even when a layer says another', () => {
+    const result = author(
+      layer([clientCheck({ component: 'idm' } as Partial<SecurityCheck>)])
+    );
+    expect(result.problems).toEqual([]);
+    const check = result.checks.find((item) => item.id === 'xx.probe');
+    expect(check.read).toBe('oauth2-clients');
+    expect(check.component).toBe('am');
+  });
+});
+
 describe('regular expressions of a layer', () => {
   const catastrophic = [
     '(a+)+$',
@@ -180,16 +215,18 @@ describe('regular expressions of a layer', () => {
       }),
     'remove-values matching': (pattern: string) =>
       clientCheck({
-        mitigation: {
-          ...clientCheck().mitigation,
-          script: [
-            {
-              op: 'remove-values',
-              path: 'coreOAuth2ClientConfig.scopes',
-              matching: pattern,
-            },
-          ],
-        },
+        mitigation: [
+          {
+            ...clientCheck().mitigation[0],
+            script: [
+              {
+                op: 'remove-values',
+                path: 'coreOAuth2ClientConfig.scopes',
+                matching: pattern,
+              },
+            ],
+          },
+        ],
       }),
   };
 
@@ -308,7 +345,7 @@ describe('regular expressions of a layer', () => {
       state,
       realm: 'alpha',
       versions,
-      policy: { rx: '(a+)+$' },
+      policy: { xx: { rx: '(a+)+$' } },
       layers: [
         layer([
           clientCheck({
@@ -317,7 +354,7 @@ describe('regular expressions of a layer', () => {
               where: {
                 path: 'coreOAuth2ClientConfig.scopes',
                 op: 'anyMatches',
-                value: '${policy.rx}',
+                value: '${policy.xx.rx}',
               },
             },
           }),
@@ -580,30 +617,27 @@ describe('paths and templates of a mitigation script', () => {
 });
 
 describe('the length of the texts of a check', () => {
-  const cpu = <T>(run: () => T): { value: T; ms: number } => {
-    const started = process.cpuUsage();
-    const value = run();
-    const used = process.cpuUsage(started);
-    return { value, ms: (used.user + used.system) / 1000 };
-  };
   const withValues = (values: unknown[]) =>
     clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values,
-          },
-        ],
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.scopes',
+              values,
+            },
+          ],
+        },
+      ],
     });
 
   it('refuses a long unclosed template at load without scanning it', () => {
-    const { value: result, ms } = cpu(() =>
-      author(layer([withValues(['${a.'.repeat(20000)])]))
-    );
+    let result!: ReturnType<typeof author>;
+    const ms = leastCpuMilliseconds(() => {
+      result = author(layer([withValues(['${a.'.repeat(20000)])]));
+    }, 1000);
     expect(result.problems.join('\n')).toMatch(
       /xx\.probe: script remove-values\.values: a text may have at most 1000 characters/
     );
@@ -651,21 +685,23 @@ describe('the length of the texts of a check', () => {
       /evaluate\.where: a text may have at most 1000 characters/
     );
     const guard = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values: ['admin'],
-            when: {
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          script: [
+            {
+              op: 'remove-values',
               path: 'coreOAuth2ClientConfig.scopes',
-              op: 'eq',
-              value: long,
+              values: ['admin'],
+              when: {
+                path: 'coreOAuth2ClientConfig.scopes',
+                op: 'eq',
+                value: long,
+              },
             },
-          },
-        ],
-      },
+          ],
+        },
+      ],
     });
     expect(author(layer([guard])).problems.join('\n')).toMatch(
       /at most 1000 characters/
@@ -674,10 +710,12 @@ describe('the length of the texts of a check', () => {
 
   it('refuses a long default of a parameter', () => {
     const check = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        params: { p: { type: 'string', default: 'p'.repeat(1001) } },
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          params: { p: { type: 'string', default: 'p'.repeat(1001) } },
+        },
+      ],
     });
     expect(author(layer([check])).problems.join('\n')).toMatch(
       /parameter p: a text may have at most 1000 characters/
@@ -778,7 +816,7 @@ describe('customer layers cannot silently weaken the catalogue', () => {
     expect(validation.overridden).toHaveLength(1);
   });
 
-  it.each(['authn', 'session', 'oauth2', 'password'])(
+  it.each(['authn', 'session', 'oauth2', 'password', 'saml', 'secrets'])(
     'refuses the bundled namespace %s for a customer layer',
     (namespace) => {
       const check = clientCheck({ id: `${namespace}.mine` });
@@ -1205,10 +1243,12 @@ describe('runtime versions', () => {
 
   it('degrades a mitigation that needs a newer frodo-cli to its manual plan', () => {
     const check = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        requires: { lib: BASELINE, cli: '9.0.0' },
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          requires: { lib: BASELINE, cli: '9.0.0' },
+        },
+      ],
     });
     const result = loadSecurityCatalogue({
       layers: [layer([check])],
@@ -1216,15 +1256,24 @@ describe('runtime versions', () => {
       versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     const loaded = result.checks.find((entry) => entry.id === 'xx.probe');
-    expect(loaded?.mitigation.strategy).toBe('manual');
-    expect(loaded?.mitigation.degraded).toMatchObject({
+    expect(securityMitigationEntriesOf(loaded)[0].strategy).toBe('manual');
+    expect(securityMitigationEntriesOf(loaded)[0].degraded).toMatchObject({
       need: 'frodo-cli >= 9.0.0',
     });
     expect(result.notLoaded[0]).toMatchObject({ scope: 'mitigation' });
   });
 
-  /** The capabilities that came after the baseline, with the library version that first ships each (a placeholder until that release is cut). */
-  const LATER: Record<string, string> = { 'sources.journeys': '5.0.0-72' };
+  /** The capabilities that came after the baseline, with the library version that first ships each (the version of `features.schedule` is a placeholder until the release that carries it is cut). */
+  const LATER: Record<string, string> = {
+    'sources.journeys': '5.0.0-72',
+    'sources.idm-access': '5.0.0-78',
+    // the dates of a check, and the profiles that hold them
+    'features.schedule': '5.0.0-98',
+    'sources.env-certificates': '5.0.0-98',
+    'sources.oauth2-jwks': '5.0.0-98',
+    'sources.saml-entities': '5.0.0-98',
+    'sources.secret-mappings': '5.0.0-98',
+  };
 
   it('states for each capability the library version that first ships it', () => {
     const stated: Record<string, string> = {};

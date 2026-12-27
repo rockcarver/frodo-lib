@@ -1,0 +1,37 @@
+[
+  {
+    "_id": "esv-matrix-url",
+    "description": "The URL of the matrix proxy: ${MATRIX_URL} is not a placeholder here",
+    "expressionType": "string",
+    "lastChangeDate": "2026-01-02T03:04:05.123456Z",
+    "lastChangedBy": "sample-service-account",
+    "loaded": true,
+    "valueBase64": "aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vcHJveHktc2FtcGxlLWNsZWFyLXZhbHVl"
+  },
+  {
+    "_id": "esv-zion-greeting",
+    "description": "Grüße aus Zion",
+    "expressionType": "string",
+    "lastChangeDate": "2026-01-02T03:04:05.123456Z",
+    "lastChangedBy": "sample-service-account",
+    "loaded": true,
+    "valueBase64": "R3LDvMOfZSBzYW1wbGUtY2xlYXItdmFsdWU="
+  },
+  {
+    "_id": "esv-zion-no-description",
+    "expressionType": "bool",
+    "lastChangeDate": "2026-01-02T03:04:05.123456Z",
+    "lastChangedBy": "sample-service-account",
+    "loaded": false,
+    "valueBase64": "dHJ1ZQ=="
+  },
+  {
+    "_id": "esv-zion-port",
+    "description": "",
+    "expressionType": "int",
+    "lastChangeDate": "2026-01-02T03:04:05.123456Z",
+    "lastChangedBy": "sample-service-account",
+    "loaded": false,
+    "valueBase64": "ODA4MA=="
+  }
+]

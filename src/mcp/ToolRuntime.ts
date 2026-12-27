@@ -21,6 +21,14 @@ import type { BrowserLoginPromptHandler } from '../ops/BrowserAuthenticateOps';
 import { determineCallerTrustTier } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
 import { StateInterface } from '../shared/State';
+import { withSecretsAsGiven } from '../utils/secrets/ExportContext';
+import { replaceFrodoSecrets } from '../utils/secrets/FrodoSecret';
+import {
+  holdsMask,
+  maskInsideText,
+  placeInWords,
+} from '../utils/secrets/KeepStored';
+import { MASKED_VALUE, maskToolResult } from '../utils/secrets/MaskResults';
 import { RELATIONSHIP_PATH_FILTER_WARNING } from './CapabilityMetadata';
 import {
   findExcludedParameters,
@@ -66,11 +74,13 @@ import {
   McpToolManifest,
 } from './ToolManifest';
 
-const FIND_SKILLS_TOOL_NAME = 'frodo_find_skills';
-const DESCRIBE_SKILL_TOOL_NAME = 'frodo_describe_skill';
+const FIND_CAPABILITIES_TOOL_NAME = 'frodo_find_capabilities';
+const DESCRIBE_CAPABILITY_TOOL_NAME = 'frodo_describe_capability';
 const DISPATCH_READ_ONLY_TOOL_NAME = 'frodo_dispatch_read_only';
 const DISPATCH_TOOL_NAME = 'frodo_dispatch';
 const DISCOVERY_TOOL_NAME = 'frodo_discover';
+/** What a result with hidden secrets says about them. */
+const MASKED_VALUES_WARNING = `Secrets are shown as ${MASKED_VALUE}. In an update of the same object, send ${MASKED_VALUE} back unchanged to keep what is stored. A new object needs the real value, and so does an update that changes where the object sends it (a host, a URL, a port).`;
 
 const READ_ONLY_OPERATION_TYPES: McpCapabilityOperationType[] = [
   'count',
@@ -145,7 +155,7 @@ const LIST_COMPLETENESS_FIELDS = [
 const PAGING_CONTROLS = ['pageSize', 'pageOffset', 'pageToken'] as const;
 
 /**
- * What `frodo_find_skills` tells the agent when the recommended capability
+ * What `frodo_find_capabilities` tells the agent when the recommended capability
  * that it ran returned a result that is not complete.
  */
 const EXECUTION_TRUNCATED_NEXT_ACTION =
@@ -321,19 +331,19 @@ export type McpRuntimeRequestContext = {
 };
 
 export type McpToolRuntimeTraceCandidate = {
-  skillId: string;
+  capabilityId: string;
   routingStatus: McpCapabilityRoutingStatus;
   matchedObjectTypeCount?: number;
 };
 
 export type McpToolRuntimeTraceCriteria = Readonly<
   Pick<
-    McpFindSkillsArguments,
+    McpFindCapabilitiesArguments,
     | 'query'
     | 'objectFamily'
     | 'domain'
     | 'objectType'
-    | 'skillIdPrefix'
+    | 'capabilityIdPrefix'
     | 'operationTypes'
     | 'riskClasses'
     | 'kind'
@@ -400,12 +410,12 @@ export type McpGenericExecutionArguments = {
   namedArgs?: Record<string, unknown>;
 };
 
-export type McpFindSkillsArguments = {
+export type McpFindCapabilitiesArguments = {
   query?: string;
   objectFamily?: string;
   domain?: string;
   objectType?: string;
-  skillIdPrefix?: string;
+  capabilityIdPrefix?: string;
   operationTypes?: McpCapabilityOperationType[];
   riskClasses?: Array<'low' | 'medium' | 'high' | 'critical'>;
   kind?: 'generic' | 'special';
@@ -419,12 +429,12 @@ export type McpDiscoverArguments = {
   detail?: 'summary' | 'catalog';
 };
 
-export type McpDescribeSkillArguments = {
-  skillId: string;
+export type McpDescribeCapabilityArguments = {
+  capabilityId: string;
 };
 
 export type McpDispatchExecutionArguments = {
-  skillId?: string;
+  capabilityId?: string;
   operationType?: McpCapabilityOperationType;
   domain?: string;
   objectType?: string;
@@ -561,8 +571,8 @@ export type McpToolExecutionRequest = {
    */
   arguments?:
     | McpGenericExecutionArguments
-    | McpFindSkillsArguments
-    | McpDescribeSkillArguments
+    | McpFindCapabilitiesArguments
+    | McpDescribeCapabilityArguments
     | McpDispatchExecutionArguments
     | McpSpecialExecutionArguments
     | Record<string, unknown>;
@@ -781,7 +791,7 @@ export function createToolRuntime(
    * @param request Tool execution request.
    * @returns Result envelope with tool name, descriptor id, and raw method data.
    */
-  const executeTool = async (
+  const runTool = async (
     request: McpToolExecutionRequest
   ): Promise<McpToolExecutionResult> => {
     if (!request?.toolName) {
@@ -840,15 +850,15 @@ export function createToolRuntime(
             ? { ...commonDiscoveryData, ...discoveryDetails }
             : {
                 ...commonDiscoveryData,
-                skillCount: capabilities.length,
+                capabilityCount: capabilities.length,
                 objectFamilies: discoverManagedObjectFamilies(
                   options.managedObjectTypes ?? []
                 ),
                 guidance:
-                  'Bootstrap is complete. Do not call frodo_discover again for this task. Call frodo_find_skills once, then execute its recommendedDispatch when present.',
+                  'Bootstrap is complete. Do not call frodo_discover again for this task. Call frodo_find_capabilities once, then execute its recommendedDispatch when present.',
                 nextSteps: [
-                  FIND_SKILLS_TOOL_NAME,
-                  DESCRIBE_SKILL_TOOL_NAME,
+                  FIND_CAPABILITIES_TOOL_NAME,
+                  DESCRIBE_CAPABILITY_TOOL_NAME,
                   DISPATCH_READ_ONLY_TOOL_NAME,
                   DISPATCH_TOOL_NAME,
                 ],
@@ -856,15 +866,15 @@ export function createToolRuntime(
       };
     }
 
-    if (request.toolName === FIND_SKILLS_TOOL_NAME) {
-      const args = parseFindSkillsArguments(request.arguments);
+    if (request.toolName === FIND_CAPABILITIES_TOOL_NAME) {
+      const args = parseFindCapabilitiesArguments(request.arguments);
       const deploymentType = await resolveDeploymentForDiscovery(
         request.context,
         frodoRoot,
         options.resolveFrodoForRequest,
         options.browserLoginPromptHandler
       );
-      const result = findSkills(
+      const result = findCapabilities(
         capabilities,
         args,
         deploymentType,
@@ -888,12 +898,12 @@ export function createToolRuntime(
         deploymentType,
         candidateCount: result.total,
         resultCount: result.returned,
-        criteria: buildFindSkillsTraceCriteria(args),
-        topCandidates: result.skills.slice(0, 5).map((skill) => ({
-          skillId: skill.skillId,
-          routingStatus: skill.routingStatus,
-          ...(skill.matchedObjectTypeCount !== undefined && {
-            matchedObjectTypeCount: skill.matchedObjectTypeCount,
+        criteria: buildFindCapabilitiesTraceCriteria(args),
+        topCandidates: result.capabilities.slice(0, 5).map((capability) => ({
+          capabilityId: capability.capabilityId,
+          routingStatus: capability.routingStatus,
+          ...(capability.matchedObjectTypeCount !== undefined && {
+            matchedObjectTypeCount: capability.matchedObjectTypeCount,
           }),
         })),
       });
@@ -912,19 +922,19 @@ export function createToolRuntime(
             : {
                 ...result,
                 nextAction:
-                  'Answer the user from execution.data. The recommended read-only skill has already run; do not call any more discovery tools.',
+                  'Answer the user from execution.data. The recommended read-only capability has already run; do not call any more discovery tools.',
                 execution: recommendedExecution,
               }
           : result,
       };
     }
 
-    if (request.toolName === DESCRIBE_SKILL_TOOL_NAME) {
-      const args = parseDescribeSkillArguments(request.arguments);
-      const descriptor = byId.get(args.skillId);
+    if (request.toolName === DESCRIBE_CAPABILITY_TOOL_NAME) {
+      const args = parseDescribeCapabilityArguments(request.arguments);
+      const descriptor = byId.get(args.capabilityId);
       if (!descriptor) {
         throw new FrodoError(
-          `MCP runtime error: unknown skillId '${args.skillId}'. Use '${FIND_SKILLS_TOOL_NAME}' first.`
+          `MCP runtime error: unknown capabilityId '${args.capabilityId}'. Use '${FIND_CAPABILITIES_TOOL_NAME}' first.`
         );
       }
       return {
@@ -1041,6 +1051,7 @@ export function createToolRuntime(
         });
         throw error;
       }
+      assertMaskedArgumentsCanKeep(descriptor, args);
       const startedAt = Date.now();
       emitRuntimeTrace(request, options, {
         event: 'dispatch-start',
@@ -1085,16 +1096,25 @@ export function createToolRuntime(
         });
         throw error;
       }
+      // secrets are masked before anything is measured or cut, so that no later step can see one
+      const shown =
+        descriptor.unmaskedResult === true ||
+        scopedFrodo?.state?.getShowSecretsInToolResults?.() === true
+          ? { data: methodResult, masked: 0 }
+          : maskToolResult(methodResult, {
+              secret: descriptor.secretResult === true,
+            });
+
       const generic = descriptor.kind === 'generic';
       const { data: responseData, truncation } = generic
         ? applyResponseSizeLimit(
-            methodResult,
+            shown.data,
             args as McpGenericExecutionArguments,
             descriptor.operationType,
             paginationWarningThreshold,
             resultWarningThresholdBytes
           )
-        : { data: methodResult, truncation: undefined };
+        : { data: shown.data, truncation: undefined };
 
       // What says whether `data` is everything there is. It is built from the
       // same facts as `metadata.pagination`, so the two cannot disagree, and
@@ -1129,6 +1149,7 @@ export function createToolRuntime(
         descriptor,
         args as McpGenericExecutionArguments
       );
+      if (shown.masked > 0) warnings.push(MASKED_VALUES_WARNING);
 
       return {
         toolName: request.toolName,
@@ -1154,10 +1175,66 @@ export function createToolRuntime(
     );
   };
 
+  // No secret of an export is encrypted or opened for an agent, and an encrypted entry in an argument is the mask: the
+  // stored value is kept, or nothing is sent.
+  function executeTool(
+    request: McpToolExecutionRequest
+  ): Promise<McpToolExecutionResult> {
+    return withSecretsAsGiven(() => runTool(withMaskedEntries(request)));
+  }
+
   return {
     manifest,
     executeTool,
   };
+}
+
+/**
+ * A request with the mask in the place of every encrypted entry of an export in its arguments, also in a JSON text.
+ *
+ * @param request Tool execution request.
+ * @returns The request, the same one when its arguments hold no entry.
+ */
+function withMaskedEntries(
+  request: McpToolExecutionRequest
+): McpToolExecutionRequest {
+  const given = request?.arguments;
+  const args = replaceFrodoSecrets(given, () => MASKED_VALUE);
+  return args === given
+    ? request
+    : { ...request, arguments: args as McpToolExecutionRequest['arguments'] };
+}
+
+/**
+ * Refuse, before anything is sent, a call that carries `<frodo:masked>` and cannot keep a stored value for it: one that
+ * makes something new, which has no stored object, and one that holds the mask inside a longer text. A write that passes
+ * here takes the stored value when it is sent, or is not sent (`api/MaskedWrite.ts`).
+ *
+ * @param descriptor Capability that is invoked.
+ * @param args Dispatch arguments of the call.
+ * @throws {FrodoError} With the code `MASKED_VALUE_NOT_KEPT`.
+ */
+function assertMaskedArgumentsCanKeep(
+  descriptor: McpCapabilityDescriptor,
+  args: McpDispatchExecutionArguments
+): void {
+  const given = {
+    positionalArgs: args.positionalArgs,
+    namedArgs: args.namedArgs,
+  };
+  if (!descriptor.mutating || !holdsMask(given)) return;
+  const makesNew =
+    descriptor.operationType === 'create' || descriptor.unmaskedResult === true;
+  const inside = maskInsideText(given);
+  if (!makesNew && !inside) return;
+  const why = makesNew
+    ? `'${descriptor.id}' makes something new, which has no stored value to keep`
+    : `it stands inside a longer text at ${placeInWords(inside)}, which cannot be put together`;
+  throw new FrodoError(
+    `MCP runtime error: nothing was sent: the arguments hold ${MASKED_VALUE}, which stands for a secret that was hidden, and ${why}. Send the real value, or leave it out.`,
+    null,
+    'MASKED_VALUE_NOT_KEPT'
+  );
 }
 
 function emitRuntimeTrace(
@@ -1377,6 +1454,12 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
       scopedFrodo.state.setAllowUnresolvedEsvPlaceholders(true);
     }
     if (
+      frodoRoot.state.getShowSecretsInToolResults?.() === true &&
+      scopedFrodo.state.getShowSecretsInToolResults?.() !== true
+    ) {
+      scopedFrodo.state.setShowSecretsInToolResults(true);
+    }
+    if (
       frodoRoot.state.getUseTemplateCatalogCache?.() === true &&
       scopedFrodo.state.getUseTemplateCatalogCache?.() !== true
     ) {
@@ -1399,8 +1482,9 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
  * the provided auth mode. The instance takes the settings that belong to the
  * process from the root instance: air-gapped mode, the switch of the template
  * catalog cache and the directory of that cache (a scoped instance can not
- * turn off or redirect what the root has set), and the permission to write
- * script text that names an unresolved ESV placeholder.
+ * turn off or redirect what the root has set), the permission to write
+ * script text that names an unresolved ESV placeholder, and whether results
+ * show secrets.
  *
  * @param context Request-scoped runtime context.
  * @param frodoRoot Root frodo instance exposing `createInstance*` helpers.
@@ -1937,7 +2021,7 @@ async function invokeGenericDescriptorMethod(
  * Resolves a `semanticTarget` to the managed-object types it names.
  *
  * @param args Dispatch arguments carrying the semantic target.
- * @param descriptor Descriptor of the skill that is dispatched.
+ * @param descriptor Descriptor of the capability that is dispatched.
  * @param managedObjectTypes Managed-object types of the connected tenant.
  * @param managedObjectHydrationStatus Outcome of the type discovery.
  * @param purpose What the types are resolved for, used in the error messages.
@@ -1995,16 +2079,16 @@ function resolveSemanticManagedObjectTypes(
 }
 
 /**
- * Resolves a `semanticTarget` into the `type` argument of a skill that works on
+ * Resolves a `semanticTarget` into the `type` argument of a capability that works on
  * exactly one managed-object type per call.
  *
  * @remarks
- * The target is never dropped silently: a skill that takes no `type`, a target
+ * The target is never dropped silently: a capability that takes no `type`, a target
  * that is combined with an explicit type, and a target that names several types
  * are all rejected before the underlying method is called.
  *
  * @param args Dispatch arguments carrying the semantic target.
- * @param descriptor Descriptor of the skill that is dispatched.
+ * @param descriptor Descriptor of the capability that is dispatched.
  * @param managedObjectTypes Managed-object types of the connected tenant.
  * @param managedObjectHydrationStatus Outcome of the type discovery.
  * @returns The dispatch arguments with `namedArgs.type` set to the resolved type.
@@ -2169,17 +2253,19 @@ async function invokeManagedObjectSearchPage(
   }
 }
 
-function parseFindSkillsArguments(raw: unknown): McpFindSkillsArguments {
+function parseFindCapabilitiesArguments(
+  raw: unknown
+): McpFindCapabilitiesArguments {
   if (!raw || typeof raw !== 'object') {
     return {};
   }
-  const args = raw as McpFindSkillsArguments;
+  const args = raw as McpFindCapabilitiesArguments;
   if (
     args.objectFamily !== undefined &&
     (typeof args.objectFamily !== 'string' || !args.objectFamily.trim())
   ) {
     throw new FrodoError(
-      `MCP runtime error: '${FIND_SKILLS_TOOL_NAME}' requires objectFamily to be a non-empty string.`
+      `MCP runtime error: '${FIND_CAPABILITIES_TOOL_NAME}' requires objectFamily to be a non-empty string.`
     );
   }
   if (
@@ -2187,7 +2273,7 @@ function parseFindSkillsArguments(raw: unknown): McpFindSkillsArguments {
     (!Number.isInteger(args.limit) || args.limit <= 0)
   ) {
     throw new FrodoError(
-      `MCP runtime error: '${FIND_SKILLS_TOOL_NAME}' requires limit to be a positive integer when provided.`
+      `MCP runtime error: '${FIND_CAPABILITIES_TOOL_NAME}' requires limit to be a positive integer when provided.`
     );
   }
   if (
@@ -2195,7 +2281,7 @@ function parseFindSkillsArguments(raw: unknown): McpFindSkillsArguments {
     typeof args.includeIncompatible !== 'boolean'
   ) {
     throw new FrodoError(
-      `MCP runtime error: '${FIND_SKILLS_TOOL_NAME}' requires includeIncompatible to be a boolean when provided.`
+      `MCP runtime error: '${FIND_CAPABILITIES_TOOL_NAME}' requires includeIncompatible to be a boolean when provided.`
     );
   }
   if (
@@ -2203,7 +2289,7 @@ function parseFindSkillsArguments(raw: unknown): McpFindSkillsArguments {
     typeof args.executeRecommended !== 'boolean'
   ) {
     throw new FrodoError(
-      `MCP runtime error: '${FIND_SKILLS_TOOL_NAME}' requires executeRecommended to be a boolean when provided.`
+      `MCP runtime error: '${FIND_CAPABILITIES_TOOL_NAME}' requires executeRecommended to be a boolean when provided.`
     );
   }
   return args;
@@ -2229,8 +2315,8 @@ function parseDiscoverArguments(raw: unknown): McpDiscoverArguments {
   return args;
 }
 
-function buildFindSkillsTraceCriteria(
-  args: McpFindSkillsArguments
+function buildFindCapabilitiesTraceCriteria(
+  args: McpFindCapabilitiesArguments
 ): McpToolRuntimeTraceCriteria | undefined {
   const criteria: McpToolRuntimeTraceCriteria = {
     ...(args.query !== undefined && { query: args.query }),
@@ -2239,8 +2325,8 @@ function buildFindSkillsTraceCriteria(
     }),
     ...(args.domain !== undefined && { domain: args.domain }),
     ...(args.objectType !== undefined && { objectType: args.objectType }),
-    ...(args.skillIdPrefix !== undefined && {
-      skillIdPrefix: args.skillIdPrefix,
+    ...(args.capabilityIdPrefix !== undefined && {
+      capabilityIdPrefix: args.capabilityIdPrefix,
     }),
     ...(args.operationTypes !== undefined && {
       operationTypes: [...args.operationTypes],
@@ -2257,16 +2343,18 @@ function buildFindSkillsTraceCriteria(
   return Object.keys(criteria).length > 0 ? criteria : undefined;
 }
 
-function parseDescribeSkillArguments(raw: unknown): McpDescribeSkillArguments {
-  const args = raw as McpDescribeSkillArguments | undefined;
-  if (!args || typeof args !== 'object' || !args.skillId) {
+function parseDescribeCapabilityArguments(
+  raw: unknown
+): McpDescribeCapabilityArguments {
+  const args = raw as McpDescribeCapabilityArguments | undefined;
+  if (!args || typeof args !== 'object' || !args.capabilityId) {
     throw new FrodoError(
-      `MCP runtime error: '${DESCRIBE_SKILL_TOOL_NAME}' requires skillId.`
+      `MCP runtime error: '${DESCRIBE_CAPABILITY_TOOL_NAME}' requires capabilityId.`
     );
   }
-  if (typeof args.skillId !== 'string') {
+  if (typeof args.capabilityId !== 'string') {
     throw new FrodoError(
-      `MCP runtime error: '${DESCRIBE_SKILL_TOOL_NAME}' requires skillId to be a string.`
+      `MCP runtime error: '${DESCRIBE_CAPABILITY_TOOL_NAME}' requires capabilityId to be a string.`
     );
   }
   return args;
@@ -2282,16 +2370,19 @@ function parseDispatchExecutionArguments(
   }
   const args = raw as McpDispatchExecutionArguments;
   if (
-    args.skillId === undefined &&
+    args.capabilityId === undefined &&
     (!args.operationType || !args.domain || !args.objectType)
   ) {
     throw new FrodoError(
-      `MCP runtime error: dispatch tools require skillId or the selector tuple { operationType, domain, objectType }.`
+      `MCP runtime error: dispatch tools require capabilityId or the selector tuple { operationType, domain, objectType }.`
     );
   }
-  if (args.skillId !== undefined && typeof args.skillId !== 'string') {
+  if (
+    args.capabilityId !== undefined &&
+    typeof args.capabilityId !== 'string'
+  ) {
     throw new FrodoError(
-      `MCP runtime error: dispatch tools require skillId to be a string when provided.`
+      `MCP runtime error: dispatch tools require capabilityId to be a string when provided.`
     );
   }
   if (args.realm !== undefined && typeof args.realm !== 'string') {
@@ -2350,9 +2441,9 @@ function parseDispatchExecutionArguments(
   return args;
 }
 
-function findSkills(
+function findCapabilities(
   capabilities: McpCapabilityDescriptor[],
-  args: McpFindSkillsArguments,
+  args: McpFindCapabilitiesArguments,
   deploymentType?: McpDeploymentType,
   managedObjectTypes: readonly string[] = [],
   configEntityIds: readonly string[] = []
@@ -2365,8 +2456,8 @@ function findSkills(
     toolName: typeof DISPATCH_READ_ONLY_TOOL_NAME;
     arguments: McpDispatchExecutionArguments;
   };
-  skills: Array<{
-    skillId: string;
+  capabilities: Array<{
+    capabilityId: string;
     kind: McpCapabilityDescriptor['kind'];
     operationType: McpCapabilityOperationType;
     domain: string;
@@ -2413,7 +2504,7 @@ function findSkills(
       total: 0,
       returned: 0,
       guidance: formatFamilyResolutionError(requestedResolution),
-      skills: [],
+      capabilities: [],
     };
   }
   const queryResolution = findSemanticObjectFamilies(
@@ -2425,7 +2516,7 @@ function findSkills(
       total: 0,
       returned: 0,
       guidance: formatFamilyResolutionError(queryResolution.ambiguity),
-      skills: [],
+      capabilities: [],
     };
   }
   const requestedFamily =
@@ -2465,10 +2556,10 @@ function findSkills(
       return [];
     }
     if (
-      args.skillIdPrefix &&
+      args.capabilityIdPrefix &&
       !(
-        descriptor.id === args.skillIdPrefix ||
-        descriptor.id.startsWith(`${args.skillIdPrefix}.`)
+        descriptor.id === args.capabilityIdPrefix ||
+        descriptor.id.startsWith(`${args.capabilityIdPrefix}.`)
       )
     ) {
       return [];
@@ -2580,17 +2671,17 @@ function findSkills(
         const recommendedCountArguments =
           exactManagedObjectType && acceptsExactTypeAlone(descriptor)
             ? {
-                skillId: descriptor.id,
+                capabilityId: descriptor.id,
                 namedArgs: { type: exactManagedObjectType },
               }
             : semanticCountFamily
               ? {
-                  skillId: descriptor.id,
+                  capabilityId: descriptor.id,
                   semanticTarget: { family: semanticCountFamily },
                 }
               : undefined;
         return {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           kind: descriptor.kind,
           operationType: descriptor.operationType,
           domain: descriptor.domain,
@@ -2642,33 +2733,33 @@ function findSkills(
     returned: results.length,
     ...(recommendedDispatch && {
       nextAction:
-        'Execute recommendedDispatch now. Do not call frodo_discover, frodo_find_skills, or frodo_describe_skill again for this read-only task.',
+        'Execute recommendedDispatch now. Do not call frodo_discover, frodo_find_capabilities, or frodo_describe_capability again for this read-only task.',
       recommendedDispatch,
     }),
     ...(results.length === 0 &&
-      (args.domain || args.objectType || args.skillIdPrefix) && {
+      (args.domain || args.objectType || args.capabilityIdPrefix) && {
         guidance:
           queryFamilies.size > 0
             ? `The recognized object ${
                 queryFamilies.size === 1 ? 'family is' : 'families are'
               } unavailable under the active profile, policy, and deployment constraints.`
-            : 'No skills matched all exact filters. domain, objectType, and skillIdPrefix are exact skill coordinates, not tenant object names. Retry with query and operationTypes only.',
+            : 'No capabilities matched all exact filters. domain, objectType, and capabilityIdPrefix are exact capability coordinates, not tenant object names. Retry with query and operationTypes only.',
       }),
-    skills: results,
+    capabilities: results,
   };
 }
 
 /**
- * Whether `namedArgs { type }` is a complete argument set that the skill accepts
+ * Whether `namedArgs { type }` is a complete argument set that the capability accepts
  * and may be dispatched read-only.
  *
  * @remarks
- * `frodo_find_skills` recommends an exact dispatch when the query names a
+ * `frodo_find_capabilities` recommends an exact dispatch when the query names a
  * managed-object type. The recommendation must be something the dispatcher
- * accepts: a skill that takes no arguments, takes them positionally, needs
+ * accepts: a capability that takes no arguments, takes them positionally, needs
  * more than the type, or changes data is not recommended.
  *
- * @param descriptor Descriptor of the skill.
+ * @param descriptor Descriptor of the capability.
  * @returns True if the recommendation is safe to hand to the client.
  */
 function acceptsExactTypeAlone(descriptor: McpCapabilityDescriptor): boolean {
@@ -2692,7 +2783,7 @@ function acceptsExactTypeAlone(descriptor: McpCapabilityDescriptor): boolean {
   );
 }
 
-function isUserIdentitySelector(args: McpFindSkillsArguments): boolean {
+function isUserIdentitySelector(args: McpFindCapabilitiesArguments): boolean {
   return (
     args.domain?.toLowerCase() === 'user' &&
     (!args.objectType || args.objectType.toLowerCase() === 'user')
@@ -2959,11 +3050,11 @@ function scoreCapabilitySearch(
     descriptor.operationType,
     ...(SEARCH_SYNONYMS[descriptor.operationType] ?? []),
   ];
-  // Only read-like operations get the generic identity/user/person bonus —
-  // otherwise every create/update/delete/relationship-write skill on a user
-  // object ties with the actual identity-lookup skills on any query
+  // Only read-like operations get the identity/user/person bonus —
+  // otherwise every create/update/delete/relationship-write capability on a user
+  // object ties with the actual identity-lookup capabilities on any query
   // containing "identity" or "user", crowding them out regardless of how
-  // specifically a skill's own notes describe it.
+  // specifically a capability's own notes describe it.
   const identityAliases =
     READ_ONLY_OPERATION_TYPES.includes(descriptor.operationType) &&
     (descriptor.identitySurface === 'managed' ||
@@ -3026,7 +3117,7 @@ function getRoutingRank(status: McpCapabilityRoutingStatus): number {
 
 /**
  * Routing-status bonus folded additively into a search result's relevance
- * score, rather than used as an absolute pre-sort tier (see findSkills).
+ * score, rather than used as an absolute pre-sort tier (see findCapabilities).
  *
  * @remarks
  * Routing status answers "is this capability the deployment-native way to do
@@ -3045,7 +3136,7 @@ function getRoutingRank(status: McpCapabilityRoutingStatus): number {
  * for diagnostics — a penalty here large enough to push them below the
  * relevance > 0 inclusion filter would make them vanish from that
  * diagnostic view entirely instead of just sorting last. The secondary
- * getRoutingRank tiebreak in findSkills' sort still orders them after
+ * getRoutingRank tiebreak in findCapabilities' sort still orders them after
  * preferred/compatible results whenever relevance ties.
  */
 const ROUTING_RELEVANCE_BONUS: Partial<
@@ -3066,11 +3157,11 @@ function resolveDescriptorForDispatch(
   discovery: McpDiscoveryEntry,
   deploymentType?: McpDeploymentType
 ): McpCapabilityDescriptor {
-  if (args.skillId) {
-    const descriptor = descriptorById.get(args.skillId);
+  if (args.capabilityId) {
+    const descriptor = descriptorById.get(args.capabilityId);
     if (!descriptor) {
       throw new FrodoError(
-        `MCP runtime error: unknown skillId '${args.skillId}'. Use '${FIND_SKILLS_TOOL_NAME}' first.`
+        `MCP runtime error: unknown capabilityId '${args.capabilityId}'. Use '${FIND_CAPABILITIES_TOOL_NAME}' first.`
       );
     }
     return descriptor;
@@ -3182,26 +3273,33 @@ function toInvocationArgs(
   }
   if (maybeArgs.namedArgs && typeof maybeArgs.namedArgs === 'object') {
     if (descriptor?.parameters && descriptor.parameters.length > 0) {
-      return descriptor.parameters
+      const sorted = descriptor.parameters
         .slice()
         .sort(
           (left, right) =>
             (left.position ?? Number.MAX_SAFE_INTEGER) -
             (right.position ?? Number.MAX_SAFE_INTEGER)
-        )
-        .map((parameter) => {
-          const providedValue = resolveNamedOrGenericParameterValue(
-            parameter,
-            maybeArgs
-          );
-          if (providedValue !== undefined) {
-            return providedValue;
-          }
-          if (parameter.defaultValue !== undefined) {
-            return cloneDefaultParameterValue(parameter.defaultValue);
-          }
-          return undefined;
-        });
+        );
+      const positional: unknown[] = [];
+      for (const parameter of sorted) {
+        // a parameter keeps the position of the signature also when the capability leaves out one in front of it (a result
+        // callback that is not the last parameter)
+        while (positional.length < (parameter.position ?? 0)) {
+          positional.push(undefined);
+        }
+        const providedValue = resolveNamedOrGenericParameterValue(
+          parameter,
+          maybeArgs
+        );
+        if (providedValue !== undefined) {
+          positional.push(providedValue);
+        } else if (parameter.defaultValue !== undefined) {
+          positional.push(cloneDefaultParameterValue(parameter.defaultValue));
+        } else {
+          positional.push(undefined);
+        }
+      }
+      return positional;
     }
     return [maybeArgs.namedArgs];
   }
@@ -3335,7 +3433,7 @@ function validateInvocationArguments(
 
   if (argumentMode === 'named' && hasPositional) {
     throw new FrodoError(
-      `MCP runtime error: descriptor '${descriptor.id}' requires namedArgs. Use frodo_describe_skill for the exact parameter contract.`
+      `MCP runtime error: descriptor '${descriptor.id}' requires namedArgs. Use frodo_describe_capability for the exact parameter contract.`
     );
   }
   if (argumentMode === 'named' && !hasNamed && requiresNamedParameters) {
@@ -4642,7 +4740,7 @@ function buildPagedTruncationWarning(
 }
 
 /**
- * The `paging` block of `frodo_describe_skill` for a list or search
+ * The `paging` block of `frodo_describe_capability` for a list or search
  * capability: the controls, the fields that say whether a result is complete,
  * and the limits of the runtime. Built from the runtime's own constants so
  * that it is not written out by hand for each capability.

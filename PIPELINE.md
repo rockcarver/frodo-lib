@@ -17,9 +17,14 @@ flowchart TD
     PR --> B["Build<br/>(version bump, build.zip)<br/>required check"]
     CH --> G["Validate guidance<br/>(records, skills, AGENTS.md,<br/>Dependabot policy)"]
     B --> T["Test (22 / 24 / 26)<br/>+ squid proxy leg<br/>(skipped when no code changed)"]
-    B --> CP["Cross-Platform Tests<br/>(credential file permissions)"]
+    B --> CP["Cross-Platform Tests<br/>Linux + Windows"]
+    B --> CPA["Cross-Platform Tests<br/>macOS arm64 (macos-latest)"]
+    B --> CPI["Cross-Platform Tests<br/>macOS Intel (macos-15-intel)"]
     T --> TG["Test gate<br/>required check"]
     G --> TG
+    CP --> CPG["Cross-Platform gate<br/>required check<br/>(a macOS job without a runner is forgiven)"]
+    CPA --> CPG
+    CPI --> CPG
 
     subgraph RELPATH ["Release path (manual workflow_dispatch only)"]
         B2["Build"] --> NR["npm-release<br/>(trusted publish, dual publish)"]
@@ -47,6 +52,28 @@ The workflow runs on:
   the validation of a push to `main` and nothing else (see
   [Full CI by hand](#full-ci-by-hand)); with an explicit release type, the full
   release flow.
+
+### Superseded runs
+
+`pipeline.yml` has a `concurrency` block. A new run for a pull request cancels
+the run still in progress for the same pull request, and a push to `main`
+cancels the run still in progress for an earlier push to `main`, so full test
+cycles for outdated commits do not pile up. The cancelled run for an earlier
+commit of `main` is covered by the run for the newer commit, which contains it;
+that earlier commit alone is never checked green by itself.
+
+A manual run (`workflow_dispatch`, the release and `ci-only` alike) is never
+cancelled by the block. Its group holds manual runs only: a push or a pull
+request never shares it, so it cannot cancel a release. The group is the same
+for every manual run on one branch, so a second manual run on that branch waits
+behind the running one instead of running beside it, and a third replaces the
+second while that one still waits. A replaced run never started, so nothing is
+left half done; start it again when the first has finished. A `ci-only` run on
+`main` therefore also queues behind a running release, and the reverse. Before
+this block the workflow had none, so two manual runs on one branch ran side by
+side; that no longer happens. Do not cancel a release run by hand either: it
+can be left half done (see "The package is published but the `Release` job
+failed").
 
 ### Full CI by hand
 
@@ -94,18 +121,50 @@ is nothing to rehearse.
 
 ### Branch protection
 
-The `main-branch-protection` ruleset requires three checks before anything
+The `main-branch-protection` ruleset requires four checks before anything
 merges to `main`:
 
 - `Build`
 - `Test gate`
-- `Cross-Platform Tests (Credential File Permissions)`
+- `Cross-Platform gate` (the aggregator job of the cross-platform jobs; the
+  jobs named `Cross-Platform Tests (Credential File Permissions)` are not
+  required themselves, because their name carries the operating system or the
+  runner label)
+- `Records integrity` (its own workflow, `records-integrity.yml`)
 
 Release bot commits to `main` (changelog/version/docs updates) are covered
 by the ruleset's bypass: the Release job authenticates with the org-wide
 `FRODO_CI_PAT` fine-grained token (repository admin identity), whose pushes
 the admin bypass admits. The GitHub Actions app cannot be a bypass actor —
 `GITHUB_TOKEN` pushes to `main` are rejected by the required status checks.
+
+## Lockfile refresh (scheduled)
+
+`lockfile-refresh.yml` is not part of the pipeline: it runs every week and by
+hand. It moves `package-lock.json` to the newest versions that the ranges of
+`package.json` allow and that are at least 7 days old, and opens one pull
+request from the branch `automated/lockfile-refresh`, or updates it. Dependabot
+moves only what `package.json` names, so a package further down the tree
+otherwise stays where it is until something else moves it.
+
+- `package.json` is not changed and nothing is forced. A version that came to
+  `main` within the last 7 days is left as it is, so that it is not moved back.
+  A new version that is younger than 7 days fails the run.
+- The branch is pushed and the pull request opened with `FRODO_CI_PAT`, because
+  what `GITHUB_TOKEN` pushes starts no checks. The token needs
+  `Contents` and `Pull requests` (read and write). Only the job that runs no
+  npm gets it.
+- It is never merged automatically
+  ([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
+- A commit of a person on the open pull request stops the updates of it until
+  it is merged or closed.
+- The pull request brings dependency versions that nobody has looked at yet,
+  and its checks run them. Like those of a Dependabot pull request they get **no
+  secret and a token that only reads**: no job of `pipeline.yml` that runs for a
+  pull request refers to a secret, and `Build`, `Test` and the cross-platform
+  jobs have `contents: read` and no `id-token` on every run.
+  `src/pipelineWorkflow.test.ts` fails when that stops being true. Do not
+  dispatch the pipeline on the branch: a dispatched run is not a pull request.
 
 ## Jobs
 
@@ -117,18 +176,25 @@ list to [`.github/scripts/classify-changes.sh`](.github/scripts/classify-changes
 which prints two results:
 
 - `code=false` only when **every** file is on the non-code list: root `*.md`,
-  `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, and under `.github/`
-  the issue templates, the Issue Concierge's folder `issue-concierge/` and pin `issue-concierge.yml`, `aw/`,
-  `instructions/`, `scripts/`, every workflow file except `pipeline.yml`,
-  `CODEOWNERS`, `dependabot.yml` and `copilot-instructions.md`. Anything else
-  counts as code, including `package.json`, the lockfile, `scripts/`, `src/`,
-  `pipeline.yml` and the classifier itself. API errors, more than 3000
-  changed files, a missing classifier, pushes, `workflow_dispatch` and
-  release runs all resolve to `code=true`, so the filter can only ever skip
-  work, never hide it.
+  `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, `.claude/rules/`, and
+  under `.github/` the issue templates, the pull request templates (the folder
+  `PULL_REQUEST_TEMPLATE/` and the files `PULL_REQUEST_TEMPLATE.md` and
+  `pull_request_template.md`), the Issue Concierge's folder `issue-concierge/`
+  and pin `issue-concierge.yml`, `aw/`, `instructions/`, the Record Keeper's pin
+  `record-keeper.yml` and kit folder `record-keeper/`, `scripts/`, every
+  workflow file except `pipeline.yml`, `CODEOWNERS`, `dependabot.yml` and
+  `copilot-instructions.md`. Anything else counts as code, including
+  `package.json`, the lockfile, `scripts/`, `src/`, `.gitattributes` (its
+  `src/test/golden/** -text` line decides how the golden files are checked out,
+  and the classifier sees names, not lines), `.github/README.md`
+  (`src/claudeRules.test.ts` checks that the file a rule links to exists),
+  `pipeline.yml` and the classifier itself. API errors, more than 3000 changed
+  files, a missing classifier, pushes, `workflow_dispatch` and release runs all
+  resolve to `code=true`, so the filter can only ever skip work, never hide it.
 - `guidance=true` when a file changed that a validation test reads (see
   [Validate guidance](#validate-guidance)): `decisions/`, `.claude/skills/`,
-  `.github/instructions/`, the core records drift check
+  `.claude/rules/`, `.github/instructions/`, the Record Keeper's kit folder
+  `.github/record-keeper/`, the core records drift check
   (`.github/scripts/check-core-records-drift.mjs`) and its workflow, the
   Dependabot policy files (`.github/dependabot.yml` and
   `.github/workflows/dependabot-auto-merge.yml`), or any Markdown file in the
@@ -163,9 +229,13 @@ non-code:
 - documentation: `docs/`, `README.md`, `CONTRIBUTE.md`, `PIPELINE.md`,
   `CODE_OF_CONDUCT.md`, and every other Markdown file in the repository root
   (`AGENTS.md`, `CLAUDE.md`, `BUILD-ENV.md`, ...);
-- `LICENSE`, the decision records in `decisions/` and `.claude/skills/`;
-- under `.github/`: `instructions/`, `ISSUE_TEMPLATE/`, `CODEOWNERS`,
-  `dependabot.yml` and `copilot-instructions.md`;
+- `LICENSE`, the decision records in `decisions/`, `.claude/skills/` and
+  `.claude/rules/`;
+- under `.github/`: `instructions/`, `ISSUE_TEMPLATE/`, the pull request
+  templates (`PULL_REQUEST_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`,
+  `pull_request_template.md`), `CODEOWNERS`, `dependabot.yml`,
+  `copilot-instructions.md`, and the Record Keeper's pin `record-keeper.yml`
+  and kit folder `record-keeper/`;
 - the Issue Concierge's files: its pin `.github/issue-concierge.yml`, its folder
   `.github/issue-concierge/`, `.github/aw/`, and the scripts
   (`.github/scripts/*.mjs`) and workflow definitions (`.github/workflows/*.yml`
@@ -174,17 +244,18 @@ non-code:
   `core-records-drift.yml`).
 
 Most of these are guidance files that a test reads (`decisions/`, the Markdown
-files of the root, `.claude/skills/`, `.github/instructions/`, the drift
-check, `dependabot.yml` and the auto-merge workflow). A pull request that changes them runs the fast `Validate guidance` job;
-the push after the merge does not repeat it. `pipeline.yml` is on the list too,
-although the classifier counts it as code: a pull request that changes it runs
-everything, and the push after its merge does not. The classifier itself
-(`classify-changes.sh`) and files in deeper folders (other than a nested
-`README.md`) are not on the list: their push still runs everything.
-`src/pipelineWorkflow.test.ts` checks that nothing is ignored on push that the
-classifier counts as code. The list is allowed to be narrower than the
-classifier's, never wider. To run everything for a push that was skipped, see
-[Full CI by hand](#full-ci-by-hand).
+files of the root, `.claude/skills/`, `.claude/rules/`, `.github/instructions/`,
+`.github/record-keeper/`, the drift check, `dependabot.yml` and the auto-merge
+workflow). A pull request that changes them runs the fast `Validate guidance`
+job; the push after the merge does not repeat it. `pipeline.yml` is on the list
+too, although the classifier counts it as code: a pull request that changes it
+runs everything, and the push after its merge does not. The classifier itself
+(`classify-changes.sh`), `.gitattributes` and files in deeper folders (other
+than a nested `README.md`) are not on the list: their push still runs
+everything. `src/pipelineWorkflow.test.ts` checks that nothing is ignored on
+push that the classifier counts as code. The list is allowed to be narrower than
+the classifier's, never wider. To run everything for a push that was skipped,
+see [Full CI by hand](#full-ci-by-hand).
 
 ### Validate guidance
 
@@ -197,13 +268,14 @@ only the tests that validate files the filter treats as non-code:
 - `src/claudeRules.test.ts`: every file of `.claude/rules/` against the
   instruction file of `.github/instructions/` that it is generated from
   ([core 0026](decisions/core/0026-agent-guidance-has-one-source-and-per-tool-copies-are-generated-from-it.md)),
-  and the size and the five laws of `AGENTS.md`. `.claude/rules/` is on
-  neither list of the classifier, so a pull request that changes it counts as
-  code and runs the whole matrix, where this test runs too;
+  and the size and the five laws of `AGENTS.md`. `.claude/rules/` is on both
+  lists of the classifier (non-code and guidance), so a pull request that
+  changes only it skips the matrix and runs this job;
 - `src/decisionRecords.test.ts`: every record in `decisions/` and in
-  `decisions/core/` (the core records, with their index), the weekly core
-  records drift check and its workflow (`core-records-drift.yml`, which only
-  reads and compares `decisions/core/` with frodo-cli's);
+  `decisions/core/` (the core records, with their index), the Record Keeper's
+  kit and settings in `.github/record-keeper/`, the weekly core records drift
+  check and its workflow (`core-records-drift.yml`, which only reads and
+  compares `decisions/core/` with frodo-cli's);
 - `src/dependabotPolicy.unit.test.ts` and `src/dependabotWorkflow.unit.test.ts`:
   the part of the Dependabot policy of [core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)
   that only this repository can check: the group `tooling` and the cooldown of
@@ -217,6 +289,9 @@ only the tests that validate files the filter treats as non-code:
   [gearsnlevers/dependabot-auto-merge-action](https://github.com/gearsnlevers/dependabot-auto-merge-action),
   which has its own tests;
 - `src/index.test.ts`: the contributor guide the export guard points at.
+- `src/mcp/skills/McpSkillFolders.unit.test.ts`: every folder of `src/mcp/skills/`
+  against the check script and the capability ids of the library, and the
+  digest that the contributor guide prints for the template of a skill.
 
 A code change runs the same tests again in the full suite, so this job only
 gives the answer sooner. `src/pipelineWorkflow.test.ts` fails when a test that
@@ -238,7 +313,9 @@ Build does the following:
 - Runs `npm run check` (ESLint 10 + Prettier, including import order) and a
   critical-level security audit (check only: it fails the build on a critical
   advisory and never rewrites the lockfile)
-- Builds library + docs and uploads `build.zip`
+- Builds library + docs and uploads `build.zip`. The release jobs publish and
+  commit what the zip holds, so its line names everything that `package.json`
+  publishes (`src/pipelineWorkflow.test.ts` compares the two)
 
 ### Test
 
@@ -271,7 +348,34 @@ Build does the following:
   - A failure of either run shows the jest exceptions log.
 - **Cross-Platform Tests (Credential File Permissions)**: verifies the
   library creates credential files with restrictive permissions on Windows,
-  macOS and Linux.
+  macOS and Linux. It also runs the tests of the file locks and of the atomic
+  rename of the credential files, which start real child processes. It is
+  three jobs that run the same steps (`src/pipelineWorkflow.test.ts` compares
+  them):
+  - `Cross-Platform Tests (Credential File Permissions)`, a matrix of
+    `ubuntu-latest` and `windows-latest`;
+  - `Cross-Platform Tests (Credential File Permissions) (macos-latest)`, on
+    macOS 26 with an arm64 processor;
+  - `Cross-Platform Tests (Credential File Permissions) (macos-15-intel)`, on
+    macOS 15 with an Intel processor.
+
+  macOS is two jobs of its own, not two legs of the matrix, because the result
+  of a matrix is one value for all its legs and the gate has to know which
+  macOS job passed. The reason for two is a shortage of macOS arm64 runners at
+  GitHub: a job that gets no runner is cancelled after 15 minutes in the queue,
+  `timeout-minutes` does not change that, and on 2026-12-22 seven of nine macOS
+  jobs of this repository ended that way (GitHub staff confirmed the shortage
+  in
+  [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)
+  and said that Intel jobs stall only occasionally, because the Intel runners
+  are another pool). What the Intel job proves is what the
+  tests check: file modes, locks and renames of the macOS file system and of
+  Node's `fs` layer, which do not depend on the processor. It does not prove
+  that the library runs on an arm64 processor, and it runs another macOS
+  version than the arm64 job. The arm64 job stays, so a run where both get a
+  runner checks both. The Intel label `macos-15-intel` goes out with the
+  macOS 15 image on 2027-11-29 (deprecation announced for 2027-08-02); change
+  the label then, or earlier if GitHub offers a longer-lived Intel label.
 
 ### Test gate
 
@@ -293,12 +397,58 @@ silently accept. A skip is only accepted when `Detect code changes` reported
 `Test gate` also waits for `Validate guidance`: when the classifier asked for
 it (`guidance=true`) the job must have succeeded, and when it did not, the job
 must have been skipped. A skipped long matrix therefore never skips the
-validation, and the required checks stay `Build`, `Test gate` and the
-cross-platform check, so no ruleset change was needed.
+validation, and the required checks stay `Build`, `Test gate`,
+`Cross-Platform gate` and `Records integrity`, so no ruleset change was needed.
+
+### Cross-Platform gate
+
+`Cross-Platform gate` is the required check for the three cross-platform jobs.
+It runs after them (`if: ${{ !cancelled() }}`, like `Test gate`) and decides
+from the result of each of the three jobs, with no `continue-on-error`
+anywhere. The rule in plain words: **a real test failure on one architecture
+keeps the gate red. Only a macOS runner that never started is forgiven**, and
+only while the other macOS job succeeded; the job stays red in the run and the
+gate prints a warning that names it.
+
+A job that gets no runner within the 15 minutes of the queue shows as cancelled
+in the checks of the pull request, but its result in `needs` is `abandoned`
+(seen in the first run of the pull request that added this gate:
+[run 51170122123](https://github.com/rockcarver/frodo-lib/actions/runs/51170122123)),
+so `cancelled` and `abandoned` count as "got no runner". A macOS job that a
+person cancelled by hand while it ran has the same result and is forgiven the
+same way. When the classifier reported a code change:
+
+| Linux + Windows | macOS arm64 | macOS Intel | Gate |
+| --------------- | ----------- | ----------- | ---- |
+| success | success | success | passes |
+| success | success | cancelled or abandoned | passes, with a warning that names the Intel job |
+| success | cancelled or abandoned | success | passes, with a warning that names the arm64 job |
+| success | cancelled or abandoned | cancelled or abandoned | fails |
+| success | failure | anything | fails, also when Intel succeeded |
+| success | anything | failure | fails, also when arm64 succeeded |
+| success | skipped | anything | fails |
+| success | anything | skipped | fails |
+| anything but success | anything | anything | fails |
+
+A skipped macOS job, or a result the gate does not know, fails the gate too:
+both macOS jobs start on the same condition and have the same needs, so a skip
+of one of them alone means the workflow changed, not that a runner was
+missing. When the classifier reported no code change, `Build` must have
+succeeded and all three jobs must have been skipped, as before. The first line
+of the log of the gate prints the result of every job.
 
 ### npm-release
 
 `npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action@v1`.
+It needs `Build`, the `Test` matrix and `Cross-Platform gate`, and its `if`
+asks for the result of each of them next to `!cancelled()` instead of the
+implicit `success()`. GitHub skips a job when a job anywhere in its chain of
+`needs` did not succeed, even if the jobs in between use `if: ${{ !cancelled() }}`
+([`jobs.<job_id>.needs`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds)):
+with the implicit condition, one macOS job that got no runner and that the gate
+forgives would skip the release, and skipping `Release` after the package is on npm leaves a
+half-done release. `Release` and `Doc` are written the same way, and
+`src/pipelineWorkflow.test.ts` evaluates the three conditions.
 
 For stable release types (`patch`, `minor`, `major`), it performs dual publish:
 
@@ -318,6 +468,17 @@ GitHub release. Failing before the publish leaves nothing to clean up: dispatch
 again. A branch that cannot be read fails the step too. The step cannot cover a
 merge in the minutes between it and the push of the release commit, so do not
 merge into `main` while a release run is in progress.
+
+`npm-release` has no checkout: it publishes the content of `build.zip`. Before
+it publishes, **Refuse to publish a package without its documents and
+notices** lists what `npm pack` would put in the tarball and fails the run
+when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
+in it. Nothing is published then, and a fix of the zip line is followed by a new
+dispatch. `npm run build` writes the notices file
+(`scripts/third-party-notices.mjs`); when it cannot, the build passes with a
+warning and this check is what stops the release. The
+changelog in the package is the one of the commit the run was dispatched from:
+the entry of the version being published is written afterwards, by `Release`.
 
 ### Release
 
@@ -341,6 +502,28 @@ GitHub release assets currently include:
 
 Doc deployment runs after successful manual releases (and not in dry-run
 mode) and publishes the typedoc output to GitHub Pages.
+
+## Shipped dependencies (scheduled)
+
+`shipped-dependencies.yml` is not part of the pipeline: it runs every day and by
+hand, never for a pull request, a push or a release, and blocks none of them.
+It builds `main`, lists the third party packages whose code is in `dist/` (read
+from its source maps, so a `devDependency` that is bundled counts and tooling
+does not), and asks https://osv.dev about those versions. Only public package
+names and versions are sent there.
+
+- The list is attached to the run as `shipped-dependencies`: `shipped.cdx.json`
+  (CycloneDX 1.5) and `findings.json`.
+- Findings are kept in one issue labelled `no-auto-processing`, with a comment
+  when a finding is new, closed when nothing is left. A maintainer who closes it
+  keeps it closed until a finding appears that it does not list.
+- A red run means that the check could not be made (the install, the build, OSV
+  or a package of the build that is not in the lockfile). The issue then stays
+  as it is.
+- The job that installs and builds has read access only; the job that writes the
+  issue installs nothing and runs only on `main`.
+
+Code copied into `src/ext/` has no version to look up and is not covered.
 
 ## Operational Notes
 

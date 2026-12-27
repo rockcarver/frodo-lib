@@ -364,7 +364,7 @@ describe('pullScriptsConfig with select', () => {
   });
 
   describe('a script that is not written, or not written whole', () => {
-    it('is a not-of-type finding with the id and the name when it is not a JavaScript script, whatever the selection, and no file', async () => {
+    it('gives a Groovy script its files, the text in a `.groovy` file, and no finding, whatever the selection', async () => {
       for (const select of [
         { id: GROOVY_ID },
         { name: 'Matrix Groovy' },
@@ -376,15 +376,14 @@ describe('pullScriptsConfig with select', () => {
           state: routedTenant(goldenRoutes()).state,
         });
 
-        expect(result.fileSet.files).toEqual([]);
-        expect(result.findings).toEqual([
-          {
-            kind: 'not-of-type',
-            id: `alpha/${GROOVY_ID}`,
-            name: 'Matrix Groovy',
-            message: 'it is not a JavaScript script: only those are written',
-          },
+        expect(result.fileSet.files).toEqual(
+          filesOfFullPull('alpha', [GROOVY_ID], full)
+        );
+        expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+          CONFIG('alpha', GROOVY_ID),
+          `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy`,
         ]);
+        expect(result.findings).toEqual([]);
       }
     });
 
@@ -822,14 +821,21 @@ describe('pullScriptsConfig with select', () => {
   describe('the findings', () => {
     it('are all about a script that was selected: none names another script, by id or by name', async () => {
       const result = await pullScriptsConfig({
-        select: { prefixes: ['Matrix G', 'Zion D'] },
-        state: routedTenant(goldenRoutes()).state,
+        realm: 'alpha',
+        select: { prefixes: ['..', 'Zion D'] },
+        state: routedTenant({
+          [LIST('alpha')]: listAnswer(
+            ALPHA[0],
+            { ...ALPHA[1], _id: 'dots', name: '..' },
+            { ...ALPHA[1], _id: 'not-text', name: 'Not Text', script: 5 }
+          ),
+        }).state,
       });
 
       const about = result.findings.map(({ id }) => id);
-      expect(about).toEqual([`alpha/${GROOVY_ID}`]);
-      expect(JSON.stringify(result.findings)).not.toContain(CRLF_HANDLER);
-      expect(JSON.stringify(result.findings)).not.toContain('CRLF Handler');
+      expect(about).toEqual(['alpha/dots']);
+      expect(JSON.stringify(result.findings)).not.toContain('not-text');
+      expect(JSON.stringify(result.findings)).not.toContain('Not Text');
     });
 
     it('hold neither the id nor the name of a script in their messages, and no word of a command line', async () => {
@@ -1066,7 +1072,7 @@ describe('pushScriptsConfig with select', () => {
       const texts = counting.asked.read.filter((path) =>
         path.includes('/scripts-content/')
       );
-      expect(configs).toHaveLength(5);
+      expect(configs).toHaveLength(6);
       expect(texts).toEqual([
         `${FOLDER('alpha')}/scripts-content/OAUTH2_ACCESS_TOKEN_MODIFICATION/CRLF Handler.js`,
       ]);

@@ -82,6 +82,7 @@ describe('the descriptor', () => {
       importOrder: 160,
       pull: pullOrgPrivilegesConfig,
       push: pushOrgPrivilegesConfig,
+      secrets: 'none',
     });
   });
 });
@@ -1056,8 +1057,9 @@ describe('the push', () => {
     expect(outcomes).toEqual([{ id: 'zionOrgPrivileges' }]);
   });
 
-  it('sends nothing for a file whose id is another config entity of the tenant, one that is not one name, or one that holds `${`, and the error never holds the id', async () => {
+  it('sends nothing for a file whose id is another config entity of the tenant or one that is not one name, a filled one included, and the error never holds the id', async () => {
     const tenant = routedTenant({ 'PUT *': { data: {} } });
+    tenant.state.setEnv('LEAKED', 'zion/leaked-secret-name');
 
     const outcomes = await pushOrgPrivilegesConfig({
       reader: readerOf({

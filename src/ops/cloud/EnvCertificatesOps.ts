@@ -9,7 +9,10 @@ import {
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { sleep } from '../../utils/FrodoUtils';
-import { isRequestSegment } from '../../utils/RequestPathUtils';
+import {
+  assertAddressableTarget,
+  isRequestSegment,
+} from '../../utils/RequestPathUtils';
 import { FrodoError } from '../FrodoError';
 
 const defaultInterval = 5000;
@@ -464,6 +467,8 @@ export async function deleteCertificate({
     state,
   });
   try {
+    // refused before the read: a forced delete reports only a 500 of the delete, so a refusal there would pass for a success
+    assertAddressableTarget(certificateId);
     let cert = await _getCertificate({ certificateId, state });
     // delete and report any errors
     if (!force) {

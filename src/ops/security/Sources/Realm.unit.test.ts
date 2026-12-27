@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../../shared/State';
+import { FrodoError } from '../../FrodoError';
 
 const readAuthentication = jest.fn(async ({ state }) => ({
   realm: state.getRealm(),
@@ -11,6 +12,9 @@ const readProvider = jest.fn(async ({ state }) => ({
 const readClients = jest.fn(async ({ state }) => [{ realm: state.getRealm() }]);
 const readPassword = jest.fn(async ({ realm }) => ({ realm }));
 const readJourneys = jest.fn(async ({ state }) => [
+  { realm: state.getRealm() },
+]);
+const readIdmAccess = jest.fn(async ({ state }) => [
   { realm: state.getRealm() },
 ]);
 
@@ -33,7 +37,12 @@ jest.unstable_mockModule('./Journeys', () => ({
   readJourneysSecuritySource: readJourneys,
 }));
 
-const { createSecuritySourceReader } = await import('./index');
+jest.unstable_mockModule('./IdmAccess', () => ({
+  readIdmAccessSecuritySource: readIdmAccess,
+}));
+
+const { createSecuritySourceReader, SECURITY_SOURCE_NEEDS_REALM } =
+  await import('./index');
 
 const state = StateImpl({ realm: 'parent' });
 
@@ -68,5 +77,55 @@ describe('security source realm isolation', () => {
     expect(readPassword).toHaveBeenCalledWith(
       expect.objectContaining({ realm: '/child/grandchild' })
     );
+  });
+});
+
+describe('a source reader that was made without a realm', () => {
+  const AM_SOURCES = [
+    'authn-settings',
+    'session-service',
+    'oauth2-provider',
+    'oauth2-clients',
+    'password-policy',
+    'journeys',
+  ] as const;
+  const mocks = [
+    readAuthentication,
+    readSession,
+    readProvider,
+    readClients,
+    readPassword,
+    readJourneys,
+    readIdmAccess,
+  ];
+  beforeEach(() => mocks.forEach((mock) => mock.mockClear()));
+
+  it.each(AM_SOURCES)(
+    'refuses the source %s of Access Management with a fixed text, and reads nothing',
+    async (source) => {
+      const reader = createSecuritySourceReader({ state });
+      const error = await Promise.resolve()
+        .then(() => reader(source))
+        .catch((thrown) => thrown);
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toBe(SECURITY_SOURCE_NEEDS_REALM);
+      expect(SECURITY_SOURCE_NEEDS_REALM).toBe(
+        'A source of Access Management is read for one realm, and no realm was given'
+      );
+      for (const mock of mocks) expect(mock).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reads the source of Identity Management with the state it was given, never with a realm view of it', async () => {
+    const reader = createSecuritySourceReader({ state });
+    await reader('idm-access');
+    expect(readIdmAccess).toHaveBeenCalledTimes(1);
+    expect(readIdmAccess.mock.calls[0][0].state).toBe(state);
+    // the same for a reader that has a realm: the source of Identity Management has none
+    const withRealm = createSecuritySourceReader({ realm: '/child', state });
+    await withRealm('idm-access');
+    expect(readIdmAccess).toHaveBeenCalledTimes(2);
+    expect(readIdmAccess.mock.calls[1][0].state).toBe(state);
+    expect(state.getRealm()).toBe('parent');
   });
 });

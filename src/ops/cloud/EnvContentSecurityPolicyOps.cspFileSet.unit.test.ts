@@ -45,6 +45,7 @@ import {
   holdFillValues,
   HOST,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -426,7 +427,7 @@ describe.each(['state', 'environment'] as const)(
         }).catch((e) => e);
 
         expect(error).toBeInstanceOf(FrodoError);
-        expect(error.message).toBe(`Error parsing JSON from ${PATH}`);
+        expect(error.message).toBe(notOneJsonValue(PATH));
         expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
         expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
           false
@@ -1087,6 +1088,7 @@ describe('the descriptor of the type', () => {
       importOrder: 80,
       pull: pullCspConfig,
       push: pushCspConfig,
+      secrets: 'none',
     });
     expect(Object.keys(cspConfigType)).not.toContain('volume');
   });

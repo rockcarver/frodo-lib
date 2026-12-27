@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, createPrivateKey } from 'crypto';
 import { URL } from 'url';
 import { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { importPKCS8 } from 'jose';
@@ -21,6 +21,12 @@ import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
+import { enforcePqcRequirement } from '../utils/PqcUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import {
+  getJwkSigningAlgorithm,
+  getKeyObjectSigningAlgorithm,
+} from '../utils/SigningAlgorithmUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -58,7 +64,7 @@ import {
   saveConnectionProfile,
 } from './ConnectionProfileOps';
 import { FrodoError, getFailedResponse } from './FrodoError';
-import { createSignedJwtToken, JwkRsa } from './JoseOps';
+import { createSignedJwtToken, JwkPrivate } from './JoseOps';
 import { resolveIdentity } from './ManagedObjectOps';
 import {
   accessToken,
@@ -127,7 +133,7 @@ export type Authenticate = {
    * @param {boolean} useDeviceFlow only consulted when a loaded connection profile prefers browser login (`preferredCredential: 'browser'`, or the legacy `authMode: 'interactive'` for a profile predating that field) — falls back to the profile's own `preferredDeviceFlow` when not explicitly passed; see `getTokensInteractive()` (default: false)
    * @param {BrowserLoginPromptHandler} promptHandler required only when a loaded connection profile prefers browser login; every other case ignores it
    * @param {'user' | 'svcacct' | 'amster' | 'browser'} credentialOverride Not offered over MCP: the call uses the credential of the configuration.
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   getTokens(
     forceLoginAsUser?: boolean,
@@ -143,7 +149,7 @@ export type Authenticate = {
    * device-authorization grant) instead of a CLI-driven password/service-
    * account/Amster login. Alongside `getTokens()`, not a replacement for it.
    * @param {BrowserLoginOptions} options browser-login options
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   getTokensInteractive(options: BrowserLoginOptions): Promise<Tokens>;
   /**
@@ -193,7 +199,7 @@ export type Authenticate = {
    * per request (e.g. an MCP server acting as an OAuth2 resource server)
    * rather than performing a login themselves.
    * @param {AccessTokenMetaType} token the already-obtained access token
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   applyAccessToken(token: AccessTokenMetaType): Promise<Tokens>;
   /**
@@ -723,6 +729,9 @@ async function determineDeploymentType(state: State): Promise<string> {
 
     // detect deployment type
     default: {
+      // an admin client that a host of another type gave this instance is not the one of this host
+      adminClientIds.delete(state);
+
       // if we are using a service account, we know it's cloud
       if (state.getUseBearerTokenForAmApis()) {
         debugMessage({
@@ -843,7 +852,7 @@ async function probeDeploymentType({
   state: State;
 }): Promise<DeploymentTypeProbe> {
   debugMessage({
-    message: `AuthenticateOps.probeDeploymentType: start [host=${host}]`,
+    message: `AuthenticateOps.probeDeploymentType: start [host=${removeUserInfo(host)}]`,
     state,
   });
   const redirectUri = new URL(redirectUrlTemplate, host).toString();
@@ -1008,11 +1017,7 @@ async function getFreshUserSessionToken({
           Date.parse(maxSessionExpirationTime)
         );
         debugMessage({
-          message: `AuthenticateOps.getFreshUserSessionToken: end [tokenId=${response.tokenId}]`,
-          state,
-        });
-        debugMessage({
-          message: response,
+          message: `AuthenticateOps.getFreshUserSessionToken: end`,
           state,
         });
         return {
@@ -1115,6 +1120,31 @@ const availableServiceAccountScopesCache = new WeakMap<
 >();
 
 /**
+ * The service account scopes of the instance's tenant, read once for each
+ * instance and host. A read that fails throws and is not kept, so that the next
+ * call reads again.
+ * @param {State} state library state
+ * @returns {Promise<ServiceAccountScope[]>} the scopes
+ */
+async function readCachedServiceAccountScopes(
+  state: State
+): Promise<ServiceAccountScope[]> {
+  const host = state.getHost();
+  let cached = availableServiceAccountScopesCache.get(state);
+  if (!cached || cached.host !== host) {
+    cached = {
+      host,
+      scopes: (await readServiceAccountScopes({
+        flatten: false,
+        state,
+      })) as ServiceAccountScope[],
+    };
+    availableServiceAccountScopesCache.set(state, cached);
+  }
+  return cached.scopes;
+}
+
+/**
  * Get available service account scopes, optionally flattened, and cache the result to avoid multiple API calls
  * @param param0 Object containing flatten flag and state
  * @returns Promise resolving to an array of ServiceAccountScope objects or a flattened array of scope strings
@@ -1131,22 +1161,11 @@ async function getAvailableServiceAccountScopes({
     state,
   });
   try {
-    const host = state.getHost();
-    let cached = availableServiceAccountScopesCache.get(state);
-    if (!cached || cached.host !== host) {
-      cached = {
-        host,
-        scopes: (await readServiceAccountScopes({
-          flatten: false,
-          state,
-        })) as ServiceAccountScope[],
-      };
-      availableServiceAccountScopesCache.set(state, cached);
-    }
+    const scopes = await readCachedServiceAccountScopes(state);
     if (flatten) {
-      return flattenScopes(cached.scopes) as string[];
+      return flattenScopes(scopes) as string[];
     }
-    return cached.scopes;
+    return scopes;
   } catch (error) {
     debugMessage({
       message: `AuthenticateOps.getAvailableServiceAccountScopes: error reading service account scopes: ${error}`,
@@ -1510,6 +1529,104 @@ export function createPayload(serviceAccountId: string, host: string) {
 }
 
 /**
+ * An Ed25519 key that sshpk has read, as PKCS#8 PEM. sshpk writes this type in
+ * a form that OpenSSL 3.0 (Node.js 22.12) does not read, so it is written by
+ * Node.js from the two parts of the key.
+ * @param {sshpk.PrivateKey} key the key
+ * @returns {string} the PEM
+ */
+function ed25519Pkcs8(key: sshpk.PrivateKey): string {
+  const { A, k } = (
+    key as unknown as { part: Record<string, { data: Buffer }> }
+  ).part;
+  return createPrivateKey({
+    key: {
+      kty: 'OKP',
+      crv: 'Ed25519',
+      x: A.data.toString('base64url'),
+      d: k.data.toString('base64url'),
+    },
+    format: 'jwk',
+  }).export({ type: 'pkcs8', format: 'pem' }) as string;
+}
+
+/**
+ * The Amster private key, PEM or OpenSSH, as PKCS#8 PEM
+ * @param {string} privateKey the private key
+ * @returns {string} the key as unencrypted PKCS#8 PEM
+ */
+export function amsterPrivateKeyPkcs8(privateKey: string): string {
+  const parsed = sshpk.parsePrivateKey(privateKey, 'auto', {
+    filename: 'amster-private-key',
+  });
+  return parsed.type === 'ed25519'
+    ? ed25519Pkcs8(parsed)
+    : parsed.toString('pkcs8');
+}
+
+/**
+ * The signed token that answers the Amster login: the user name and the nonce that the server sent, signed with the
+ * Amster private key. The algorithm follows from the key: RS256 for RSA, ES256, ES384 or ES512 for an EC key and
+ * EdDSA for an Ed25519 key.
+ * @param {string} privateKey the private key: PEM or OpenSSH
+ * @param {string} username the user to log in
+ * @param {string} nonce the value of the callback of the server
+ * @returns {Promise<string>} the signed token
+ */
+export async function createAmsterAssertion({
+  privateKey,
+  username,
+  nonce,
+}: {
+  privateKey: string;
+  username: string;
+  nonce: string;
+}): Promise<string> {
+  // Normalize the amster private key (PEM in any of the supported
+  // formats) to PKCS#8 via sshpk, then import it as a jose key.
+  const pkcs8 = amsterPrivateKeyPkcs8(privateKey);
+  const alg = getKeyObjectSigningAlgorithm(createPrivateKey(pkcs8));
+  const key = await importPKCS8(pkcs8, alg);
+  const header = {
+    typ: 'jwt',
+    kid: sshpk
+      .parsePrivateKey(privateKey)
+      .toPublic()
+      .toString('ssh')
+      .split(' ')[1],
+  };
+  return createSignedJwtToken({ sub: username, nonce }, key, header);
+}
+
+/**
+ * The error of a token request of a service account, said as what it is when the server does not know the algorithm
+ * that the assertion was signed with: the algorithm follows from the key, so another key is what helps.
+ * @param {FrodoError} error the error of the request
+ * @param {JwkPrivate} saJwk the key that signed the assertion
+ * @returns {FrodoError} a `FrodoError` with the code `SIGNING_ALGORITHM_NOT_ACCEPTED` for that answer, else `error`
+ */
+function signingAlgorithmRefusalOf(
+  error: FrodoError,
+  saJwk: JwkPrivate
+): FrodoError {
+  const said = `${error.httpErrorText} ${error.httpDescription} ${error.httpMessage}`;
+  if (error.httpStatus !== 400 || !/unknown signing algorithm/i.test(said)) {
+    return error;
+  }
+  const alg = getJwkSigningAlgorithm(saJwk);
+  // what the platform does with a post-quantum key is said for such a key only:
+  // another server that refuses another key has its own reasons
+  const platform = alg.startsWith('ML-DSA')
+    ? ' PingOne Advanced Identity Cloud did not accept post-quantum (ML-DSA) keys in December 2026; an RSA or an EC P-256 key works there.'
+    : '';
+  return new FrodoError(
+    `The server does not accept the signing algorithm ${alg} of the service account key: it answered "Unknown Signing Algorithm".${platform}`,
+    error,
+    'SIGNING_ALGORITHM_NOT_ACCEPTED'
+  );
+}
+
+/**
  * Get fresh access token for service account
  * @param {State} state library state
  * @returns {Promise<AccessTokenResponseType>} response object containg token, scope, type, and expiration in seconds
@@ -1520,7 +1637,7 @@ export async function getFreshSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1565,7 +1682,7 @@ export async function getFreshSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
@@ -1593,7 +1710,7 @@ export async function getFreshPfSaBearerToken({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1638,7 +1755,7 @@ export async function getFreshPfSaBearerToken({
       });
     } else {
       // Re-throw non-invalid_scope errors instead of silently failing
-      throw error;
+      throw signingAlgorithmRefusalOf(err, saJwk);
     }
   }
   if ('access_token' in response) {
@@ -1806,19 +1923,27 @@ export async function getPfSaBearerToken({
 }
 
 /**
- * Helper function to determine whether the deployment is an iga cloud tenant or not, and set the state accordingly
+ * Helper function to determine whether the deployment is an iga cloud tenant or not, and set the state accordingly. A failed
+ * read of the scopes, or an empty list, says nothing about the tenant: the status stays unknown, so that deletes leave what
+ * Identity Governance provides and a connection profile does not keep it, and it is determined by a later login.
  * @param state library state
  */
 async function determineIsIGATenant(state: State): Promise<void> {
   if (state.getIsIGA() !== undefined) return;
+  let scopes: ServiceAccountScope[];
+  try {
+    scopes = await readCachedServiceAccountScopes(state);
+  } catch (error) {
+    debugMessage({
+      message: `AuthenticateOps.determineIsIGATenant: unknown, error reading service account scopes: ${error}`,
+      state,
+    });
+    return;
+  }
+  if (!scopes?.length) return;
   // Check if the IGA scope is part of the possible scopes since non IGA tenants do not have this scope as a possible scope
   state.setIsIGA(
-    (
-      (await getAvailableServiceAccountScopes({
-        flatten: false,
-        state,
-      })) as ServiceAccountScope[]
-    ).some((s) => s.scope === Constants.AVAILABLE_SCOPES.IGAFullScope)
+    scopes.some((s) => s.scope === Constants.AVAILABLE_SCOPES.IGAFullScope)
   );
 }
 
@@ -1850,7 +1975,10 @@ async function determineDeploymentTypeAndDefaultRealmAndVersion(
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: start`,
     state,
   });
-  state.setDeploymentType(await determineDeploymentType(state));
+  // a type that is known stays as it was set; one that is detected here is the type of this host
+  const known = state.getDeploymentType();
+  const deploymentType = await determineDeploymentType(state);
+  if (!known) state.setDeploymentType(deploymentType, true);
   determineDefaultRealm(state);
   debugMessage({
     message: `AuthenticateOps.determineDeploymentTypeAndDefaultRealmAndVersion: realm=${state.getRealm()}, type=${state.getDeploymentType()}`,
@@ -2480,6 +2608,10 @@ async function authenticateUser(
   }
 }
 
+/** What the error of a call says when a chosen sign-in left another credential that is held unused. */
+const WITHHELD =
+  'The sign-in was chosen, so no other credential was used in its place.';
+
 /**
  * Builds the closure installed via `state.setPrivilegeEscalationHandler()`
  * at the end of a successful `getTokens()` call — see item 1+21's
@@ -2489,6 +2621,10 @@ async function authenticateUser(
  * tracked via `tried` below — escalating "to" a fresh interactive login
  * would mean popping a browser mid-command, exactly what an automation
  * tool must never do).
+ *
+ * A sign-in that the caller or the connection profile chose (`chosen`) is the
+ * only one: the handler takes no other credential, so the call fails with its
+ * own error, which also says that a credential that is held was not used.
  *
  * @remarks
  * Lazy in a second, more important sense than just "no classification
@@ -2507,16 +2643,18 @@ async function authenticateUser(
  * regression, not just a missed optimization.
  */
 function buildPrivilegeEscalationHandler({
+  chosen,
   usingConnectionProfile,
   types,
   callbackHandler,
   state,
 }: {
+  chosen: boolean;
   usingConnectionProfile: boolean;
   types: string[];
   callbackHandler: CallbackHandler;
   state: State;
-}): () => Promise<boolean> {
+}): (error?: Error) => Promise<boolean> {
   const tried = new Set<CredentialSource>();
   const initial = state.getActiveCredentialSource();
   // Amster (classic-only) is never a candidate on this cloud-only ladder —
@@ -2526,7 +2664,7 @@ function buildPrivilegeEscalationHandler({
   if (initial && initial !== 'amster') {
     tried.add(initial);
   }
-  return async function escalatePrivilege(): Promise<boolean> {
+  return async function escalatePrivilege(error?: Error): Promise<boolean> {
     const untriedSources: CredentialSource[] = [];
     if (
       !tried.has('svcacct') &&
@@ -2537,6 +2675,12 @@ function buildPrivilegeEscalationHandler({
     }
     if (!tried.has('user') && state.getUsername() && state.getPassword()) {
       untriedSources.push('user');
+    }
+    if (chosen) {
+      if (error && untriedSources.length && !error.message.includes(WITHHELD)) {
+        error.message = `${error.message} ${WITHHELD}`;
+      }
+      return false;
     }
     let next: EscalationCandidate | undefined;
     if (untriedSources.length === 1) {
@@ -2627,6 +2771,7 @@ export type Tokens = {
   userSessionToken?: UserSessionMetaType;
   pfBearerToken?: AccessTokenMetaType;
   subject?: string;
+  /** The host of the connection without its user info: a result is printed and passed on. */
   host?: string;
   realm?: string;
   /**
@@ -2695,6 +2840,9 @@ export async function getTokens({
     message: `AuthenticateOps.getTokens: start, types: ${types}`,
     state,
   });
+  // said before anything is tried or taken from the cache: every request would
+  // be refused for it
+  enforcePqcRequirement(state);
   // An instance that is already authenticated as the same identity, with
   // credentials that are still fresh, is not authenticated again: its tokens
   // are returned as they are, with no request and no access to the cache. The
@@ -2724,11 +2872,19 @@ export async function getTokens({
       userSessionToken: state.getUserSessionTokenMeta(),
       pfBearerToken: state.getPfBearerTokenMeta(),
       subject: authenticated.subject,
-      host: state.getHost(),
+      host: removeUserInfo(state.getHost()),
       realm: state.getRealm() ? state.getRealm() : 'root',
     };
   }
   let usingConnectionProfile: boolean = false;
+  // A sign-in that the caller or the connection profile said (a forced user
+  // login, an override, a preference, the browser) is the only one: see
+  // `buildPrivilegeEscalationHandler()`. Read after a profile is loaded.
+  const signInWasChosen = () =>
+    forceLoginAsUser ||
+    !!credentialOverride ||
+    !!state.getPreferredCredential() ||
+    state.getAuthMode() === 'interactive';
   // Browser login — either explicitly requested by the caller (`state`
   // already carries `authMode: 'interactive'` before `getTokens()` was even
   // called, e.g. a CLI's `--browser`/`--device` flag) or discovered from a
@@ -2748,6 +2904,7 @@ export async function getTokens({
     function withEscalation(tokens: Tokens): Tokens {
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -2887,6 +3044,35 @@ export async function getTokens({
       throw new FrodoError(`No host specified`);
     }
 
+    // The service account of the environment does not take the place of the
+    // sign-in that the saved profile of the host prefers: the profile is
+    // loaded first. A user that the command line or the environment names
+    // stays, and such a login is not written back into the profile.
+    if (
+      !credentialOverride &&
+      !forceLoginAsUser &&
+      prefersSavedSignInOverEnvironment(state)
+    ) {
+      const username = state.getUsername();
+      const password = state.getPassword();
+      await loadConnectionProfile({ state });
+      const savedUsername = state.getUsername();
+      if (username) state.setUsername(username);
+      if (password) state.setPassword(password);
+      else if (username && username !== savedUsername) {
+        // never the password of another user
+        state.setPassword(undefined);
+      }
+      if (
+        state.getDeploymentType() &&
+        !types.includes(state.getDeploymentType())
+      ) {
+        throw new FrodoError(
+          `Unsupported deployment type '${state.getDeploymentType()}'`
+        );
+      }
+    }
+
     // Explicitly requested browser login bypasses all password/connection-
     // profile credential resolution below entirely — a brand-new host with
     // no saved profile yet is the common case (e.g. `frodo login --browser`
@@ -2938,12 +3124,12 @@ export async function getTokens({
         state.setPassword(conn.password);
         usingConnectionProfile = true;
         debugMessage({
-          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${state.getHost()}'.`,
+          message: `AuthenticateOps.getTokens: resolved password for username '${state.getUsername()}' from the connection profile for '${removeUserInfo(state.getHost())}'.`,
           state,
         });
       } else {
         throw new FrodoError(
-          `No stored password found for username '${state.getUsername()}' in the connection profile for '${state.getHost()}'.`,
+          `No stored password found for username '${state.getUsername()}' in the connection profile for '${removeUserInfo(state.getHost())}'.`,
           null,
           'LOGIN_NO_STORED_PASSWORD'
         );
@@ -2955,7 +3141,9 @@ export async function getTokens({
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
       state.setAllowInsecureConnection(conn.allowInsecureConnection);
-      state.setDeploymentType(conn.deploymentType);
+      if (state.getDeploymentType() !== conn.deploymentType) {
+        state.setDeploymentType(conn.deploymentType, true);
+      }
 
       // fail fast if deployment type not applicable
       if (
@@ -3090,29 +3278,11 @@ export async function getTokens({
               `Expected a single HiddenValueCallback for Amster authentication, but got a ${callback.type}`
             );
           }
-          // Normalize the amster private key (PEM in any of the supported
-          // formats) to PKCS#8 via sshpk, then import it as a jose key.
-          const key = await importPKCS8(
-            sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey(), 'auto', {
-                filename: 'amster-private-key',
-              })
-              .toString('pkcs8'),
-            'RS256'
-          );
-          const payload = {
-            sub: state.getUsername(),
+          const jwt = await createAmsterAssertion({
+            privateKey: state.getAmsterPrivateKey(),
+            username: state.getUsername(),
             nonce: getCallbackValue('value', callback.output),
-          };
-          const header = {
-            typ: 'jwt',
-            kid: sshpk
-              .parsePrivateKey(state.getAmsterPrivateKey())
-              .toPublic()
-              .toString('ssh')
-              .split(' ')[1],
-          };
-          const jwt = await createSignedJwtToken(payload, key, header);
+          });
           return fillCallbacks({
             step: currentStep,
             map: {
@@ -3191,8 +3361,10 @@ export async function getTokens({
       state.setTokenRefreshHandler(
         autoRefresh
           ? async () => {
+              // a refresh logs in with what the login was asked for
               await getTokens({
                 forceLoginAsUser,
+                credentialOverride,
                 autoRefresh,
                 types,
                 callbackHandler,
@@ -3219,6 +3391,7 @@ export async function getTokens({
       // usingConnectionProfile from this exact call's own closure.
       state.setPrivilegeEscalationHandler(
         buildPrivilegeEscalationHandler({
+          chosen: signInWasChosen(),
           usingConnectionProfile,
           types,
           callbackHandler,
@@ -3230,7 +3403,7 @@ export async function getTokens({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: await getLoggedInSubject(state),
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       };
       // remember who this instance is authenticated as (what the credentials
@@ -3626,7 +3799,7 @@ async function applyAccessToken({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
@@ -3683,6 +3856,26 @@ function buildBrowserTokenRefreshHandler({
       });
     }
   };
+}
+
+/**
+ * Whether the saved profile of the host prefers a sign-in that the service
+ * account of the environment would take the place of. A service account or a
+ * preference that the caller put into the state comes first.
+ * @param {State} state library state
+ * @returns {boolean} true if the profile has to be loaded for its preference
+ */
+function prefersSavedSignInOverEnvironment(state: State): boolean {
+  if (!process.env.FRODO_SA_ID && !process.env.FRODO_SA_JWK) return false;
+  // what the getters would fill from the environment, the snapshot does not
+  const own = state.getState();
+  if (own.serviceAccountId || own.serviceAccountJwk) return false;
+  if (state.getPreferredCredential()) return false;
+  const saved = findSavedConnectionTarget({ host: state.getHost(), state });
+  const preferred =
+    saved?.defaultCredential ??
+    (saved?.authMode === 'interactive' ? 'browser' : undefined);
+  return !!preferred && preferred !== 'svcacct';
 }
 
 /**
@@ -3764,7 +3957,7 @@ async function adoptSavedBrowserLoginTarget({
     );
   }
   if (!state.getDeploymentType() && saved.deploymentType) {
-    state.setDeploymentType(saved.deploymentType);
+    state.setDeploymentType(saved.deploymentType, true);
   }
   return saved.deploymentType;
 }
@@ -3820,12 +4013,16 @@ async function resolveBrowserLoginTarget({
   }
   if (!resolved) {
     throw new FrodoError(
-      `Browser login could not determine the deployment type of ${state.getHost()}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
+      `Browser login could not determine the deployment type of ${removeUserInfo(state.getHost())}: none is set, the connection profile for this host has none, and the host did not reveal it.`,
       null,
       'BROWSER_LOGIN_DEPLOYMENT_TYPE_UNKNOWN'
     );
   }
-  state.setDeploymentType(resolved);
+  if (deploymentType) {
+    state.setDeploymentType(deploymentType);
+  } else if (!state.getDeploymentType()) {
+    state.setDeploymentType(resolved, true);
+  }
   return resolved;
 }
 
@@ -3876,7 +4073,7 @@ async function tryReuseCachedBrowserSession({
     if (!deploymentType) {
       return undefined;
     }
-    state.setDeploymentType(deploymentType);
+    state.setDeploymentType(deploymentType, true);
   }
   let token: AccessTokenMetaType;
   try {
@@ -3921,7 +4118,7 @@ async function tryReuseCachedBrowserSession({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
@@ -3955,6 +4152,8 @@ export async function getTokensInteractive({
     message: `AuthenticateOps.getTokensInteractive: start`,
     state,
   });
+  // the probe of the deployment type would answer only that it cannot tell
+  enforcePqcRequirement(state);
   try {
     if (!state.getHost()) {
       throw new FrodoError(`No host specified`);
@@ -4298,7 +4497,7 @@ export async function getTokensInteractive({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
@@ -4316,6 +4515,8 @@ export async function getTokensInteractive({
     // still surfaces correctly in that case.
     state.setPrivilegeEscalationHandler(
       buildPrivilegeEscalationHandler({
+        // this entry point is the browser login that the caller asked for
+        chosen: true,
         usingConnectionProfile: false,
         types: Constants.DEPLOYMENT_TYPES,
         callbackHandler: () => {

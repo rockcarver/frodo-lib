@@ -116,7 +116,7 @@ export function setDefaultState(
 }
 
 export function autoSetupPolly(matchRequestsBy = defaultMatchRequestsBy()) {
-  return setupPolly({
+  const context = setupPolly({
     adapters: ['node-http'],
     mode,
     recordIfMissing,
@@ -131,6 +131,15 @@ export function autoSetupPolly(matchRequestsBy = defaultMatchRequestsBy()) {
     },
     matchRequestsBy,
   });
+  // every recording run filters what it writes, so that no test has to ask
+  if (mode === MODES.RECORD) {
+    beforeEach(() => {
+      context.polly.server.any().on('beforePersist', (_req, recording) => {
+        filterRecording(recording, true, state);
+      });
+    });
+  }
+  return context;
 }
 
 export function setupPollyRecordingContext(

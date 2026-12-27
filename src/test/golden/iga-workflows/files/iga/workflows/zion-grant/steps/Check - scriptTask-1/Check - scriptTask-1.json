@@ -1,0 +1,18 @@
+{
+  "displayName": "Check",
+  "name": "scriptTask-1",
+  "scriptTask": {
+    "language": "javascript",
+    "nextStep": [
+      {
+        "condition": "true",
+        "outcome": "done",
+        "step": "approvalTask-1"
+      }
+    ],
+    "script": {
+      "file": "Check - scriptTask-1.js"
+    }
+  },
+  "type": "scriptTask"
+}

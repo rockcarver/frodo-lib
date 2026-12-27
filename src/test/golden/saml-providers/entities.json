@@ -1,0 +1,116 @@
+{
+  "alpha": [
+    {
+      "location": "hosted",
+      "config": {
+        "_id": "aHR0cHM6Ly96aW9uLmV4YW1wbGUuY29tL3NhbWwy",
+        "_rev": "1234567890",
+        "entityId": "https://zion.example.com/saml2",
+        "lastModifiedBy": "matrix",
+        "identityProvider": {
+          "advanced": {
+            "saeConfiguration": {
+              "applicationSecurityConfiguration": [
+                {
+                  "url": "https://matrix.example.com/app",
+                  "type": "symmetric",
+                  "secret": "sample-sae-value"
+                }
+              ],
+              "idpUrl": "https://openam-matrix.example.com/am/idpsaehandler/metaAlias/alpha/zion"
+            }
+          },
+          "assertionContent": {
+            "authenticationContext": {
+              "authContextItems": [
+                {
+                  "key": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
+                  "level": 0
+                }
+              ]
+            },
+            "nameIdFormat": {
+              "nameIdValueMap": [
+                {
+                  "key": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+                  "value": "mail",
+                  "binary": false
+                }
+              ]
+            }
+          },
+          "services": {
+            "metaAlias": "/alpha/zion"
+          }
+        }
+      },
+      "metadata": [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+        "<EntityDescriptor entityID=\"https://zion.example.com/saml2\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">",
+        "    <IDPSSODescriptor/>",
+        "</EntityDescriptor>"
+      ]
+    },
+    {
+      "location": "remote",
+      "config": {
+        "_id": "dXJuOm1hdHJpeDpzcA",
+        "_rev": "987",
+        "entityId": "urn:matrix:sp",
+        "serviceProvider": {
+          "assertionContent": {
+            "basicAuthentication": {
+              "enabled": true,
+              "userName": "matrix",
+              "password": "sample-basic-value"
+            }
+          },
+          "assertionProcessing": {
+            "attributeMapper": {
+              "attributeMap": [
+                {
+                  "key": "uid",
+                  "value": "uid"
+                },
+                {
+                  "key": "mail",
+                  "value": "mail"
+                }
+              ]
+            }
+          },
+          "services": {
+            "relayState": "https://matrix.example.com/${tenant}"
+          }
+        }
+      },
+      "metadata": [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+        "<EntityDescriptor entityID=\"urn:matrix:sp\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">",
+        "    <SPSSODescriptor/>",
+        "</EntityDescriptor>"
+      ]
+    }
+  ],
+  "bravo": [
+    {
+      "location": "hosted",
+      "config": {
+        "_id": "bWF0cml4LWhvc3RlZC1zcA",
+        "_rev": "42",
+        "entityId": "matrix-hosted-sp",
+        "serviceProvider": {
+          "services": {
+            "metaAlias": "/bravo/matrix"
+          }
+        }
+      },
+      "metadata": [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+        "<EntityDescriptor entityID=\"matrix-hosted-sp\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">",
+        "    <SPSSODescriptor/>",
+        "</EntityDescriptor>"
+      ]
+    }
+  ]
+}

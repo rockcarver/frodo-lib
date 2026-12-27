@@ -100,6 +100,7 @@ const readyPlan = (
     fingerprint: 'abcdef012345',
     writes,
     report: {
+      level: 1,
       strategy: 'guarded',
       summary: 'Fix it.',
       params: {},
@@ -597,7 +598,8 @@ describe('the digest on the plans of the library', () => {
     const seen = { ready: 0, notReady: 0 };
     for (const check of loaded.checks)
       for (const fixture of check.tests ?? []) {
-        if (fixture.expect !== 'finding') continue;
+        // the mitigation of a finding that belongs to no realm is not offered
+        if (fixture.expect !== 'finding' || check.component !== 'am') continue;
         const readSource = readerOf({ [check.read]: fixture.data });
         const findings = await scan([check.id], readSource);
         const plans = await plan(findings, readSource, {
@@ -682,16 +684,25 @@ describe('the digest on the plans of the library', () => {
           },
           subject: { type: 'authn-settings', id: '{realm}' },
           evidence: ['trees.authenticationTreeCookieHttpOnly'],
-          mitigation: {
-            strategy: 'guarded',
-            summary: 'Set the flag.',
-            manual: { console: 'Settings' },
-            reversible: true,
-            preconditions: [{ kind: 'confirm', message: 'Scripts may break.' }],
-            script: [
-              { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to },
-            ],
-          },
+          mitigation: [
+            {
+              level: 1,
+              strategy: 'guarded',
+              summary: 'Set the flag.',
+              manual: { console: 'Settings' },
+              reversible: true,
+              preconditions: [
+                { kind: 'confirm', message: 'Scripts may break.' },
+              ],
+              script: [
+                {
+                  op: 'set',
+                  path: 'trees.authenticationTreeCookieHttpOnly',
+                  to,
+                },
+              ],
+            },
+          ],
           requires: { lib: SECURITY_CAPABILITIES.baseline },
           tests: [
             { name: 'readable', data: treeCookie(false), expect: 'finding' },

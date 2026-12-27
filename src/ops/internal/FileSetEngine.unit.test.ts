@@ -27,6 +27,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   ROUND_TRIP_TEXTS,
   textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
@@ -58,6 +59,9 @@ import {
 } from './FileSetEngine';
 
 const host = 'https://openam-matrix.example.com/am';
+
+/** A type whose files are written as the tenant has its objects. */
+const TOYS = { key: 'toys', secrets: 'none' as const };
 
 /** A state of a deployment type. */
 const stateOf = (deployment: 'cloud' | 'forgeops' | 'classic'): State => {
@@ -876,6 +880,45 @@ describe('readFileSetJson', () => {
       })
     ).rejects.toThrow('Error reading file ../x.json');
   });
+
+  const read = (text: string, values: Record<string, string> = {}) => {
+    const state = stateOf('cloud');
+    state.setEnvs(values);
+    return readFileSetJson({
+      reader: readerOf({ 'a/x.json': text }),
+      path: 'a/x.json',
+      state,
+    });
+  };
+
+  it('reads an escaped `\\${` in the name of a member as text, as a pull writes it', async () => {
+    await expect(
+      read('{"\\\\${a}": ${B}, "\\\\${": "\\\\${c}"}', { B: '[true]' })
+    ).resolves.toEqual({ '${a}': [true], '${': '${c}' });
+  });
+
+  it.each([
+    ['a placeholder', '{"${K}": 1}'],
+    ['a part of the name', '{"a-${K}": 1}'],
+    ['an opener written as a JSON escape', '{"\\u0024{K}": 1}'],
+    // the fill reads `${K}` behind the letter `c`: the name would be a backslash and the value
+    [
+      'a placeholder behind a backslash written as a JSON escape',
+      '{"\\u005c${K}": 1}',
+    ],
+    ['the same in a member below the top', '{"a": [{"x\\u005C${K}": 1}]}'],
+    ['a member below the top', '{"a": [{"${K}": 1}]}'],
+  ])('refuses %s in the name of a member', async (_what, text) => {
+    await expect(read(text, { K: 'zq7x9' })).rejects.toThrow(
+      'The file a/x.json holds a placeholder in the name of a member.'
+    );
+  });
+
+  it('refuses a placeholder without quotes that follows a value, though its own value is one JSON value', async () => {
+    await expect(read('{"a": 1${N}}', { N: '2' })).rejects.toThrow(
+      'The file a/x.json holds a placeholder without quotes that does not stand where a value stands.'
+    );
+  });
 });
 
 describe('a text that is not JSON once its placeholders are filled', () => {
@@ -910,10 +953,9 @@ describe('a text that is not JSON once its placeholders are filled', () => {
             }).catch((e) => e);
 
             expect(error).toBeInstanceOf(FrodoError);
-            expect(error.message).toBe('Error parsing JSON from a/x.json');
+            expect(error.message).toBe(notOneJsonValue('a/x.json'));
             expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
             expect(parserErrors(error)).toEqual([]);
-            expect(messagesOf(error)[1]).toMatch(EXPLAINED);
           });
 
           it('is refused by `mergeSingleton`, for a type with an id and for one without', async () => {
@@ -927,15 +969,14 @@ describe('a text that is not JSON once its placeholders are filled', () => {
               }).catch((e) => e);
 
               expect(error).toBeInstanceOf(FrodoError);
-              expect(error.message).toBe('Error parsing JSON from dir/x.json');
+              expect(error.message).toBe(notOneJsonValue('dir/x.json'));
               expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
               expect(parserErrors(error)).toEqual([]);
             }
           });
 
-          it('is the failed outcome of `mergeAndWriteSingleton`, with the path of the file, nothing written, and no part of the value in the outcome or what the callback is told', async () => {
+          it('is the failed outcome of `mergeAndWriteSingleton`, with the path of the file, nothing written, and no part of the value in the outcome', async () => {
             const write = jest.fn(async () => ({}));
-            const resultCallback = jest.fn();
             const state = stateHolding(mode);
 
             const outcomes = await mergeAndWriteSingleton({
@@ -949,7 +990,6 @@ describe('a text that is not JSON once its placeholders are filled', () => {
                   state,
                 }),
               write,
-              resultCallback,
               state,
             });
 
@@ -960,9 +1000,6 @@ describe('a text that is not JSON once its placeholders are filled', () => {
               FILL_SECRET_START
             );
             expect(parserErrors(outcomes[0].error)).toEqual([]);
-            expect(
-              inspect(resultCallback.mock.calls, { depth: null })
-            ).not.toContain(FILL_SECRET_START);
           });
         }
       );
@@ -1101,7 +1138,10 @@ describe('a text that is not JSON once its placeholders are filled', () => {
       state.setEnv(FILL_NAMES.token, 'at position 7');
 
       const error = await readFileSetJson({
-        reader: readerOf({ 'a/x.json': `{"z": \${${FILL_NAMES.token}}` }),
+        // the value is in a string, and the parser fails behind it: its message quotes the text and gives no position
+        reader: readerOf({
+          'a/x.json': `{"z": "\${${FILL_NAMES.token}}", "y": x}`,
+        }),
         path: 'a/x.json',
         state,
       }).catch((e) => e);
@@ -1128,7 +1168,11 @@ describe('fileOfObject', () => {
 
   it('gives the path as it was given and the text of the object, keys sorted, two spaces, a newline at the end', () => {
     expect(
-      fileOfObject({ path: 'a/x.json', object: { b: 1, a: { d: 1, c: 2 } } })
+      fileOfObject({
+        type: TOYS,
+        path: 'a/x.json',
+        object: { b: 1, a: { d: 1, c: 2 } },
+      })
     ).toEqual({
       path: 'a/x.json',
       content: '{\n  "a": {\n    "c": 2,\n    "d": 1\n  },\n  "b": 1\n}\n',
@@ -1137,6 +1181,7 @@ describe('fileOfObject', () => {
 
   it('leaves `_rev` out at every depth and keeps the modified properties', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: {
         _id: 'x',
@@ -1157,6 +1202,7 @@ describe('fileOfObject', () => {
 
   it('writes no metadata of an export', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: {
         meta: {
@@ -1172,6 +1218,7 @@ describe('fileOfObject', () => {
 
   it('keeps a `meta` that is data of the object', () => {
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { meta: { owner: 'someone' }, a: 1 },
     });
@@ -1181,6 +1228,7 @@ describe('fileOfObject', () => {
 
   it('escapes every `${`, so that a push reads it as text and not as a placeholder', async () => {
     const file = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { script: 'return "${notAPlaceholder}";', list: ['${a}'] },
     });
@@ -1198,6 +1246,7 @@ describe('fileOfObject', () => {
     const state = stateOf('cloud');
     state.setEnv('MADE_UP', 'a-value-of-the-state');
     const { content } = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { a: '${MADE_UP}' },
     });
@@ -1208,6 +1257,7 @@ describe('fileOfObject', () => {
 
   it('merges the overrides after the escaping, and writes them as they are', async () => {
     const file = fileOfObject({
+      type: TOYS,
       path: 'x.json',
       object: { a: '${literal}', b: 1, nested: { c: 1, d: 2 } },
       overrides: { b: '${FILLED_ON_PUSH}', nested: { c: 9 } },
@@ -1230,16 +1280,24 @@ describe('fileOfObject', () => {
     const overrides = { a: { c: 2 } };
     const before = JSON.stringify([object, overrides]);
 
-    fileOfObject({ path: 'x.json', object, overrides });
+    fileOfObject({ type: TOYS, path: 'x.json', object, overrides });
 
     expect(JSON.stringify([object, overrides])).toBe(before);
   });
 
   it('gives the same file for the same object, whatever the order of its keys', () => {
     expect(
-      fileOfObject({ path: 'x.json', object: { a: 1, b: { c: 1, d: 2 } } })
+      fileOfObject({
+        type: TOYS,
+        path: 'x.json',
+        object: { a: 1, b: { c: 1, d: 2 } },
+      })
     ).toEqual(
-      fileOfObject({ path: 'x.json', object: { b: { d: 2, c: 1 }, a: 1 } })
+      fileOfObject({
+        type: TOYS,
+        path: 'x.json',
+        object: { b: { d: 2, c: 1 }, a: 1 },
+      })
     );
   });
 
@@ -1257,10 +1315,11 @@ describe('fileOfObject', () => {
 
     it('keeps `_rev` at every depth with `keepRev`, and leaves it out by default', () => {
       const keep = JSON.parse(
-        fileOfObject({ path: 'x.json', object, keepRev: true }).content
+        fileOfObject({ type: TOYS, path: 'x.json', object, keepRev: true })
+          .content
       );
       const leave = JSON.parse(
-        fileOfObject({ path: 'x.json', object }).content
+        fileOfObject({ type: TOYS, path: 'x.json', object }).content
       );
 
       expect(keep._rev).toBe('7');
@@ -1271,10 +1330,16 @@ describe('fileOfObject', () => {
 
     it('leaves the modified properties out with `keepModifiedProperties: false`, and keeps them by default', () => {
       const leave = JSON.parse(
-        fileOfObject({ path: 'x.json', object, keepModifiedProperties: false })
-          .content
+        fileOfObject({
+          type: TOYS,
+          path: 'x.json',
+          object,
+          keepModifiedProperties: false,
+        }).content
       );
-      const keep = JSON.parse(fileOfObject({ path: 'x.json', object }).content);
+      const keep = JSON.parse(
+        fileOfObject({ type: TOYS, path: 'x.json', object }).content
+      );
 
       // `lastChanged` (with what is nested in it), `createdBy` and `modifiedDate` are modified properties; `createDate` is not
       expect(Object.keys(leave).sort()).toEqual(['_id', 'createDate', 'text']);
@@ -1291,16 +1356,18 @@ describe('fileOfObject', () => {
     it('gives the same file with the defaults written out as with no options', () => {
       expect(
         fileOfObject({
+          type: TOYS,
           path: 'x.json',
           object,
           keepRev: false,
           keepModifiedProperties: true,
         })
-      ).toEqual(fileOfObject({ path: 'x.json', object }));
+      ).toEqual(fileOfObject({ type: TOYS, path: 'x.json', object }));
     });
 
     it('does not take away what the file always has: the escaping, the order of the keys and the newline', () => {
       const { content } = fileOfObject({
+        type: TOYS,
         path: 'x.json',
         object,
         keepRev: true,
@@ -1314,6 +1381,7 @@ describe('fileOfObject', () => {
 
     it('applies to the overrides that are merged in as well', () => {
       const { content } = fileOfObject({
+        type: TOYS,
         path: 'x.json',
         object: { _id: 'x' },
         overrides: { modifiedDate: 'today', _rev: '9', kept: 1 },
@@ -1745,7 +1813,7 @@ describe('splitSingleton', () => {
   };
 
   it('gives one file at the path, with the keys in order, the modified properties and `_rev` left out, and `${` escaped', () => {
-    expect(splitSingleton({ object, path: 'dir/x.json' })).toEqual({
+    expect(splitSingleton({ type: TOYS, object, path: 'dir/x.json' })).toEqual({
       files: [
         {
           path: 'dir/x.json',
@@ -1759,6 +1827,7 @@ describe('splitSingleton', () => {
 
   it('keeps `_rev` when the type keeps it, and the modified properties when it keeps them', () => {
     const file = splitSingleton({
+      type: TOYS,
       object,
       path: 'dir/x.json',
       keepRev: true,
@@ -1772,7 +1841,9 @@ describe('splitSingleton', () => {
   });
 
   it('owns no folder for a file at the root of the set, and gives the file its whole name', () => {
-    expect(splitSingleton({ object, path: 'x.json' })).toMatchObject({
+    expect(
+      splitSingleton({ type: TOYS, object, path: 'x.json' })
+    ).toMatchObject({
       files: [{ path: 'x.json' }],
       ownedFolders: [],
     });
@@ -1781,7 +1852,9 @@ describe('splitSingleton', () => {
   it('refuses a path that is not a path of a file set, and does not change the object', () => {
     const before = JSON.stringify(object);
 
-    expect(() => splitSingleton({ object, path: '../x.json' })).toThrow();
+    expect(() =>
+      splitSingleton({ type: TOYS, object, path: '../x.json' })
+    ).toThrow();
     expect(JSON.stringify(object)).toBe(before);
   });
 });
@@ -1939,10 +2012,9 @@ describe('mergeSingleton', () => {
       }
     });
 
-    it('does not print it from a push either: not in the outcome, not in what the callback is told, not in the output', async () => {
+    it('does not print it from a push either: not in the outcome, not in the output', async () => {
       const given = stateOf('cloud');
       given.setEnv('CANARY_NAME', CANARY);
-      const resultCallback = jest.fn();
       const written: string[] = [];
       const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
         (name) =>
@@ -1975,7 +2047,6 @@ describe('mergeSingleton', () => {
               state: given,
             }),
           write: async () => ({}),
-          resultCallback,
           state: given,
         });
       } finally {
@@ -1986,9 +2057,6 @@ describe('mergeSingleton', () => {
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
       expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
       expect(inspect(outcomes, { depth: null })).not.toContain(CANARY);
-      expect(inspect(resultCallback.mock.calls, { depth: null })).not.toContain(
-        CANARY
-      );
       expect(written.join('\n')).not.toContain(CANARY);
     });
   });
@@ -2100,7 +2168,7 @@ describe('a pull then a push of a text that holds `${`', () => {
       }
       const object = { _id: 'the-id', text, list: [text], [`k ${text}`]: 1 };
 
-      const set = splitSingleton({ object, path: 'dir/x.json' });
+      const set = splitSingleton({ type: TOYS, object, path: 'dir/x.json' });
       const merged = await mergeSingleton({
         reader: createMemoryFileSetReader(set),
         path: 'dir/x.json',
@@ -2114,6 +2182,7 @@ describe('a pull then a push of a text that holds `${`', () => {
 
   it('gives back the text of a file that holds no complete placeholder anywhere, which a resolver that stops at once would give with the backslashes', async () => {
     const set = splitSingleton({
+      type: TOYS,
       object: { _id: 'the-id', text: 'open ${ never closed' },
       path: 'dir/x.json',
     });
@@ -2186,7 +2255,6 @@ describe('mergeAndWriteSingleton', () => {
       write?: (merged: unknown) => Promise<unknown>;
     } = {}
   ) => {
-    const resultCallback = jest.fn();
     const write = jest.fn(own.write ?? (async () => ({ answered: true })));
     const merge = jest.fn(own.merge ?? (async () => ({ merged: true })));
     const outcomes = await mergeAndWriteSingleton({
@@ -2194,25 +2262,22 @@ describe('mergeAndWriteSingleton', () => {
       path: 'dir/x.json',
       merge,
       write,
-      resultCallback,
       state: stateOf('cloud'),
     });
-    return { outcomes, resultCallback, write, merge };
+    return { outcomes, write, merge };
   };
 
-  it('merges once, writes what the merge gave, and gives one outcome with the id of the type; the callback is told once, with the answer', async () => {
-    const { outcomes, resultCallback, write, merge } = await run();
+  it('merges once, writes what the merge gave, and gives one outcome with the id of the type and nothing of the answer of the write', async () => {
+    const { outcomes, write, merge } = await run();
 
     expect(outcomes).toEqual([{ id: 'the-id' }]);
     expect(merge).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledWith({ merged: true });
-    expect(resultCallback).toHaveBeenCalledTimes(1);
-    expect(resultCallback).toHaveBeenCalledWith(undefined, { answered: true });
   });
 
-  it('is an outcome with the error and the path of the file when the merge fails; nothing is written and the callback is told once', async () => {
-    const { outcomes, resultCallback, write } = await run({
+  it('is an outcome with the error and the path of the file when the merge fails; nothing is written', async () => {
+    const { outcomes, write } = await run({
       merge: async () => {
         throw new FrodoError('The file dir/x.json does not exist.');
       },
@@ -2222,15 +2287,14 @@ describe('mergeAndWriteSingleton', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].id).toBe('dir/x.json');
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].error?.message).toBe('Error processing dir/x.json');
     expect(outcomes[0].error?.originalErrors[0].message).toBe(
       'The file dir/x.json does not exist.'
     );
-    expect(resultCallback).toHaveBeenCalledTimes(1);
-    expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
   });
 
   it('is an outcome with the error and the id of the type when the write fails', async () => {
-    const { outcomes, resultCallback } = await run({
+    const { outcomes } = await run({
       write: async () => {
         throw new FrodoError('The tenant refuses.');
       },
@@ -2239,10 +2303,10 @@ describe('mergeAndWriteSingleton', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].id).toBe('the-id');
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].error?.message).toBe('Error processing the-id');
     expect(outcomes[0].error?.originalErrors[0].message).toBe(
       'The tenant refuses.'
     );
-    expect(resultCallback).toHaveBeenCalledTimes(1);
   });
 
   it('takes a merge that throws something that is not an error for an error', async () => {
@@ -2258,7 +2322,7 @@ describe('mergeAndWriteSingleton', () => {
     );
   });
 
-  it('works without a result callback', async () => {
+  it('takes the id, the path, the merge, the write and the state, and gives the outcomes alone', async () => {
     await expect(
       mergeAndWriteSingleton({
         id: 'the-id',
@@ -2268,6 +2332,80 @@ describe('mergeAndWriteSingleton', () => {
         state: stateOf('cloud'),
       })
     ).resolves.toEqual([{ id: 'the-id' }]);
+  });
+
+  describe('a caller that still hands in a result callback (JavaScript, or a cast)', () => {
+    const ENDINGS: {
+      name: string;
+      merge: () => Promise<unknown>;
+      write: () => Promise<unknown>;
+    }[] = [
+      {
+        name: 'a write that succeeds',
+        merge: async () => ({ merged: true }),
+        write: async () => ({ answered: true }),
+      },
+      {
+        name: 'a write that fails',
+        merge: async () => ({ merged: true }),
+        write: async () => {
+          throw new FrodoError('The tenant refuses.');
+        },
+      },
+      {
+        name: 'a merge that fails',
+        merge: async () => {
+          throw new FrodoError('The file dir/x.json does not exist.');
+        },
+        write: async () => ({ answered: true }),
+      },
+    ];
+
+    it.each(ENDINGS)(
+      'is not told how the push ended, for $name, and the outcomes are those of a push without it',
+      async ({ merge, write }) => {
+        const resultCallback = jest.fn();
+        const without = await mergeAndWriteSingleton({
+          id: 'the-id',
+          path: 'dir/x.json',
+          merge,
+          write,
+          state: stateOf('cloud'),
+        });
+
+        const handed = await mergeAndWriteSingleton({
+          id: 'the-id',
+          path: 'dir/x.json',
+          merge,
+          write,
+          resultCallback,
+          state: stateOf('cloud'),
+        } as never);
+
+        expect(resultCallback).not.toHaveBeenCalled();
+        expect(handed).toHaveLength(1);
+        expect(handed).toEqual(without);
+        expect(handed[0].error?.message).toBe(without[0].error?.message);
+      }
+    );
+
+    it('does not end a push with the error of a callback that throws: it is never called', async () => {
+      const resultCallback = jest.fn(() => {
+        throw new Error('the callback broke');
+      });
+
+      const outcomes = await mergeAndWriteSingleton({
+        id: 'the-id',
+        path: 'dir/x.json',
+        merge: async () => ({ merged: true }),
+        write: async () => ({ answered: true }),
+        resultCallback,
+        state: stateOf('cloud'),
+      } as never);
+
+      expect(outcomes).toEqual([{ id: 'the-id' }]);
+      expect(resultCallback).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -2329,19 +2467,25 @@ describe('the module stays pure', () => {
     // `ExportImportUtils` holds the filling of placeholders and `getErrorCallback`; it is the one module of the list that
     // reaches the file system, for the functions that the engine does not call. `EsvPlaceholderPrecondition` is the one that
     // reaches the tenant (the lists of the ESVs), for the check before a write, and it reaches it only for an object that
-    // names an ESV; it imports no module of the file system
+    // names an ESV; it imports no module of the file system. `ErrorSerializationUtils` gives the copy of an error without its
+    // request the answer as a message may say it. `SecretRuleStep` and the two modules of the rules for secrets are the step of
+    // a pull for the secrets of an object, which is pure and imports no module of the file system
     expect([...imports].sort()).toEqual([
       '../../shared/Constants',
       '../../shared/State',
+      '../../utils/ErrorSerializationUtils',
       '../../utils/ExportFileFormatUtils',
       '../../utils/ExportImportUtils',
       '../../utils/FileSetPathUtils',
       '../../utils/FileSetUtils',
       '../../utils/JsonUtils',
       '../../utils/RequestPathUtils',
+      '../../utils/secrets/PullRule',
+      '../../utils/secrets/ReplaceSecrets',
       '../FrodoError',
       '../OpsTypes',
       './EsvPlaceholderPrecondition',
+      './SecretRuleStep',
     ]);
   });
 });

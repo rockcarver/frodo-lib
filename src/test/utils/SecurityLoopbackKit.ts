@@ -295,26 +295,68 @@ export function journalProbe(tenant: SecurityLoopback) {
 }
 
 /**
- * Run a function while `Object.prototype` has members, and take them away
- * afterwards, whatever the function does. The members are not enumerable, so
- * that nothing else that runs meanwhile sees them in a loop. It is what a
- * program in the same process that pollutes the prototype would do.
+ * Run a function while objects have members that they did not have, and put
+ * every object back as it was afterwards, whatever the function does: a member
+ * that was there before gets its own descriptor back, a member that was not is
+ * deleted. The definitions are made inside the `try`, so that a definition that
+ * fails leaves nothing behind. The members are not enumerable, so that nothing
+ * else that runs meanwhile sees them in a loop.
  */
-export async function withPollutedPrototype<T>(
+export async function withPollutedObjects<T>(
+  targets: object[],
   members: Record<string, unknown>,
   run: () => Promise<T>
 ): Promise<T> {
-  for (const [name, value] of Object.entries(members))
-    Object.defineProperty(Object.prototype, name, {
-      value,
-      configurable: true,
-      writable: true,
-      enumerable: false,
-    });
+  const saved: [object, string, PropertyDescriptor | undefined][] = [];
   try {
+    for (const target of new Set(targets))
+      for (const [name, value] of Object.entries(members)) {
+        saved.push([
+          target,
+          name,
+          Object.getOwnPropertyDescriptor(target, name),
+        ]);
+        Object.defineProperty(target, name, {
+          value,
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        });
+      }
     return await run();
   } finally {
-    for (const name of Object.keys(members))
-      delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    for (const [target, name, descriptor] of saved.reverse())
+      if (descriptor) Object.defineProperty(target, name, descriptor);
+      else delete (target as Record<string, unknown>)[name];
   }
+}
+
+/**
+ * Run a function while `Object.prototype` has members, and take them away
+ * afterwards (see {@link withPollutedObjects}). It is what a program in the same
+ * process that pollutes the prototype would do.
+ */
+export function withPollutedPrototype<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPollutedObjects([Object.prototype], members, run);
+}
+
+/**
+ * Like {@link withPollutedPrototype}, and also for the prototype of the objects
+ * that `structuredClone` makes. In Node that is `Object.prototype` itself; under
+ * Jest the clone is made in the outer realm and has a prototype of its own, so a
+ * test that only pollutes `Object.prototype` never reaches a copy that the
+ * library made. A program in the same process would pollute both.
+ */
+export function withPollutedPrototypes<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPollutedObjects(
+    [Object.prototype, Object.getPrototypeOf(structuredClone({})) as object],
+    members,
+    run
+  );
 }

@@ -132,6 +132,21 @@ describe('FrodoError.code', () => {
     expect(new Set(FRODO_ERROR_CODES).size).toBe(FRODO_ERROR_CODES.length);
   });
 
+  test('8a: NODE_VERSION_INVALID is a listed code, carried by the error that the version check throws and by no wrapper', async () => {
+    expect(FRODO_ERROR_CODES).toContain('NODE_VERSION_INVALID');
+    const { normaliseNodeTypeVersion } =
+      await import('./internal/NodeVersionInput');
+    let thrown: FrodoError | undefined;
+    try {
+      normaliseNodeTypeVersion(2);
+    } catch (error) {
+      thrown = error as FrodoError;
+    }
+    expect(thrown).toBeInstanceOf(FrodoError);
+    expect(thrown?.code).toBe('NODE_VERSION_INVALID');
+    expect(thrown?.originalErrors).toEqual([]);
+  });
+
   test('9: Every code is thrown by the library, and none is thrown that is not listed', () => {
     const sources: string[] = [];
     const walk = (dir: string) => {

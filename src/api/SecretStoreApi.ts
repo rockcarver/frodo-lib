@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getConfigPath, getRealmPathGlobal } from '../utils/ForgeRockUtils';
+import { encodePathName, encodeTargetName } from '../utils/RequestPathUtils';
 import { AmConfigEntityInterface, PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -262,8 +263,10 @@ export async function getSecretStoreMappings({
     state.getHost(),
     getRealmPathGlobal(globalConfig, state),
     getConfigPath(globalConfig),
-    secretStoreTypeId,
-    secretTypesThatIgnoreId.includes(secretStoreTypeId) ? '' : secretStoreId
+    encodePathName(secretStoreTypeId),
+    secretTypesThatIgnoreId.includes(secretStoreTypeId)
+      ? ''
+      : encodePathName(secretStoreId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(globalConfig),
@@ -413,8 +416,10 @@ export async function deleteSecretStore({
     state.getHost(),
     getRealmPathGlobal(globalConfig, state),
     getConfigPath(globalConfig),
-    secretStoreTypeId,
-    secretTypesThatIgnoreId.includes(secretStoreTypeId) ? '' : secretStoreId
+    encodeTargetName(secretStoreTypeId),
+    secretTypesThatIgnoreId.includes(secretStoreTypeId)
+      ? ''
+      : encodeTargetName(secretStoreId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(globalConfig),
@@ -452,9 +457,11 @@ export async function deleteSecretStoreMapping({
     state.getHost(),
     getRealmPathGlobal(globalConfig, state),
     getConfigPath(globalConfig),
-    secretStoreTypeId,
-    secretTypesThatIgnoreId.includes(secretStoreTypeId) ? '' : secretStoreId,
-    secretId
+    encodeTargetName(secretStoreTypeId),
+    secretTypesThatIgnoreId.includes(secretStoreTypeId)
+      ? ''
+      : encodeTargetName(secretStoreId),
+    encodeTargetName(secretId)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(globalConfig),

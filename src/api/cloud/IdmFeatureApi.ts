@@ -10,12 +10,9 @@ const idmFeatureURLTemplate = '%s/feature/%s';
 const idmFeatureActionURLTemplate = '%s/feature/%s?_action=%s';
 
 /**
- * A single IDM tenant-configuration feature (e.g. `groups`, `aiagent`,
- * `am/2fa/profiles`), distinct from `cloud.feature`'s environment-level
- * entitlement/licensing flags (e.g. `identity-cloud`, `workforce`,
- * `service-accounts`) -- confirmed live to be two entirely separate REST
- * resources sharing similar terminology, not the same one. See
- * `IdmFeatureOps.ts`'s header comment for the full distinction.
+ * A single IDM tenant-configuration feature (e.g. `groups`, `aiagent`, `am/2fa/profiles`). `cloud.feature` lists the
+ * features of both frameworks, this one and the features of the environment (`GET /environment/feature`), as rows of
+ * one list; the two lists have no id in common. See `IdmFeatureOps.ts`'s header comment.
  */
 export interface IdmFeatureInterface extends IdObjectSkeletonInterface {
   installedVersion: string | null;

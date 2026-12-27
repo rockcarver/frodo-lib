@@ -19,7 +19,6 @@ function makeDescriptor(
 ): McpCapabilityDescriptor {
   return {
     id: 'authn.journey.readJourney',
-    toolName: 'frodo.authn.journey.readJourney',
     methodName: 'readJourney',
     modulePath: ['authn', 'journey'],
     domain: 'authn',
@@ -47,8 +46,8 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
   return {
     canonicalTools: [
       {
-        toolName: 'frodo_find_skills',
-        description: 'Find skills',
+        toolName: 'frodo_find_capabilities',
+        description: 'Find capabilities',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
@@ -57,8 +56,8 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
         },
       },
       {
-        toolName: 'frodo_describe_skill',
-        description: 'Describe skill',
+        toolName: 'frodo_describe_capability',
+        description: 'Describe capability',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,

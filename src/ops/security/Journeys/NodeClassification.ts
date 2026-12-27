@@ -9,7 +9,10 @@
  *   is followed. The `conditionOutcomes` (credentials verified but a condition
  *   applies, for example an expired password) are followed and marked.
  * - `gate-suspend`: a gate only in a journey that suspends and looks the
- *   subject up from the identity (the node's `objectLookup` is true).
+ *   subject up from the identity (the node's `objectLookup` is true), or whose
+ *   link is bound to the account by value: it goes to the address by which the
+ *   account was looked up, and nothing in between can change that address (the
+ *   analysis decides, see `analyzeSessionGates`).
  * - `delegating`: the outcome is decided by something else (an inner journey,
  *   the children of a page, a node that imitates another one); the analysis
  *   resolves it or treats it as opaque.
@@ -152,7 +155,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   DisplayUserNameNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   DuoNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc', note: 'deprecated' },
   DuoUniversalPromptNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc' },
-  EmailSuspendNode: { nodeClass: 'gate-suspend', basis: 'judge', note: 'single outcome; proves control of the mailbox. Not a gate in a journey that only suspends and resumes without binding the link to the subject' },
+  EmailSuspendNode: { nodeClass: 'gate-suspend', basis: 'judge', note: 'single outcome; proves control of the mailbox. A gate when it looks the subject up, or when the link goes to the address by which the account was looked up; not a gate in a journey that only suspends and resumes without binding the link to the subject' },
   EmailTemplateNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   EnableDeviceManagementNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   FingerprintProfilerNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },

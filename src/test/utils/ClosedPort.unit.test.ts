@@ -3,15 +3,23 @@
  *
  *        npm run test:only ClosedPort.unit
  *
- * `closedPort` hands out a port on which nothing listens, and `listen` starts a
- * server on a port that was not handed out. The system decides which port a
- * `listen(0)` gets, so the tests that need it to give the same port twice make
- * it do so: they bind the port that they name where the code asks for port 0.
+ * `closedPort` hands out a port on which nothing listens, taken from a range below the one in which the
+ * system chooses ports, and `listen` starts a server on a port that was not handed out. The system decides
+ * which port a `listen(0)` gets, so the tests that need it to give a port that was handed out make it do
+ * so: they bind the port that they name where the code asks for port 0. The draw of `closedPort` can be
+ * given to it, so the tests that need it to draw a port that they name script the draw, with ports that no
+ * random draw gives (a random draw of an earlier test of the file would be handed out, and so skipped).
  */
+import fs from 'fs';
 import http from 'http';
 import net, { AddressInfo } from 'net';
 import { jest } from '@jest/globals';
-import { closedPort, listen } from './ClosedPort';
+import {
+  CLOSED_PORT_FROM,
+  CLOSED_PORT_TO,
+  closedPort,
+  listen,
+} from './ClosedPort';
 
 /** How a connection to a port ended: `ECONNREFUSED` for a port nobody listens on, `connected` for one that is served. */
 function connectOutcome(port: number): Promise<string> {
@@ -58,6 +66,24 @@ function scriptListen(...ports: number[]): number[] {
   return given;
 }
 
+/**
+ * The draws of `closedPort`, scripted: the ports that are named, one after the other. They are outside the range that
+ * the helper draws from (just under it), so that no port that an earlier test of this file was handed is among them.
+ * A draw that was not scripted fails the test.
+ */
+function scripted(...ports: number[]): () => number {
+  const queue = [...ports];
+  return () => {
+    const port = queue.shift();
+    if (port === undefined)
+      throw new Error('closedPort drew a port that the test did not script');
+    return port;
+  };
+}
+
+/** Ports for the scripts: they can never be drawn at random, and nothing is expected to listen on them. */
+const SCRIPTED = CLOSED_PORT_FROM - 100;
+
 const servers: net.Server[] = [];
 const serve = async (server: net.Server): Promise<number> => {
   servers.push(server);
@@ -84,37 +110,74 @@ describe('closedPort', () => {
     expect(new Set(ports).size).toBe(20);
   });
 
-  test('3: the port that the system gives a second time is not handed out again', async () => {
+  test('3: a port that was handed out is not handed out again, also when it is drawn again', async () => {
     const first = await closedPort();
-    const given = scriptListen(first, 0);
+    const other = SCRIPTED;
+    const checked: number[] = [];
+    const realConnect = net.connect;
+    jest.spyOn(net, 'connect').mockImplementation(((
+      port: number,
+      host: string
+    ) => {
+      checked.push(port);
+      return realConnect(port, host);
+    }) as typeof net.connect);
 
-    const second = await closedPort();
+    const second = await closedPort(scripted(first, first, other));
 
-    // the system gave the first port again, and the helper asked again
-    expect(given[0]).toBe(first);
-    expect(second).not.toBe(first);
-    expect(await connectOutcome(second)).toBe('ECONNREFUSED');
-    // the server that held the first port while the system was asked again is closed: nothing listens on it
+    // the draws of `first` were skipped without a check, and the third draw was handed out
+    expect(second).toBe(other);
+    expect(checked).toEqual([other]);
+    jest.restoreAllMocks();
     expect(await connectOutcome(first)).toBe('ECONNREFUSED');
+    expect(await connectOutcome(second)).toBe('ECONNREFUSED');
   });
 
   test('4: a port that a connection reaches when it is checked is not handed out', async () => {
-    // the check of the first port that the system gives reaches a server: it is taken, not closed
+    // the check of the first port that is drawn reaches a server: it is taken, not closed
     const live = net.createServer();
     const livePort = await serve(live);
-    const given = scriptListen();
+    const taken = SCRIPTED + 1;
+    const free = SCRIPTED + 2;
+    const checked: number[] = [];
     const realConnect = net.connect;
-    jest
-      .spyOn(net, 'connect')
-      .mockImplementationOnce(((_port: number, host: string) =>
-        realConnect(livePort, host)) as typeof net.connect);
+    jest.spyOn(net, 'connect').mockImplementation(((
+      port: number,
+      host: string
+    ) => {
+      checked.push(port);
+      return realConnect(checked.length === 1 ? livePort : port, host);
+    }) as typeof net.connect);
 
-    const port = await closedPort();
+    const port = await closedPort(scripted(taken, free));
 
-    expect(given).toHaveLength(2);
-    expect(port).toBe(given[1]);
-    expect(port).not.toBe(given[0]);
+    // two draws and two checks, whatever else the system does: the first port was not handed out, the second was
+    expect(checked).toEqual([taken, free]);
+    expect(port).toBe(free);
+    jest.restoreAllMocks();
     expect(await connectOutcome(port)).toBe('ECONNREFUSED');
+  });
+
+  test('5: every port is in the range that the system never chooses from, and so is not one that a listen is given', async () => {
+    // the system gives `listen(0)` its ports from 32768 up on Linux, and from 49152 up on macOS and Windows
+    expect(CLOSED_PORT_TO).toBeLessThanOrEqual(32768);
+    if (fs.existsSync('/proc/sys/net/ipv4/ip_local_port_range')) {
+      const [low] = fs
+        .readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+        .trim()
+        .split(/\s+/)
+        .map(Number);
+      expect(CLOSED_PORT_TO).toBeLessThanOrEqual(low);
+    }
+    for (let count = 0; count < 50; count++) {
+      const port = await closedPort();
+      expect(port).toBeGreaterThanOrEqual(CLOSED_PORT_FROM);
+      expect(port).toBeLessThan(CLOSED_PORT_TO);
+    }
+    for (let count = 0; count < 50; count++) {
+      const port = await serve(net.createServer());
+      expect(port).toBeGreaterThanOrEqual(CLOSED_PORT_TO);
+    }
   });
 });
 
@@ -127,7 +190,9 @@ describe('listen', () => {
   });
 
   test('2: never starts a server on a port that was handed out as a closed one', async () => {
-    const closed = await closedPort();
+    // handed out by a scripted draw outside the range, so that no server of this test ever listens on a port
+    // that another test file may be handed as a closed one
+    const closed = await closedPort(scripted(SCRIPTED + 3));
     const given = scriptListen(closed);
     const server = net.createServer();
 

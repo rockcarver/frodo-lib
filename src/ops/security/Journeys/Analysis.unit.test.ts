@@ -1,3 +1,4 @@
+import { leastCpuMilliseconds } from '../../../test/utils/CpuTime';
 import {
   config,
   CONTROLS,
@@ -243,9 +244,11 @@ describe('what a gate protects', () => {
       [journey('j', 'u', { u: username('g'), g: ref(GATE, connections) })],
       [config('u', ['outcome']), config('g', Object.keys(connections))]
     );
-    const started = Date.now();
-    const record = only(data);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    let record!: ReturnType<typeof only>;
+    const milliseconds = leastCpuMilliseconds(() => {
+      record = only(data);
+    }, 2_000);
+    expect(milliseconds).toBeLessThan(2_000);
     expect(record).toMatchObject({ verdict: 'NO_SUCCESS_PATH' });
   });
 
@@ -611,9 +614,11 @@ describe('a Page Node with many children', () => {
       [journey('j', 'pg', { pg: ref('PageNode', outcomes) })],
       [config('pg', Object.keys(outcomes), { nodes: children })]
     );
-    const started = Date.now();
-    const record = only(data);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    let record!: ReturnType<typeof only>;
+    const milliseconds = leastCpuMilliseconds(() => {
+      record = only(data);
+    }, 2_000);
+    expect(milliseconds).toBeLessThan(2_000);
     expect(record).toMatchObject({
       verdict: 'UNGATED_POSSIBLE',
       opaqueNodes: 1,
@@ -733,9 +738,11 @@ describe('a Page Node with many outcomes', () => {
       [journey('j', 'pg', { pg: ref('PageNode', outcomes) })],
       [config('pg', Object.keys(outcomes), { nodes: children })]
     );
-    const started = Date.now();
-    const record = only(data);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    let record!: ReturnType<typeof only>;
+    const milliseconds = leastCpuMilliseconds(() => {
+      record = only(data);
+    }, 2_000);
+    expect(milliseconds).toBeLessThan(2_000);
     expect(record).toMatchObject({
       verdict: 'UNGATED_POSSIBLE',
       opaqueNodes: 1,
@@ -2246,9 +2253,11 @@ describe('the limits', () => {
   });
 
   it('follows a journey of 10,000 nodes in bounded time and returns a bounded record', () => {
-    const started = Date.now();
-    const record = only(chain(10_000));
-    expect(Date.now() - started).toBeLessThan(10_000);
+    let record!: ReturnType<typeof only>;
+    const milliseconds = leastCpuMilliseconds(() => {
+      record = only(chain(10_000));
+    }, 10_000);
+    expect(milliseconds).toBeLessThan(10_000);
     expect(record.verdict).toBe('UNGATED_DEFINITE');
     expect(record.path).toHaveLength(SESSION_GATE_LIMITS.maxPathSteps);
     expect(JSON.stringify(record).length).toBeLessThan(5_000);

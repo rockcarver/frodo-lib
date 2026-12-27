@@ -210,7 +210,6 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
     'openidm-adminx',
     'xplatform-provisioning',
     'My Role',
-    'sample;role',
   ];
 
   const operations = (value: string) => [
@@ -428,6 +427,110 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
       }
     }
   );
+
+  /**
+   * The ids that a listing of a tenant could hold and that the request path guard does not refuse (a `?`, a `;` after a name, a
+   * blank at the start) or that it refuses for another reason: each is refused by every function of the module, as not one name,
+   * before any request, and the message never holds the id.
+   */
+  const ODD_IDS: [string, string][] = [
+    ['a?b', 'a question mark: the query would start there'],
+    ['a;b', 'a path parameter after a name'],
+    ['a;', 'an empty path parameter'],
+    ['a;b;c', 'two path parameters'],
+    [';x', 'a path parameter and no name'],
+    [' x', 'a blank at the start'],
+    ['x ', 'a blank at the end'],
+    ['a/b', 'a slash'],
+    ['..', 'the parent folder'],
+    ['.', 'the current folder'],
+    ['a#b', 'a fragment'],
+    ['', 'empty'],
+    [
+      '%3f',
+      'an escape of a question mark: it is not decoded and then accepted',
+    ],
+    ['%3b', 'an escape of a semicolon'],
+    ['a\u0000b', 'a null character'],
+    ['zz-marker\u0000', 'a null character at the end'],
+  ];
+
+  test.each(idRows)(
+    '$name ($shape) refuses an id that is not a plain id as not one name, with no request, and the message never holds the id',
+    async ({ call }) => {
+      for (const [id] of ODD_IDS) {
+        const error = await call(id).then(
+          () => undefined,
+          (e: unknown) => e as Error
+        );
+        expect([id, error?.message]).toEqual([
+          id,
+          expect.stringContaining(NOT_ONE_NAME_MESSAGE),
+        ]);
+        expect(error).not.toBeInstanceOf(FrodoError);
+        // the text names the semicolon among the characters that an id must not hold
+        expect(error?.message).toContain('`;`');
+        // the message holds the words of the rule (`.` and `..` are in them): any other id is not in it
+        if (id.length > 2) expect(error.message).not.toContain(id);
+      }
+      expect(requests()).toBe(0);
+    }
+  );
+
+  // the `value` of an operation that is not text is not an id that is set (documented on `patchInternalRole`), so those rows are left out
+  test.each(
+    idRows.filter((row) => !row.shape.startsWith('value of an operation'))
+  )(
+    '$name ($shape) refuses a value that is not text, and never turns it into text',
+    async ({ call }) => {
+      const asText = jest.fn(() => 'a-custom-role');
+      const values: unknown[] = [
+        7,
+        true,
+        ['a-custom-role'],
+        { toString: asText },
+        // eslint-disable-next-line no-new-wrappers
+        new String('a-custom-role'),
+        Symbol('a-custom-role'),
+      ];
+      for (const value of values) {
+        await expect(call(value as string)).rejects.toThrow(
+          NOT_ONE_NAME_MESSAGE
+        );
+      }
+      expect(asText).not.toHaveBeenCalled();
+      expect(requests()).toBe(0);
+    }
+  );
+
+  test.each(idRows)(
+    '$name ($shape) sends one request for a long id and for an id of letters that are not ASCII, as it did',
+    async ({ call, method }) => {
+      for (const id of ['a'.repeat(2000), 'é€😀', 'a:b']) {
+        for (const client of [get, put, post, patch, del]) client.mockClear();
+        await call(id);
+        expect(requests()).toBe(1);
+        expect(
+          ({ get, put, post, patch, del } as const)[method]
+        ).toHaveBeenCalledTimes(1);
+      }
+    }
+  );
+
+  test('a plain id is in the URL exactly as it was given, and an id with a `;` is not in a URL at all', async () => {
+    await api.getInternalRole({ id: 'a-custom-role', fields: ['*'], state });
+    await api.getInternalRole({ id: 'é€😀', fields: ['*'], state });
+    expect(get.mock.calls.map(([url]) => url)).toEqual([
+      `${BASE}/internal/role/a-custom-role?_fields=*`,
+      `${BASE}/internal/role/é€😀?_fields=*`,
+    ]);
+    for (const id of ['sample;role', 'a;', 'a;b?c']) {
+      await expect(
+        api.getInternalRole({ id, fields: ['*'], state })
+      ).rejects.toThrow(NOT_ONE_NAME_MESSAGE);
+    }
+    expect(get).toHaveBeenCalledTimes(2);
+  });
 
   test.each([
     ['an empty id', ''],

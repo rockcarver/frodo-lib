@@ -9,6 +9,12 @@ import {
 } from '../utils/ErrorSerializationUtils';
 import type { LogApiRateLimit } from '../utils/LogApiRateLimitUtils';
 import { PROXY_FAILURE_CODES } from '../utils/ProxyFailureUtils';
+import {
+  maskRequestUrl,
+  printableAnswerOf,
+  readAnswerPrintably,
+} from '../utils/RequestOutputUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -109,6 +115,81 @@ export const FRODO_ERROR_CODES = [
    * `originalErrors`. The write is allowed when the state allows unresolved ESV placeholders.
    */
   'ESV_PLACEHOLDER_UNVERIFIED',
+  /**
+   * The node type version that a caller gave is not one that the library sends: it is not text (a number, an object, a
+   * `null`), or it is text that is not two or three numbers joined by dots (`'2'`, `''`, blanks, `'LATEST'`, a path), or it
+   * has more than 12 characters. Also raised when AM 8.1.0 or later needs a version in the path of the request and none was
+   * given (a call of the api layer; the ops layer has a default for now). Raised before any request is sent, on every
+   * deployment (also below AM 8.1.0, which has no versions). The message tells how to give the version (as text, for example
+   * `'2.0'`, or left out) and never holds the value that was given.
+   */
+  'NODE_VERSION_INVALID',
+  /**
+   * The connector server that was to be deleted is not in the configuration of the connector servers
+   * (`provisioner.openicf.connectorinfoprovider`). Nothing was written.
+   */
+  'CONNECTOR_SERVER_NOT_FOUND',
+  /**
+   * The configuration of the connector servers is not as the caller saw it: other server clusters list the connector
+   * server than the ones that the delete was told about. Nothing was written.
+   */
+  'CONNECTOR_SERVER_CONFIG_CHANGED',
+  /**
+   * The configuration of the connector servers did not read back as a delete of a connector server wrote it, and it was
+   * written back as it was before: nothing is deleted.
+   */
+  'CONNECTOR_SERVER_CONFIG_RESTORED',
+  /**
+   * The configuration of the connector servers was written by a delete of a connector server, and what it holds now is
+   * not known to be either what was written or what was there before: it could not be read again, or it did not read
+   * back as written and could not be written back. The connector server may be deleted and other members may differ. The
+   * message says what may differ.
+   */
+  'CONNECTOR_SERVER_CONFIG_STATE_UNKNOWN',
+  /**
+   * A write carried `<frodo:masked>`, the mask that stands in a result of an MCP tool for a secret, and the stored value
+   * that it stands for could not be kept: the request creates an object, the stored object has no value at that place or
+   * could not be read, an entry of a list cannot be matched to one stored entry, the mask stands inside a longer text, or
+   * the write changes where the object sends the value (a stored value is kept only for the same object at the same
+   * destination). Raised before the write; nothing was sent. The message names the place and never a value. A
+   * `FrodoError` that wraps this one carries the code too.
+   */
+  'MASKED_VALUE_NOT_KEPT',
+  /**
+   * A write carried a secret of an export that could not be opened (an encrypted `$frodoSecret` entry), and the value of the
+   * tenant could not be kept in its place: the object to be created cannot be created without it, the stored object could not
+   * be read, the tenant itself holds an encrypted entry there, or the request cannot be read. Raised before the write; nothing
+   * was sent. The message names the place and never a value. A `FrodoError` that wraps this one carries the code too.
+   */
+  'ENCRYPTED_SECRET_NOT_KEPT',
+  /**
+   * Post-quantum TLS is required (`state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC`) and this runtime has no
+   * X25519MLKEM768: it takes OpenSSL 3.5 (Node.js 22.20, 24.5 or 26). Nothing was sent.
+   */
+  'PQC_RUNTIME_UNSUPPORTED',
+  /**
+   * Post-quantum TLS is required and the connection checks no certificate: it allows an insecure connection, or
+   * `NODE_TLS_REJECT_UNAUTHORIZED` is `0`. Nothing was sent.
+   */
+  'PQC_INSECURE_REFUSED',
+  /**
+   * Post-quantum TLS is required and the request goes over plain HTTP to another computer, or over plain HTTP
+   * through a proxy. Nothing was sent.
+   */
+  'PQC_PLAIN_HTTP_REFUSED',
+  /**
+   * Post-quantum TLS is required and the TLS handshake of a request failed because the two sides have no version or
+   * key exchange group in common: the server, or a proxy that ends TLS on the way, may not support TLS 1.3 with
+   * X25519MLKEM768. It is the error that the request ends with; the failure of the request is in its `originalErrors`.
+   * An error that wraps it does not copy the code.
+   */
+  'PQC_HANDSHAKE_FAILED',
+  /**
+   * The server answered a service account login with `Unknown Signing Algorithm`: it does not accept the algorithm
+   * that the key of the service account signs with (the algorithm follows from the key). PingOne Advanced Identity
+   * Cloud accepts RS256 and ES256, and did not accept ML-DSA in December 2026.
+   */
+  'SIGNING_ALGORITHM_NOT_ACCEPTED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
@@ -125,9 +206,13 @@ export class FrodoError extends Error {
    * The stable identity of the condition this error reports, if it has one.
    * It is stable across releases, unlike the message. An error that wraps
    * another `FrodoError` does not copy its code: look through `originalErrors`
-   * for the condition underneath. The one exception is a request that failed
-   * because of its proxy: the error of the request carries `proxyFailure`, and
-   * the `FrodoError` that wraps it is given that failure's code.
+   * for the condition underneath. There are two exceptions. A request that
+   * failed because of its proxy carries `proxyFailure`, and the `FrodoError`
+   * that wraps it is given that failure's code. A write that was not sent
+   * because it carried the mask of a secret (`MASKED_VALUE_NOT_KEPT`), or a secret
+   * of an export that could not be opened (`ENCRYPTED_SECRET_NOT_KEPT`), keeps its
+   * code through every `FrodoError` that wraps it, so that whoever gets the
+   * error can tell that nothing was written.
    */
   code?: FrodoErrorCode;
   /**
@@ -176,6 +261,8 @@ export class FrodoError extends Error {
 
     // determine if http error and set http error fields
     if (originalErrors) {
+      // every view of this error says an answer the same way, also one of an error the request layer did not make
+      this.originalErrors.forEach(readAnswerPrintably);
       const originalError = this.originalErrors[0];
       this.isHttpError = originalError.name === 'AxiosError';
       // the code of a FrodoError names a condition of the library, not a
@@ -185,31 +272,15 @@ export class FrodoError extends Error {
       this.httpStatus = originalError['response']
         ? originalError['response'].status
         : null;
-      this.httpMessage = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.message
-          : null
-        : null;
-      this.httpDetail = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.detail
-          : null
-        : null;
-      this.httpErrorText = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.error
-          : null
-        : null;
-      this.httpErrorReason = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.reason
-          : null
-        : null;
-      this.httpDescription = originalError['response']
-        ? originalError['response'].data
-          ? originalError['response'].data.error_description
-          : null
-        : null;
+      // the answer as a message may say it: without the values of the request that it repeats and without secrets
+      const answer = originalError['response']
+        ? (printableAnswerOf(originalError) as Record<string, any>)
+        : undefined;
+      this.httpMessage = answer ? answer.message : null;
+      this.httpDetail = answer ? answer.detail : null;
+      this.httpErrorText = answer ? answer.error : null;
+      this.httpErrorReason = answer ? answer.reason : null;
+      this.httpDescription = answer ? answer.error_description : null;
     }
 
     // a request that failed because of its proxy: the condition is the one the
@@ -220,6 +291,20 @@ export class FrodoError extends Error {
         .map((original) => original?.['proxyFailure'])
         .find((found) => FRODO_ERROR_CODES.includes(found?.code));
       if (failure) this.code = failure.code;
+    }
+
+    for (const code of [
+      'MASKED_VALUE_NOT_KEPT',
+      'ENCRYPTED_SECRET_NOT_KEPT',
+    ] as const) {
+      if (
+        !this.code &&
+        this.originalErrors.some(
+          (original) => (original as FrodoError)?.code === code
+        )
+      ) {
+        this.code = code;
+      }
     }
 
     // message = `${message}${this.originalErrors.length ? ` [${this.originalErrors.length} nested error(s)]` : ''}`;
@@ -249,9 +334,12 @@ export class FrodoError extends Error {
 
         case 'AxiosError':
           {
+            const answer = (originalError as AxiosError).response
+              ? (printableAnswerOf(originalError) as Record<string, any>)
+              : undefined;
             combinedMessage += `\n${indent}Network error:`;
             combinedMessage += (originalError as AxiosError).config?.url
-              ? `\n${indent}  URL: ${(originalError as AxiosError).config.url}`
+              ? `\n${indent}  URL: ${maskRequestUrl(removeUserInfo(String((originalError as AxiosError).config.url))).url}`
               : '';
             combinedMessage += (originalError as AxiosError).response?.status
               ? `\n${indent}  Status: ${(originalError as AxiosError).response.status}`
@@ -259,30 +347,20 @@ export class FrodoError extends Error {
             combinedMessage += (originalError as AxiosError).code
               ? `\n${indent}  Code: ${(originalError as AxiosError).code}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['error']
-              ? `\n${indent}  Error: ${(originalError as AxiosError).response?.['data']?.['error']}`
+            combinedMessage += answer?.['error']
+              ? `\n${indent}  Error: ${answer['error']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['reason']
-              ? `\n${indent}  Reason: ${(originalError as AxiosError).response?.['data']?.['reason']}`
+            combinedMessage += answer?.['reason']
+              ? `\n${indent}  Reason: ${answer['reason']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['message']
-              ? `\n${indent}  Message: ${(originalError as AxiosError).response?.['data']?.['message']}`
+            combinedMessage += answer?.['message']
+              ? `\n${indent}  Message: ${answer['message']}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['detail']
-              ? `\n${indent}  Detail: ${describeDetailOfCombinedMessage((originalError as AxiosError).response?.['data']?.['detail']) ?? (typeof (originalError as AxiosError).response?.['data']?.['detail'] === 'object' ? JSON.stringify((originalError as AxiosError).response?.['data']?.['detail']) : (originalError as AxiosError).response?.['data']?.['detail'])}`
+            combinedMessage += answer?.['detail']
+              ? `\n${indent}  Detail: ${describeDetailOfCombinedMessage(answer['detail']) ?? (typeof answer['detail'] === 'object' ? JSON.stringify(answer['detail']) : answer['detail'])}`
               : '';
-            combinedMessage += (originalError as AxiosError).response?.[
-              'data'
-            ]?.['error_description']
-              ? `\n${indent}  Description: ${(originalError as AxiosError).response?.['data']?.['error_description']}`
+            combinedMessage += answer?.['error_description']
+              ? `\n${indent}  Description: ${answer['error_description']}`
               : '';
           }
           break;

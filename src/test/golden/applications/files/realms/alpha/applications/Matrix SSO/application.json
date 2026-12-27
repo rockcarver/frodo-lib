@@ -1,0 +1,16 @@
+{
+  "authoritative": false,
+  "description": "",
+  "icon": "",
+  "name": "Matrix SSO",
+  "ssoEntities": {
+    "idpLocation": "hosted",
+    "idpPrivateId": "aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vc2FtbDI=",
+    "spLocation": "remote",
+    "spPrivateId": "dXJuOm1hdHJpeDpzcA=="
+  },
+  "templateName": "saml",
+  "templateVersion": "1.0",
+  "uiConfig": {},
+  "url": ""
+}

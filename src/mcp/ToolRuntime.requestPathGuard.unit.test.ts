@@ -58,7 +58,7 @@ const LEAVES_THE_ROUTE: [string, string][] = [
 ];
 
 type Capability = {
-  skillId: string;
+  capabilityId: string;
   /** which preset reaches it: the read-only preset (low risk reads) or an agent */
   who: 'read-only' | 'other';
   /** the slot that is under test, in words */
@@ -78,42 +78,42 @@ type Capability = {
 
 const CAPABILITIES: Capability[] = [
   {
-    skillId: 'idm.recon.readRecon',
+    capabilityId: 'idm.recon.readRecon',
     who: 'read-only',
     slot: 'the id of the run',
     args: (reconId) => ({ reconId }),
     request: (v) => `GET /openidm/recon/${v}`,
   },
   {
-    skillId: 'idm.recon.cancelRecon',
+    capabilityId: 'idm.recon.cancelRecon',
     who: 'other',
     slot: 'the id of the run',
     args: (reconId) => ({ reconId }),
     request: (v) => `POST /openidm/recon/${v}?_action=cancel`,
   },
   {
-    skillId: 'cloud.idmFeature.readIdmFeature',
+    capabilityId: 'cloud.idmFeature.readIdmFeature',
     who: 'read-only',
     slot: 'the id of the feature',
     args: (featureId) => ({ featureId }),
     request: (v) => `GET /openidm/feature/${v}`,
   },
   {
-    skillId: 'cloud.idmFeature.validateIdmFeature',
+    capabilityId: 'cloud.idmFeature.validateIdmFeature',
     who: 'read-only',
     slot: 'the id of the feature',
     args: (featureId) => ({ featureId }),
     request: (v) => `POST /openidm/feature/${v}?_action=validate`,
   },
   {
-    skillId: 'cloud.idmFeature.installIdmFeature',
+    capabilityId: 'cloud.idmFeature.installIdmFeature',
     who: 'other',
     slot: 'the id of the feature',
     args: (featureId) => ({ featureId }),
     request: (v) => `POST /openidm/feature/${v}?_action=install`,
   },
   {
-    skillId: 'idm.system.readSystemObject',
+    capabilityId: 'idm.system.readSystemObject',
     who: 'read-only',
     slot: 'the id of the object',
     args: (systemObjectId) => ({
@@ -124,7 +124,7 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `GET /openidm/system/Entra/User/${v}`,
   },
   {
-    skillId: 'idm.system.readSystemObject',
+    capabilityId: 'idm.system.readSystemObject',
     who: 'read-only',
     slot: 'the type of the object',
     args: (systemObjectType) => ({
@@ -135,7 +135,7 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `GET /openidm/system/Entra/${v}/x`,
   },
   {
-    skillId: 'idm.system.readSystemObject',
+    capabilityId: 'idm.system.readSystemObject',
     who: 'read-only',
     slot: 'the name of the system',
     args: (systemName) => ({
@@ -146,14 +146,14 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `GET /openidm/system/${v}/User/x`,
   },
   {
-    skillId: 'idm.system.queryAllSystemObjectIds',
+    capabilityId: 'idm.system.queryAllSystemObjectIds',
     who: 'read-only',
     slot: 'the name of the system',
     args: (systemName) => ({ systemName, systemObjectType: 'User' }),
     request: (v) => `GET /openidm/system/${v}/User?_queryId=query-all-ids`,
   },
   {
-    skillId: 'idm.system.updateSystemObject',
+    capabilityId: 'idm.system.updateSystemObject',
     who: 'other',
     slot: 'the id of the object',
     args: (systemObjectId) => ({
@@ -165,7 +165,7 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `PUT /openidm/system/Entra/User/${v}`,
   },
   {
-    skillId: 'idm.system.deleteSystemObject',
+    capabilityId: 'idm.system.deleteSystemObject',
     who: 'other',
     slot: 'the id of the object',
     args: (systemObjectId) => ({
@@ -176,28 +176,28 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `DELETE /openidm/system/Entra/User/${v}`,
   },
   {
-    skillId: 'idm.config.readConfigEntity',
+    capabilityId: 'idm.config.readConfigEntity',
     who: 'read-only',
     slot: 'the id of the entity',
     args: (entityId) => ({ entityId }),
     request: (v) => `GET /openidm/config/${v}`,
   },
   {
-    skillId: 'idm.config.updateConfigEntity',
+    capabilityId: 'idm.config.updateConfigEntity',
     who: 'other',
     slot: 'the id of the entity',
     args: (entityId) => ({ entityId, entityData: { _id: 'x' } }),
     request: (v) => `PUT /openidm/config/${v}`,
   },
   {
-    skillId: 'idm.managed.readManagedObject',
+    capabilityId: 'idm.managed.readManagedObject',
     who: 'read-only',
     slot: 'the id of the object',
     args: (id) => ({ type: 'alpha_user', id }),
     request: (v) => `GET /openidm/managed/alpha_user/${v}`,
   },
   {
-    skillId: 'role.readInternalRole',
+    capabilityId: 'role.readInternalRole',
     who: 'read-only',
     slot: 'the id of the role',
     precondition: 'The internal role id is not one name',
@@ -205,14 +205,14 @@ const CAPABILITIES: Capability[] = [
     request: (v) => `GET /openidm/internal/role/${v}`,
   },
   {
-    skillId: 'script.readScript',
+    capabilityId: 'script.readScript',
     who: 'read-only',
     slot: 'the id of the script',
     args: (scriptId) => ({ scriptId }),
     request: (v) => `GET /am/json/realms/root/realms/alpha/scripts/${v}`,
   },
   {
-    skillId: 'cloud.variable.readVariable',
+    capabilityId: 'cloud.variable.readVariable',
     // the answer of the loopback server is not a variable: the good value is not tested for this one
     noGoodValue: true,
     who: 'read-only',
@@ -228,9 +228,9 @@ describe('an id that leaves the route is a failed invocation, and the server see
       LEAVES_THE_ROUTE.map(([why, value]) => ({ ...capability, why, value }))
     )
   )(
-    '$skillId ($who) refuses $why as $slot',
-    async ({ skillId, args, value, precondition }) => {
-      const outcome = await loopback.invoke(skillId, args(value));
+    '$capabilityId ($who) refuses $why as $slot',
+    async ({ capabilityId, args, value, precondition }) => {
+      const outcome = await loopback.invoke(capabilityId, args(value));
       expect(outcome.ok).toBe(false);
       const error = (outcome as { error: FrodoError }).error;
       expect(error).toBeInstanceOf(FrodoError);
@@ -248,9 +248,9 @@ describe('an id that leaves the route is a failed invocation, and the server see
   );
 
   test.each(CAPABILITIES.filter((c) => !c.noGoodValue))(
-    '$skillId lets a good value through as $slot: one request',
-    async ({ skillId, args, request }) => {
-      const outcome = await loopback.invoke(skillId, args('ok-1'));
+    '$capabilityId lets a good value through as $slot: one request',
+    async ({ capabilityId, args, request }) => {
+      const outcome = await loopback.invoke(capabilityId, args('ok-1'));
       expect(outcome.ok).toBe(true);
       expect(loopback.seen).toHaveLength(1);
       expect(loopback.seen[0].startsWith(request('ok-1'))).toBe(true);
@@ -262,7 +262,7 @@ describe('an id that leaves the route is a failed invocation, and the server see
     expect(readOnly.length).toBeGreaterThan(8);
     for (const capability of readOnly) {
       for (const [, value] of LEAVES_THE_ROUTE) {
-        await loopback.invoke(capability.skillId, capability.args(value));
+        await loopback.invoke(capability.capabilityId, capability.args(value));
       }
     }
     expect(loopback.seen).toEqual([]);

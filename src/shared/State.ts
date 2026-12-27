@@ -9,7 +9,7 @@ import { FeatureInterface } from '../api/cloud/FeatureApi';
 import { UserSessionMetaType } from '../ops/AuthenticateOps';
 import { CallerTrustTierResolver } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
-import { JwkRsa } from '../ops/JoseOps';
+import { JwkPrivate } from '../ops/JoseOps';
 import { AccessTokenMetaType } from '../ops/OAuth2OidcOps';
 import Constants from '../shared/Constants';
 import { dedupeAsync } from '../utils/AsyncUtils';
@@ -20,6 +20,12 @@ import {
 } from '../utils/Console';
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
+import { printableAnswerOf } from '../utils/RequestOutputUtils';
+import {
+  applyPqcTlsDefaults,
+  isPqcRequired,
+  setPqcRequired,
+} from './PqcPolicy';
 import { getPackageVersion } from './Version';
 
 /**
@@ -121,7 +127,12 @@ export type State = {
     useRealmPrefixOnManagedObjects: boolean
   ): void;
   getUseRealmPrefixOnManagedObjects(): boolean;
-  setDeploymentType(type: string): void;
+  /**
+   * @param {string} type the deployment type
+   * @param {boolean} found Optional. true for a type that was detected or taken from a connection profile: it is the type of the
+   * host that the state has, and another host does not have it. A type that a caller sets holds on every host. Default: false
+   */
+  setDeploymentType(type: string, found?: boolean): void;
   getDeploymentType(): string;
   setIsIGA(isIGA: boolean): void;
   getIsIGA(): boolean | undefined;
@@ -133,6 +144,36 @@ export type State = {
   getAdminClientRedirectUri(): string;
   setAllowInsecureConnection(allowInsecureConnection: boolean): void;
   getAllowInsecureConnection(): boolean;
+  /**
+   * Require post-quantum TLS, or stop requiring it. While it is required a connection offers TLS 1.3 and the hybrid
+   * key exchange group X25519MLKEM768 and nothing else. Refused are a connection that allows an insecure certificate,
+   * `NODE_TLS_REJECT_UNAUTHORIZED=0`, a plain HTTP request to another computer or through a proxy, and a runtime
+   * without the group (it takes Node.js 22.20, 24.5 or 26): the request fails and nothing is sent. The codes of the
+   * errors are `PQC_HANDSHAKE_FAILED`, `PQC_INSECURE_REFUSED`, `PQC_PLAIN_HTTP_REFUSED` and
+   * `PQC_RUNTIME_UNSUPPORTED`.
+   *
+   * It is a requirement of the process, not of one instance: every request of the library is held to it, from any
+   * instance, also one that was made before, and through a proxy. It is also applied to the TLS defaults of Node.js
+   * (`tls.DEFAULT_ECDH_CURVE` and `tls.DEFAULT_MIN_VERSION`), which holds every new connection of the thread that the
+   * library does not make, such as `fetch`. That does not reach a connection that was opened before and is kept open
+   * (`fetch` and `https.globalAgent` use such a connection again), a worker thread or a child process: set it before
+   * the first connection, and hold another process with `FRODO_REQUIRE_PQC` where it loads the library, else with an
+   * `OPENSSL_CONF` file.
+   *
+   * An `http:` proxy can still be used: the traffic to the tenant stays inside TLS, but the user name and password of
+   * the proxy itself go to the proxy unencrypted. An `https:` proxy keeps them encrypted.
+   *
+   * Off by default. The environment variable `FRODO_REQUIRE_PQC` requires it too, and `setRequirePqc(false)` does not
+   * override the variable. It is about the key exchange only: the certificates of servers and the signatures of tokens
+   * are not changed.
+   * @param {boolean} requirePqc true to require post-quantum TLS
+   */
+  setRequirePqc(requirePqc: boolean): void;
+  /**
+   * Whether post-quantum TLS is required (see `setRequirePqc`).
+   * @returns {boolean} true if `setRequirePqc(true)` was called or `FRODO_REQUIRE_PQC` requires it
+   */
+  getRequirePqc(): boolean;
   /**
    * Turn air-gapped mode on or off. While it is on, the library makes no
    * request to a host that the caller did not name: the tenant the state is
@@ -169,11 +210,30 @@ export type State = {
    */
   getAllowUnresolvedEsvPlaceholders(): boolean;
   /**
+   * Show the values of secrets in the results of the tools of the MCP server. While it is off, the MCP tool runtime puts
+   * `<frodo:masked>` in the place of every secret of a result (a value that a member name or its place says is one, and
+   * a private key), and a write that carries `<frodo:masked>` keeps the stored value of the same object or sends
+   * nothing. A stored value is kept only at the same destination: a write that keeps one and changes or adds a host, a
+   * URL, a port or the like sends nothing. It changes what the MCP tool runtime answers and nothing else of the library. Off by default and not
+   * persisted: the state does not read it from the environment, a connection profile or a file, and no tool of the MCP
+   * server can set it, so the person who starts the server decides.
+   * @param {boolean} show true to show secrets in the results of MCP tools
+   */
+  setShowSecretsInToolResults(show: boolean): void;
+  /**
+   * Whether the results of the MCP tools show secrets (see `setShowSecretsInToolResults`).
+   * @returns {boolean} true if `setShowSecretsInToolResults(true)` was called
+   */
+  getShowSecretsInToolResults(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
    * variable of that name in the environment of the process. A name that has no value in either still fails with the
-   * error that names the placeholder. An empty value counts as a value.
+   * error that names the placeholder. An empty value counts as a value. One of Frodo's own credential variables (the
+   * service account key, the passwords, the master key, the log API key and secret and the like, see the migration
+   * guide) is never read from the environment, whatever the switch says; a value that the state holds under such a name
+   * is used like any other.
    *
    * Off by default and not persisted: the state does not read the switch from the environment, a connection profile or a
    * file, so the caller decides every time. It is off because a file that names `${SOME_VARIABLE}` would otherwise copy a
@@ -208,8 +268,8 @@ export type State = {
   getConfigurationHeaderOverrides(): Record<string, string>;
   setServiceAccountId(uuid: string): void;
   getServiceAccountId(): string;
-  setServiceAccountJwk(jwk: JwkRsa): void;
-  getServiceAccountJwk(): JwkRsa;
+  setServiceAccountJwk(jwk: JwkPrivate): void;
+  getServiceAccountJwk(): JwkPrivate;
   setServiceAccountScope(scope: string): void;
   getServiceAccountScope(): string;
   setAmsterPrivateKey(key: string): void;
@@ -305,12 +365,15 @@ export type State = {
    * credential activates; called by `attachCredentialInterceptor()` when a
    * pre-flight scope check fails. Resolves `true` if a higher-tier
    * credential was found and activated (the failed request should be
-   * retried), `false` if there is nothing left to escalate to.
+   * retried), `false` if there is nothing left to escalate to. It takes the
+   * error of the failed check, so that it can say why no other credential was
+   * used.
    */
   setPrivilegeEscalationHandler(
-    handler: (() => Promise<boolean>) | undefined
+    handler: ((error?: Error) => Promise<boolean>) | undefined
   ): void;
-  getPrivilegeEscalationHandler(): (() => Promise<boolean>) | undefined;
+  getPrivilegeEscalationHandler():
+    ((error?: Error) => Promise<boolean>) | undefined;
   setPfBearerTokenMeta(token: AccessTokenMetaType): void;
   getPfBearerToken(): string;
   getPfBearerTokenMeta(): AccessTokenMetaType;
@@ -389,8 +452,10 @@ export type State = {
    * By default the command shows the name of every header that carries a
    * credential and replaces its value with a placeholder
    * (`-H "Authorization:Bearer <redacted>"`, `-H "Cookie:iPlanetDirectoryPro=<redacted>"`),
-   * and does the same for the password, token and secret fields of a request
-   * body. The header overrides (`setAuthenticationHeaderOverrides`,
+   * and does the same for the password, token and secret values of a request
+   * body and of its URL, and for a key set (`jwkSet`, `jwks`) that holds private
+   * or secret key material. The answer of a failed request is printed with the
+   * same masking. The header overrides (`setAuthenticationHeaderOverrides`,
    * `setConfigurationHeaderOverrides`) are all masked. To see the real values,
    * call `setCurlirizeSecrets(true)`.
    * @param {boolean} curlirize true to print the curl commands
@@ -517,6 +582,10 @@ export default (initialState: StateInterface): State => {
     // the object the caller passed in.
     env: { ...initialState?.env },
   };
+  // The requirement for post-quantum TLS is of the process, not of one state: a
+  // configuration can ask for it, and no state holds a copy that could go stale.
+  if (initialState?.requirePqc === true) setPqcRequired(true);
+  delete state.requirePqc;
   return {
     getState(): StateInterface {
       // Drop the auto-refresh timer: Node Timeouts are circular and make
@@ -528,6 +597,10 @@ export default (initialState: StateInterface): State => {
     },
 
     setHost(host: string) {
+      // a status of Identity Governance that no host is noted for belongs to the host that the state had, or to this first one
+      if (state.isIGA !== undefined && state.isIGAHost === undefined) {
+        state.isIGAHost = this.getHost() ?? host;
+      }
       state.host = host;
     },
     getHost() {
@@ -575,24 +648,31 @@ export default (initialState: StateInterface): State => {
       return state.useRealmPrefixOnManagedObjects || false;
     },
 
-    setDeploymentType(type: string) {
+    setDeploymentType(type: string, found = false) {
       state.deploymentType = type;
+      state.deploymentTypeHost = found ? this.getHost() : undefined;
     },
     getDeploymentType() {
-      return state.deploymentType;
+      // what was found for one host is not the type of another one
+      return state.deploymentTypeHost === undefined ||
+        state.deploymentTypeHost === this.getHost()
+        ? state.deploymentType
+        : undefined;
     },
 
     setIsIGA(isIGA: boolean) {
       state.isIGA = isIGA;
+      state.isIGAHost = this.getHost();
     },
     getIsIGA(): boolean | undefined {
       if (this.getDeploymentType() !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
         return false;
-      return process.env.FRODO_IGA === 'true'
-        ? true
-        : process.env.FRODO_IGA === 'false'
-          ? false
-          : state.isIGA;
+      if (process.env.FRODO_IGA === 'true') return true;
+      if (process.env.FRODO_IGA === 'false') return false;
+      // what was found out for one host says nothing about another one
+      return state.isIGAHost === undefined || state.isIGAHost === this.getHost()
+        ? state.isIGA
+        : undefined;
     },
 
     setIsPingFed(isPingFed: boolean) {
@@ -629,6 +709,12 @@ export default (initialState: StateInterface): State => {
     getAllowInsecureConnection() {
       return state.allowInsecureConnection;
     },
+    setRequirePqc(requirePqc: boolean) {
+      setPqcRequired(requirePqc);
+    },
+    getRequirePqc() {
+      return isPqcRequired();
+    },
     setAirGapped(airGapped: boolean) {
       state.airGapped = airGapped;
     },
@@ -640,6 +726,12 @@ export default (initialState: StateInterface): State => {
     },
     getAllowUnresolvedEsvPlaceholders() {
       return state.allowUnresolvedEsvPlaceholders === true;
+    },
+    setShowSecretsInToolResults(show: boolean) {
+      state.showSecretsInToolResults = show;
+    },
+    getShowSecretsInToolResults() {
+      return state.showSecretsInToolResults === true;
     },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
@@ -705,10 +797,10 @@ export default (initialState: StateInterface): State => {
     getServiceAccountId(): string {
       return state.serviceAccountId || process.env.FRODO_SA_ID;
     },
-    setServiceAccountJwk(jwk: JwkRsa) {
+    setServiceAccountJwk(jwk: JwkPrivate) {
       state.serviceAccountJwk = { ...jwk };
     },
-    getServiceAccountJwk(): JwkRsa {
+    getServiceAccountJwk(): JwkPrivate {
       return (
         state.serviceAccountJwk ||
         (process.env.FRODO_SA_JWK
@@ -867,7 +959,7 @@ export default (initialState: StateInterface): State => {
       return state.activeCredentialSource;
     },
     setPrivilegeEscalationHandler(
-      handler: (() => Promise<boolean>) | undefined
+      handler: ((error?: Error) => Promise<boolean>) | undefined
     ) {
       state.privilegeEscalationHandler = handler;
     },
@@ -1167,14 +1259,22 @@ export interface StateInterface {
   realm?: string;
   useRealmPrefixOnManagedObjects?: boolean;
   deploymentType?: string;
+  /** the host that a detected or saved `deploymentType` belongs to; none for one that a caller set */
+  deploymentTypeHost?: string;
   isIGA?: boolean;
+  /** the host that `isIGA` belongs to; a state that moved to another host does not know its status */
+  isIGAHost?: string;
   isPingFed?: boolean;
   adminClientId?: string;
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
+  // require post-quantum TLS (off by default, FRODO_REQUIRE_PQC requires it too); for the whole process, see setRequirePqc
+  requirePqc?: boolean;
   airGapped?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
+  // show secrets in the results of MCP tools (off by default, never read from the environment)
+  showSecretsInToolResults?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication
@@ -1189,7 +1289,7 @@ export interface StateInterface {
   features?: FeatureInterface[];
   // service account settings
   serviceAccountId?: string;
-  serviceAccountJwk?: JwkRsa;
+  serviceAccountJwk?: JwkPrivate;
   serviceAccountScope?: string;
   // Amster settings
   amsterPrivateKey?: string;
@@ -1203,7 +1303,7 @@ export interface StateInterface {
   defaultCredential?: CredentialType;
   preferredDeviceFlow?: boolean;
   activeCredentialSource?: CredentialType;
-  privilegeEscalationHandler?: () => Promise<boolean>;
+  privilegeEscalationHandler?: (error?: Error) => Promise<boolean>;
   tokenRefreshHandler?: TokenRefreshHandler;
   rejectedCredentialHandler?: RejectedCredentialHandler;
   amCredentialProvider?: AmCredentialProvider;
@@ -1271,6 +1371,11 @@ export interface StateInterface {
   axiosRetryConfig?: IAxiosRetryConfig;
 }
 
+// The environment requires post-quantum TLS: apply it as soon as the library is
+// loaded, so that a connection that is made before the first request of the
+// library (a `fetch` of the program) is held to it too.
+if (isPqcRequired()) applyPqcTlsDefaults(true);
+
 const globalState: StateInterface = {
   authenticationHeaderOverrides: {},
   configurationHeaderOverrides: {},
@@ -1301,16 +1406,12 @@ const globalState: StateInterface = {
       case 'AxiosError': {
         const code = error['code'];
         const status = error['response'] ? error['response'].status : null;
-        const message = error['response']
-          ? error['response'].data
-            ? error['response'].data.message
-            : null
+        // without the values of the request that the answer repeats and without secrets
+        const answer = error['response']
+          ? (printableAnswerOf(error) as Record<string, any>)
           : null;
-        const detail = error['response']
-          ? error['response'].data
-            ? error['response'].data.detail
-            : null
-          : null;
+        const message = answer ? answer.message : null;
+        const detail = answer ? answer.detail : null;
         let errorMessage = 'Network error';
         errorMessage += code ? `\n  Code: ${code}` : '';
         errorMessage += status ? `\n  Status: ${status}` : '';

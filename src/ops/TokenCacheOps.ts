@@ -15,6 +15,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
 import { stringify } from '../utils/JsonUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { UserSessionMetaType } from './AuthenticateOps';
 import { type AccessTokenMetaType } from './OAuth2OidcOps';
 
@@ -466,7 +467,15 @@ function purgeEntries(state: State): TokenCacheInterface {
     const file = path.join(directory, name);
     const keys = parseEntryName(name);
     const entry = readEntryFile(file);
-    if (!keys || !entry || now > entry.expires + EXPIRED_ENTRY_GRACE_MS) {
+    if (
+      !keys ||
+      !entry ||
+      now > entry.expires + EXPIRED_ENTRY_GRACE_MS ||
+      // an entry of an earlier version that holds the host with its user
+      // information is removed: it is found by no lookup any more, and it
+      // would keep a password on disk in the clear
+      removeUserInfo(entry.host) !== entry.host
+    ) {
       debugMessage({
         message: `TokenCacheOps.purgeEntries: purging ${name}`,
         state,
@@ -596,8 +605,14 @@ export async function hasSaBearerToken({
   return hasToken({ tokenType: 'saBearer', state });
 }
 
+/**
+ * The key of a host in the names of the cache files, the same for a host with
+ * user information (`https://user:password@host/am`) and without it: the user
+ * information is no part of the identity of a tenant, and nothing that is
+ * derived from it is written to disk.
+ */
 function getHostKeyForHost(host: string): string {
-  return uuidv5(host, uuidv5.URL);
+  return uuidv5(removeUserInfo(host), uuidv5.URL);
 }
 
 function getHostKey(state: State): string {
@@ -948,7 +963,8 @@ async function saveEntry({
     }
     const entry: CacheEntry = {
       version: ENTRY_VERSION,
-      host: state.getHost(),
+      // the entry is plain text but for its token: no user name and no password of the host goes into it
+      host: removeUserInfo(state.getHost()),
       realm: getAuthenticationRealm(state),
       type: tokenType,
       subject: subject ?? existing?.subject,
@@ -1130,7 +1146,7 @@ export function listCachedSessions({
     if (!keys || !entry) continue;
     const resolvedType = resolveTokenTypeFromKey(keys.typeKey);
     summaries.push({
-      host: entry.host || 'unknown',
+      host: removeUserInfo(entry.host) || 'unknown',
       realm: entry.realm || 'unknown',
       tokenType: resolvedType ?? 'unknown',
       subject:

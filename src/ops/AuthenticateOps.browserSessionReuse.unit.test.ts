@@ -134,13 +134,13 @@ function fakeAccessTokenJwt(sub: string): string {
 function freshState({
   cachePath,
   deploymentType,
+  host = 'https://openam-session-reuse.example.com/am',
 }: {
   cachePath: string;
   deploymentType: string;
+  host?: string;
 }) {
-  const state = StateImpl({
-    host: 'https://openam-session-reuse.example.com/am',
-  });
+  const state = StateImpl({ host });
   // Unlike the CLI (whose --no-cache option defaults the underlying flag to
   // true), frodo-lib itself defaults getUseTokenCache() to falsy — a bare
   // library consumer has to opt in explicitly.
@@ -208,6 +208,40 @@ describe('getTokens() reuses a cached browser-login session instead of a fresh i
     // again — that would add a surprise network call to what's supposed to
     // stay a cheap, purely local cache read.
     expect(getTokenInfo).toHaveBeenCalledTimes(1);
+  });
+
+  test('1b: cloud — a host typed with user info is named without it, by the fresh login and by the reuse of the cached session', async () => {
+    const cachePath = resolve(TMP_DIR, `${Math.random()}.TokenCache.json`);
+    const typed =
+      'https://hostuser:Pw1canary@openam-session-reuse.example.com/am';
+    runInteractiveAuthorizationCodeFlow.mockResolvedValueOnce({
+      access_token: fakeAccessTokenJwt('jdoe'),
+      token_type: 'Bearer',
+      scope: 'fr:idm:*',
+      expires_in: 1800,
+      expires: Date.now() + 1_800_000,
+    });
+    const first = await getTokens({
+      state: freshState({ cachePath, deploymentType: 'cloud', host: typed }),
+      autoRefresh: false,
+      promptHandler,
+    });
+    expect(runInteractiveAuthorizationCodeFlow).toHaveBeenCalledTimes(1);
+    expect(first.host).toBe('https://openam-session-reuse.example.com/am');
+
+    const second = await getTokens({
+      state: freshState({ cachePath, deploymentType: 'cloud', host: typed }),
+      autoRefresh: false,
+      promptHandler,
+    });
+    // the cached session was used: no second interactive round trip
+    expect(runInteractiveAuthorizationCodeFlow).toHaveBeenCalledTimes(1);
+    expect(second.host).toBe('https://openam-session-reuse.example.com/am');
+    for (const result of [first, second]) {
+      const text = JSON.stringify(result);
+      expect(text).not.toContain('hostuser');
+      expect(text).not.toContain('Pw1canary');
+    }
   });
 
   test('2: forgeops (session-capture path) — a second call reuses the cached AM session, re-validating it via getSessionInfo but never re-running the interactive flow', async () => {
@@ -690,6 +724,71 @@ describe('a cached browser-login session is found whatever the command line name
 
     expect(tokens.subject).toBe('jdoe');
     expect(runInteractiveAuthorizationCodeFlow).not.toHaveBeenCalled();
+  });
+
+  const OTHER_HOST = 'https://openam-other.example.com/am';
+
+  test.each([
+    [
+      'that a saved profile gave',
+      async () => {
+        await saveProfile('cloud', 'reuse-alias');
+        return laterState('reuse-alias', 'interactive');
+      },
+    ],
+    [
+      'that a probe found for a browser login',
+      async () => {
+        probeAsCloud();
+        return laterState(URL_HOST, 'interactive');
+      },
+    ],
+    [
+      'that a probe found for a cached session',
+      async () => {
+        await saveProfile(undefined);
+        probeAsCloud();
+        return laterState(URL_HOST);
+      },
+    ],
+  ])(
+    '11: a type %s is not the type of another host',
+    async (_name, arrange) => {
+      await seedSession();
+      const state = await arrange();
+
+      await getTokens({ state, autoRefresh: false, promptHandler });
+      expect(state.getDeploymentType()).toBe('cloud');
+      state.setHost(OTHER_HOST);
+
+      expect(state.getDeploymentType()).toBeUndefined();
+    }
+  );
+
+  test('12: a type that the caller set holds on every host after a browser login', async () => {
+    await seedSession();
+    const state = laterState(URL_HOST, 'interactive');
+    state.setDeploymentType('cloud');
+
+    await getTokens({ state, autoRefresh: false, promptHandler });
+    state.setHost(OTHER_HOST);
+
+    expect(state.getDeploymentType()).toBe('cloud');
+  });
+
+  test('13: so does the type that the caller passes to an interactive login', async () => {
+    const { getTokensInteractive } = await import('./AuthenticateOps');
+    runInteractiveAuthorizationCodeFlow.mockResolvedValueOnce(loginResult());
+    const state = laterState(URL_HOST);
+
+    await getTokensInteractive({
+      state,
+      deploymentType: 'cloud',
+      promptHandler,
+    });
+    state.setHost(OTHER_HOST);
+
+    expect(state.getDeploymentType()).toBe('cloud');
   });
 
   describe('hasCachedBrowserSession()', () => {

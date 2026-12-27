@@ -1,0 +1,14 @@
+{
+  "_id": "zion-circle",
+  "_rev": "1119518363",
+  "_type": {
+    "_id": "circlesoftrust",
+    "collection": true,
+    "name": "Circle of Trust"
+  },
+  "status": "active",
+  "trustedProviders": [
+    "https://matrix.example.com/saml2|saml2",
+    "urn:matrix:sp|saml2"
+  ]
+}

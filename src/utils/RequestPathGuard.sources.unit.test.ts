@@ -30,7 +30,7 @@ const KEPT_CHECKS: Record<string, string> = {
   'api/ManagedObjectApi.ts':
     'the one-name precondition of the comparison of a type with the managed system object types',
   'api/InternalRoleApi.ts':
-    'the one-name precondition of the comparison of an id (and of the `_id` of a body) with the internal system roles',
+    'the one-name precondition of the comparison of an id (and of the `_id` of a body) with the internal system roles, and the refusal of a `;` in an id (the plain id of the record of the ids that a list gave)',
   'ops/AgentOps.ts':
     'the id contract of the parts of the file of an AI agent, which are written into IDM references, and the type of an agent of a file set',
   'ops/InternalRoleOps.ts':
@@ -44,6 +44,22 @@ const KEPT_CHECKS: Record<string, string> = {
   'ops/internal/FileSetEngine.ts':
     'the id contract of a file set: the id that a file holds',
   'utils/RequestPathUtils.ts': 'the definition of one name itself',
+};
+
+/**
+ * The files that call `assertPlainId`, and what each one checks: the id that a list of the tenant gave, or that a caller typed, for
+ * the three groups of the decision record of the ids that a list gave (the deletes by name and of a whole list, the internal roles and
+ * the services). The check is the one the request path guard leaves open on purpose (a `?` or a `;` in an id, a slash in a route
+ * that has no row), so it is not a second guard of the same thing. A file that is added to this list needs a reason here.
+ */
+const PLAIN_ID_CHECKS: Record<string, string> = {
+  'api/ScriptApi.ts': 'the id of a script that is deleted',
+  'api/ServiceApi.ts':
+    'the id of a service that is read or deleted (`federation/<name>` is the one id that holds a slash)',
+  'ops/MappingOps.ts': 'the name of a new-style mapping that is deleted',
+  'ops/NodeOps.ts':
+    'the id of a custom node that is deleted, as it was given or listed, before the version suffix is added',
+  'utils/RequestPathUtils.ts': 'the definition of a plain id itself',
 };
 
 describe('the request path guard is the only guard of a request path', () => {
@@ -69,6 +85,13 @@ describe('the request path guard is the only guard of a request path', () => {
       /\b(isRequestSegment|assertOneName)\(/.test(sourceText(file))
     );
     expect(users).toEqual(Object.keys(KEPT_CHECKS).sort());
+  });
+
+  test('the files that call assertPlainId are the files that check the id that a list gave', () => {
+    const users = files.filter((file) =>
+      /\bassertPlainId\(/.test(sourceText(file))
+    );
+    expect(users).toEqual(Object.keys(PLAIN_ID_CHECKS).sort());
   });
 
   test('every instance generator registers the guard through the one function, and the one function is the one that tests use', () => {

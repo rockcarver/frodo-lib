@@ -1,0 +1,187 @@
+{
+  "id": "oauth2.client.encryption-quantum-vulnerable",
+  "family": "OA2",
+  "title": "OAuth 2.0 client \"{element._id}\" encrypts with a quantum-vulnerable key agreement",
+  "name": "Quantum-vulnerable encryption",
+  "schedule": "encryption",
+  "risk": "info",
+  "explanation": "A token or message of this client is encrypted with RSA or elliptic-curve key agreement. Someone who records it today could decrypt it once a quantum computer breaks these algorithms (harvest now, decrypt later), and read the claims in it.",
+  "riskRationale": "The exposure is of the confidentiality of claims, over the time that they stay sensitive. The dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:id-token-encryption"
+  ],
+  "claims": [],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "any": [
+        {
+          "all": [
+            {
+              "path": "signEncOAuth2ClientConfig.idTokenEncryptionEnabled",
+              "op": "eq",
+              "value": true
+            },
+            {
+              "path": "signEncOAuth2ClientConfig.idTokenEncryptionAlgorithm",
+              "op": "in",
+              "value": "${policy.crypto.jwe.quantumVulnerable}"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "path": "signEncOAuth2ClientConfig.userinfoResponseFormat",
+              "op": "present"
+            },
+            {
+              "path": "signEncOAuth2ClientConfig.userinfoResponseFormat",
+              "op": "ne",
+              "value": "JSON"
+            },
+            {
+              "path": "signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg",
+              "op": "in",
+              "value": "${policy.crypto.jwe.quantumVulnerable}"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "path": "signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat",
+              "op": "present"
+            },
+            {
+              "path": "signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat",
+              "op": "ne",
+              "value": "JSON"
+            },
+            {
+              "path": "signEncOAuth2ClientConfig.tokenIntrospectionEncryptedResponseAlg",
+              "op": "in",
+              "value": "${policy.crypto.jwe.quantumVulnerable}"
+            }
+          ]
+        },
+        {
+          "path": "signEncOAuth2ClientConfig.requestParameterEncryptedAlg",
+          "op": "in",
+          "value": "${policy.crypto.jwe.quantumVulnerable}"
+        },
+        {
+          "path": "signEncOAuth2ClientConfig.authorizationResponseEncryptionAlgorithm",
+          "op": "in",
+          "value": "${policy.crypto.jwe.quantumVulnerable}"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "signEncOAuth2ClientConfig.idTokenEncryptionEnabled",
+    "signEncOAuth2ClientConfig.idTokenEncryptionAlgorithm",
+    "signEncOAuth2ClientConfig.userinfoResponseFormat",
+    "signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg",
+    "signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat",
+    "signEncOAuth2ClientConfig.tokenIntrospectionEncryptedResponseAlg",
+    "signEncOAuth2ClientConfig.requestParameterEncryptedAlg",
+    "signEncOAuth2ClientConfig.authorizationResponseEncryptionAlgorithm"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Use direct encryption or AES key wrapping with a symmetric key for a confidential client, or a post-quantum key agreement when the platform offers one.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "aic:id-token-encryption"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "an encrypted ID token",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "idTokenEncryptionEnabled": true,
+            "idTokenEncryptionAlgorithm": "RSA-OAEP-256"
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "encryption that is off",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "idTokenEncryptionEnabled": false,
+            "idTokenEncryptionAlgorithm": "RSA-OAEP-256"
+          }
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "userinfo that is JSON",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "userinfoResponseFormat": "JSON",
+            "userinfoEncryptedResponseAlg": "RSA-OAEP-256"
+          }
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "encrypted introspection",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "tokenIntrospectionResponseFormat": "SIGNED_AND_ENCRYPTED_JWT",
+            "tokenIntrospectionEncryptedResponseAlg": "RSA-OAEP-256"
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "another algorithm",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "requestParameterEncryptedAlg": "A256KW"
+          }
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-98"
+  }
+}

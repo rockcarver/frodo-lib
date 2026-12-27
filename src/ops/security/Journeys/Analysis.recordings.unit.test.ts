@@ -30,7 +30,7 @@ function answerOf(recording: string): { result: Record<string, unknown>[] } {
   return JSON.parse(har.log.entries[0].response.content.text);
 }
 
-/** Read a pair of recordings through the source, with every one by one node read failing; returns the records and the reads. */
+/** Read a pair of recordings through the source, with every one by one node read failing and no script or node type; returns the records and the reads. */
 async function readCorpus(trees: string, nodes: string) {
   const journeys = answerOf(trees).result;
   const bulk = answerOf(nodes).result;
@@ -42,6 +42,8 @@ async function readCorpus(trees: string, nodes: string) {
       failed.push(nodeId);
       throw new Error('this node is not in the recording');
     },
+    readScripts: async () => [],
+    readCustomNodes: async () => [],
   } as never);
   const known = new Set(bulk.map((node) => node._id));
   const references = journeys.flatMap((tree) =>
@@ -83,8 +85,9 @@ describe('the recorded journeys of the library', () => {
         ])
       ),
     });
-    // the nodes of the read types are fetched one by one, and each is counted as opaque when it fails
-    expect(corpus.failed.length).toBe(10);
+    // the nodes of the read types are fetched one by one, and each is counted as opaque when it fails; every other node
+    // that is lacking is fetched after them, for its digest, and none of those counts
+    expect(corpus.failed.length).toBe(66);
     expect(
       corpus.records.filter((record) => record.opaqueNodes > 0)
     ).toHaveLength(11);
@@ -101,7 +104,8 @@ describe('the recorded journeys of the library', () => {
       references: 134,
       lacking: 29,
     });
-    expect(corpus.failed).toHaveLength(21);
+    // the 21 nodes of the read types, then the 8 other lacking nodes, for their digests
+    expect(corpus.failed).toHaveLength(29);
     const table = verdicts(corpus.records);
     // a journey that cannot be shown protected is never reported as protected: the unread nodes are opaque, and a node that
     // could not be read never counts as the custom gate that its outcomes look like: seven journeys rest on a gate or an

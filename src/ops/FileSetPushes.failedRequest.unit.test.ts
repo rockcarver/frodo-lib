@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the secrets, the telemetry exporters, the authorization policies, the SAML2 providers and circles of trust, the IGA workflows, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -56,9 +56,15 @@ import {
   pushAiAgentsConfig,
   pushSoftwarePublishersConfig,
 } from './AgentOps';
+import { pushApplicationsConfig } from './ApplicationOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
+import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
+import { pushIgaWorkflowsConfig } from './cloud/iga/IgaWorkflowOps';
+import { pushSecretsConfig } from './cloud/SecretsOps';
+import { pushTelemetryConfig } from './cloud/TelemetryOps';
+import { pushVariablesConfig } from './cloud/VariablesOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { pushConnectorDefinitionsConfig } from './ConnectorOps';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
@@ -79,13 +85,17 @@ import {
   pushUiConfig,
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
+import { pushJourneys } from './JourneyOps';
+import { pushServiceObjectsConfig } from './ManagedObjectOps';
 import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
+import { pushPolicySetsConfig } from './PolicySetOps';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
+import { pushSaml2ProvidersConfig } from './Saml2Ops';
 import { pushScriptsConfig } from './ScriptOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 import { pushCorsConfig, pushServicesConfig } from './ServiceOps';
@@ -112,6 +122,9 @@ const canariesIn = (text: string) => ({
 
 /** What `canariesIn` says of a text that holds none of them. */
 const NO_CANARIES = canariesIn('');
+
+/** The id of the one node of the journey of the row of the journeys. */
+const JOURNEY_NODE = '0b0b0b0b-0000-4000-8000-000000000001';
 
 /** What a type needs to be pushed, and how its failed write is named in the outcome. */
 type Row = {
@@ -289,6 +302,88 @@ const ROWS: Row[] = [
     push: pushRemoteProxiesConfig,
   },
   {
+    // the value is encoded on its way out, so the description holds the two values of the control in the clear, in the body of the request
+    type: 'variables',
+    id: 'esv-zion',
+    files: {
+      'esvs/variables/zion.json': textOf({
+        _id: 'esv-zion',
+        description: `${BODY} \${B1R3_FILLED}`,
+        expressionType: 'string',
+        valueBase64: 'a plain value',
+      }),
+    },
+    // a push that is not forced reads the variable first, and a read that fails is not the write that this table is about
+    push: ({ reader, state }) => {
+      state.setForceUpdate(true);
+      return pushVariablesConfig({ reader, state });
+    },
+  },
+  {
+    // a secret that the tenant does not hold is created: its description is in the body in the clear, beside the value, which is
+    // encoded; the list of the secrets is read first
+    type: 'secrets',
+    id: 'esv-zion',
+    files: {
+      'esvs/secrets/zion.json': textOf({
+        _id: 'esv-zion',
+        description: `${BODY} \${B1R3_FILLED}`,
+        encoding: 'generic',
+        useInPlaceholders: true,
+        valueBase64: 'a plain value',
+      }),
+    },
+    reads: {
+      '/environment/secrets': { result: [], pagedResultsCookie: null },
+    },
+    // the list of the secrets needs the scope that reads the ESVs, which the state of this table does not grant
+    push: ({ reader, state }) => {
+      state.setBearerTokenMeta({
+        ...state.getBearerTokenMeta(),
+        scope: `${state.getBearerTokenMeta().scope} fr:idc:esv:read`,
+      });
+      return pushSecretsConfig({ reader, state });
+    },
+  },
+  {
+    type: 'telemetry',
+    id: 'otlp/zion',
+    files: {
+      'telemetry/otlp/zion.json': textOf({
+        id: 'zion',
+        note: `${BODY} \${B1R3_FILLED}`,
+      }),
+    },
+    push: ({ reader, state }) => pushTelemetryConfig({ reader, state }),
+  },
+  {
+    // one resource type: it is read first, which the push needs an answer to before it writes
+    type: 'authorization policies',
+    id: 'alpha/resource-types/zion',
+    files: {
+      'realms/alpha/authorization/resource-types/zion.json': textOf({
+        uuid: 'zion',
+        name: 'zion',
+      }),
+    },
+    reads: { '/resourcetypes/zion': {} },
+    push: ({ reader, state }) => pushPolicySetsConfig({ reader, state }),
+  },
+  {
+    // one workflow that can be changed, published with one request
+    type: 'IGA workflows',
+    id: 'zion',
+    files: {
+      'iga/workflows/zion/zion.json': textOf({
+        id: 'zion',
+        name: 'zion',
+        mutable: true,
+        description: `${BODY} \${B1R3_FILLED}`,
+      }),
+    },
+    push: ({ reader, state }) => pushIgaWorkflowsConfig({ reader, state }),
+  },
+  {
     // a mapping that is a configuration of its own is one write; a legacy mapping is read first, which fails before its body is sent
     type: 'connector mappings',
     id: 'zion',
@@ -376,6 +471,14 @@ const ROWS: Row[] = [
     push: pushInternalRolesConfig,
   },
   {
+    type: 'service objects',
+    id: 'alpha_user/zion',
+    files: {
+      'service-objects/alpha_user/zion.json': textOf({ _id: 'zion' }),
+    },
+    push: pushServiceObjectsConfig,
+  },
+  {
     type: 'cookie domains',
     id: 'cookie-domains',
     files: {
@@ -413,6 +516,36 @@ const ROWS: Row[] = [
     },
     push: ({ reader, state }) =>
       pushThemesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    // a journey is a tree and a file for each of its nodes: the nodes are written first, so the failure is the write of the node
+    type: 'journeys',
+    id: 'alpha/Zion',
+    files: {
+      'realms/alpha/journeys/Zion/Zion.json': textOf({
+        _id: 'Zion',
+        enabled: true,
+        entryNodeId: JOURNEY_NODE,
+        nodes: {
+          [JOURNEY_NODE]: {
+            connections: { true: 'success-node', false: 'failure-node' },
+            displayName: 'Decision',
+            nodeType: 'DataStoreDecisionNode',
+          },
+        },
+        staticNodes: { startNode: {}, 'success-node': {}, 'failure-node': {} },
+      }),
+      [`realms/alpha/journeys/Zion/nodes/Decision - ${JOURNEY_NODE}.json`]:
+        textOf({
+          _id: JOURNEY_NODE,
+          _type: { _id: 'DataStoreDecisionNode', collection: true },
+          _outcomes: [{ id: 'true' }, { id: 'false' }],
+        }),
+    },
+    // the push asks the tenant for the journeys that it has installed, and the failure is the failure of the write that follows
+    reads: { '/trees?_queryFilter=true': { result: [], resultCount: 0 } },
+    push: ({ reader, state }) =>
+      pushJourneys({ reader, realm: 'alpha', state }),
   },
   ...(
     [
@@ -474,6 +607,52 @@ const ROWS: Row[] = [
     reads: { '/config/managed': { _id: 'managed', objects: [] } },
     push: pushManagedObjectsConfig,
   },
+  {
+    // a record that names no other object: the list of the applications is read, and the create fails
+    type: 'applications',
+    id: 'alpha/zion',
+    files: {
+      'realms/alpha/applications/zion/application.json': textOf({
+        name: 'zion',
+      }),
+    },
+    reads: {
+      '/openidm/managed/alpha_application?_queryFilter=true&_pageSize=1000&_fields=authoritative,connectorId,description,icon,mappingNames,name,ssoEntities,templateName,templateVersion,uiConfig,url':
+        { result: [], resultCount: 0, pagedResultsCookie: null },
+    },
+    push: ({ reader, state }) =>
+      pushApplicationsConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    // a hosted provider: the create fails, then the update
+    type: 'SAML providers',
+    id: 'alpha/urn:zion',
+    files: {
+      'realms/alpha/realm-config/saml/hosted/zion.json': textOf({
+        config: { entityId: 'urn:zion', note: `${BODY} \${B1R3_FILLED}` },
+        metadata: '<EntityDescriptor/>',
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushSaml2ProvidersConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'circles of trust',
+    id: 'alpha/zion',
+    files: {
+      'realms/alpha/realm-config/saml/COT/zion.json': textOf({ _id: 'zion' }),
+    },
+    // the providers of the realm are read once, before the first write of it
+    reads: {
+      '/realm-config/saml2?_queryFilter=true': {
+        result: [],
+        resultCount: 0,
+        pagedResultsCookie: null,
+      },
+    },
+    push: ({ reader, state }) =>
+      pushCirclesOfTrustConfig({ reader, realm: 'alpha', state }),
+  },
   ...(['enforced', 'report-only'] as const).map((policy): Row => ({
     type: `${policy} content security policy`,
     id: policy,
@@ -497,12 +676,14 @@ function stateFor(host: string): State {
     access_token: TOKEN,
     token_type: 'Bearer',
     scope:
-      'fr:am:* fr:idm:* fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
+      'fr:am:* fr:idm:* fr:iga:* fr:idc:esv:update fr:idc:telemetry:read fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
     expires_in: 3600,
     expires: Date.now() + 60 * 60 * 1000,
   } as never);
   state.setEnv('B1R3_FILLED', FILLED);
   state.setEnv('B1R3_ID', ID_VALUE);
+  // the push of the IGA workflows writes on a tenant that has IGA only
+  state.setIsIGA(true);
   return state;
 }
 
@@ -1072,6 +1253,9 @@ const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 
 /** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
 const REGISTRY_KEY_OF_ROW: Record<string, string> = {
+  'circles of trust': 'saml-circles-of-trust',
+  applications: 'applications',
+  'SAML providers': 'saml-providers',
   'secret mappings': 'secret-mappings',
   scripts: 'scripts',
   'organization privileges': 'org-privileges',
@@ -1091,9 +1275,15 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'IDM authentication configuration': 'idm-authentication',
   locales: 'locales',
   'internal roles': 'internal-roles',
+  'service objects': 'service-objects',
   'connector definitions': 'connector-definitions',
   'remote proxies': 'remote-proxies',
   'connector mappings': 'connector-mappings',
+  variables: 'variables',
+  secrets: 'secrets',
+  telemetry: 'telemetry',
+  'authorization policies': 'authz-policies',
+  'IGA workflows': 'iga-workflows',
   'cookie domains': 'cookie-domains',
   'enforced content security policy': 'csp',
   'report-only content security policy': 'csp',
@@ -1105,6 +1295,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   agents: 'agents',
   services: 'services',
   themes: 'themes',
+  journeys: 'journeys',
   'CORS configuration (the service)': 'cors',
   'CORS configuration (the IDM configuration)': 'cors',
   'managed objects': 'managed-objects',
@@ -1117,8 +1308,10 @@ describe('the rows of the tests of a reader that fails', () => {
     expect(
       ALL_ROWS.filter(({ type }) => REGISTRY_KEY_OF_ROW[type] === undefined)
     ).toEqual([]);
-    // every type of the registry has a row, and no row stands for a type that the registry does not have
-    const registryKeys = ConfigTypeRegistry.map(({ key }) => key);
+    // every type of the registry that can be pushed has a row, and no row stands for a type that the registry does not have
+    const registryKeys = ConfigTypeRegistry.filter(({ push }) => push).map(
+      ({ key }) => key
+    );
     expect(registryKeys.filter((key) => !rowKeys.includes(key))).toEqual([]);
     expect(rowKeys.filter((key) => !registryKeys.includes(key))).toEqual([]);
   });
@@ -1128,10 +1321,14 @@ describe('the rows of the tests of a reader that fails', () => {
 const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
   'password policy',
   'authentication settings',
+  'authorization policies',
 ]);
 
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
+  'applications',
+  'circles of trust',
+  'SAML providers',
   'secret mappings',
   'scripts',
   'organization privileges',
@@ -1143,9 +1340,15 @@ const TYPES_THAT_LIST = new Set([
   'schedules',
   'locales',
   'internal roles',
+  'service objects',
   'connector definitions',
   'remote proxies',
   'connector mappings',
+  'variables',
+  'secrets',
+  'telemetry',
+  'authorization policies',
+  'IGA workflows',
   'trusted JWT issuers',
   'agents',
   'CIMD profiles',
@@ -1153,6 +1356,7 @@ const TYPES_THAT_LIST = new Set([
   'AI agents',
   'services',
   'themes',
+  'journeys',
   'managed objects',
 ]);
 
@@ -1381,9 +1585,11 @@ describe.each(ALL_ROWS)(
           expect(request?.code).toBe(failure.code);
           expect(request?.response?.status).toBe(failure.status);
         } else {
-          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it was)
-          expect(chain).not.toContain(thrown[0]);
-          expect(namedAs(chain.at(-1), thrown[0])).toBe(true);
+          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it
+          // was). A push that lists more than one folder fails once for each, in order: no error that was thrown is in the chain,
+          // and the last copy is of the last one
+          for (const error of thrown) expect(chain).not.toContain(error);
+          expect(namedAs(chain.at(-1), thrown.at(-1))).toBe(true);
         }
       }
     );

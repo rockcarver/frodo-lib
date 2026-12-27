@@ -11,8 +11,12 @@ import type {
 const WRITES_NOT_WRITTEN_OUT =
   'The raw writes of a plan cannot be written out, so no approval can be bound to them';
 
-/** JSON text in which the members of every object are in sorted order, so that equal data gives equal text. */
-const canonicalJson = (value: unknown): string =>
+/**
+ * JSON text in which the members of every object are in sorted order, so that equal data gives equal text.
+ *
+ * @internal
+ */
+export const canonicalJson = (value: unknown): string =>
   JSON.stringify(value, (_key, item) =>
     item !== null && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(
@@ -26,26 +30,34 @@ const canonicalJson = (value: unknown): string =>
 /**
  * The digest that an approval is bound to: SHA-256, in lower case hexadecimal,
  * of the raw writes (assertions included) and of the messages of the `confirm`
- * preconditions that a person is shown, in order. The members of an object do
- * not count in their order, the items of a list do. Only the confirmations are
- * part of it: any other precondition of the plan is not.
+ * preconditions that a person is shown, in order, and, for a plan of a level
+ * other than the first, of that level. The members of an object do not count in
+ * their order, the items of a list do. Only the confirmations are part of it:
+ * any other precondition of the plan is not. The level is part of the text only
+ * from level 2 on, so that the digest of a plan of level 1 is the digest that
+ * the plan had before there were levels, and an approval of one level is never
+ * the approval of another.
  *
  * @internal
  * @param writes - The raw writes of a plan.
  * @param preconditions - The preconditions of the printable plan of the same finding.
+ * @param level - The level of the plan; level 1 when it is left out.
  * @returns The digest.
  * @throws FrodoError if the writes cannot be written out (a value that holds itself, that no stack can walk, or that JSON cannot hold): no approval can be bound to them. The message is fixed and holds none of the values.
  */
 export function securityWritesDigest(
   writes: SecurityResolvedWrite[],
-  preconditions: SecurityPrecondition[] | undefined
+  preconditions: SecurityPrecondition[] | undefined,
+  level = 1
 ): string {
   const confirm = (preconditions ?? [])
     .filter((precondition) => precondition.kind === 'confirm')
     .map((precondition) => precondition.message);
   let text: string;
   try {
-    text = canonicalJson({ v: 1, writes, confirm });
+    text = canonicalJson(
+      level === 1 ? { v: 1, writes, confirm } : { v: 1, writes, confirm, level }
+    );
   } catch {
     // never the cause: it can hold a value, and its class depends on the engine
     throw new FrodoError(WRITES_NOT_WRITTEN_OUT);
@@ -111,11 +123,15 @@ export function checkSecurityWriteApproval({
   let digest: string;
   try {
     const preconditions = securityOwnMember(plan.report, 'preconditions');
+    // a plan that names no level is a plan of level 1, as it was before there were levels
+    const level = securityOwnMember(plan, 'level') ?? 1;
+    if (typeof level !== 'number') throw new Error();
     digest = securityWritesDigest(
       plan.writes,
       Array.isArray(preconditions)
         ? (preconditions as SecurityPrecondition[])
-        : undefined
+        : undefined,
+      level
     );
   } catch {
     // writes that cannot be written out (a cycle, a nest too deep for any stack) are not what was approved

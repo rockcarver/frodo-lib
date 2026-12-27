@@ -1,0 +1,30 @@
+{
+  "_id": "zion-portal",
+  "_type": {
+    "_id": "OAuth2Client",
+    "collection": true,
+    "name": "OAuth2 Clients"
+  },
+  "advancedOAuth2ClientConfig": {
+    "descriptions": [
+      "A sample client"
+    ]
+  },
+  "coreOAuth2ClientConfig": {
+    "clientName": [
+      "Zion – naïve \\${oracle}"
+    ],
+    "clientType": "Confidential",
+    "redirectionUris": [
+      "https://zion-portal.example.com/callback"
+    ]
+  },
+  "lastModifiedDate": "2026-01-01T00:00:00.000Z",
+  "overrideOAuth2ClientConfig": {
+    "validateScopeScript": "a1000000-0000-4000-8000-000000000001"
+  },
+  "signEncOAuth2ClientConfig": {
+    "jwkSet": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\"}]}"
+  },
+  "userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E}"
+}

@@ -45,6 +45,7 @@ import {
   holdFillValues,
   HOST,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -593,7 +594,7 @@ describe('mergeTermsAndConditionsConfig', () => {
     ]);
   });
 
-  it('reads a text as it is: a `${NAME}` in it is not filled, also when the state holds a value for the name, and a `\\${` is not unescaped', async () => {
+  it('fills a name that the state holds in a text, once; any other `${...}` stays, and so does an escaped one with its backslash', async () => {
     const state = newState();
     state.setEnv('sampleUser', 'Ada');
     state.setEnv('KEPT', 'filled');
@@ -608,7 +609,7 @@ describe('mergeTermsAndConditionsConfig', () => {
     );
 
     expect(textsOf(merged)[0][1]).toEqual({
-      en: 'for ${sampleUser} and \\${KEPT} and ${NOT_SET}\n',
+      en: 'for Ada and \\${KEPT} and ${NOT_SET}\n',
     });
   });
 
@@ -864,7 +865,7 @@ describe('mergeTermsAndConditionsConfig', () => {
       }).catch((e) => e);
 
       expect(messagesOf(error)).toContain(
-        'are not the same after the placeholders are filled'
+        'holds a placeholder in the name of a member'
       );
     });
 
@@ -1009,14 +1010,14 @@ describe('mergeTermsAndConditionsConfig', () => {
           expect(asked).toEqual([JSON_PATH]);
         });
 
-        it('says that the names of the texts are not the same, when a placeholder makes one a number', async () => {
+        it('refuses a placeholder in the name of a text, when it would make one a number', async () => {
           const { outcomes } = await push(
             wrap(`{"x":{"file":"ok.html"},"\${PORT}":{"file":"ok.html"}}`),
             { PORT: '8080' }
           );
 
           expect(messagesOf(outcomes[0].error)).toContain(
-            'are not the same after the placeholders are filled'
+            'holds a placeholder in the name of a member'
           );
         });
 
@@ -1027,7 +1028,7 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
 
           expect(messagesOf(outcomes[0].error)).toContain(
-            'are not the same after the placeholders are filled'
+            'holds a placeholder in the name of a member'
           );
           expect(asked).toEqual([JSON_PATH]);
         });
@@ -1064,19 +1065,30 @@ describe('mergeTermsAndConditionsConfig', () => {
       }
     );
 
-    it('refuses a reference of a file that is JSON only after its placeholders are filled, since the reference cannot be checked', async () => {
+    it('takes a placeholder without quotes beside a reference, and refuses a reference that one makes', async () => {
       const state = newState();
       state.setEnv('COUNT', '1');
-      const file =
-        '{"_id":"selfservice.terms","count":${COUNT},"versions":[{"version":"1.0","termsTranslations":{"en":{"file":"1.0/en.html"}}}]}';
+      state.setEnv('REFERENCE', '{"file":"1.0/en.html"}');
+      const fileWith = (translation: string) =>
+        `{"_id":"selfservice.terms","count":\${COUNT},"versions":[{"version":"1.0","termsTranslations":{"en":${translation}}}]}`;
+      const merge = (translation: string) =>
+        mergeTermsAndConditionsConfig({
+          reader: readerOf({
+            [JSON_PATH]: fileWith(translation),
+            [`${FOLDER}/1.0/en.html`]: 'x',
+          }),
+          state,
+        });
 
-      const error = await mergeTermsAndConditionsConfig({
-        reader: readerOf({ [JSON_PATH]: file, [`${FOLDER}/1.0/en.html`]: 'x' }),
-        state,
-      }).catch((e) => e);
+      const merged = await merge('{"file":"1.0/en.html"}');
+      const error = await merge('${REFERENCE}').catch((e) => e);
 
+      expect(merged.idm[ID]).toMatchObject({
+        count: 1,
+        versions: [{ version: '1.0', termsTranslations: { en: 'x' } }],
+      });
       expect(messagesOf(error)).toContain(
-        'is not JSON until its placeholders are filled'
+        'a reference is never made by a placeholder'
       );
     });
 
@@ -1129,7 +1141,7 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
 
           expect(error).toBeInstanceOf(FrodoError);
-          expect(error.message).toBe(`Error parsing JSON from ${JSON_PATH}`);
+          expect(error.message).toBe(notOneJsonValue(JSON_PATH));
           expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
           expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
             false
@@ -1421,7 +1433,7 @@ describe('pushTermsAndConditionsConfig', () => {
     expect(seen(requests)).toEqual(expected);
   });
 
-  it('fills a `${NAME}` of a text that the state holds once more, as the import of a config entity always did, and leaves any other as it is', async () => {
+  it('fills a `${NAME}` of a text that the state holds, and sends the escaped one of the JSON as text', async () => {
     const state = newState();
     state.setEnv('sampleUser', 'Ada');
     const requests = answer({ data: {} });
@@ -1431,7 +1443,7 @@ describe('pushTermsAndConditionsConfig', () => {
     expect(sentBody(requests).versions[0].termsTranslations.en).toContain(
       'for Ada.'
     );
-    expect(sentBody(requests).uiConfig.displayName).toContain('Ada');
+    expect(sentBody(requests).uiConfig.displayName).toContain('${sampleUser}');
   });
 
   it('sends the files that the JSON refers to and no other: an other file of the folder is never read', async () => {
@@ -1675,10 +1687,10 @@ describe('a pull then a push', () => {
 
   describe('the texts that hold `${`, in a field of the JSON and in a text', () => {
     // the JSON is escaped by the pull and read as text by the push, a text is written and read as it is; what the tenant is sent
-    // is what it had, but for a name that the state holds, which the import fills in again, as it always did
+    // is what it had, but for a name that the state holds in a text of its own file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values, inTextFile }) => {
         const state = newState();
         for (const [name, value] of Object.entries(values ?? {})) {
           state.setEnv(name, value);
@@ -1705,13 +1717,12 @@ describe('a pull then a push', () => {
 
         expect(outcomes).toEqual([{ id: ID }]);
         const sent = JSON.parse(String(seen(requests)[0].data));
+        // the texts are files of their own
         const after = (value: string): string =>
-          afterImport === undefined
-            ? value
-            : value.replaceAll(text, afterImport);
+          inTextFile === undefined ? value : value.replaceAll(text, inTextFile);
         expect(sent.uiConfig).toEqual({
-          displayName: after(text),
-          [`key ${after(text)}`]: after(text),
+          displayName: text,
+          [`key ${text}`]: text,
         });
         expect(sent.versions[0].termsTranslations).toEqual({
           en: `${after(text)}\n`,
@@ -1864,6 +1875,7 @@ describe('the descriptor of the type', () => {
       importOrder: 210,
       pull: pullTermsAndConditionsConfig,
       push: pushTermsAndConditionsConfig,
+      secrets: 'none',
     });
     expect(Object.keys(termsAndConditionsConfigType)).not.toContain('volume');
   });

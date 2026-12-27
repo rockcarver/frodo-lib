@@ -9,6 +9,7 @@ import { State } from '../../shared/State';
 import {
   buildFileSet,
   type FileSetReader,
+  type VirtualFile,
   type VirtualFileSet,
 } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
@@ -23,8 +24,10 @@ import {
   runPerObject,
   withoutRequest,
 } from '../internal/FileSetEngine';
+import { SecretRefusal } from '../internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
+  type PullFinding,
   type PullResult,
   type PushOutcome,
 } from '../OpsTypes';
@@ -342,21 +345,42 @@ export function splitCspConfig(
   },
   overrides?: Record<string, unknown>
 ): VirtualFileSet {
-  assertOverrides(overrides);
   return buildFileSet({
-    files: [
-      fileOfObject({
-        path: CSP_PATH,
-        object: {
-          enforced: policies.enforced,
-          'report-only': policies['report-only'],
-        },
-        overrides,
-        keepRev: true,
-        keepModifiedProperties: false,
-      }),
-    ],
+    files: [cspFileOf(policies, overrides, () => undefined)],
     ownedFolders: ownedFoldersOf(CSP_PATH),
+  });
+}
+
+/**
+ * The file of the content security policies.
+ * @param {{ enforced: ContentSecurityPolicy; 'report-only': ContentSecurityPolicy }} policies the two policies
+ * @param {Record<string, unknown>} overrides Optional. The values to merge into the file
+ * @param {(notice: string) => void} tell told what the rule for secrets replaced
+ * @returns {VirtualFile} the file
+ * @throws {FrodoError} if the overrides are not a JSON object
+ * @throws {SecretRefusal} if the rule for secrets keeps the policies out of a file set
+ */
+function cspFileOf(
+  policies: {
+    enforced: ContentSecurityPolicy;
+    'report-only': ContentSecurityPolicy;
+  },
+  overrides: Record<string, unknown> | undefined,
+  tell: (notice: string) => void
+): VirtualFile {
+  assertOverrides(overrides);
+  return fileOfObject({
+    path: CSP_PATH,
+    object: {
+      enforced: policies.enforced,
+      'report-only': policies['report-only'],
+    },
+    overrides,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: cspConfigType,
+    name: '',
+    tell,
   });
 }
 
@@ -404,10 +428,27 @@ export async function pullCspConfig({
   assertOverrides(overrides);
   const enforced = await readEnforcedContentSecurityPolicy({ state });
   const reportOnly = await readReportOnlyContentSecurityPolicy({ state });
-  return {
-    fileSet: splitCspConfig({ enforced, 'report-only': reportOnly }, overrides),
-    findings: [],
-  };
+  const findings: PullFinding[] = [];
+  try {
+    const file = cspFileOf(
+      { enforced, 'report-only': reportOnly },
+      overrides,
+      (message) => findings.push({ kind: 'notice', id: CSP_ID, message })
+    );
+    return {
+      fileSet: buildFileSet({
+        files: [file],
+        ownedFolders: ownedFoldersOf(CSP_PATH),
+      }),
+      findings,
+    };
+  } catch (error) {
+    if (!(error instanceof SecretRefusal)) throw error;
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [{ kind: 'refused', id: CSP_ID, message: error.message }],
+    };
+  }
 }
 
 /**
@@ -500,4 +541,5 @@ export const cspConfigType: ConfigTypeDescriptor = {
   importOrder: 80,
   pull: pullCspConfig,
   push: pushCspConfig,
+  secrets: 'none',
 };

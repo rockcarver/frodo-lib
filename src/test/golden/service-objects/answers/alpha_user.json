@@ -1,0 +1,26 @@
+{
+  "result": [
+    {
+      "_id": "8c1d2e3f-0000-4000-8000-000000000001",
+      "_rev": "sample-rev-1",
+      "userName": "svc.zion",
+      "givenName": "Zoë",
+      "sn": "Matrix",
+      "mail": "zion@example.com",
+      "description": "Written by hand: ${NOT_A_PLACEHOLDER} is text of the tenant",
+      "lastModifiedDate": "2026-01-02T03:04:05.000Z",
+      "createdBy": "sample-service-account",
+      "authzRoles": [
+        {
+          "_ref": "internal/role/openidm-authorized",
+          "_refProperties": { "_id": "sample-ref-1", "_rev": "sample-ref-rev" }
+        }
+      ]
+    }
+  ],
+  "resultCount": 1,
+  "pagedResultsCookie": null,
+  "totalPagedResultsPolicy": "NONE",
+  "totalPagedResults": -1,
+  "remainingPagedResults": -1
+}

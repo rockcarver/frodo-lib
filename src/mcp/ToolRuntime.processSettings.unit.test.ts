@@ -34,7 +34,6 @@ const annotations = {
 };
 const descriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',
@@ -149,7 +148,7 @@ async function call(root: any, context: any, resolveFrodoForRequest?: any) {
   try {
     await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: descriptor.id, positionalArgs: ['journey-1'] },
+      arguments: { capabilityId: descriptor.id, positionalArgs: ['journey-1'] },
       context,
     });
   } catch {
@@ -482,7 +481,7 @@ describe('a call of app.template.listTemplates through the runtime', () => {
     return runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'app.template.listTemplates',
+        capabilityId: 'app.template.listTemplates',
         namedArgs: { options: { includeOverrides: false } },
       },
       context: { auth: { mode: 'state-config', config: {} } },

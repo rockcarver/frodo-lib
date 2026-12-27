@@ -1,3 +1,12 @@
+import {
+  REPORT_AUTHORIZATION_VALUE,
+  REPORT_CUT_AUTHORIZATION_VALUE,
+  REPORT_NAMED_SECRET,
+  REPORT_QUOTED_SECRET,
+  REPORT_WEB_TOKEN,
+  WHOLE_REFERENCE,
+} from '../../utils/secrets/SecretShapes';
+import { redactPrivateKeys } from '../../utils/SensitiveDataUtils';
 import type { SecuritySourceName } from './SecurityTypes';
 
 const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -40,12 +49,27 @@ export const SAFE_SECURITY_PATHS: Record<
     'security.keyAlias',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
-  'oauth2-provider': new Set(['advancedOAuth2Config.codeVerifierEnforced']),
+  'oauth2-provider': new Set([
+    'advancedOAuth2Config.codeVerifierEnforced',
+    'advancedOAuth2Config.tokenSigningAlgorithm',
+    'coreOAuth2Config.statelessTokensEnabled',
+  ]),
+  // algorithm names, their switches and the address of a client's keys; never a key
   'oauth2-clients': new Set([
     'advancedOAuth2ClientConfig.grantTypes',
     'coreOAuth2ClientConfig.redirectionUris',
     'coreOAuth2ClientConfig.scopes',
+    'signEncOAuth2ClientConfig.authorizationResponseEncryptionAlgorithm',
+    'signEncOAuth2ClientConfig.idTokenEncryptionAlgorithm',
     'signEncOAuth2ClientConfig.idTokenEncryptionEnabled',
+    'signEncOAuth2ClientConfig.idTokenSignedResponseAlg',
+    'signEncOAuth2ClientConfig.jwksUri',
+    'signEncOAuth2ClientConfig.publicKeyLocation',
+    'signEncOAuth2ClientConfig.requestParameterEncryptedAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat',
+    'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
+    'signEncOAuth2ClientConfig.userinfoResponseFormat',
   ]),
   'password-policy': new Set([
     'minPasswordLength',
@@ -72,6 +96,37 @@ export const SAFE_SECURITY_PATHS: Record<
     'noSession',
     'mustRun',
   ]),
+  // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
+  'idm-access': new Set([
+    'pattern',
+    'roles',
+    'methods',
+    'actions',
+    'hasCustomAuthz',
+  ]),
+  // the metadata of a certificate of the environment; the platform never answers the certificate
+  'env-certificates': new Set([
+    'subject',
+    'issuer',
+    'expireTime',
+    'validity',
+    'active',
+    'live',
+  ]),
+  // the use, the type and the size of a published key, never a key, a key id or a count
+  'oauth2-jwks': new Set(['use', 'kty', 'bits', 'crv']),
+  // the role of a hosted entity, the algorithms it names and the types of the keys of its certificates; never a certificate
+  'saml-entities': new Set([
+    'entityId',
+    'role',
+    'signingAlgorithms',
+    'digestAlgorithms',
+    'encryptionAlgorithms',
+    'signingKeyTypes',
+    'encryptionKeyTypes',
+  ]),
+  // the label of a mapping, its store and what the label says of the key; never an alias
+  'secret-mappings': new Set(['label', 'store', 'purpose', 'family']),
 };
 
 /**
@@ -93,6 +148,59 @@ export function securityOwnMember(value: unknown, member: string): unknown {
   return descriptor !== undefined && Object.hasOwn(descriptor, 'value')
     ? descriptor.value
     : undefined;
+}
+
+/**
+ * The text that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no text, an
+ * empty one, and a value that throws when it is asked (a revoked proxy).
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The text, or `undefined`.
+ */
+export function securityOwnText(
+  value: unknown,
+  member: string
+): string | undefined {
+  try {
+    const text = securityOwnMember(value, member);
+    return typeof text === 'string' && text !== '' ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The list of texts that an object holds itself as data. `undefined` when the
+ * member is not a dense list of texts that can be read: a hole, a getter (never
+ * called), an entry that is not a text and a value that throws when it is asked
+ * (a revoked proxy) all make it unreadable, so that a list that cannot be read
+ * is never taken for a shorter one.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns A copy of the list, or `undefined`.
+ */
+export function securityOwnTexts(
+  value: unknown,
+  member: string
+): string[] | undefined {
+  try {
+    const list = securityOwnMember(value, member);
+    if (!Array.isArray(list)) return undefined;
+    const texts: string[] = [];
+    for (let index = 0; index < list.length; index++) {
+      const entry = securityOwnMember(list, String(index));
+      if (typeof entry !== 'string') return undefined;
+      texts.push(entry);
+    }
+    return texts;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -405,7 +513,7 @@ function maskUserInfo(text: string): string {
 function maskCredentials(text: string): string {
   return text
     .replace(
-      /\b(Bearer|Basic)(\s+)([^\s"',;]+)/gi,
+      REPORT_AUTHORIZATION_VALUE,
       (whole, word: string, blank: string, chunk: string) => {
         const run = /^[A-Za-z0-9._~+/=-]*/.exec(chunk)[0];
         return run.length >= 8 && /[0-9=.+/]/.test(run)
@@ -413,18 +521,75 @@ function maskCredentials(text: string): string {
           : whole;
       }
     )
-    .replace(/\beyJ[\w.-]{8,}/g, '***');
+    .replace(REPORT_WEB_TOKEN, '***');
 }
 
-/** Mask the user info of every URL and every bearer credential in a text. */
+/** The quote at the start of a quoted value, also as a text in a string writes it. */
+const OPENING_QUOTE = /^(\\?["'])/;
+
+/** Whether a value that a secret name stands before holds nothing: it is empty, masked already or filled in later. */
+function holdsNothing(value: string): boolean {
+  return (
+    value === '' ||
+    value === '***' ||
+    value === '<redacted>' ||
+    WHOLE_REFERENCE.test(value)
+  );
+}
+
+/** A quoted value without its quotes. */
+function unquoted(value: string, quote: string): string {
+  return value.slice(
+    quote.length,
+    value.endsWith(quote) ? -quote.length : undefined
+  );
+}
+
+/**
+ * Mask what a name says is a secret: the value of `name=value` and of a quoted
+ * member `"name":"value"`, when the name is one of a secret. A value that is
+ * empty, or that is filled in later as a whole (`&{esv.name}`, `${NAME}`),
+ * stays; a reference with a default is not filled in later.
+ */
+function maskNamedSecrets(text: string): string {
+  return text
+    .replace(REPORT_NAMED_SECRET, (whole, name: string, value: string) => {
+      const quote = OPENING_QUOTE.exec(value)?.[1];
+      if (quote) {
+        return holdsNothing(unquoted(value, quote))
+          ? whole
+          : `${name}${quote}***${quote}`;
+      }
+      // the closing braces of a text that stands around the pair are no part of a value that opens none
+      let end = value.length;
+      while (!value.includes('{') && value[end - 1] === '}') end -= 1;
+      return holdsNothing(value.slice(0, end))
+        ? whole
+        : `${name}***${value.slice(end)}`;
+    })
+    .replace(REPORT_QUOTED_SECRET, (whole, name: string, value: string) => {
+      const quote = OPENING_QUOTE.exec(value)[1];
+      return holdsNothing(unquoted(value, quote))
+        ? whole
+        : `${name}${quote}***${quote}`;
+    });
+}
+
+/**
+ * Mask the user info of every URL, every bearer credential, every private key
+ * and every value that a name says is a secret in a text.
+ */
 function maskSecrets(text: string): string {
-  return maskCredentials(maskUserInfo(text));
+  return maskNamedSecrets(
+    redactPrivateKeys(maskCredentials(maskUserInfo(text)), undefined, '***')
+  );
 }
 
 /**
  * Cut a text to {@link SECURITY_VALUE_MAX_LENGTH} characters and mask the user
- * info of every URL in it and every bearer credential (`Bearer <token>`, a
- * token that starts like a JSON web token). A cut can end inside the user info of a URL, where
+ * info of every URL in it, every bearer credential (`Bearer <token>`, a
+ * token that starts like a JSON web token), every PEM private key and the value
+ * of `name=value` or `"name":"value"` for a name of a secret. A cut can end inside the user info of a URL, where
  * the closing `@` is already gone, so the unfinished address at the end of a
  * cut text is hidden too. Every text of tenant data that enters a report (the
  * subject id and the title of a finding as well) goes through this function.
@@ -441,7 +606,7 @@ export function boundedSecurityText(text: string): string {
   if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskSecrets(text);
   return maskSecrets(text.slice(0, SECURITY_VALUE_MAX_LENGTH))
     .replace(/(\/\/)[^/?#\s]*$/, '$1***')
-    .replace(/\b(Bearer|Basic)(\s+)[^\s"',;]*$/i, '$1$2***');
+    .replace(REPORT_CUT_AUTHORIZATION_VALUE, '$1$2***');
 }
 
 /**

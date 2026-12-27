@@ -92,7 +92,7 @@ describe('FrodoLib', () => {
     const result = await service.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'authn.journey.readJourney',
+        capabilityId: 'authn.journey.readJourney',
         positionalArgs: ['journey-123'],
       },
       context: {

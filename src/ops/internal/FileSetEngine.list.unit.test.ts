@@ -31,6 +31,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   reachableTextOf,
   readerOf,
   restoreAdapter,
@@ -56,17 +57,17 @@ import { readReferencedTexts } from './ObjectFolderEngine';
 const LOCALES: ListSpec = {
   folder: 'locales',
   idPrefix: 'uilocale/',
-  type: { key: 'locales' },
+  type: { key: 'locales', secrets: 'none' as const },
 };
 const ROLES: ListSpec = {
   folder: 'roles',
   idPrefix: '',
-  type: { key: 'roles' },
+  type: { key: 'roles', secrets: 'none' as const },
 };
 const FREE: ListSpec = {
   folder: 'free',
   idPrefix: null,
-  type: { key: 'free' },
+  type: { key: 'free', secrets: 'none' as const },
 };
 
 const stateOf = (): State => {
@@ -86,8 +87,7 @@ const MESSAGES = {
   notOfType:
     'its id does not start with the prefix: not an object of this type',
   unreadable: 'the entry is not an object that holds an id that is a text',
-  placeholder:
-    'its id holds a placeholder opener: an id is never filled from a placeholder',
+  placeholder: 'its id holds a placeholder opener, which an id never holds',
   notOneNameAfterPrefix: (prefix: string) =>
     `its id is not an id of this type: it is not the prefix ${JSON.stringify(prefix)} followed by ${ONE_NAME}`,
   notOneName: `its id is not an id of this type: it is not ${ONE_NAME}`,
@@ -142,6 +142,7 @@ describe('splitList', () => {
           object,
           keepRev: false,
           keepModifiedProperties: false,
+          type: LOCALES.type,
         }),
       ]);
       expect(fileSet.files[0].content).toBe(
@@ -224,7 +225,7 @@ describe('splitList', () => {
         // @ts-expect-error the id prefix is required: a list says what its ids look like
         splitList({
           folder: 'x',
-          type: { key: 'x' },
+          type: { key: 'x', secrets: 'none' as const },
           objects: [],
           keepRev: true,
           keepModifiedProperties: true,
@@ -822,6 +823,72 @@ describe('splitList', () => {
   });
 });
 
+describe('a list for files that a person writes placeholders into', () => {
+  const FILES = {
+    'locales/a.json': JSON.stringify({ _id: 'uilocale/${PART}' }),
+    'locales/b.json': '{ "_id": "uilocale/b", "value": ${WHOLE} }',
+    'locales/c.JSON': JSON.stringify({ _id: 'uilocale/c' }),
+  };
+  const filled = (): State => {
+    const state = stateOf();
+    state.setEnv('PART', 'a');
+    state.setEnv('WHOLE', '"text"');
+    return state;
+  };
+
+  it('takes a placeholder in the `_id` and one for a whole value, and reads only `.json` unless the type says any case', async () => {
+    const reads = await mergeList({
+      ...LOCALES,
+      reader: readerOf(FILES),
+      state: filled(),
+    });
+
+    expect(reads.map(({ id }) => id)).toEqual(['uilocale/a', 'uilocale/b']);
+    expect(reads[1]).toMatchObject({ object: { value: 'text' } });
+  });
+
+  it('takes the ending in any letter case, for a type that says so, in the merge and in the merge that writes', async () => {
+    const spec: ListSpec = {
+      ...LOCALES,
+      anyCaseJsonEnding: true,
+    };
+    const expected = ['uilocale/a', 'uilocale/b', 'uilocale/c'];
+
+    const reads = await mergeList({
+      ...spec,
+      reader: readerOf(FILES),
+      state: filled(),
+    });
+    const written: string[] = [];
+    await mergeAndWriteList({
+      ...spec,
+      reader: readerOf(FILES),
+      state: filled(),
+      write: async (_, id) => {
+        written.push(id);
+      },
+    });
+
+    expect(reads.map(({ id }) => id)).toEqual(expected);
+    expect(written).toEqual(expected);
+  });
+
+  it('refuse a filled id that does not start with the prefix of the type', async () => {
+    const state = stateOf();
+    state.setEnv('ID', 'other/x');
+
+    const [read] = await mergeList({
+      ...LOCALES,
+      reader: readerOf({
+        'locales/a.json': JSON.stringify({ _id: '${ID}' }),
+      }),
+      state,
+    });
+
+    expect(read.error?.message).toContain('does not hold an id of this type');
+  });
+});
+
 describe('mergeList', () => {
   const state = stateOf();
   const read = (
@@ -1293,16 +1360,12 @@ describe('mergeList', () => {
     it('is a failed outcome of the push for each such name, with nothing written for it, and the good files are written', async () => {
       const { reader, asked } = hostileReader();
       const write = jest.fn(async () => ({}));
-      const told: unknown[] = [];
 
       const outcomes = await mergeAndWriteList({
         ...LOCALES,
         reader,
         state,
         write,
-        resultCallback: (error) => {
-          told.push(error);
-        },
       });
 
       expect(write).toHaveBeenCalledTimes(GOOD.length);
@@ -1311,7 +1374,6 @@ describe('mergeList', () => {
       expect(outcomes.filter((o) => o.error !== undefined)).toHaveLength(
         BAD.length
       );
-      expect(told.filter((e) => e !== undefined)).toHaveLength(BAD.length);
       for (const name of BAD) {
         const outcome = outcomes.find((o) => o.id === `locales/${name}`);
         expect(outcome?.error).toBeInstanceOf(FrodoError);
@@ -1319,8 +1381,6 @@ describe('mergeList', () => {
         expect(outcome?.id).toBe(`locales/${name}`);
         expect(outcome?.error?.message).toMatch(/^Error processing locales\//);
         expect(outcome?.error?.message).not.toMatch(/\p{Cc}/u);
-        // the callback was told of the same failure
-        expect(told).toContain(outcome?.error);
         // every message of the chain, the cause of a refused path among them, is well-formed text without a control character
         for (const message of messagesOf(outcome?.error)) {
           expect(message.isWellFormed()).toBe(true);
@@ -1612,72 +1672,125 @@ describe('mergeList', () => {
     });
   });
 
-  describe('an id that holds `${`', () => {
-    // the canary is the value that a hostile file set would like to read out through an id: it is the value of a name
+  describe('an id that a placeholder makes, or that holds `${`', () => {
+    // the canary is a value that must be in no message: it is the value of a name
     const CANARY = 'canary-value-that-must-never-be-shown-4711';
-    const withCanary = (): State => {
+    const withName = (value: string): State => {
       const given = stateOf();
-      given.setEnv('CANARY_NAME', CANARY);
+      given.setEnv('CANARY_NAME', value);
       return given;
     };
+    const merge = (spec: ListSpec, text: string, state: State) =>
+      mergeList({
+        ...spec,
+        reader: readerOf({ [`${spec.folder}/a.json`]: text }),
+        state,
+      });
 
     it.each([
-      ['a prefixed id', LOCALES, 'uilocale/${CANARY_NAME}'],
-      ['an id with no prefix', ROLES, 'a-${CANARY_NAME}'],
-      ['an id that never reaches a request', FREE, '${CANARY_NAME}'],
-      ['a base64 placeholder', LOCALES, 'uilocale/${BASE64:CANARY_NAME}'],
+      [
+        'a prefixed id',
+        LOCALES,
+        '{"_id":"uilocale/${CANARY_NAME}"}',
+        'fr',
+        'uilocale/fr',
+      ],
+      [
+        'an id with no prefix',
+        ROLES,
+        '{"_id":"a-${CANARY_NAME}"}',
+        'fr',
+        'a-fr',
+      ],
+      [
+        'an id that never reaches a request',
+        FREE,
+        '{"_id":"${CANARY_NAME}"}',
+        'a/b ?',
+        'a/b ?',
+      ],
+      [
+        'an id from Base64',
+        LOCALES,
+        '{"_id":"uilocale/${BASE64:CANARY_NAME}"}',
+        'ZnI=',
+        'uilocale/fr',
+      ],
+      [
+        'an id that is one placeholder without quotes',
+        LOCALES,
+        '{"_id":${CANARY_NAME}}',
+        '"uilocale/fr"',
+        'uilocale/fr',
+      ],
+    ])('takes %s', async (_what, spec, text, value, id) => {
+      const reads = await merge(spec, text, withName(value));
+
+      expect(reads).toEqual([
+        { id, path: `${spec.folder}/a.json`, object: { _id: id } },
+      ]);
+    });
+
+    it.each([
+      [
+        'a value that is more than one name',
+        '{"_id":"uilocale/${CANARY_NAME}"}',
+        `${CANARY}/../x`,
+        'does not hold an id of this type',
+      ],
+      [
+        'a value that leaves the prefix',
+        '{"_id":"${CANARY_NAME}"}',
+        `${CANARY}`,
+        'does not hold an id of this type',
+      ],
+      [
+        'a value that holds a `${`',
+        '{"_id":"uilocale/${CANARY_NAME}"}',
+        `${CANARY}\${x}`,
+        'holds an _id with a placeholder opener',
+      ],
+      [
+        'a value without quotes that is no text',
+        '{"_id":${CANARY_NAME}}',
+        '5',
+        'holds an _id that is empty or not a text',
+      ],
     ])(
-      'refuses %s before the placeholder is filled, and the value is nowhere',
-      async (_what, spec, id) => {
-        const reads = await mergeList({
-          ...spec,
-          reader: readerOf({
-            [`${spec.folder}/a.json`]: JSON.stringify({ _id: id }),
-          }),
-          state: withCanary(),
-        });
+      'refuses %s as it refuses the same id written out, and the value is nowhere',
+      async (_what, text, value, why) => {
+        const reads = await merge(LOCALES, text, withName(value));
 
         expect(reads).toHaveLength(1);
-        expect(reads[0].id).toBe(`${spec.folder}/a.json`);
-        expect(reads[0].error?.message).toBe(
-          `The file ${spec.folder}/a.json holds an _id with a placeholder opener, which an id never holds.`
-        );
+        expect(reads[0].id).toBe('locales/a.json');
+        expect(reads[0].error?.message).toContain(why);
         expect(everythingOf(reads[0].error)).not.toContain(CANARY);
         expect(inspect(reads, { depth: null })).not.toContain(CANARY);
       }
     );
 
-    it('refuses an id that holds `${` whether or not the name has a value: the message is the same', async () => {
-      const [filled] = await mergeList({
-        ...LOCALES,
-        reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/${CANARY_NAME}"}',
-        }),
-        state: withCanary(),
-      });
-      const [empty] = await mergeList({
-        ...LOCALES,
-        reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/${CANARY_NAME}"}',
-        }),
-        state: stateOf(),
-      });
+    it('fails for a name that has no value, and names it', async () => {
+      const [one] = await merge(
+        LOCALES,
+        '{"_id":"uilocale/${CANARY_NAME}"}',
+        stateOf()
+      );
 
-      expect(filled.error?.message).toBe(empty.error?.message);
+      expect(one.error?.message).toBe(
+        'No value found for placeholder "CANARY_NAME"'
+      );
     });
 
-    it('does not print the value of a variable of the process, when the state is told to read the environment', async () => {
-      process.env.ENG1_CANARY_NAME = CANARY;
+    it('does not print the value of a variable of the process that makes no id', async () => {
+      process.env.ENG1_CANARY_NAME = `${CANARY}/x`;
       const given = stateOf();
       given.setUseProcessEnvironmentForPlaceholders(true);
       try {
-        const [one] = await mergeList({
-          ...LOCALES,
-          reader: readerOf({
-            'locales/a.json': '{"_id":"uilocale/${ENG1_CANARY_NAME}"}',
-          }),
-          state: given,
-        });
+        const [one] = await merge(
+          LOCALES,
+          '{"_id":"uilocale/${ENG1_CANARY_NAME}"}',
+          given
+        );
 
         expect(one.error).toBeInstanceOf(FrodoError);
         expect(everythingOf(one.error)).not.toContain(CANARY);
@@ -1705,41 +1818,26 @@ describe('mergeList', () => {
     });
 
     it('refuses an id that a value of the state would change into another: the id of the file is the id that its text holds', async () => {
-      // the value closes the string and adds a second `_id`, which a parse takes for the id of the file
+      // the value makes the name of a member `_id`, which a parse takes for the id of the file. A value cannot add a member
+      // of its own: it is the content of its string
       const given = stateOf();
-      given.setEnv('CANARY_NAME', `${CANARY}","_id":"uilocale/zz-4711`);
+      given.setEnv('MEMBER', '_id');
+      given.setEnv('CANARY_NAME', `uilocale/zz-4711-${CANARY}`);
 
       const [one] = await mergeList({
         ...LOCALES,
         reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/a","x":"${CANARY_NAME}"}',
+          'locales/a.json': '{"_id":"uilocale/a","${MEMBER}":"${CANARY_NAME}"}',
         }),
         state: given,
       });
 
       expect(one.id).toBe('locales/a.json');
       expect(one.error?.message).toBe(
-        'The file locales/a.json holds an _id that its placeholders changed, which an id never does.'
+        'The file locales/a.json holds a placeholder in the name of a member.'
       );
       expect(everythingOf(one.error)).not.toContain(CANARY);
       expect(everythingOf(one.error)).not.toContain('zz-4711');
-    });
-
-    it('refuses a file that is JSON only when its placeholders are filled, because its id cannot be checked', async () => {
-      const given = stateOf();
-      given.setEnv('CANARY_NAME', `"uilocale/${CANARY}"`);
-
-      const [one] = await mergeList({
-        ...LOCALES,
-        reader: readerOf({ 'locales/a.json': '{"_id":${CANARY_NAME}}' }),
-        state: given,
-      });
-
-      expect(one.id).toBe('locales/a.json');
-      expect(one.error?.message).toBe(
-        'The file locales/a.json is not JSON until its placeholders are filled, so its _id cannot be checked.'
-      );
-      expect(everythingOf(one.error)).not.toContain(CANARY);
     });
 
     it('does not take a text that is not JSON for a file that its placeholders could save: the error is the one of the parse', async () => {
@@ -1778,9 +1876,7 @@ describe('mergeList', () => {
               { id: 'uilocale/b', path: 'locales/b.json', ok: true },
             ]);
             const error = reads[0].error;
-            expect(error?.message).toBe(
-              'Error parsing JSON from locales/a.json'
-            );
+            expect(error?.message).toBe(notOneJsonValue('locales/a.json'));
             expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
             expect(
               chainOf(error).filter((e) => e instanceof SyntaxError)
@@ -1791,10 +1887,10 @@ describe('mergeList', () => {
           }
         );
 
-        it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+        it('refuses a whole file that is one value with an id that is none, with no part of the value in the message', async () => {
           const given = stateOf();
           restore = holdFillValues(given, mode, {
-            [FILL_NAMES.document]: `{"_id":"uilocale/a","z":${JSON.stringify(FILL_SECRET)}}`,
+            [FILL_NAMES.document]: `{"_id":"uilocale/${FILL_SECRET}/x"}`,
           });
 
           const [one] = await mergeList({
@@ -1805,8 +1901,8 @@ describe('mergeList', () => {
             state: given,
           });
 
-          expect(one.error?.message).toBe(
-            'The file locales/a.json is not JSON until its placeholders are filled, so its _id cannot be checked.'
+          expect(one.error?.message).toContain(
+            'does not hold an id of this type'
           );
           expect(everythingOf(one.error)).not.toContain(FILL_SECRET_START);
         });
@@ -1818,14 +1914,10 @@ describe('mergeList', () => {
 describe('mergeAndWriteList', () => {
   const state = stateOf();
   const written = () => {
-    const calls: [Record<string, unknown>, string, unknown][] = [];
+    const calls: [Record<string, unknown>, string][] = [];
     const write = jest.fn(
-      async (
-        object: Record<string, unknown>,
-        id: string,
-        leftOutCallback?: unknown
-      ) => {
-        calls.push([object, id, leftOutCallback]);
+      async (object: Record<string, unknown>, id: string) => {
+        calls.push([object, id]);
         return { answered: id };
       }
     );
@@ -1965,54 +2057,8 @@ describe('mergeAndWriteList', () => {
     expect(outcomes.map((o) => o.id)).toEqual(['AAA', 'free/b.json', 'zzz']);
   });
 
-  it('tells the result callback once for every file, the refused ones too, with the answer of the write', async () => {
+  it('gives the write the object and its id and nothing else', async () => {
     const { write } = written();
-    const told: [string | undefined, unknown][] = [];
-
-    await mergeAndWriteList({
-      ...LOCALES,
-      reader: readerOf({
-        'locales/a.json': '{"_id":"uilocale/a"}',
-        'locales/b.json': '{"_id":"access"}',
-      }),
-      state,
-      write,
-      resultCallback: (error, result) => {
-        told.push([error?.message, result]);
-      },
-    });
-
-    // in the order of the ids: the path of the refused file sorts before `uilocale/a`
-    expect(told).toEqual([
-      ['Error processing locales/b.json', undefined],
-      [undefined, { answered: 'uilocale/a' }],
-    ]);
-  });
-
-  it('hands the left-out callback on to every write, as it was given', async () => {
-    const { write, calls } = written();
-    const leftOutCallback = jest.fn();
-
-    await mergeAndWriteList({
-      ...LOCALES,
-      reader: readerOf({
-        'locales/a.json': '{"_id":"uilocale/a"}',
-        'locales/b.json': '{"_id":"uilocale/b"}',
-      }),
-      state,
-      write,
-      leftOutCallback,
-    });
-
-    expect(calls.map(([, , callback]) => callback)).toEqual([
-      leftOutCallback,
-      leftOutCallback,
-    ]);
-    expect(leftOutCallback).not.toHaveBeenCalled();
-  });
-
-  it('gives the write no left-out callback when it was given none, and works without a result callback', async () => {
-    const { write, calls } = written();
 
     const outcomes = await mergeAndWriteList({
       ...LOCALES,
@@ -2022,7 +2068,85 @@ describe('mergeAndWriteList', () => {
     });
 
     expect(outcomes).toEqual([{ id: 'uilocale/a' }]);
-    expect(calls[0][2]).toBeUndefined();
+    expect(write.mock.calls).toHaveLength(1);
+    expect(write.mock.calls[0]).toHaveLength(2);
+    expect(write.mock.calls[0][1]).toBe('uilocale/a');
+  });
+
+  describe('a caller that still hands in a result callback or a left-out callback (JavaScript, or a cast)', () => {
+    const FILES = {
+      'locales/a.json': '{"_id":"uilocale/a"}',
+      'locales/b.json': '{"_id":"access"}',
+      'locales/c.json': '{ not json',
+      'locales/d.json': '{"_id":"uilocale/d"}',
+    };
+
+    it('is not told how any file ended, the refused ones and the failed write included, and the outcomes are those of a push without them', async () => {
+      const failing = (calls: unknown[][]) =>
+        jest.fn(async (...given: unknown[]) => {
+          calls.push(given);
+          if (given[1] === 'uilocale/d')
+            throw new Error('the server refused it');
+          return { answered: given[1] };
+        });
+      const withoutCalls: unknown[][] = [];
+      const without = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf(FILES),
+        state,
+        write: failing(withoutCalls),
+      });
+      const resultCallback = jest.fn();
+      const leftOutCallback = jest.fn();
+      const handedCalls: unknown[][] = [];
+      const write = failing(handedCalls);
+
+      const handed = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf(FILES),
+        state,
+        write,
+        resultCallback,
+        leftOutCallback,
+      } as never);
+
+      expect(resultCallback).not.toHaveBeenCalled();
+      expect(leftOutCallback).not.toHaveBeenCalled();
+      // one refused id, one file that is not JSON, one write that fails, one that succeeds
+      expect(handed.map((o) => [o.id, o.error?.message])).toEqual([
+        ['locales/b.json', 'Error processing locales/b.json'],
+        ['locales/c.json', 'Error processing locales/c.json'],
+        ['uilocale/a', undefined],
+        ['uilocale/d', 'Error processing uilocale/d'],
+      ]);
+      expect(handed).toEqual(without);
+      // the write is asked for the same objects, with the object and the id alone: the callbacks are not handed on
+      expect(handedCalls).toEqual(withoutCalls);
+      expect(handedCalls.map((given) => given.length)).toEqual([2, 2]);
+      expect(handedCalls.flat()).not.toContain(leftOutCallback);
+    });
+
+    it('does not end the run with the error of a callback that throws: the objects after it are written', async () => {
+      const { write, calls } = written();
+      const resultCallback = jest.fn(() => {
+        throw new Error('the callback broke');
+      });
+
+      const outcomes = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf({
+          'locales/a.json': '{"_id":"uilocale/a"}',
+          'locales/b.json': '{"_id":"uilocale/b"}',
+        }),
+        state,
+        write,
+        resultCallback,
+      } as never);
+
+      expect(outcomes).toEqual([{ id: 'uilocale/a' }, { id: 'uilocale/b' }]);
+      expect(calls.map(([, id]) => id)).toEqual(['uilocale/a', 'uilocale/b']);
+      expect(resultCallback).not.toHaveBeenCalled();
+    });
   });
 
   it('is an outcome with the error for an object that the write fails on, and the others are written', async () => {
@@ -2054,26 +2178,6 @@ describe('mergeAndWriteList', () => {
     );
   });
 
-  it('ends the run when the result callback throws, as the run of the objects does: the objects after it are not written', async () => {
-    const { write, calls } = written();
-
-    await expect(
-      mergeAndWriteList({
-        ...LOCALES,
-        reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/a"}',
-          'locales/b.json': '{"_id":"uilocale/b"}',
-        }),
-        state,
-        write,
-        resultCallback: () => {
-          throw new Error('the callback broke');
-        },
-      })
-    ).rejects.toThrow('the callback broke');
-    expect(calls.map(([, id]) => id)).toEqual(['uilocale/a']);
-  });
-
   it('gives nothing, and writes nothing, for a folder that is not there', async () => {
     const { write } = written();
 
@@ -2083,12 +2187,11 @@ describe('mergeAndWriteList', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('shows no value of the state anywhere when the id of a file is a placeholder: not in the outcome, the callback, the output', async () => {
-    const CANARY = 'canary-value-that-must-never-be-shown-4711';
+  it('shows no value of the state anywhere when a placeholder fills an id that is refused: not in the outcome, the output', async () => {
+    const CANARY = 'canary-value/../that-must-never-be-shown-4711';
     const given = stateOf();
     given.setEnv('CANARY_NAME', CANARY);
     const { write } = written();
-    const resultCallback = jest.fn();
     const printed: string[] = [];
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
       (name) =>
@@ -2118,7 +2221,6 @@ describe('mergeAndWriteList', () => {
         }),
         state: given,
         write,
-        resultCallback,
       });
     } finally {
       [...spies, out, err].forEach((spy) => spy.mockRestore());
@@ -2130,15 +2232,16 @@ describe('mergeAndWriteList', () => {
     expect(inspect(outcomes, { depth: null })).not.toContain(CANARY);
     expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
     expect(everythingOf(outcomes[1].error)).not.toContain(CANARY);
-    expect(inspect(resultCallback.mock.calls, { depth: null })).not.toContain(
-      CANARY
-    );
     expect(printed.join('\n')).not.toContain(CANARY);
   });
 });
 
 describe('assertBounded and the volume of a type', () => {
-  const UNBOUNDED = { key: 'oauth2-clients', volume: 'unbounded' } as const;
+  const UNBOUNDED = {
+    key: 'oauth2-clients',
+    volume: 'unbounded',
+    secrets: 'none',
+  } as const;
 
   it('throws a FrodoError that names the type, for a type that is unbounded', () => {
     let error: unknown;
@@ -2337,7 +2440,7 @@ const notesCompanions = (
 const NOTES: ListSpec = {
   folder: 'notes',
   idPrefix: '',
-  type: { key: 'notes' },
+  type: { key: 'notes', secrets: 'none' as const },
   companions: notesCompanions(),
 };
 

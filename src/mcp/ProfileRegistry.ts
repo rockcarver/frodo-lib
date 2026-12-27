@@ -24,6 +24,7 @@ export type McpProfileName =
   | 'iga'
   | 'apps'
   | 'managed-objects'
+  | 'security'
   | 'platform-admin'
   | 'self-service'
   | 'disabled';
@@ -94,7 +95,9 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
     includePathPrefixes: [
       'app',
       'cloud.env.enableAIAgentFeature',
-      'cloud.feature',
+      'cloud.feature.hasFeature',
+      'cloud.feature.readFeatures',
+      'cloud.feature.readFeature',
     ],
   },
   'managed-objects': {
@@ -113,6 +116,12 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
       'idm.script',
     ],
   },
+  security: {
+    name: 'security',
+    description:
+      'Security findings and checks. Reads only: nothing is written and no mitigation is offered.',
+    includePathPrefixes: ['security'],
+  },
   'platform-admin': {
     name: 'platform-admin',
     description:
@@ -124,6 +133,7 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
       'cache',
       'cloud.env',
       'cloud.esvCount',
+      'cloud.feature',
       'cloud.getEsvCount',
       'cloud.idmFeature',
       'cloud.log',
@@ -193,6 +203,7 @@ export function listMcpProfiles(): McpProfileDefinition[] {
     SUBJECT_PROFILE_DEFINITIONS.iga,
     SUBJECT_PROFILE_DEFINITIONS.apps,
     SUBJECT_PROFILE_DEFINITIONS['managed-objects'],
+    SUBJECT_PROFILE_DEFINITIONS.security,
     SELF_SERVICE_PROFILE_DEFINITION,
   ];
 }

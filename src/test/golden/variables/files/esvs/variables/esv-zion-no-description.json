@@ -1,0 +1,5 @@
+{
+  "_id": "esv-zion-no-description",
+  "expressionType": "bool",
+  "valueBase64": "${ESV_ZION_NO_DESCRIPTION}"
+}

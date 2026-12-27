@@ -3,6 +3,7 @@ import { type ScriptSkeleton } from '../api/ScriptApi';
 import { State } from '../shared/State';
 import { decode, isBase64Encoded } from './Base64Utils';
 import { printMessage } from './Console';
+import { isUnopened } from './secrets/FrodoSecret';
 
 export type ScriptValidation = {
   validateScriptHooks(jsonData: object): void;
@@ -69,7 +70,8 @@ export function validateScriptHooks({ jsonData }: { jsonData: object }): void {
   const scriptHooks = findAllScriptHooks(jsonData);
 
   for (const scriptHook of scriptHooks) {
-    if (!('source' in scriptHook)) {
+    // a source that is encrypted and cannot be opened stays as the tenant has it
+    if (!('source' in scriptHook) || isUnopened(scriptHook.source)) {
       continue;
     }
 
@@ -82,7 +84,8 @@ export function validateScript({
 }: {
   scriptData: ScriptSkeleton;
 }): void {
-  if (scriptData.language === 'JAVASCRIPT') {
+  // a source that is encrypted and cannot be opened stays as the tenant has it, so there is nothing to check
+  if (scriptData.language === 'JAVASCRIPT' && !isUnopened(scriptData.script)) {
     const script = Array.isArray(scriptData.script)
       ? scriptData.script.join('\n')
       : decode(scriptData.script as string);
@@ -107,7 +110,8 @@ export function areScriptHooksValid({
   const scriptHooks = findAllScriptHooks(jsonData);
 
   for (const scriptHook of scriptHooks) {
-    if (!('source' in scriptHook)) {
+    // a source that is encrypted and cannot be opened stays as the tenant has it
+    if (!('source' in scriptHook) || isUnopened(scriptHook.source)) {
       continue;
     }
 
@@ -126,7 +130,7 @@ export function isScriptValid({
   scriptData: ScriptSkeleton;
   state: State;
 }): boolean {
-  if (scriptData.language === 'JAVASCRIPT') {
+  if (scriptData.language === 'JAVASCRIPT' && !isUnopened(scriptData.script)) {
     let script;
     if (Array.isArray(scriptData.script)) {
       script = scriptData.script.join('\n');

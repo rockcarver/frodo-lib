@@ -71,7 +71,7 @@ describe('a capability that the runtime invokes through the api layer', () => {
       .executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: 'idm.managed.queryManagedObjects',
+          capabilityId: 'idm.managed.queryManagedObjects',
           namedArgs: { type: 'alpha_user' },
         },
         context,

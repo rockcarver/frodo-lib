@@ -1,0 +1,24 @@
+{
+  "config": {
+    "_id": "aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vc2FtbDI",
+    "_rev": "1234567890",
+    "entityId": "https://matrix.example.com/saml2",
+    "identityProvider": {
+      "advanced": {
+        "saeConfiguration": {
+          "applicationSecurityConfiguration": [
+            {
+              "secret": "&{esv.saml.provider.alpha.https.matrix.example.com.saml2.identityprovider.advanced.saeconfigu.e0d02381}",
+              "type": "symmetric",
+              "url": "https://matrix.example.com/app"
+            }
+          ]
+        }
+      },
+      "services": {
+        "metaAlias": "/alpha/matrix"
+      }
+    }
+  },
+  "metadata": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<EntityDescriptor entityID=\"https://matrix.example.com/saml2\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">\n    <IDPSSODescriptor/>\n</EntityDescriptor>"
+}

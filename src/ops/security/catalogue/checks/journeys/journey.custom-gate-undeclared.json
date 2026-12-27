@@ -30,17 +30,21 @@
     "id": "{element._id}"
   },
   "evidence": ["path", "verdict", "opaqueNodes"],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Review the custom node. If it verifies the requester, no change is needed; the finding goes away when the node can be declared as a gate.",
-    "preconditions": [],
-    "reversible": true,
-    "manual": {
-      "console": "Journeys > journey > the custom node on the path to Success",
-      "docs": []
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Review the custom node. If it verifies the requester, no change is needed; the finding goes away when the node can be declared as a gate. If it does not, add a node that verifies the requester before Success, or set the journey to inner tree only.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "aic:journeys"
+        ]
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-72"
   },

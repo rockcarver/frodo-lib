@@ -9,10 +9,11 @@
  *   left out, the keys in order, every `${` escaped), and owns the folder `sync/connectors`. The golden folder is what a pull must
  *   write for two sample connectors, byte for byte; its files were derived by a script that does not use the code under test.
  * - A secret is never written in the clear and never makes the pull refuse the connector: a text that is not empty and not a
- *   reference at one of five member names below `configurationProperties`, a reference with a default, and an encrypted value
- *   of the closed shape at any depth are replaced by a reference to an ESV, `&{esv.connector.<name>.<place>}`, and each
- *   reference is one `notice` finding of the connector that never holds the value. A reference without a default, `null`, an
- *   empty text and a member that is absent stay as they are and make no finding.
+ *   reference at one of the member names that hold a secret below `configurationProperties`, a reference with a default, and
+ *   an encrypted value of the closed shape at any depth are replaced by a reference to an ESV,
+ *   `&{esv.connector.<name>.<place>}`, and each reference is one `notice` finding of the connector that never holds the
+ *   value. A reference without a default, `null`, an empty text and a member that is absent stay as they are and make no
+ *   finding.
  * - The pull sends the one request of `readConnectors`, the list of the config entities whose id starts with
  *   `provisioner.openicf`; the entity of the connector servers is not a connector definition and is not read as one.
  * - The push reads the files in the order of their paths and writes each connector with one `PUT config/provisioner.openicf/<name>`
@@ -180,7 +181,42 @@ describe('splitConnectorDefinitionsConfig', () => {
     expect(text).toContain('"headerPassword": "password"');
   });
 
-  it.each(['key', 'secret', 'password', 'sharedKey', 'clientSecret'])(
+  it.each([
+    'key',
+    'secret',
+    'password',
+    'sharedKey',
+    'clientSecret',
+    'apiKey',
+    'accessToken',
+    'bindPassword',
+    'keyStorePassword',
+    'ldapPassword',
+    'privateKey',
+    'token',
+    'proxyPassword',
+    'httpProxyPassword',
+    'trustStorePassword',
+    'alternateKeyStorePassword',
+    'clientCertPassword',
+    'domainConnectPassword',
+    'keyPassword',
+    'passphrase',
+    'credentials',
+    'customSensitiveConfiguration',
+    'secretKey',
+    'secretAccessKey',
+    'refreshToken',
+    'authToken',
+    'bearerToken',
+    'OAuthClientSecret',
+    'OAuthRefreshToken',
+    'adminApiKey',
+    'aicClientPrivateKey',
+    'jwtKey',
+    'jwtPem',
+    'toolsInventoryUrl',
+  ])(
     'replaces the member %s below the properties, whether it holds a text, a reference with a default or an encrypted value',
     (name) => {
       const word = name.toLowerCase();
@@ -204,33 +240,35 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   );
 
-  it('takes the five names in any case and with or without an underscore or a hyphen, and no other name', () => {
+  it('takes the names in any case and with or without an underscore or a hyphen, and no other name', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector('zion', {
         Client_Secret: CLEAR,
         'shared-key': CLEAR,
         PASSWORD: CLEAR,
-        apiKey: CLEAR,
-        proxyPassword: CLEAR,
-        token: CLEAR,
+        API_KEY: CLEAR,
+        'access-token': CLEAR,
+        Token: CLEAR,
+        headerPassword: CLEAR,
+        tokenEndpoint: CLEAR,
+        privateKeyId: CLEAR,
       }),
     ]);
 
-    expect(findings).toHaveLength(3);
-    // a name that only holds one of the five is not one of them: nothing is guessed from the end of a name
+    expect(findings).toHaveLength(6);
+    // a name that only holds one of the names is not one of them: nothing is guessed from a part of a name
     expect(dataOf(fileSet).configurationProperties).toMatchObject({
-      apiKey: CLEAR,
-      proxyPassword: CLEAR,
-      token: CLEAR,
+      headerPassword: CLEAR,
+      tokenEndpoint: CLEAR,
+      privateKeyId: CLEAR,
     });
   });
 
-  it('leaves a reference without a default, null, an empty text, a number, a boolean and a member that is absent as they are, and says nothing', () => {
+  it('leaves a reference without a default, null, an empty text, a boolean and a member that is absent as they are, and says nothing', () => {
     const properties = {
       password: '&{esv.zion.password}',
       key: null,
       secret: '',
-      sharedKey: 7,
       clientSecret: false,
     };
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
@@ -292,7 +330,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector(
         'zion',
-        { nested: { deeper: [{ token: encrypted() }] }, loose: open },
+        { nested: { deeper: [{ credential: encrypted() }] }, loose: open },
         { topLevel: encrypted('Zm9v') }
       ),
     ]);
@@ -300,14 +338,14 @@ describe('splitConnectorDefinitionsConfig', () => {
     expect(findings.map(({ message }) => message)).toEqual([
       noticeOf('configurationProperties.loose', '&{esv.connector.zion.loose}'),
       noticeOf(
-        'configurationProperties.nested.deeper[0].token',
-        '&{esv.connector.zion.nested.deeper.0.token}'
+        'configurationProperties.nested.deeper[0].credential',
+        '&{esv.connector.zion.nested.deeper.0.credential}'
       ),
       noticeOf('topLevel', '&{esv.connector.zion.toplevel}'),
     ]);
     const data = dataOf(fileSet);
-    expect(data.configurationProperties.nested.deeper[0].token).toBe(
-      '&{esv.connector.zion.nested.deeper.0.token}'
+    expect(data.configurationProperties.nested.deeper[0].credential).toBe(
+      '&{esv.connector.zion.nested.deeper.0.credential}'
     );
     expect(data.topLevel).toBe('&{esv.connector.zion.toplevel}');
     // not the closed shape (a member too many): it is the envelope of IDM all the same, and nothing of it stays
@@ -316,7 +354,23 @@ describe('splitConnectorDefinitionsConfig', () => {
     );
   });
 
-  it('counts the five names only below the properties of the connector: the schema of a property that is called password, and a member of the connector itself, are not secrets', () => {
+  it('gives the connector no file when a member that is called like a secret holds a number, which no variable can stand for', () => {
+    const { fileSet, findings } = splitConnectorDefinitionsConfig([
+      connector('zion', { sharedKey: 7 }),
+    ]);
+
+    expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'provisioner.openicf/zion',
+        message:
+          'No file is written for it: the value of configurationProperties.sharedKey is a number, and a variable cannot stand for a secret that is a number.',
+      },
+    ]);
+  });
+
+  it('counts the names of the references only below the properties of the connector: the schema of a property that is called password is no secret, and a member of the connector itself gets a variable', () => {
     const schema = {
       __ACCOUNT__: {
         properties: { password: { nativeName: 'password', type: 'string' } },
@@ -330,10 +384,17 @@ describe('splitConnectorDefinitionsConfig', () => {
       ),
     ]);
 
-    expect(findings).toEqual([]);
+    expect(findings).toEqual([
+      {
+        kind: 'notice',
+        id: 'provisioner.openicf/zion',
+        message:
+          'The value of password is not written: the file has ${CONNECTOR_DEFINITIONS_ZION_PASSWORD} in its place, and a push fills it from the variable of that name.',
+      },
+    ]);
     expect(dataOf(fileSet)).toMatchObject({
       objectTypes: schema,
-      password: 'not-a-property',
+      password: '${CONNECTOR_DEFINITIONS_ZION_PASSWORD}',
     });
   });
 
@@ -988,19 +1049,21 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     expect(
       instance().library.idm.connector.pushConnectorDefinitionsConfig.length
-    ).toBe(1);
+    ).toBe(2);
     expect(
       helpOf('pushConnectorDefinitionsConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader']);
+    ).toEqual(['reader', 'select']);
     expect(helpOf('pushConnectorDefinitionsConfig')?.signature).toBe(
-      'pushConnectorDefinitionsConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushConnectorDefinitionsConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullConnectorDefinitionsConfig')?.params).toEqual([]);
+    expect(
+      helpOf('pullConnectorDefinitionsConfig')?.params.map((p) => p.name)
+    ).toEqual(['select']);
     expect(helpOf('pullConnectorDefinitionsConfig')?.signature).toBe(
-      'pullConnectorDefinitionsConfig(): Promise<PullResult>'
+      'pullConnectorDefinitionsConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 
@@ -1048,6 +1111,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
+      secrets: 'replace',
     });
   });
 });

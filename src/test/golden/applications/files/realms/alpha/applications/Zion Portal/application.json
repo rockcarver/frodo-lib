@@ -1,0 +1,13 @@
+{
+  "authoritative": false,
+  "description": "Portal – \\${oracle} stays text",
+  "icon": "",
+  "name": "Zion Portal",
+  "ssoEntities": {
+    "oidcId": "zion-portal"
+  },
+  "templateName": "web",
+  "templateVersion": "1.0",
+  "uiConfig": {},
+  "url": "https://zion.example.com"
+}

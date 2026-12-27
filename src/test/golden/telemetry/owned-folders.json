@@ -1,0 +1,4 @@
+[
+  "telemetry/otlp",
+  "telemetry/splunk"
+]

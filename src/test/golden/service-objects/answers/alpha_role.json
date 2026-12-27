@@ -1,0 +1,15 @@
+{
+  "result": [
+    {
+      "_id": "role-operators",
+      "_rev": "sample-rev-2",
+      "name": "Operators",
+      "description": "The operators of the matrix"
+    }
+  ],
+  "resultCount": 1,
+  "pagedResultsCookie": null,
+  "totalPagedResultsPolicy": "NONE",
+  "totalPagedResults": -1,
+  "remainingPagedResults": -1
+}

@@ -1,0 +1,47 @@
+{
+  "_id": "Progressive Profiling",
+  "_rev": "1700000001",
+  "description": "Collects the missing attributes of \\${username}",
+  "enabled": true,
+  "entryNodeId": "0a0a0a0a-0000-4000-8000-000000000010",
+  "identityResource": "managed/alpha_user",
+  "innerTreeOnly": true,
+  "mustRun": false,
+  "noSession": false,
+  "nodes": {
+    "0a0a0a0a-0000-4000-8000-000000000010": {
+      "connections": {
+        "outcome": "0a0a0a0a-0000-4000-8000-000000000011"
+      },
+      "displayName": "Collect Attributes",
+      "nodeType": "AttributeCollectorNode",
+      "x": 140,
+      "y": 100
+    },
+    "0a0a0a0a-0000-4000-8000-000000000011": {
+      "connections": {
+        "FAILURE": "e301438c-0bd0-429c-ab0c-66126501069a",
+        "PATCHED": "70e691a5-1e33-4ac3-a356-e7b6d60d92e0"
+      },
+      "displayName": "Patch Object",
+      "nodeType": "PatchObjectNode",
+      "x": 340,
+      "y": 100
+    }
+  },
+  "staticNodes": {
+    "70e691a5-1e33-4ac3-a356-e7b6d60d92e0": {
+      "x": 560,
+      "y": 60
+    },
+    "e301438c-0bd0-429c-ab0c-66126501069a": {
+      "x": 560,
+      "y": 160
+    },
+    "startNode": {
+      "x": 20,
+      "y": 100
+    }
+  },
+  "uiConfig": {}
+}

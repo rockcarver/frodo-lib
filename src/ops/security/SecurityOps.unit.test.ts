@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import StateImpl from '../../shared/State';
 import { getVersionFromPackage } from '../../shared/Version';
 import {
@@ -66,6 +69,46 @@ describe('security facade operations', () => {
     expect(second.findings[0].status).toBe('known');
   });
 
+  it.each([
+    [
+      'a baseline written before findings carried a component',
+      {
+        schema: 1,
+        findings: {
+          'SEC-ATH-00000001': {
+            check: 'authn.lockout-disabled',
+            status: 'open',
+          },
+        },
+      },
+      'The baseline was written before findings carried a component, so it cannot be used; create it again, and accept again the findings it had accepted',
+    ],
+    [
+      'a baseline that is not an object',
+      'not a baseline',
+      'The security baseline is not an object',
+    ],
+  ])(
+    'refuses %s before it reads the first source',
+    async (_name, baseline, text) => {
+      let reads = 0;
+      const error = await scanSecurity({
+        ...findingOptions,
+        baseline: baseline as never,
+        readSource: () => {
+          reads++;
+          return findingOptions.readSource();
+        },
+      }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).message).toBe(text);
+      expect(reads).toBe(0);
+    }
+  );
+
   it('gives incomplete coverage precedence over finding failures', async () => {
     const result = await scanSecurity({
       ...findingOptions,
@@ -115,7 +158,7 @@ describe('security facade operations', () => {
       BUNDLED_CHECKS - BASELINE_CHECKS
     );
     for (const entry of at.catalogue.notLoaded)
-      expect(entry.reason).toBe(`needs frodo-lib >= ${NEWEST_VERSION}`);
+      expect(entry.reason).toBe(`needs frodo-lib >= ${neededBy(entry.id)}`);
     for (const lib of [NEWEST_VERSION, '5.0.1']) {
       const later = await scanSecurity({
         ...findingOptions,
@@ -214,7 +257,7 @@ describe('security facade operations', () => {
       loadChecks({ state, versions: { lib: SECURITY_CAPABILITIES.baseline } })
         .checks
     ).toHaveLength(BASELINE_CHECKS);
-    expect(statusChecks({ state }).version).toBe('2026-12-10');
+    expect(statusChecks({ state }).version).toBe('2026-12-26');
   });
 
   it('reads a baseline that an earlier catalogue version wrote, keeps its findings known and writes the new version back', async () => {
@@ -224,7 +267,7 @@ describe('security facade operations', () => {
     };
     older.tool.catalogue.version = '2026-12-08';
     expect(first.nextBaseline.tool).toMatchObject({
-      catalogue: { version: '2026-12-10' },
+      catalogue: { version: '2026-12-26' },
     });
     const again = await scanSecurity({
       ...findingOptions,
@@ -233,7 +276,7 @@ describe('security facade operations', () => {
     expect(again.findings.map((finding) => finding.status)).toEqual(['known']);
     expect(again.exitCode).toBe(0);
     expect(again.nextBaseline.tool).toMatchObject({
-      catalogue: { version: '2026-12-10' },
+      catalogue: { version: '2026-12-26' },
     });
   });
 
@@ -333,7 +376,7 @@ describe('the planning of mitigations on the facade', () => {
       to: true,
       writes: true,
     });
-    expect(plan.report).toEqual(scanned.findings[0].mitigation);
+    expect(plan.report).toEqual(scanned.findings[0].mitigation[0]);
   });
 
   it('refuses the options that a scan refuses', async () => {
@@ -417,5 +460,38 @@ describe('the planning of mitigations on the facade', () => {
     });
     expect(plan.status).toBe('unreadable');
     expect(plan.reason).toContain('socket closed');
+  });
+});
+
+describe('the documentation says that the security feature is experimental', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const textOf = (file: string) => readFileSync(join(here, file), 'utf8');
+  /** The documentation comment that stands directly in front of a declaration. */
+  const docOf = (text: string, declaration: string): string => {
+    const at = text.indexOf(declaration);
+    expect(at).toBeGreaterThan(0);
+    const before = text.slice(0, at);
+    const start = before.lastIndexOf('/**');
+    const end = before.lastIndexOf('*/');
+    expect(end).toBeGreaterThan(start);
+    // nothing but the comment and white space between the comment and the declaration
+    expect(before.slice(end + 2).trim()).toBe('');
+    return before.slice(start, end + 2);
+  };
+
+  it.each([
+    ['SecurityOps.ts', 'export type Security = {'],
+    ['SecurityOps.ts', '  scan(options?: ScanSecurityOptions)'],
+    ['SecurityOps.ts', '  compare(\n'],
+    ['SecurityOps.ts', '  accept(\n    baseline: SecurityBaseline'],
+    ['SecurityTypes.ts', 'export interface SecurityFinding {'],
+    ['SecurityTypes.ts', 'export interface SecurityBaselineFinding {'],
+    ['SecurityTypes.ts', 'export interface SecurityBaseline {'],
+    ['SecurityTypes.ts', 'export interface SecurityBaselineComparison {'],
+    ['Baseline.ts', 'export interface AcceptSecurityBaselineOptions {'],
+    ['Baseline.ts', 'export interface CompareSecurityBaselineOptions {'],
+    ['SecurityTypes.ts', 'export type SecurityComponent ='],
+  ])('carries the tag in the comment of %s before %j', (file, declaration) => {
+    expect(docOf(textOf(file), declaration)).toContain('@experimental');
   });
 });

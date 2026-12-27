@@ -1,0 +1,44 @@
+{
+  "config": {
+    "_id": "aHR0cHM6Ly96aW9uLmV4YW1wbGUuY29tL3NhbWwy",
+    "_rev": "1234567890",
+    "entityId": "https://zion.example.com/saml2",
+    "identityProvider": {
+      "advanced": {
+        "saeConfiguration": {
+          "applicationSecurityConfiguration": [
+            {
+              "secret": "&{esv.saml.provider.alpha.https.zion.example.com.saml2.identityprovider.advanced.saeconfigura.9671944e}",
+              "type": "symmetric",
+              "url": "https://matrix.example.com/app"
+            }
+          ],
+          "idpUrl": "https://openam-matrix.example.com/am/idpsaehandler/metaAlias/alpha/zion"
+        }
+      },
+      "assertionContent": {
+        "authenticationContext": {
+          "authContextItems": [
+            {
+              "key": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
+              "level": 0
+            }
+          ]
+        },
+        "nameIdFormat": {
+          "nameIdValueMap": [
+            {
+              "binary": false,
+              "key": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+              "value": "mail"
+            }
+          ]
+        }
+      },
+      "services": {
+        "metaAlias": "/alpha/zion"
+      }
+    }
+  },
+  "metadata": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<EntityDescriptor entityID=\"https://zion.example.com/saml2\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">\n    <IDPSSODescriptor/>\n</EntityDescriptor>"
+}

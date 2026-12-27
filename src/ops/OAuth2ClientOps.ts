@@ -22,6 +22,10 @@ import {
   getMetadata,
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import {
+  readValidAttributesToRepair,
+  repairKeepsAMemberOfASection,
+} from '../utils/InvalidAttributeUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   itemsOfPage,
@@ -61,7 +65,7 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Update or create OAuth2 client
+   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections. A client is never sent again without a `userpassword` that it holds: when the server does not list that attribute, the write fails.
    * @param {string} clientId client id
    * @param {any} clientData oauth2client object
    * @returns {Promise<any>} a promise that resolves to an oauth2client object
@@ -356,8 +360,28 @@ export async function createOAuth2Client({
   );
 }
 
+/** Whether the repair of a client would leave out a secret that one of its sections holds. */
+function repairDropsSecret(
+  clientData: object,
+  validAttributes: string[]
+): boolean {
+  if (validAttributes.includes('userpassword')) return false;
+  return Object.values(clientData).some(
+    (section) =>
+      section !== null &&
+      typeof section === 'object' &&
+      Object.hasOwn(section, 'userpassword') &&
+      Boolean((section as { userpassword?: unknown }).userpassword)
+  );
+}
+
 /**
- * Update or create OAuth2 client
+ * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the
+ * attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and
+ * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
+ * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
+ * that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except
+ * `_id`, `_type` and `_rev`): the client would be sent with empty sections.
  * @param {string} clientId client id
  * @param {any} clientData oauth2client object
  * @returns {Promise<OAuth2ClientSkeleton>} a promise that resolves to an oauth2client object
@@ -381,13 +405,23 @@ export async function updateOAuth2Client({
     debugMessage({ message: `OAuth2ClientOps.putOAuth2Client: end`, state });
     return response;
   } catch (error) {
-    if (
+    // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+    const validAttributes = readValidAttributesToRepair(error.response);
+    const repairs =
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.' &&
-      Array.isArray(error.response?.data?.detail?.validAttributes)
-    ) {
+      validAttributes &&
+      // a list that names none of the attributes of the sections would send the client with empty sections
+      repairKeepsAMemberOfASection(clientData, validAttributes);
+    // the client is never sent again without a secret that it holds
+    if (repairs && repairDropsSecret(clientData, validAttributes)) {
+      throw new FrodoError(
+        `Error updating ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}: the server does not list userpassword among the attributes that it takes, and the client is not sent again without its secret`,
+        error
+      );
+    }
+    if (repairs) {
       try {
-        const { validAttributes } = error.response.data.detail;
         sanitizeOAuth2ClientInvalidAttributes({
           clientData,
           validAttributes,

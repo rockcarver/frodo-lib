@@ -1,0 +1,18 @@
+{
+  "basicAuth": {
+    "password": "",
+    "username": "zion-service"
+  },
+  "encoding": "JSON",
+  "endpoint": "https://siem.zion.example.com:4317",
+  "headers": {
+    "X-Trace.Id": "${TELEMETRY_HEADER_OTLP_ZION_OTLP_X_TRACE.ID}",
+    "api-key": "${TELEMETRY_HEADER_OTLP_ZION_OTLP_API_KEY}"
+  },
+  "id": "zion-otlp",
+  "sources": [
+    "am-activity",
+    "idm-activity"
+  ],
+  "type": "HTTP"
+}

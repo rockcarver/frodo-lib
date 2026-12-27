@@ -13,6 +13,12 @@
  * This file was written before the selection was, and it passes on the code that has none; it is the proof that a call without a
  * selection did not change. The digests were taken from that code and are not to be updated to turn a run green.
  *
+ * Four digests changed when the scripts of every language began to be written, and only for that reason: the three pulls that
+ * hold the Groovy script of the golden entities gained its two files and lost the finding that skipped it, and the push of the
+ * golden files gained the read and the write of that script. Each earlier digest is the digest of the data of today without those
+ * files, or without those requests and that outcome, and with the finding in its place by id (checked with a copy of this file that
+ * did that, before the digests here were replaced).
+ *
  * Hermetic: made-up scripts of the sample data, a tenant that is an axios adapter, a reader over memory; no tenant, no
  * recording.
  */
@@ -53,7 +59,6 @@ const ENTITIES: Record<string, Record<string, unknown>[]> = JSON.parse(
   readFileSync(join(GOLDEN, 'entities.json'), 'utf8')
 );
 const ALPHA = ENTITIES.alpha;
-const GROOVY_ID = 'a1000000-0000-4000-8000-000000000006';
 
 const LIST = (realm: string) =>
   `GET ${amRealm(realm)}/scripts?_queryFilter=true`;
@@ -182,8 +187,8 @@ const PULLS: PullCase[] = [
       'every realm of the golden scripts: the list of realms, then the list of each realm',
     routes: () => goldenRoutes() as never,
     seen: [REALMS_ROUTE, LIST('alpha'), LIST('bravo')],
-    findings: [['not-of-type', `alpha/${GROOVY_ID}`]],
-    digest: '8564e9b6811b9daf6bcc72cf69fd34583f221e7e3ef53fbbf2a44c6c1edc27bf',
+    findings: [],
+    digest: '2f242ad9a2c50842cdb56bab55b16e66adea8b715deb246735698ef13d327dd9',
   },
   {
     title: 'one realm',
@@ -230,8 +235,8 @@ const PULLS: PullCase[] = [
       }) as never,
     options: { deployment: 'forgeops' },
     seen: [REALMS_ROUTE, LIST('/'), LIST('alpha'), LIST('bravo')],
-    findings: [['not-of-type', `alpha/${GROOVY_ID}`]],
-    digest: '280afc85fc1819a64c401139b8415d69ef6047fed15f9357380b65ed3622eb0e',
+    findings: [],
+    digest: '7827d41551b83106a10c3b4e05dfa79aa6b1727056bb6a818bdbb47ee663fd3c',
   },
   {
     title:
@@ -254,9 +259,8 @@ const PULLS: PullCase[] = [
       ['collision', 'alpha/id-2'],
       ['refused', 'alpha/id-3'],
       ['refused', 'alpha/../x'],
-      ['not-of-type', `alpha/${GROOVY_ID}`],
     ],
-    digest: 'a6828f5f4e1614534de70d9c4820b03b66dc53ded62118d19f18398b25abd3f7',
+    digest: '534668b06b92a15ea8e502286e078ac9ba02ec407804e4c07c2d72fc8f45a52f',
   },
 ];
 
@@ -341,24 +345,23 @@ const PUSHES: PushCase[] = [
       'every realm of the golden files: a read and a write for each script',
     files: goldenFiles,
     seen: [
-      ...ALPHA.filter(({ language }) => language === 'JAVASCRIPT').flatMap(
-        ({ _id }) => [READ('alpha', _id as string), PUT('alpha', _id as string)]
-      ),
+      ...ALPHA.flatMap(({ _id }) => [
+        READ('alpha', _id as string),
+        PUT('alpha', _id as string),
+      ]),
       ...ENTITIES.bravo.flatMap(({ _id }) => [
         READ('bravo', _id as string),
         PUT('bravo', _id as string),
       ]),
     ],
     outcomes: [
-      ...ALPHA.filter(({ language }) => language === 'JAVASCRIPT').map(
-        ({ _id }): [string, boolean] => [`alpha/${_id}`, false]
-      ),
+      ...ALPHA.map(({ _id }): [string, boolean] => [`alpha/${_id}`, false]),
       ...ENTITIES.bravo.map(({ _id }): [string, boolean] => [
         `bravo/${_id}`,
         false,
       ]),
     ],
-    digest: 'c3f1041ae06c847166b96e3bbe7d9993b638f3ca310654281f77032f9268d25f',
+    digest: '8ca79db844a56899ce965d53678c2d7aae9aae34a49cd25f6f921bf128d8bdd3',
   },
   {
     title: 'one realm',

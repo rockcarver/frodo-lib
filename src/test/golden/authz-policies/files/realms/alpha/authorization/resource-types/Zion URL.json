@@ -1,0 +1,17 @@
+{
+  "_id": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+  "actions": {
+    "GET": true,
+    "POST": false
+  },
+  "createdBy": "id=sample,ou=user,ou=am-config",
+  "creationDate": 1767225600000,
+  "description": "The URL type of Zion",
+  "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+  "lastModifiedDate": 1767312000000,
+  "name": "Zion URL",
+  "patterns": [
+    "https://zion.example.com/*"
+  ],
+  "uuid": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10"
+}

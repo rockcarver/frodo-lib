@@ -10,11 +10,11 @@
  *   The golden folder is what a pull must write for three sample proxies, byte for byte; its files were derived by a script that
  *   does not use the code under test.
  * - A secret is never written in the clear and never makes the pull refuse the proxy: a text that is not empty and not a
- *   reference at one of five member names at any depth, a reference with a default, and an encrypted value of the closed shape at
- *   any depth are replaced by a reference to an ESV, `&{esv.remote.proxy.<name>.<place>}`, and each reference is one `notice`
- *   finding of the proxy that never holds the value. A reference without a default, `null`, an empty text and a member that is
- *   absent stay and make no finding. A proxy whose receiving tenant is addressed with a written-out host is kept as it is and
- *   gets one `notice`.
+ *   reference at one of the member names that hold a secret at any depth, a reference with a default, and an encrypted
+ *   value of the closed shape at any depth are replaced by a reference to an ESV, `&{esv.remote.proxy.<name>.<place>}`, and
+ *   each reference is one `notice` finding of the proxy that never holds the value. A reference without a default, `null`, an
+ *   empty text and a member that is absent stay and make no finding. A proxy whose receiving tenant is addressed with a
+ *   written-out host is kept as it is and gets one `notice`.
  * - A name that a remote proxy cannot have is a `refused` finding, the proxy is not written, and the pull owns no folder.
  * - The pull sends the one request of `readRemoteProxies`.
  * - The push reads the files in the order of their paths and writes each proxy with `updateRemoteProxy`: one
@@ -186,7 +186,20 @@ describe('splitRemoteProxiesConfig', () => {
     expect(everything).toContain('&{esv.trinity.proxy.secret}');
   });
 
-  it.each(['key', 'secret', 'password', 'sharedKey', 'clientSecret'])(
+  it.each([
+    'key',
+    'secret',
+    'password',
+    'sharedKey',
+    'clientSecret',
+    'apiKey',
+    'accessToken',
+    'bindPassword',
+    'keyStorePassword',
+    'ldapPassword',
+    'privateKey',
+    'token',
+  ])(
     'replaces the member %s, at the top and deeper, whether it holds a text, a reference with a default or an encrypted value',
     (name) => {
       const word = name.toLowerCase();
@@ -217,12 +230,11 @@ describe('splitRemoteProxiesConfig', () => {
     }
   );
 
-  it('leaves a reference without a default, null, an empty text, a number, a boolean and a member that is absent as they are, and says nothing', () => {
+  it('leaves a reference without a default, null, an empty text, a boolean and a member that is absent as they are, and says nothing', () => {
     const members = {
       clientSecret: '&{esv.zion.secret}',
       password: null,
       key: '',
-      secret: 7,
       sharedKey: false,
     };
     const { fileSet, findings } = splitRemoteProxiesConfig([
@@ -231,6 +243,22 @@ describe('splitRemoteProxiesConfig', () => {
 
     expect(findings).toEqual([]);
     expect(JSON.parse(fileSet.files[0].content)).toMatchObject(members);
+  });
+
+  it('gives the proxy no file when a member that is called like a secret holds a number, which no variable can stand for', () => {
+    const { fileSet, findings } = splitRemoteProxiesConfig([
+      proxy('zion', { secret: 7 }),
+    ]);
+
+    expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'external.idm/zion',
+        message:
+          'No file is written for it: the value of secret is a number, and a variable cannot stand for a secret that is a number.',
+      },
+    ]);
   });
 
   it.each([
@@ -280,7 +308,7 @@ describe('splitRemoteProxiesConfig', () => {
     const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
     const { fileSet, findings } = splitRemoteProxiesConfig([
       proxy('zion', {
-        nested: { deeper: [{ token: encrypted() }] },
+        nested: { deeper: [{ credential: encrypted() }] },
         loose: open,
       }),
     ]);
@@ -288,13 +316,13 @@ describe('splitRemoteProxiesConfig', () => {
     expect(findings.map(({ message }) => message)).toEqual([
       noticeOf('loose', '&{esv.remote.proxy.zion.loose}'),
       noticeOf(
-        'nested.deeper[0].token',
-        '&{esv.remote.proxy.zion.nested.deeper.0.token}'
+        'nested.deeper[0].credential',
+        '&{esv.remote.proxy.zion.nested.deeper.0.credential}'
       ),
     ]);
     const data = JSON.parse(fileSet.files[0].content);
-    expect(data.nested.deeper[0].token).toBe(
-      '&{esv.remote.proxy.zion.nested.deeper.0.token}'
+    expect(data.nested.deeper[0].credential).toBe(
+      '&{esv.remote.proxy.zion.nested.deeper.0.credential}'
     );
     // not the closed shape (a member too many): it is the envelope of IDM all the same, and nothing of it stays
     expect(data.loose).toBe('&{esv.remote.proxy.zion.loose}');
@@ -956,19 +984,21 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     expect(
       instance().library.idm.remoteProxy.pushRemoteProxiesConfig.length
-    ).toBe(1);
+    ).toBe(2);
     expect(
       helpOf('pushRemoteProxiesConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader']);
+    ).toEqual(['reader', 'select']);
     expect(helpOf('pushRemoteProxiesConfig')?.signature).toBe(
-      'pushRemoteProxiesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+      'pushRemoteProxiesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullRemoteProxiesConfig')?.params).toEqual([]);
+    expect(
+      helpOf('pullRemoteProxiesConfig')?.params.map((p) => p.name)
+    ).toEqual(['select']);
     expect(helpOf('pullRemoteProxiesConfig')?.signature).toBe(
-      'pullRemoteProxiesConfig(): Promise<PullResult>'
+      'pullRemoteProxiesConfig(select?: ObjectSelector): Promise<PullResult>'
     );
   });
 
@@ -1013,6 +1043,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
+      secrets: 'replace',
     });
   });
 });

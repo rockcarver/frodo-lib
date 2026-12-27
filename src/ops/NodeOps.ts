@@ -8,9 +8,11 @@ import {
   getNode as _getNode,
   getNodes as _getNodes,
   getNodesByType as _getNodesByType,
+  getNodesByTypeUnversioned as _getNodesByTypeUnversioned,
   getNodeSchema as _getNodeSchema,
   getNodeType as _getNodeType,
   getNodeTypes as _getNodeTypes,
+  getNodeUnversioned as _getNodeUnversioned,
   putNode as _putNode,
   createCustomNode,
   CustomNodeSkeleton,
@@ -39,10 +41,24 @@ import { type FileSetReader } from '../utils/FileSetUtils';
 import { applyNameCollisionPolicy } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
 import { cloneDeep } from '../utils/JsonUtils';
+import {
+  assertAddressableListedId,
+  assertPlainId,
+  listedIdOf,
+  ownValueOf,
+} from '../utils/RequestPathUtils';
+import { isUnopened } from '../utils/secrets/FrodoSecret';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
+import {
+  narrowedToSelection,
+  ownMemberOf,
+  selectionOfPull,
+  selectionOfPush,
+} from './internal/FileSetEngine';
+import { normaliseNodeTypeVersion } from './internal/NodeVersionInput';
 import {
   mergeAndWriteObjectFolders,
   mergeObjectFolders,
@@ -55,6 +71,7 @@ import {
   ExportMetaData,
   ResultCallback,
   type ConfigTypeDescriptor,
+  type ObjectSelector,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -99,17 +116,19 @@ export type Node = {
   /**
    * Read a specific node type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it means `'1.0'` for now. A valid version is ignored below AM 8.1.0, which has no versions; a value that is not a valid version is refused on every deployment
    * @returns {Promise<any>} a promise that resolves to a node type object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
    */
   readNodeType(nodeType: string, nodeTypeVersion?: string): Promise<any>;
   /**
    * Read a node type's configurable-property schema (the schema an agent or UI
    * needs to construct valid node config before creating/updating a node instance).
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodeSchema(
     nodeType: string,
@@ -132,8 +151,9 @@ export type Node = {
   /**
    * Read all nodes by type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodesByType(
     nodeType: string,
@@ -143,8 +163,9 @@ export type Node = {
    * Read node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNode(
     nodeId: string,
@@ -160,29 +181,43 @@ export type Node = {
    * Create node by type
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
-  createNode(nodeType: string, nodeData: NodeSkeleton): Promise<NodeSkeleton>;
+  createNode(
+    nodeType: string,
+    nodeData: NodeSkeleton,
+    nodeTypeVersion?: string
+  ): Promise<NodeSkeleton>;
   /**
    * Update or create node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   updateNode(
     nodeId: string,
     nodeType: string,
-    nodeData: NodeSkeleton
+    nodeData: NodeSkeleton,
+    nodeTypeVersion?: string
   ): Promise<NodeSkeleton>;
   /**
    * Delete node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
-   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. With the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`.
    */
-  deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton>;
+  deleteNode(
+    nodeId: string,
+    nodeType: string,
+    nodeTypeVersion?: string
+  ): Promise<NodeSkeleton>;
   /**
    * Read custom node. Either ID or name must be provided.
    * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
@@ -261,7 +296,7 @@ export type Node = {
    * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
    * @param {string} nodeName Display name of custom node.
    * @returns {Promise<CustomNodeSkeleton>} promise that resolves to a custom node object
-   * @throws {FrodoError} If the custom node id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the custom node id, as it was given, or the id that the tenant lists for the display name, is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is deleted and no request for it is sent. The id is checked before the version suffix `-1` is added to a service name, so the suffix cannot hide a blank at its end.
    */
   deleteCustomNode(
     nodeId?: string,
@@ -271,7 +306,7 @@ export type Node = {
    * Delete custom nodes
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CustomNodeSkeleton[]>} promise that resolves to an array of custom node objects
-   * @throws {FrodoError} A custom node that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} A custom node that the tenant lists with an id that is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank) is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCustomNodes(
     resultCallback?: ResultCallback<CustomNodeSkeleton>
@@ -282,7 +317,7 @@ export type Node = {
    */
   findOrphanedNodes(): Promise<NodeSkeleton[]>;
   /**
-   * Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others.
+   * Remove orphaned nodes. Every orphaned node is tried: a node that cannot be deleted does not stop the others. A node whose id or node type is not a text, is empty or blank, or holds a `?` or a `;` (the id `a?b` addresses `a`) is not deleted and counts as one that failed: no request is sent for it. A hole in the list, or `undefined`, is not an entry and is skipped.
    * @param {NodeSkeleton[]} orphanedNodes Pass in an array of orphaned node configuration objects to remove
    * @param {ResultCallback<NodeSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every node is passed to it as it happens (a failed node as an error that names it and carries the cause) and the error of a failed node is not printed. Without it, the error of a failed node is printed and nothing is passed on.
    * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an array nodes that encountered errors deleting
@@ -298,18 +333,23 @@ export type Node = {
    */
   getCustomNodeUsage(nodeId: string): Promise<CustomNodeUsage>;
   /**
-   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected custom nodes only: the node whose `_id` is an id (`{ id }`), the node with a display name (`{ name }`) or the nodes whose display name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the same one request and splits the whole list, so that the names of the folders and the collisions are decided as they are for every custom node, and keeps the folders and the findings of the selected nodes (a `collision` that names a selected node as the one that has the folder name among them); a finding has the `name` of the node when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no custom node with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * @param {ObjectSelector} select Optional. The custom nodes to pull: `{ id }`, `{ name }` (the display name) or `{ prefixes }` (of the display name); every custom node when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
    */
-  pullCustomNodesConfig(): Promise<PullResult>;
+  pullCustomNodesConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a custom node that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write: the error of a create names the custom node by its display name, and the URL of a failed update holds the id with the value of the state. A file whose text is JSON only once its placeholders are filled (a bare `${N}` or `${B}` for a number or a boolean, in the `_id` or anywhere else in the file) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a custom node that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write: the error of a create names the custom node by its display name, and the URL of a failed update holds the id with the value of the state. A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended. Given `select`, the push writes the selected custom nodes only (by `_id`, by display name or by prefixes of the display name, as the pull selects them). The folders are read as they are for every custom node up to their JSON, with the placeholders filled, and the object that a JSON holds is matched before anything else of it is checked: the folder of another node is not used, whatever else is wrong with it (it has no outcome, its script is not read, its ESVs are not checked and nothing is sent for it). A folder whose JSON cannot be read as an object, or is not there, is the error of its outcome also when a selected node was found in another folder, as it may have held the selected one. When no folder holds the node that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other folders failed; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
-   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the custom node (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its text is JSON only once its placeholders are filled, and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `custom-nodes/nodes`
+   * @param {ObjectSelector} select Optional. The custom nodes to push: `{ id }`, `{ name }` (the display name) or `{ prefixes }` (of the display name); every folder when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the custom node (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its `_id` is one placeholder without quotes, and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `custom-nodes/nodes`, or the selection is refused
    */
-  pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushCustomNodesConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Node => {
@@ -356,19 +396,25 @@ export default (state: State): Node => {
     },
     async createNode(
       nodeType: string,
-      nodeData: NodeSkeleton
+      nodeData: NodeSkeleton,
+      nodeTypeVersion?: string
     ): Promise<NodeSkeleton> {
-      return createNode({ nodeType, nodeData, state });
+      return createNode({ nodeType, nodeTypeVersion, nodeData, state });
     },
     async updateNode(
       nodeId: string,
       nodeType: string,
-      nodeData: NodeSkeleton
+      nodeData: NodeSkeleton,
+      nodeTypeVersion?: string
     ): Promise<NodeSkeleton> {
-      return updateNode({ nodeId, nodeType, nodeData, state });
+      return updateNode({ nodeId, nodeType, nodeTypeVersion, nodeData, state });
     },
-    async deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton> {
-      return deleteNode({ nodeId, nodeType, state });
+    async deleteNode(
+      nodeId: string,
+      nodeType: string,
+      nodeTypeVersion?: string
+    ): Promise<NodeSkeleton> {
+      return deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
     },
     async readCustomNode(
       nodeId?: string,
@@ -477,11 +523,14 @@ export default (state: State): Node => {
         state,
       });
     },
-    async pullCustomNodesConfig(): Promise<PullResult> {
-      return pullCustomNodesConfig({ state });
+    async pullCustomNodesConfig(select?: ObjectSelector): Promise<PullResult> {
+      return pullCustomNodesConfig({ select, state });
     },
-    async pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
-      return pushCustomNodesConfig({ reader, state });
+    async pushCustomNodesConfig(
+      reader: FileSetReader,
+      select?: ObjectSelector
+    ): Promise<PushOutcome[]> {
+      return pushCustomNodesConfig({ reader, select, state });
     },
   };
 };
@@ -591,21 +640,28 @@ export async function readNodeTypes({
 /**
  * Read a specific node type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {State} state state object
  * @returns {Promise<NodeTypeSkeleton[]>} a promise that resolves to an array of node type objects
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeTypeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    const result = await _getNodeType({ nodeType, nodeTypeVersion, state });
+    const result = await _getNodeType({
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
     return result;
   } catch (error) {
     throw new FrodoError(`Error reading node type ${nodeType}`, error);
@@ -623,14 +679,15 @@ const nodeSchemaCache = createStateScopedCache<NodeSkeleton>();
 /**
  * Read a node type's configurable-property schema.
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
  * @param {State} state state object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeSchema({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   refreshCache = false,
   state,
 }: {
@@ -639,17 +696,23 @@ export async function readNodeSchema({
   refreshCache?: boolean;
   state: State;
 }): Promise<NodeSkeleton> {
-  const cacheKey = `${nodeType}:${nodeTypeVersion}`;
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
+  const cacheKey = `${nodeType}:${version}`;
   try {
     const cached = nodeSchemaCache.get(state, cacheKey);
     if (!refreshCache && cached) {
       debugMessage({
-        message: `NodeOps.readNodeSchema: Using cached schema for node type "${nodeType}" version "${nodeTypeVersion}"`,
+        message: `NodeOps.readNodeSchema: Using cached schema for node type "${nodeType}" version "${version}"`,
         state,
       });
       return cloneDeep(cached);
     }
-    const schema = await _getNodeSchema({ nodeType, nodeTypeVersion, state });
+    const schema = await _getNodeSchema({
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
     nodeSchemaCache.set(state, cacheKey, cloneDeep(schema));
     return schema;
   } catch (error) {
@@ -804,6 +867,7 @@ export async function readNodesByVersion({
       : (Object.values(typeResult || {}) as NodeTypeSkeleton[]);
     const nodes: NodeSkeleton[] = [];
     for (const type of types) {
+      // a type that lists no versions (and every type below AM 8.1.0) is read at '1.0', as it always was
       const versions =
         requireVersion(state) && type.versions && type.versions.length > 0
           ? type.versions
@@ -840,22 +904,25 @@ export async function readNodesByVersion({
 /**
  * Read all nodes by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodesByType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton[]> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     const { result } = await _getNodesByType({
       nodeType,
-      nodeTypeVersion,
+      nodeTypeVersion: version,
       state,
     });
     return result;
@@ -868,12 +935,14 @@ export async function readNodesByType({
  * Read node
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -881,10 +950,61 @@ export async function readNode({
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    return await _getNode({ nodeId, nodeType, nodeTypeVersion, state });
+    return await _getNode({
+      nodeId,
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
+  }
+}
+
+/**
+ * Read a node the way the read of all nodes reads, see `getNodeUnversioned`. For a reader that reads some nodes in place
+ * of the read of all nodes; it is not part of the facade.
+ * @param {String} nodeId node uuid
+ * @param {String} nodeType node type
+ * @returns {Promise} a promise that resolves to a node object
+ */
+export async function readNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  try {
+    return await _getNodeUnversioned({ nodeId, nodeType, state });
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
+  }
+}
+
+/**
+ * Read the nodes of one type the way the read of all nodes reads, see `getNodesByTypeUnversioned`. It is not part of the
+ * facade.
+ * @param {String} nodeType node type
+ * @returns {Promise<NodeSkeleton[]>} a promise that resolves to the nodes of the type
+ */
+export async function readNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton[]> {
+  try {
+    const { result } = await _getNodesByTypeUnversioned({ nodeType, state });
+    return result;
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} nodes`, error);
   }
 }
 
@@ -937,13 +1057,15 @@ export async function exportNodes({
  * Create node
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {NodeSkeleton} nodeData node object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function createNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -953,10 +1075,17 @@ export async function createNode({
   nodeData: NodeSkeleton;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     if (nodeId) {
       try {
-        await readNode({ nodeId, nodeType, nodeTypeVersion, state });
+        await readNode({
+          nodeId,
+          nodeType,
+          nodeTypeVersion: version,
+          state,
+        });
       } catch (error) {
         if (!isNotFoundError(error)) {
           throw error;
@@ -964,7 +1093,7 @@ export async function createNode({
         const result = await updateNode({
           nodeId,
           nodeType,
-          nodeTypeVersion,
+          nodeTypeVersion: version,
           nodeData,
           state,
         });
@@ -972,7 +1101,12 @@ export async function createNode({
       }
       throw new FrodoError(`Node ${nodeId} already exists!`);
     }
-    return await _createNode({ nodeType, nodeTypeVersion, nodeData, state });
+    return await _createNode({
+      nodeType,
+      nodeTypeVersion: version,
+      nodeData,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error creating ${nodeType} node ${nodeId}`, error);
   }
@@ -982,13 +1116,15 @@ export async function createNode({
  * Put node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {object} nodeData node object
  * @returns {Promise} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function updateNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -998,11 +1134,13 @@ export async function updateNode({
   nodeData: NodeSkeleton;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     return await _putNode({
       nodeId,
       nodeType,
-      nodeTypeVersion,
+      nodeTypeVersion: version,
       nodeData,
       state,
     });
@@ -1015,13 +1153,14 @@ export async function updateNode({
  * Delete node by uuid and type
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {String} nodeTypeVersion node type version
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function deleteNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -1029,8 +1168,15 @@ export async function deleteNode({
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    return await _deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
+    return await _deleteNode({
+      nodeId,
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error deleting ${nodeType} node ${nodeId}`, error);
   }
@@ -1326,7 +1472,10 @@ export async function importCustomNodes({
       // First attempt to create the node. If it fails, try updating it
       let result;
       try {
-        result = await createCustomNode({ nodeData, state });
+        // a script that is encrypted and cannot be opened is none for a new node: only an update can keep the tenant's
+        result = isUnopened(nodeData.script)
+          ? await updateCustomNode({ nodeId: newId, nodeData, state })
+          : await createCustomNode({ nodeData, state });
       } catch (error) {
         debugMessage({
           message: `NodeOps.importCustomNodes: Custom node ${nodeData.displayName} (${existingId}) already exists, attempting to update...`,
@@ -1397,10 +1546,13 @@ export async function importCustomNodes({
 }
 
 /**
- * Delete custom node. Either ID or name must be provided.
+ * Delete custom node. Either ID or name must be provided. The id, as it was given or as the tenant lists it for the display name,
+ * is checked before any request: a custom node id is a plain id. The check is made on the id as it was given, before
+ * `getCustomNodeId` adds the version suffix to a service name, because the suffix would hide a blank at the end of the id.
  * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
  * @param {string} nodeName Display name of custom node.
  * @returns {Promise<CustomNodeSkeleton>} promise that resolves to a custom node object
+ * @throws {FrodoError} If neither is provided, if the id (or the id that the tenant lists for the display name) is not a plain id (nothing is sent then), or if the node cannot be deleted.
  */
 export async function deleteCustomNode({
   nodeId,
@@ -1411,20 +1563,24 @@ export async function deleteCustomNode({
   nodeName?: string;
   state: State;
 }): Promise<CustomNodeSkeleton> {
-  nodeId = getCustomNodeId(nodeId);
-  if (!nodeId && !nodeName) {
+  const given = nodeId;
+  if (!given && !nodeName) {
     throw new FrodoError(`No custom node ID or display name provided.`);
   }
   try {
+    // the id as it was given, listed or typed: what is checked is what is sent, apart from the suffix that is checked on its own
+    if (given) assertPlainId(given, 'custom node id');
+    nodeId = getCustomNodeId(given);
     let id = nodeId;
     if (!id) {
       const node = await readCustomNode({ nodeId, nodeName, state });
-      id = node._id;
+      id = listedIdOf(node) as string;
+      assertPlainId(id, 'custom node id');
     }
     return await _deleteCustomNode({ nodeId: id, state });
   } catch (error) {
     throw new FrodoError(
-      `Error deleting custom node ${nodeName || nodeId}`,
+      `Error deleting custom node ${nodeName || (typeof nodeId === 'string' ? nodeId : 'with an id that is not text')}`,
       error
     );
   }
@@ -1450,7 +1606,7 @@ export async function deleteCustomNodes({
       `Error deleting custom node ${node.displayName}`,
       deleteCustomNode,
       {
-        nodeId: node._id,
+        nodeId: listedIdOf(node) as string,
         nodeName: node.displayName,
         state,
       }
@@ -1527,8 +1683,14 @@ export async function findOrphanedNodes({
       }
     } else {
       try {
-        const nodes = (await _getNodesByType({ nodeType: type._id, state }))
-          .result;
+        // a type that lists no versions is read at '1.0', as it always was: the api layer has no default of its own
+        const nodes = (
+          await _getNodesByType({
+            nodeType: type._id,
+            nodeTypeVersion: '1.0',
+            state,
+          })
+        ).result;
         for (const node of nodes) {
           allNodes.push(node);
           if (!allNodeMap.has(node._id)) {
@@ -1705,18 +1867,26 @@ export async function removeOrphanedNodes({
   state: State;
 }): Promise<NodeSkeleton[]> {
   const errorNodes = [];
-  const errorNodeIds = new Set<string>();
 
-  const orphanedNodeMap = new Map<string, NodeSkeleton>();
+  // the id and the type of a node are read as own data properties: what is checked is what is sent, and an entry that is not a
+  // node has none
+  const nodeTypeOf = (node: unknown) =>
+    listedIdOf(ownValueOf(node, '_type')) as string;
+  const orphanedNodeMap = new Map<unknown, NodeSkeleton>();
   for (const node of orphanedNodes) {
-    if (!orphanedNodeMap.has(node._id)) {
-      orphanedNodeMap.set(node._id, node);
+    // a hole of a list is read as `undefined`: it is no entry
+    if (node === undefined) continue;
+    const id = listedIdOf(node);
+    // an entry without an id is kept as itself, so that each is one failed node
+    const key = typeof id === 'string' ? id : node;
+    if (!orphanedNodeMap.has(key)) {
+      orphanedNodeMap.set(key, node);
     }
   }
   const uniqueOrphanedNodes = Array.from(orphanedNodeMap.values());
   const orderedOrphanedNodes = uniqueOrphanedNodes.sort((a, b) => {
-    const aIsContainer = containerNodes.includes(a['_type']?._id);
-    const bIsContainer = containerNodes.includes(b['_type']?._id);
+    const aIsContainer = containerNodes.includes(nodeTypeOf(a));
+    const bIsContainer = containerNodes.includes(nodeTypeOf(b));
     if (aIsContainer === bIsContainer) {
       return 0;
     }
@@ -1737,21 +1907,24 @@ export async function removeOrphanedNodes({
     state,
   });
   for (const node of orderedOrphanedNodes) {
-    const nodeTypeVersion = resolveNodeTypeVersion({ node, state });
+    const nodeId = listedIdOf(node) as string;
+    const nodeType = nodeTypeOf(node);
+    const idText = typeof nodeId === 'string' ? nodeId : '(not text)';
+    const typeText = typeof nodeType === 'string' ? nodeType : '(not text)';
+    let nodeTypeVersion = '1.0';
     updateProgressIndicator({
       id: indicatorId,
-      message: `Removing ${node['_id']}...`,
+      message: `Removing ${idText}...`,
       state,
     });
     let deleteFailed = false;
     let deleteError: Error;
     try {
-      await deleteNode({
-        nodeId: node['_id'],
-        nodeType: node['_type']['_id'],
-        nodeTypeVersion,
-        state,
-      });
+      // `a?b` addresses `a`: a node that a request cannot address is a failed node, and no request is sent for it
+      assertAddressableListedId(nodeId, 'node id');
+      assertAddressableListedId(nodeType, 'node type');
+      nodeTypeVersion = resolveNodeTypeVersion({ node, state });
+      await deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
     } catch (error) {
       deleteFailed = true;
       deleteError = error as Error;
@@ -1760,13 +1933,10 @@ export async function removeOrphanedNodes({
       if (resultCallback) resultCallback(undefined, node);
       continue;
     }
-    if (!errorNodeIds.has(node._id)) {
-      errorNodeIds.add(node._id);
-      errorNodes.push(node);
-    }
+    errorNodes.push(node);
     const nodeContext =
-      `Failed to delete orphaned node ${node['_id']} ` +
-      `(${node['_type']['_id']} v${nodeTypeVersion})`;
+      `Failed to delete orphaned node ${idText} ` +
+      `(${typeText} v${nodeTypeVersion})`;
     if (resultCallback) {
       // the caller reports the failure: name the node and keep the cause
       resultCallback(new FrodoError(nodeContext, deleteError), undefined);
@@ -1807,12 +1977,20 @@ export async function removeOrphanedNodes({
 /** The folder of the custom nodes in a file set: a folder for each node is below it. */
 const CUSTOM_NODES_FOLDER = 'custom-nodes/nodes';
 
+/** The type of the custom nodes, which the spec and the descriptor share. */
+const CUSTOM_NODES_TYPE = { key: 'custom-nodes', secrets: 'replace' } as const;
+
 /** What the engine for a folder for each object is told about the custom nodes. */
 const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
+  // a selection names a custom node by its `_id`, and by its display name
+  selection: {
+    noun: 'custom node',
+    nameOf: (node) => ownMemberOf(node, 'displayName'),
+  },
   folder: CUSTOM_NODES_FOLDER,
   // the id of a custom node is made by the tenant (`<uuid>-1`): any one name
   idPrefix: '',
-  type: { key: 'custom-nodes' },
+  type: CUSTOM_NODES_TYPE,
   // the command line never kept `_rev` of a custom node
   keepRev: false,
   missingFileFails: true,
@@ -1852,10 +2030,21 @@ const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
  * Split the custom nodes that a tenant answered into a file set: a folder for each node with its JSON and its script. Pure: it
  * reads no tenant and no file. See `pullCustomNodesConfig` for what the folders hold and what a finding is.
  * @param {unknown[]} nodes the custom nodes, as `readCustomNodes` gives them; they are not changed
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. Default: none, every custom node
  * @returns {PullResult} the file set and the findings
  */
-export function splitCustomNodesConfig(nodes: unknown[]): PullResult {
-  return splitObjectFolders({ spec: CUSTOM_NODES_SPEC, entries: nodes });
+export function splitCustomNodesConfig(
+  nodes: unknown[],
+  select?: ObjectSelector
+): PullResult {
+  const result = splitObjectFolders({
+    spec: CUSTOM_NODES_SPEC,
+    entries: nodes,
+    select,
+  });
+  return select === undefined
+    ? result
+    : narrowedToSelection(result, select, CUSTOM_NODES_SPEC.selection, nodes);
 }
 
 /**
@@ -1878,36 +2067,43 @@ export async function mergeCustomNodesConfig({
 
 /**
  * Pull the custom nodes: read them with `readCustomNodes`, one request, and split them (see `pullCustomNodesConfig`).
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {ObjectSelector} options.select Optional. The custom nodes to put into the file set (see the facade method); all of them when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set and the findings
  * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
  */
-export async function pullCustomNodesConfig({
-  state,
-}: {
+export async function pullCustomNodesConfig(options: {
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
-  return splitCustomNodesConfig(await readCustomNodes({ state }));
+  const { state } = options;
+  // the selection is checked first: one that is refused is the whole answer, and nothing is sent
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
+  return splitCustomNodesConfig(await readCustomNodes({ state }), selector);
 }
 
 /**
  * Push the custom nodes: merge the folders, and import each node with `importCustomNodes` (see `pushCustomNodesConfig`).
- * @param {FileSetReader} reader the reader of the file set
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The custom nodes to push (see the facade method); every folder when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
- * @throws {FrodoError} if the reader cannot list the folder of the custom nodes
+ * @throws {FrodoError} if the reader cannot list the folder of the custom nodes, or the selection is refused
  */
-export async function pushCustomNodesConfig({
-  reader,
-  state,
-}: {
+export async function pushCustomNodesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, state } = options;
   return mergeAndWriteObjectFolders({
     spec: CUSTOM_NODES_SPEC,
     reader,
     state,
+    select: selectionOfPush(options),
     write: async (node, id) => {
       // one call for each node, as the command line made it: the requests are the same, and a failure is the node's
       await importCustomNodes({
@@ -1925,7 +2121,7 @@ export async function pushCustomNodesConfig({
  * the list of static types that the full static pull and push share (the 9th), in tens.
  */
 export const customNodesConfigType: ConfigTypeDescriptor = {
-  key: 'custom-nodes',
+  ...CUSTOM_NODES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops', 'classic'],

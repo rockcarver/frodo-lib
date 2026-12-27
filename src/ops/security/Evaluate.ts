@@ -1,4 +1,15 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
+import { FrodoError } from '../FrodoError';
+import { securityComponentOfSource } from './Components';
+import {
+  SECURITY_DEFAULT_LEVEL,
+  SECURITY_NO_MITIGATION_AT_LEVEL,
+  securityHardStopPreconditions,
+  securityMitigationEntries,
+  securityMitigationEntriesOf,
+} from './Levels';
+import { securityReadHash, securityReadMap, securityReadOf } from './ReadHash';
 import {
   boundedSecurityText,
   compileSecurityRegex,
@@ -6,16 +17,21 @@ import {
   safeSecurityPlanValue,
   securityHasOwn,
   securityOwnMember,
+  securityOwnText,
+  securityOwnTexts,
   securityPathProblem,
   securityRegexTest,
 } from './Safety';
 import type {
   SecurityCapability,
   SecurityCheck,
+  SecurityComponent,
   SecurityDeployment,
   SecurityEvidenceList,
   SecurityEvidenceMatching,
   SecurityFinding,
+  SecurityMitigation,
+  SecurityMitigationEntry,
   SecurityMitigationPlan,
   SecurityNotApplicableCheck,
   SecurityPredicate,
@@ -25,6 +41,8 @@ import type {
   SecuritySourceFailure,
   SecuritySourceName,
   SecuritySourceReader,
+  SecuritySubject,
+  SecuritySubjectData,
 } from './SecurityTypes';
 
 const RISK_ORDER: SecurityRisk[] = [
@@ -44,6 +62,11 @@ export const SECURITY_SUPPORTED = {
     'oauth2-clients',
     'password-policy',
     'journeys',
+    'idm-access',
+    'env-certificates',
+    'oauth2-jwks',
+    'saml-entities',
+    'secret-mappings',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [
@@ -65,6 +88,7 @@ export const SECURITY_SUPPORTED = {
     'foreach',
     'assert',
   ],
+  features: ['schedule'],
 };
 
 type DataObject = Record<string, unknown>;
@@ -218,30 +242,79 @@ export function deepMergeSecurityPolicy(
   return output;
 }
 
+/** The most entries of a list of a policy, and the most characters of one. */
+const POLICY_LIST_MAX_ITEMS = 500;
+const POLICY_TEXT_MAX_LENGTH = 200;
+
+/** Whether a value is a list of different, non-empty texts within the bounds. */
+function isPolicyList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= POLICY_LIST_MAX_ITEMS &&
+    value.every(
+      (item) =>
+        typeof item === 'string' &&
+        item !== '' &&
+        item.length <= POLICY_TEXT_MAX_LENGTH
+    ) &&
+    new Set(value).size === value.length
+  );
+}
+
 /**
- * Compare a policy with the defaults it overrides: a value whose default is a
- * number, text or boolean must have the same type (a number must be finite),
- * and a section must stay a section.
+ * Compare a policy with the defaults it overrides, strictly: a value whose
+ * default is a number, text or boolean must have the same type (a number must
+ * be finite), a list must be a list of at most 500 different, non-empty texts
+ * of at most 200 characters, a section must stay a section, and a section of
+ * the library takes no key of its own. At the top, a key that the defaults do
+ * not have is refused unless it is the namespace of a layer of the call, where
+ * a customer keeps keys of their own.
  *
  * @param policy - The merged policy.
  * @param defaults - The shipped defaults.
- * @param prefix - The dotted path of the section; callers leave it out.
- * @returns One problem for each value of the wrong type.
+ * @param options - The namespaces of the layers, and whether a key that is not a key of the policy is named (a call that writes says nothing that its caller wrote); `prefix` is left out by callers.
+ * @returns One problem for each value that cannot be used.
  */
 export function securityPolicyProblems(
   policy: DataObject,
   defaults: DataObject,
-  prefix = ''
+  {
+    namespaces = new Set<string>(),
+    nameKeys = true,
+    prefix = '',
+  }: {
+    namespaces?: ReadonlySet<string>;
+    nameKeys?: boolean;
+    prefix?: string;
+  } = {}
 ): string[] {
   const problems: string[] = [];
+  for (const key of Object.keys(policy)) {
+    if (Object.hasOwn(defaults, key)) continue;
+    if (prefix === '' && namespaces.has(key)) continue;
+    // the key is text of the caller: cut and masked like every such text
+    problems.push(
+      `${nameKeys ? `policy ${prefix}${boundedSecurityText(key).slice(0, 100)}` : 'a key of the policy'} is not a key of the policy; a key of your own stands under the namespace of your layer`
+    );
+  }
   for (const [key, expected] of Object.entries(defaults)) {
     const actual = policy[key];
     const name = `${prefix}${key}`;
     if (isObject(expected)) {
       if (isObject(actual))
-        problems.push(...securityPolicyProblems(actual, expected, `${name}.`));
+        problems.push(
+          ...securityPolicyProblems(actual, expected, {
+            nameKeys,
+            prefix: `${name}.`,
+          })
+        );
       else if (actual !== undefined)
         problems.push(`policy ${name} must be an object`);
+    } else if (Array.isArray(expected)) {
+      if (!isPolicyList(actual))
+        problems.push(
+          `policy ${name} must be a list of texts: at most ${POLICY_LIST_MAX_ITEMS} different, non-empty texts of at most ${POLICY_TEXT_MAX_LENGTH} characters`
+        );
     } else if (typeof expected === 'number') {
       if (typeof actual !== 'number' || !Number.isFinite(actual))
         problems.push(`policy ${name} must be a number`);
@@ -406,6 +479,10 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
   const capabilities: SecurityCapability[] = [
     { kind: 'sources', name: check.read },
     { kind: 'evaluate', name: check.evaluate?.type },
+    // a library without the feature would read the check without its dates
+    ...(securityOwnMember(check, 'schedule') !== undefined
+      ? [{ kind: 'features', name: 'schedule' } as const]
+      : []),
   ];
   if (check.evaluate?.type === 'property')
     collectPredicateCapabilities(check.evaluate, capabilities);
@@ -421,7 +498,11 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
     collectPredicateCapabilities(step.that, mitigation);
     for (const nested of step.do ?? []) walkStep(nested);
   };
-  for (const step of check.mitigation?.script ?? []) walkStep(step);
+  // the scripts of every entry: a mitigation that is not a list of entries has none, and is a problem of the loader
+  for (const entry of securityMitigationEntries(
+    securityOwnMember(check, 'mitigation')
+  ) ?? [])
+    for (const step of entry.script ?? []) walkStep(step);
   return { check: capabilities, mitigation };
 }
 
@@ -445,6 +526,79 @@ export interface SecurityFindingCapture {
   digest: string;
 }
 
+/** The sentence of the refusal of a NUL character in a part of the recipe of a finding id. */
+const NUL_IN_ID_PART =
+  'A finding id cannot be made from a check id, a realm or a subject type that holds a NUL character';
+
+/** The sentence that reports a check whose source belongs to no component. */
+const NO_COMPONENT = 'The source of the check has no component';
+
+/** The character that joins the parts of the recipe of a finding id. */
+const NUL = '\u0000';
+
+const holdsNul = (text: string): boolean => text.includes(NUL);
+
+/** What the id of a finding is derived from. */
+export interface SecurityFindingDigestInput {
+  /** The component of the source of the check. */
+  component: SecurityComponent;
+  /** The id of the check. */
+  check: string;
+  /** The realm exactly as the engine was given it (`alpha` and `/alpha` are two texts); absent for a component that has no realm. */
+  realm?: string;
+  subjectType: string;
+  /** The whole subject id, not the cut one a report shows. */
+  subjectId: string;
+}
+
+/**
+ * The digest that the id of a finding is cut from: SHA-256, in upper case hex,
+ * of the component, the check id, the realm, the subject type and the whole
+ * subject id, joined with a NUL character in that order. The subject id, which
+ * can be any text, comes last, and the other four parts must not hold a NUL
+ * character: one that does is refused before anything is hashed, because with
+ * one in it two different inputs could be joined into the same text. So the
+ * joined text can be split in one way only. The component is one of a closed
+ * set of words. A realm that is not there counts as the empty text, and the
+ * realm is hashed as it is given: nothing here turns `alpha` into `/alpha`, and
+ * `/Alpha` and `/alpha` are two realms. This is the only place that knows the
+ * recipe: changing it changes every finding id.
+ *
+ * @internal
+ * @param input - What the id is derived from.
+ * @returns The digest, 64 characters of upper case hex.
+ * @throws FrodoError if the check id, the realm or the subject type holds a NUL character.
+ */
+export function securityFindingDigest({
+  component,
+  check,
+  realm,
+  subjectType,
+  subjectId,
+}: SecurityFindingDigestInput): string {
+  if ([component, check, realm ?? '', subjectType].some(holdsNul))
+    throw new FrodoError(NUL_IN_ID_PART);
+  return sha(
+    [component, check, realm ?? '', subjectType, subjectId].join(NUL)
+  ).toUpperCase();
+}
+
+/** How many characters of the digest the short form of a finding id holds. */
+export const SECURITY_SHORT_ID_DIGITS = 8;
+
+/**
+ * The short form of the id of a finding: `SEC-<family>-` and the first
+ * characters of its digest. The only place that writes the form of an id.
+ *
+ * @internal
+ * @param family - The family of the check of the finding.
+ * @param digest - The digest of the finding, as {@link securityFindingDigest} returns it.
+ * @returns The short id.
+ */
+export function securityFindingShortId(family: string, digest: string): string {
+  return `SEC-${family}-${digest.slice(0, SECURITY_SHORT_ID_DIGITS)}`;
+}
+
 /**
  * Whether an id is the id that a finding of this family and digest has: the
  * short form, or a longer form of the same digest (a finding whose short id
@@ -460,19 +614,154 @@ export function securityFindingIdMatches(
   const prefix = `SEC-${family}-`;
   if (!id.startsWith(prefix)) return false;
   const tail = id.slice(prefix.length);
-  return tail.length >= 8 && digest.startsWith(tail);
+  return tail.length >= SECURITY_SHORT_ID_DIGITS && digest.startsWith(tail);
+}
+
+/** The characters of the digest that the longer id of a colliding finding starts with, and how many it gains each time that it still collides. */
+const LONG_ID_DIGITS = 12;
+const LONG_ID_STEP = 4;
+
+/**
+ * The ids that a run gives to its findings once the ones that collide are made
+ * longer. A finding whose short id another finding of the run has too gets the
+ * stem of its id (`SEC-<family>-`) and the first 12 characters of its digest,
+ * and four more at a time until no other finding of the run has that id. The
+ * ids are looked at in the order of the findings, and a finding looks at the
+ * ids that the findings before it already have. A finding that no other finding
+ * collides with keeps its id. The digest is asked for only by a finding that
+ * collides. An id can never be longer than its digest, so findings whose
+ * digests are alike all the way keep one id and the work ends.
+ *
+ * One function, for the scan that makes the ids and for the search that has to
+ * give a candidate the id that the scan would give it.
+ *
+ * @internal
+ * @param findings - The short id and the digest of each finding of the run, in the order of the findings.
+ * @returns The id of each finding, in the same order. The input is not changed.
+ */
+export function extendCollidingSecurityIds(
+  findings: ReadonlyArray<{ id: string; digest: () => string }>
+): string[] {
+  const ids = findings.map((finding) => finding.id);
+  const collisions = new Map<string, number>();
+  for (const id of ids) collisions.set(id, (collisions.get(id) ?? 0) + 1);
+  findings.forEach((finding, index) => {
+    if ((collisions.get(finding.id) ?? 0) < 2) return;
+    const digest = finding.digest();
+    const stem = finding.id.slice(0, -SECURITY_SHORT_ID_DIGITS);
+    let length = LONG_ID_DIGITS;
+    let extended = `${stem}${digest.slice(0, length)}`;
+    while (
+      length < digest.length &&
+      ids.some((other, at) => at !== index && other === extended)
+    ) {
+      length += LONG_ID_STEP;
+      extended = `${stem}${digest.slice(0, length)}`;
+    }
+    ids[index] = extended;
+  });
+  return ids;
+}
+
+/** The most plans that a finding lists: a check has at most five levels. */
+const MITIGATION_PLANS_MAX = 5;
+
+/** The sentence for a finding whose plans cannot be read as a list of plans. */
+const NOT_A_LIST_OF_PLANS =
+  'The mitigation of a finding must be a list of one to five plans, each with its own level, in the order of the levels';
+
+/** Whether a value is an object that is not a list and not a proxy. */
+const isPlainObject = (value: unknown): value is object =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  !types.isProxy(value);
+
+/**
+ * The plans that a finding lists, read as the data that they must be: a finding
+ * that is not a proxy, holding a list (not a proxy) of one to five entries,
+ * every entry an object that has itself a `level` that is a whole number from 1
+ * to the number of plans allowed, the levels strictly rising, and a `hardStop`
+ * that is a boolean when it is there, true on one entry at most. Only members
+ * that the finding, the list and its entries have themselves, as data, are
+ * read: a member that a prototype holds, a getter and a member of the list that
+ * is not an index are never looked at. Anything else, and anything that throws
+ * when it is asked, is one fixed sentence that holds no value of the finding.
+ *
+ * @internal A helper of the security module, not part of the facade.
+ * @param finding - A finding.
+ * @returns The list, as the finding holds it: the plans are not copied.
+ * @throws Error if the finding does not hold a list of plans of this form.
+ */
+export function securityMitigationPlansOf(
+  finding: unknown
+): SecurityMitigationPlan[] {
+  try {
+    if (types.isProxy(finding)) throw new Error();
+    const list = securityOwnMember(finding, 'mitigation');
+    if (!Array.isArray(list) || types.isProxy(list)) throw new Error();
+    if (list.length < 1 || list.length > MITIGATION_PLANS_MAX)
+      throw new Error();
+    let previous = 0;
+    let hardStops = 0;
+    for (let index = 0; index < list.length; index++) {
+      const plan = securityOwnMember(list, String(index));
+      if (!isPlainObject(plan)) throw new Error();
+      const level = securityOwnMember(plan, 'level');
+      if (
+        typeof level !== 'number' ||
+        !Number.isInteger(level) ||
+        level <= previous ||
+        level > MITIGATION_PLANS_MAX
+      )
+        throw new Error();
+      previous = level;
+      if (securityHasOwn(plan, 'hardStop')) {
+        const hardStop = securityOwnMember(plan, 'hardStop');
+        if (typeof hardStop !== 'boolean') throw new Error();
+        if (hardStop) hardStops++;
+      }
+    }
+    if (hardStops > 1) throw new Error();
+    return list as SecurityMitigationPlan[];
+  } catch {
+    throw new Error(NOT_A_LIST_OF_PLANS);
+  }
+}
+
+/**
+ * The plan of the first level that a finding lists: the first of its plans.
+ * What a plan of a write is made for is the plan of the level that a call asks
+ * for, see `securityPlanAtLevel`.
+ *
+ * @internal A helper of the security module, not part of the facade.
+ * @param finding - A finding.
+ * @returns The first plan of the list; the plan is not copied.
+ * @throws Error if the finding does not hold a list of plans, see {@link securityMitigationPlansOf}.
+ */
+export function securityFirstMitigationPlan(
+  finding: unknown
+): SecurityMitigationPlan {
+  return securityMitigationPlansOf(finding)[0];
 }
 
 export interface RunSecurityChecksOptions {
   checks: SecurityCheck[];
   policy?: DataObject;
   deployment?: SecurityDeployment;
+  /** The realm of the findings of the component `am`; a finding of another component belongs to no realm and ignores it. */
   realm?: string;
+  /** The components that this run covers, as {@link resolveSecurityComponents} returns them: a check of any other component is left out of the run, and its source is not read. All components when it is left out. */
+  components?: SecurityComponent[];
   readSource: SecuritySourceReader;
   only?: string[] | null;
   params?: Record<string, Record<string, unknown>>;
   /** Called for every finding as it is made. It must not change the data it is given. */
   onFinding?: (capture: SecurityFindingCapture) => void;
+  /** Whether the result says what each check read about the subject of each of its findings. Nothing else of the result depends on it. */
+  subjects?: boolean;
+  /** Subjects that a check reported once: with `subjects`, the result also says what was read of each of them that is still there and that the check does not report now. */
+  gone?: ReadonlyArray<{ check: string; subject: SecuritySubject }>;
 }
 
 export interface RunSecurityChecksResult {
@@ -483,12 +772,17 @@ export interface RunSecurityChecksResult {
   unreadable: SecuritySourceFailure[];
   /** Checks that could not run because their source is not offered here. */
   notApplicable: SecurityNotApplicableCheck[];
+  /** What was read about the subject of each finding, and about each subject of `gone` that is there and not reported; present only when it was asked for. */
+  subjects?: SecuritySubjectData[];
 }
 
 /**
  * The value of every parameter of a check's mitigation: the one that the caller
  * gave, else the default (which may name a policy value), checked against the
- * type, the bounds and the enumeration of the parameter.
+ * type, the bounds and the enumeration of the parameter. The parameters are
+ * those of every entry of the mitigation, whether the finding lists a plan for
+ * the entry or not: a name that two entries declare is declared the same by
+ * both, and is resolved once.
  */
 export function resolveSecurityParameters(
   check: SecurityCheck,
@@ -497,9 +791,18 @@ export function resolveSecurityParameters(
 ): Record<string, unknown> {
   const output: Record<string, unknown> = {};
   // the declared parameters and the values given are members that the objects have themselves
-  const declared = (securityOwnMember(check.mitigation, 'params') ??
-    {}) as NonNullable<SecurityCheck['mitigation']['params']>;
-  for (const [name, specification] of Object.entries(declared)) {
+  const declared = new Map<
+    string,
+    NonNullable<SecurityMitigation['params']>[string]
+  >();
+  for (const entry of securityMitigationEntriesOf(check))
+    for (const [name, specification] of Object.entries(
+      (securityOwnMember(entry, 'params') ?? {}) as NonNullable<
+        SecurityMitigation['params']
+      >
+    ))
+      if (!declared.has(name)) declared.set(name, specification);
+  for (const [name, specification] of declared) {
     const raw =
       securityOwnMember(securityOwnMember(params, check.id), name) ??
       resolve(specification.default, { policy });
@@ -641,17 +944,289 @@ export function interpretSecurityScript(
   return output;
 }
 
+/**
+ * A template of a check (a title, a subject id) with its placeholders filled:
+ * `{realm}`, `{element._id}` and `{policy.<path>}`. The one place that does it,
+ * for the scan and for the search that works out which subject an id was made
+ * from, so that the two cannot give one check two subjects.
+ *
+ * @internal
+ * @param options - The template, the element that `{element._id}` is taken from, the realm and the policy; `bounded` cuts and masks the id of the element, as the title of a finding does; `component` is the component of the check, because a finding of any component but `am` has no realm to put in its text.
+ * @returns The filled text.
+ */
+export function fillSecurityTemplate({
+  template,
+  element,
+  realm,
+  policy,
+  bounded = false,
+  component,
+}: {
+  template: string;
+  element?: DataObject;
+  realm?: string;
+  policy: DataObject;
+  bounded?: boolean;
+  component?: SecurityComponent;
+}): string {
+  return template.replace(
+    /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
+    (match: string, key: string) => {
+      // a finding of another component has no realm to put in its text
+      if (key === 'realm') return component === 'am' ? realm : match;
+      if (key === 'element._id') {
+        const id = String(element?._id);
+        return bounded ? boundedSecurityText(id) : id;
+      }
+      return String(securityGet(policy, key.slice(7)));
+    }
+  );
+}
+
+/**
+ * The subject that a check makes a finding about: its type, and its id filled
+ * from the realm, the policy and (for an `each` check) the element, whole, not
+ * cut. The id of a finding is made from it.
+ *
+ * @internal
+ * @param options - The check, the element of an `each` check, the realm and the policy.
+ * @returns The subject type and the whole subject id.
+ */
+export function securityCheckSubject({
+  check,
+  element,
+  realm,
+  policy,
+}: {
+  check: SecurityCheck;
+  element?: DataObject;
+  realm?: string;
+  policy: DataObject;
+}): { type: string; id: string } {
+  return {
+    type: check.subject.type,
+    id: fillSecurityTemplate({
+      template: check.subject.id,
+      element,
+      realm,
+      policy,
+      component: securityComponentOfSource(check.read),
+    }),
+  };
+}
+
+/** The form of a digest, so that nothing else is ever taken for one. */
+const DIGEST = /^[0-9a-f]{16}$/;
+
+/** The paths that a predicate reads. */
+function predicatePaths(predicate: SecurityPredicate | undefined): string[] {
+  if (!predicate) return [];
+  const nested =
+    predicate.all ??
+    predicate.any ??
+    (predicate.not ? [predicate.not] : undefined);
+  return nested ? nested.flatMap(predicatePaths) : [predicate.path ?? '.'];
+}
+
+/**
+ * A digest of each path of the data that a check names, in what it evaluates and
+ * in its evidence: of an element for a check that takes one at a time, of the
+ * list that it looks through, of the source otherwise. A list of scalar values
+ * counts as a set, as it does for the fingerprint of a finding.
+ */
+function securityDataRead(
+  check: SecurityCheck,
+  data: unknown,
+  sourceData: unknown
+): Record<string, string> {
+  const evaluation = check.evaluate;
+  const evidence = check.evidence.map((entry) =>
+    typeof entry === 'string'
+      ? entry
+      : securityHasOwn(entry, 'list')
+        ? (entry as SecurityEvidenceList).list
+        : (entry as SecurityEvidenceMatching).path
+  );
+  // the paths of a check that looks through a list are those of the list and those of its elements
+  const through =
+    evaluation.type === 'lacks' || evaluation.type === 'select'
+      ? [evaluation.from ?? '.']
+      : [];
+  const inside =
+    evaluation.type === 'property'
+      ? predicatePaths(evaluation)
+      : evaluation.type === 'each'
+        ? predicatePaths(evaluation.where)
+        : predicatePaths(evaluation.then);
+  const values = new Map<string, unknown[]>();
+  const take = (from: unknown, path: string): void => {
+    let held = values.get(path);
+    if (!held) values.set(path, (held = []));
+    // absent and null are one value to every predicate
+    held.push(securityGet(from, path) ?? null);
+  };
+  for (const path of through) take(sourceData, path);
+  for (const path of new Set([...inside, ...evidence])) take(data, path);
+  return securityReadMap(
+    [...values].map(([path, held]) => [
+      path,
+      securityReadHash(held.length === 1 ? held[0] : held, {
+        without: ['_rev', '_type'],
+        unordered: true,
+        configuration: true,
+      }),
+    ])
+  );
+}
+
+/**
+ * What a journey finding says of the other ways beside its `path`: members of
+ * the record that are added to its evidence after its fingerprint is made. So a
+ * finding keeps the fingerprint that it has, whatever other ways there are; a
+ * new way is told by the wires that a baseline holds. A check whose own evidence
+ * has a member of the name keeps it.
+ */
+function securityOtherPaths(
+  check: SecurityCheck,
+  record: unknown,
+  evidence: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    check.read !== 'journeys' ||
+    !securityHasOwn(evidence, 'path') ||
+    securityHasOwn(evidence, 'otherPaths')
+  )
+    return {};
+  const paths = securityOwnMember(record, 'otherPaths');
+  if (!Array.isArray(paths)) return {};
+  const counted = securityOwnMember(record, 'morePaths');
+  const more = typeof counted === 'number' ? counted : 0;
+  const minimum = securityOwnMember(record, 'morePathsIsMinimum') === true;
+  if (!paths.length && !more && !minimum) return {};
+  return {
+    otherPaths: safeSecurityEvidenceValue(paths),
+    morePaths: more,
+    ...(minimum ? { morePathsIsMinimum: true } : {}),
+  };
+}
+
+/** What a check read about a subject, without the members that name it. */
+type SecuritySubjectRead = Pick<
+  SecuritySubjectData,
+  'wires' | 'labels' | 'multipleWays' | 'read'
+>;
+
+/** What the record of a journey says of what was read: digests only, so that a reader of a caller cannot put anything else into it. */
+function securityJourneyRead(record: unknown): SecuritySubjectRead {
+  const data: SecuritySubjectRead = {};
+  const wires = securityOwnTexts(record, 'wires');
+  if (wires?.length && wires.every((wire) => DIGEST.test(wire))) {
+    data.wires = [...wires];
+    const labels = securityOwnMember(record, 'labels');
+    data.labels = Object.fromEntries(
+      wires.map((wire) => [
+        wire,
+        boundedSecurityText(securityOwnText(labels, wire) ?? ''),
+      ])
+    );
+    if (securityOwnMember(record, 'multipleWays') === true)
+      data.multipleWays = true;
+  }
+  const read = securityReadOf(record);
+  if (isObject(read)) {
+    const entries = Object.keys(read).map((key): [string, unknown] => [
+      key,
+      securityOwnMember(read, key),
+    ]);
+    if (
+      entries.length &&
+      entries.every(
+        ([, digest]) => typeof digest === 'string' && DIGEST.test(digest)
+      )
+    )
+      // the keys are masked and ordered as the reader of the library writes them, whatever reader made the record
+      data.read = securityReadMap(entries as [string, string][]);
+  }
+  return data;
+}
+
+/** What a check read about a subject; empty when it cannot be said, and never a failure of the check. */
+function securitySubjectRead(
+  check: SecurityCheck,
+  data: unknown,
+  sourceData: unknown
+): SecuritySubjectRead {
+  try {
+    return check.read === 'journeys'
+      ? securityJourneyRead(data)
+      : { read: securityDataRead(check, data, sourceData) };
+  } catch {
+    return {};
+  }
+}
+
+/** The subjects that are asked about whether or not a check reports them now, by check, each as its type and id. */
+function securityGoneSubjects(gone: unknown): Map<string, Set<string>> {
+  const wanted = new Map<string, Set<string>>();
+  for (const item of Array.isArray(gone) ? gone : []) {
+    const check = securityOwnText(item, 'check');
+    const subject = securityOwnMember(item, 'subject');
+    const type = securityOwnMember(subject, 'type');
+    const id = securityOwnMember(subject, 'id');
+    if (check && typeof type === 'string' && typeof id === 'string') {
+      let ids = wanted.get(check);
+      if (!ids) wanted.set(check, (ids = new Set()));
+      ids.add(JSON.stringify([type, id]));
+    }
+  }
+  return wanted;
+}
+
+/**
+ * The dates of a finding of a check: its schedule, since when its risk holds and
+ * the next day on which it rises, as the loader worked them out. The evaluator
+ * has no clock.
+ */
+function findingScheduleOf(
+  check: SecurityCheck
+): Pick<SecurityFinding, 'schedule'> {
+  const dates = securityOwnMember(
+    check,
+    'riskDates'
+  ) as SecurityCheck['riskDates'];
+  const name = securityOwnMember(
+    check,
+    'schedule'
+  ) as SecurityCheck['schedule'];
+  if (!dates || !name) return {};
+  const since = securityOwnText(dates, 'since');
+  const next = dates.rises[0];
+  return {
+    schedule: {
+      name,
+      ...(since === undefined ? {} : { since }),
+      ...(next === undefined ? {} : { next: { ...next } }),
+    },
+  };
+}
+
 /** Evaluate checks against caller-supplied source data, reading each source once. */
 export async function runSecurityChecks({
   checks,
   policy = {},
   deployment = 'cloud',
   realm = 'alpha',
+  components,
   readSource,
   only = null,
   params = {},
   onFinding,
+  subjects: saysSubjects = false,
+  gone,
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
+  // The realm is part of every finding id, so a realm that cannot be hashed is
+  // refused before any source is read.
+  if (holdsNul(realm)) throw new FrodoError(NUL_IN_ID_PART);
   const cache = new Map<SecuritySourceName, Promise<SourceResult>>();
   const unreadable: SecuritySourceFailure[] = [];
   const notApplicable: SecurityNotApplicableCheck[] = [];
@@ -679,27 +1254,37 @@ export async function runSecurityChecks({
   const fill = (
     template: string,
     context: { element?: DataObject },
-    bounded = false
+    bounded = false,
+    component?: SecurityComponent
   ): string =>
-    template.replace(
-      /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
-      (_, key: string) => {
-        if (key === 'realm') return realm;
-        if (key === 'element._id') {
-          const id = String(context.element?._id);
-          return bounded ? boundedSecurityText(id) : id;
-        }
-        return String(securityGet(policy, key.slice(7)));
-      }
-    );
+    fillSecurityTemplate({
+      template,
+      element: context.element,
+      realm,
+      policy,
+      bounded,
+      component,
+    });
 
+  /**
+   * The plan of one level of a finding, as data of its own: the whole plan is
+   * copied here, in this one place, so that nothing in it is an object that the
+   * check holds (a predicate of an `assert` step, a precondition, the manual
+   * text, what a degraded plan says) or that another finding holds (the
+   * parameters). Whoever changes the plan of a finding changes neither the check
+   * nor another finding. The plan of a hard stop always holds the sentence of the
+   * library, as the first of its confirmations.
+   */
   const plan = (
     check: SecurityCheck,
+    mitigation: SecurityMitigationEntry,
     data: unknown,
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan => {
-    const mitigation = check.mitigation;
-    return {
+    const hardStop = securityOwnMember(mitigation, 'hardStop') === true;
+    return structuredClone({
+      level: securityOwnMember(mitigation, 'level') as number,
+      ...(hardStop ? { hardStop: true } : {}),
       strategy: mitigation.strategy,
       summary: mitigation.summary,
       params: parameters,
@@ -707,7 +1292,9 @@ export async function runSecurityChecks({
         policy,
         param: parameters,
       }),
-      preconditions: mitigation.preconditions,
+      preconditions: hardStop
+        ? securityHardStopPreconditions(mitigation.preconditions)
+        : mitigation.preconditions,
       reversible: mitigation.reversible,
       manual: mitigation.manual,
       degraded: mitigation.degraded,
@@ -715,10 +1302,55 @@ export async function runSecurityChecks({
         check.origin === 'custom'
           ? 'Custom mitigation: review the definition before applying it.'
           : undefined,
-    };
+    });
+  };
+
+  /**
+   * The plans of a finding, in the order of the levels: the plan of every entry
+   * of the check that applies to this data. An entry that is done by hand always
+   * applies; one with a script applies when the script resolves to at least one
+   * write on this data. When no entry applies, the first one is kept, so that a
+   * finding always has a plan, and a check with one entry behaves as it did when
+   * a check had no levels.
+   */
+  const plansOf = (
+    check: SecurityCheck,
+    data: unknown,
+    parameters: Record<string, unknown>
+  ): SecurityMitigationPlan[] => {
+    const plans = securityMitigationEntriesOf(check).map((entry) =>
+      plan(check, entry, data, parameters)
+    );
+    const applying = plans.filter(
+      (item) =>
+        item.strategy === 'manual' || item.steps.some((step) => step.writes)
+    );
+    return applying.length ? applying : [plans[0]];
   };
 
   const findings: SecurityFinding[] = [];
+  const subjects: SecuritySubjectData[] | undefined = saysSubjects
+    ? []
+    : undefined;
+  const wanted = securityGoneSubjects(saysSubjects ? gone : undefined);
+  /** Say what a check read about a subject, of the realm of its findings. */
+  const say = (
+    check: SecurityCheck,
+    subject: { type: string; id: string },
+    data: unknown,
+    sourceData: unknown
+  ): void => {
+    const component = securityComponentOfSource(
+      check.read
+    ) as SecurityComponent;
+    subjects?.push({
+      component,
+      check: check.id,
+      ...(component === 'am' ? { realm } : {}),
+      subject,
+      ...securitySubjectRead(check, data, sourceData),
+    });
+  };
   /** The whole subject id of each finding: the report shows it cut, the identity of the finding does not. */
   const wholeSubjectIds = new Map<SecurityFinding, string>();
   let skipped = 0;
@@ -732,10 +1364,25 @@ export async function runSecurityChecks({
     context: { element?: DataObject },
     planData: unknown = data
   ): void => {
-    const digest = sha(
-      [check.id, realm, subject.type, subject.id].join('\u0000')
-    ).toUpperCase();
-    const id = `SEC-${check.family}-${digest.slice(0, 8)}`;
+    // The component comes from the source the check reads, never from the
+    // check or from a caller: a check cannot move its findings to another
+    // component by what it says about itself. A check whose source has none is
+    // reported before its source is read, so one is there.
+    const component = securityComponentOfSource(
+      check.read
+    ) as SecurityComponent;
+    // Only a finding of the component `am` has a realm. The realm that the
+    // engine was given is not the realm of a finding of any other component,
+    // and does not enter its id.
+    const findingRealm = component === 'am' ? realm : undefined;
+    const digest = securityFindingDigest({
+      component,
+      check: check.id,
+      realm: findingRealm,
+      subjectType: subject.type,
+      subjectId: subject.id,
+    });
+    const id = securityFindingShortId(check.family, digest);
     const evidence = Object.fromEntries(
       check.evidence.map((entry) => {
         if (typeof entry === 'string')
@@ -769,8 +1416,9 @@ export async function runSecurityChecks({
     );
     const parameters = resolveSecurityParameters(check, params, policy);
     const finding: SecurityFinding = {
+      component,
       id,
-      realm,
+      ...(findingRealm === undefined ? {} : { realm: findingRealm }),
       check: check.id,
       familyLabel: check.familyLabel,
       // The id above is hashed from the whole subject id, so that it does not
@@ -780,11 +1428,12 @@ export async function runSecurityChecks({
       ...(check.riskOverriddenBy
         ? { riskOverriddenBy: check.riskOverriddenBy }
         : {}),
-      title: fill(check.title, context, true),
+      ...findingScheduleOf(check),
+      title: fill(check.title, context, true, component),
       name: check.name,
       explanation: check.explanation,
       riskRationale: check.riskRationale,
-      evidence,
+      evidence: { ...evidence, ...securityOtherPaths(check, data, evidence) },
       fingerprint: sha(JSON.stringify(sortedForFingerprint(evidence))).slice(
         0,
         12
@@ -792,10 +1441,11 @@ export async function runSecurityChecks({
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
-      mitigation: plan(check, planData, parameters),
+      mitigation: plansOf(check, planData, parameters),
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
+    if (subjects) say(check, { ...finding.subject }, data, planData);
     onFinding?.({
       finding,
       check,
@@ -808,13 +1458,30 @@ export async function runSecurityChecks({
 
   const evaluateCheck = (check: SecurityCheck, data: unknown): void => {
     const evaluation = check.evaluate;
-    const subjectOf = (context: { element?: DataObject }) => ({
-      type: check.subject.type,
-      id: fill(check.subject.id, context),
-    });
+    const subjectOf = (context: { element?: DataObject }) =>
+      securityCheckSubject({
+        check,
+        element: context.element,
+        realm,
+        policy,
+      });
+    /** A subject that the check does not report now: say what was read of it, when it was asked about. */
+    const unreported = (
+      context: { element?: DataObject },
+      read: unknown,
+      sourceData: unknown = read
+    ): void => {
+      const ids = wanted.get(check.id);
+      if (!ids) return;
+      const subject = subjectOf(context);
+      const shown = boundedSecurityText(subject.id);
+      if (ids.has(JSON.stringify([subject.type, shown])))
+        say(check, { type: subject.type, id: shown }, read, sourceData);
+    };
     if (evaluation.type === 'property') {
       if (testPredicate(evaluation, data, { policy }))
         add(check, subjectOf({}), data, {});
+      else unreported({}, data);
     } else if (evaluation.type === 'each') {
       if (data !== undefined && data !== null && !Array.isArray(data))
         throw new SecurityShapeError('The source did not answer a list');
@@ -824,6 +1491,7 @@ export async function runSecurityChecks({
           testPredicate(evaluation.where, element, { policy })
         )
           add(check, subjectOf({ element }), element, { element });
+        else unreported({ element }, element);
       }
     } else if (evaluation.type === 'lacks') {
       if (
@@ -834,6 +1502,7 @@ export async function runSecurityChecks({
         )
       )
         add(check, subjectOf({}), data, {});
+      else unreported({}, data);
     } else if (evaluation.type === 'select') {
       const element = (
         listAt(data, evaluation.from ?? '.') as DataObject[]
@@ -847,6 +1516,7 @@ export async function runSecurityChecks({
         testPredicate(evaluation.then, element, { policy })
       )
         add(check, subjectOf({}), element, {}, data);
+      else unreported({}, element, data);
     }
   };
 
@@ -861,6 +1531,8 @@ export async function runSecurityChecks({
       failedChecks.add(check);
       for (let index = findings.length - 1; index >= 0; index--)
         if (findings[index].check === check.id) findings.splice(index, 1);
+      for (let index = (subjects?.length ?? 0) - 1; index >= 0; index--)
+        if (subjects[index].check === check.id) subjects.splice(index, 1);
       unreadable.push({
         source: check.read,
         check: check.id,
@@ -872,8 +1544,28 @@ export async function runSecurityChecks({
   const processed = new Set<SecurityCheck>();
   for (const [index, check] of checks.entries()) {
     if (processed.has(check) || (only && !only.includes(check.id))) continue;
+    const checkComponent = securityComponentOfSource(check.read);
+    // A check of a component that this run does not cover is not part of the
+    // run: it is neither read nor counted as skipped, and its source is never
+    // asked for.
+    if (
+      components !== undefined &&
+      checkComponent !== undefined &&
+      !components.includes(checkComponent)
+    )
+      continue;
     if (!check.applies.deployments.includes(deployment)) {
       skipped++;
+      continue;
+    }
+    if (!securityComponentOfSource(check.read)) {
+      // Decided once for the check, before its source is read, and whether the
+      // check would fire or not: a source with no component is not read.
+      unreadable.push({
+        source: check.read,
+        check: check.id,
+        error: `check ${check.id}: ${NO_COMPONENT}`,
+      });
       continue;
     }
     const result = await source(check.read);
@@ -949,29 +1641,29 @@ export async function runSecurityChecks({
       evaluatedChecks.push(check.id);
     }
   }
-  const collisions = new Map<string, number>();
-  for (const finding of findings)
-    collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
-  for (const finding of findings) {
-    if ((collisions.get(finding.id) ?? 0) < 2) continue;
-    const digest = sha(
-      [
-        finding.check,
-        realm,
-        finding.subject.type,
-        wholeSubjectIds.get(finding) ?? finding.subject.id,
-      ].join('\u0000')
-    ).toUpperCase();
-    let length = 12;
-    let extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
-    while (
-      findings.some((other) => other !== finding && other.id === extended)
-    ) {
-      length += 4;
-      extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
-    }
-    finding.id = extended;
-  }
+  // The id of a finding is a handle for a person to quote: it is made different
+  // within one run, by this loop, and a baseline never reads it to decide what a
+  // record is about (it matches by the identity of the finding), so a longer id
+  // never makes a finding a different finding.
+  const extended = extendCollidingSecurityIds(
+    findings.map((finding) => ({
+      id: finding.id,
+      // the realm as the first digest of this run took it: the realm of the run
+      // for a finding of the component `am`, none for every other component, and
+      // never a member that a prototype gives the finding
+      digest: () =>
+        securityFindingDigest({
+          component: finding.component,
+          check: finding.check,
+          realm: finding.component === 'am' ? realm : undefined,
+          subjectType: finding.subject.type,
+          subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
+        }),
+    }))
+  );
+  findings.forEach((finding, index) => {
+    finding.id = extended[index];
+  });
   findings.sort(
     (a, b) =>
       RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk) ||
@@ -984,12 +1676,15 @@ export async function runSecurityChecks({
     evaluatedChecks,
     unreadable,
     notApplicable,
+    ...(subjects ? { subjects } : {}),
   };
 }
 
 export interface SimulateSecurityMitigationOptions {
   check: SecurityCheck;
   finding: SecurityFinding;
+  /** The level to simulate; level 1 when it is left out, and never another: a finding that has no plan at that level is refused. */
+  level?: number;
   data: unknown;
   policy?: DataObject;
   deployment?: SecurityDeployment;
@@ -1061,12 +1756,21 @@ export function securityAssertionsHold(
 export async function simulateSecurityMitigation({
   check,
   finding,
+  level,
   data,
   policy = {},
   deployment = 'cloud',
   realm = 'alpha',
   params = {},
 }: SimulateSecurityMitigationOptions): Promise<SecuritySimulationResult> {
+  // the plans come first: a finding that is not a list of plans is refused
+  // before anything else of it is looked at
+  const plans = securityMitigationPlansOf(finding);
+  const chosen = plans.find(
+    (candidate) => candidate.level === (level ?? SECURITY_DEFAULT_LEVEL)
+  );
+  if (!chosen) throw new Error(SECURITY_NO_MITIGATION_AT_LEVEL);
+  const { steps } = chosen;
   const copy = structuredClone(data);
   const root =
     check.evaluate.type === 'each'
@@ -1076,7 +1780,7 @@ export async function simulateSecurityMitigation({
         )
       : copy;
   const target = check.evaluate.type === 'select' ? copy : root;
-  applySecurityWrites(target, finding.mitigation.steps);
+  applySecurityWrites(target, steps);
   const { findings: after } = await runSecurityChecks({
     checks: [check],
     policy,
@@ -1086,11 +1790,7 @@ export async function simulateSecurityMitigation({
     params,
   });
   const remaining = after.filter((item) => item.id === finding.id);
-  const assertsOk = securityAssertionsHold(
-    finding.mitigation.steps,
-    target,
-    policy
-  );
+  const assertsOk = securityAssertionsHold(steps, target, policy);
   return {
     ok: remaining.length === 0 && Boolean(assertsOk),
     remaining: remaining.length,
