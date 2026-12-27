@@ -110,13 +110,11 @@ describe('importRequestTypes() with the request forms of the file', () => {
   });
 
   test('a failed assignment is handed to the callback and does not reject the call', async () => {
+    tenant.failures.add('POST requestFormAssignments');
     const errors: string[] = [];
     const results: string[] = [];
     const response = await requestType.importRequestTypes(
-      fileOf(
-        [typeOf('t1')],
-        [formOf('f1', ['requestType/t1', 'requestType/no-such-type'])]
-      ),
+      fileOf([typeOf('t1')], [formOf('f1', ['requestType/t1'])]),
       undefined,
       undefined,
       undefined,
@@ -132,6 +130,66 @@ describe('importRequestTypes() with the request forms of the file', () => {
     // the callback of the request types is told of no form
     expect(results).toEqual(['t1']);
   });
+
+  const shared = () =>
+    fileOf(
+      [typeOf('t1'), typeOf('t2')],
+      [formOf('f1', ['requestType/t1', 'requestType/t2', 'lcm/user/create'])]
+    );
+
+  test.each([
+    ['id', 't1', undefined],
+    ['name', undefined, 'name of t1'],
+  ])(
+    'an import of one type by %s takes no assignment away from the other objects',
+    async (_by, typeId, typeName) => {
+      tenant.addType(typeOf('t2'));
+      tenant.addForm(formOf('of-t2', []), 'requestType/t2');
+      tenant.addForm(formOf('of-lcm', []), 'lcm/user/create');
+      await requestType.importRequestTypes(shared(), typeId, typeName);
+      expect(tenant.assignmentsOf('new-form-1')).toEqual(['requestType/t1']);
+      expect(tenant.assignmentsOf('of-t2')).toEqual(['requestType/t2']);
+      expect(tenant.assignmentsOf('of-lcm')).toEqual(['lcm/user/create']);
+    }
+  );
+
+  test('an import of the whole file writes every assignment of the forms', async () => {
+    await requestType.importRequestTypes(shared());
+    expect([...tenant.forms.keys()]).toEqual(['new-form-1']);
+    expect(
+      tenant.writes().filter((write) => write.includes('Assignments'))
+    ).toHaveLength(3);
+  });
+
+  test('a type without an id does not stand for the forms that name no type', async () => {
+    const data = fileOf([typeOf('x')], [formOf('f1', [])]);
+    delete data.requestType.x.id;
+    await requestType.importRequestTypes(data);
+    expect(writtenForms()).toEqual([]);
+  });
+
+  test.each([
+    ['id', 'built-in', undefined],
+    ['name', undefined, 'name of built-in'],
+  ])(
+    'onlyCustom keeps a built-in type that is named by %s from being written',
+    async (_by, typeId, typeName) => {
+      tenant.addType(
+        typeOf('built-in', { custom: false, workflow: { id: 'old' } })
+      );
+      expect(
+        await requestType.importRequestTypes(
+          fileOf([
+            typeOf('built-in', { custom: false, workflow: { id: 'new' } }),
+          ]),
+          typeId,
+          typeName,
+          { onlyCustom: true }
+        )
+      ).toEqual([]);
+      expect(tenant.writes()).toEqual([]);
+    }
+  );
 
   test('the forms of a type that failed are not written', async () => {
     tenant.failures.add('PATCH requestTypes/t2');

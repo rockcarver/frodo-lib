@@ -104,7 +104,7 @@ export type RequestType = {
     typeData: RequestTypeSkeleton
   ): Promise<RequestTypeSkeleton | null>;
   /**
-   * Import request types. A call without options, or with `deps`, then imports the request forms of the file that belong to the imported types: those that are assigned to one of them or name one of them in their categories. A form that cannot be imported is handed to the callback as an error. The forms are imported as `importRequestForms` does.
+   * Import request types. A call without options, or with `deps`, then imports the request forms of the file that belong to the imported types: those that are assigned to one of them or name one of them in their categories. An import of a type named by `typeId` or `typeName` assigns these forms only to that type, so that no other request type, LCM operation or application of the tenant loses its form. A form that cannot be imported is handed to the callback as an error. The forms are imported as `importRequestForms` does.
    * @param {RequestTypeExportInterface} importData request type import data
    * @param {string} typeId The request type id. If supplied, only the request type of that id is imported. Takes priority over typeName if they are all provided.
    * @param {string} typeName The request type display name. If supplied, only the request type of that display name is imported.
@@ -280,7 +280,7 @@ export interface RequestTypeImportOptions {
    */
   deps?: boolean;
   /**
-   * Include only custom request types in import if true.
+   * Include only custom request types in import if true, also when a type is named by id or name.
    * Note that non-custom request type imports will only modify the workflow ID as in the UI.
    */
   onlyCustom: boolean;
@@ -639,7 +639,7 @@ export async function importRequestTypes({
     const shouldNotImport =
       (typeId && typeId !== requestType.id) ||
       (typeName && typeName !== requestType.displayName) ||
-      (!typeId && !typeName && options.onlyCustom && !requestType.custom);
+      (options.onlyCustom && !requestType.custom);
     if (shouldNotImport) continue;
     let failed = false;
     response.push(
@@ -661,7 +661,8 @@ export async function importRequestTypes({
   if (options.deps) {
     const requestForm = formsOfRequestTypes(
       importData.requestForm,
-      importedTypeIds
+      importedTypeIds,
+      !!(typeId || typeName)
     );
     if (Object.keys(requestForm).length) {
       await importRequestForms({
@@ -766,22 +767,33 @@ function workflowIdOf(requestType: RequestTypeSkeleton): string | null {
 }
 
 /**
- * The request forms of a file that belong to one of the request types: assigned to it, or naming it in their categories.
+ * The request forms of a file that belong to one of the request types: assigned to it, or naming it in their categories. With
+ * `onlyTheirAssignments` each form keeps only its assignments to these request types.
  */
 function formsOfRequestTypes(
   forms: Record<string, RequestFormSkeleton> | undefined,
-  typeIds: Set<string>
+  typeIds: Set<string>,
+  onlyTheirAssignments: boolean
 ): Record<string, RequestFormSkeleton> {
+  const isOfTheTypes = ({ objectId }: { objectId?: string }) =>
+    !!objectId?.startsWith('requestType/') &&
+    typeIds.has(objectId.slice('requestType/'.length));
   return Object.fromEntries(
-    Object.entries(forms ?? {}).filter(
-      ([, form]) =>
-        typeIds.has(form.categories?.requestType) ||
-        (form.assignments ?? []).some(
-          (assignment) =>
-            assignment.objectId?.startsWith('requestType/') &&
-            typeIds.has(assignment.objectId.slice('requestType/'.length))
-        )
-    )
+    Object.entries(forms ?? {})
+      .filter(
+        ([, form]) =>
+          typeIds.has(form.categories?.requestType) ||
+          (form.assignments ?? []).some(isOfTheTypes)
+      )
+      .map(([id, form]) => [
+        id,
+        onlyTheirAssignments
+          ? {
+              ...form,
+              assignments: (form.assignments ?? []).filter(isOfTheTypes),
+            }
+          : form,
+      ])
   );
 }
 
