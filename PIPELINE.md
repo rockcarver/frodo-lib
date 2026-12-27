@@ -341,7 +341,9 @@ Build does the following:
     the run and does not send the request through squid, so a tenant outage
     does not fail a pull request. A negative control with a dead proxy must
     fail whatever the tenant does. The probe never logs in and never writes,
-    and it fails when `FRODO_HOST` or `HTTPS_PROXY` is not set. A test in
+    and it fails when `FRODO_HOST` or `HTTPS_PROXY` is not set. A pull request
+    from a fork gets no repository variable, so the workflow leaves the probe
+    off for it (`FRODO_PROXY_LIVE=0`); the rest of the set runs. A test in
     `BaseApi.proxy.test.ts` fails when the script no longer names the files of
     the set
     ([decision 0017](decisions/0017-proxy-support-is-guarded-by-a-short-named-set-of-tests.md)).
