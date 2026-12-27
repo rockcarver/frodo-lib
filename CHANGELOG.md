@@ -10,6 +10,17 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-99] - 2026-12-27
+
+### Fixed
+- Resolved issues with export and import of request forms and request types, ensuring dependencies are correctly handled and imports are supported for force imports (#1510, #1338).
+- Corrected the import process to ensure that request forms are found by their categories, even after failed assignments (#1510).
+
+### Security
+- Introduced a journey writer with three levels for journey checks, enhancing the security framework. This feature remains experimental and is not yet active (#1509).
+- Implemented a gate for security changes based on deployment type, providing additional safety steps for applying security mitigations. This feature is also experimental (#1508).
+- Enhanced security by gating changes based on deployment type, providing a more robust framework for applying security mitigations (#1508).
+
 ## [v5.0.0-98] - 2026-12-27
 
 ### Added
@@ -3576,6 +3587,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-99]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-98...v5.0.0-99
 [v5.0.0-98]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-97...v5.0.0-98
 [v5.0.0-97]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-96...v5.0.0-97
 [v5.0.0-96]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-95...v5.0.0-96
