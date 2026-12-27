@@ -47,9 +47,11 @@ import type {
 import { checkSecurityWriteApproval } from './WriteApproval';
 import {
   createSecuritySourceWriter,
+  isSecurityElementSource,
   securityCheckProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
+  type SecurityElementWriter,
   type SecuritySourceWriter,
 } from './Writers';
 
@@ -156,6 +158,9 @@ const PROOF_FAILED =
   'The object to write is not the object that was read with exactly the planned change';
 const DATA_NOT_SOURCE =
   'The data of the plan is not the object that the source answered';
+const NOT_LOCATED =
+  'The object that the finding is about cannot be addressed, so it is changed by a person';
+const NOT_READ_OBJECT = 'The object could not be read, so nothing was written';
 const NOT_CONFIRMATION =
   'The mitigation has a condition that the library cannot check, so the change is made by a person';
 const CANNOT_PLAN = 'The finding could not be planned';
@@ -485,6 +490,7 @@ async function applyOne(
     state: context.state,
   });
   if (!writer) return refuse(NO_WRITER);
+  const elements = isSecurityElementSource(writer) ? writer : undefined;
 
   const environment = await securityEnvironmentRefusal(context);
   if (environment) return refuse(environment);
@@ -500,7 +506,9 @@ async function applyOne(
       deployment: context.deployment,
       realm: options.realm,
       readSource: async () => {
-        whole = await writer.read();
+        whole = await (elements
+          ? elements.view()
+          : (writer as SecuritySourceWriter).read());
         return whole;
       },
       params: options.params,
@@ -542,7 +550,11 @@ async function applyOne(
   const live = securityOwnMember(resolved, 'check') as
     SecurityCheck | undefined;
   const resolvedData = securityOwnMember(resolved, 'data');
-  if (!live || resolvedData === undefined || resolvedData !== whole)
+  // the data is what was read, or, for a source of elements, one element of what was read
+  const ofWhatWasRead = elements
+    ? Array.isArray(whole) && whole.includes(resolvedData)
+    : resolvedData === whole;
+  if (!live || resolvedData === undefined || !ofWhatWasRead)
     return refuse(DATA_NOT_SOURCE);
 
   // the origin is the one of the loaded catalogue, never what a caller says
@@ -578,18 +590,40 @@ async function applyOne(
   });
   if (securityAnswerRefuses(approved)) return refuse(approved.reason);
 
+  // the object that is written: the data that was read, or the one object that its element names, read now
+  let target: SecuritySourceWriter;
+  let element: SecurityElementWriter | undefined;
+  let current = whole;
+  if (elements) {
+    element = elements.locate(resolvedData);
+    if (!element) return refuse(NOT_LOCATED);
+    target = element;
+    const stored = await readWhole(target);
+    if (!stored.ok)
+      return {
+        result: {
+          findingId: finding.id,
+          status: 'unreadable',
+          reason: NOT_READ_OBJECT,
+        },
+      };
+    current = stored.value;
+    const unfitRead = target.refuse(current);
+    if (unfitRead) return refuse(unfitRead);
+  } else target = writer as SecuritySourceWriter;
+
   // the object to write: the object that was read, with exactly the planned change
   const changing = plan.writes.filter((write) => write.writes);
   let body: unknown;
   try {
-    body = structuredClone(whole);
+    body = structuredClone(current);
     applySecurityWrites(body, structuredClone(plan.writes));
   } catch {
     return refuse(PROOF_FAILED);
   }
   if (
     !securityDiffersExactlyBy(
-      whole,
+      current,
       body,
       changing.map((write) => ({
         path: write.path as string,
@@ -598,7 +632,7 @@ async function applyOne(
     )
   )
     return refuse(PROOF_FAILED);
-  const unfit = writer.refuse(body);
+  const unfit = target.refuse(body);
   if (unfit) return refuse(unfit);
 
   // the entry is written to the journal before the request
@@ -628,11 +662,11 @@ async function applyOne(
   // the request, and then a read whatever it answered
   let requestFailed = false;
   try {
-    await writer.write(body);
+    await target.write(body);
   } catch {
     requestFailed = true;
   }
-  const back = await readWhole(writer);
+  const back = await readWhole(target);
   if (!back.ok)
     return {
       result: {
@@ -655,7 +689,7 @@ async function applyOne(
       check: live,
       finding,
       subject: plan.subject,
-      actual,
+      actual: element ? [element.element(actual)] : actual,
     });
     if (remains === 'no') {
       status = 'applied';
@@ -667,7 +701,7 @@ async function applyOne(
     }
   } else if (
     requestFailed &&
-    securityStoredObjectDifferences(whole, actual).total === 0
+    securityStoredObjectDifferences(current, actual).total === 0
   ) {
     status = 'failed';
     reason = REQUEST_FAILED;

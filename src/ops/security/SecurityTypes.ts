@@ -459,7 +459,7 @@ export interface SecurityMitigationLevel {
 export interface SecurityMitigationPlan {
   /** The level of this plan, a whole number from 1. The plans of a finding have each their own level, and are listed from the lowest. */
   level: number;
-  /** True only on the plan that is the hard stop of the check; absent on every other plan. No bundled check has one yet. */
+  /** True only on the plan that is the hard stop of the check; absent on every other plan. */
   hardStop?: boolean;
   strategy: SecurityMitigationStrategy;
   summary: string;
@@ -658,7 +658,7 @@ export interface SecurityFinding {
   origin: SecurityOrigin;
   guide?: string[];
   documentation?: SecurityDocumentation[];
-  /** What can be done about the finding, as a list of plans in the order of their levels: one for each level that applies to the finding, and always at least one. A check of the library has one level today, so the list of one of its findings has one plan; a check of a customer layer may have up to five. */
+  /** What can be done about the finding, as a list of plans in the order of their levels: one for each level that applies to the finding, and always at least one. Three journey checks of the library have up to three levels, every other check of the library has one, and a check of a customer layer may have up to five. */
   mitigation: SecurityMitigationPlan[];
 }
 
