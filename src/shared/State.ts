@@ -5,7 +5,6 @@ import {
   isNetworkOrIdempotentRequestError,
 } from 'axios-retry';
 import { RetryStrategy } from '../api/BaseApi';
-import { FeatureInterface } from '../api/cloud/FeatureApi';
 import { UserSessionMetaType } from '../ops/AuthenticateOps';
 import { CallerTrustTierResolver } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
@@ -258,8 +257,6 @@ export type State = {
   setUserSessionTokenMeta(value: UserSessionMetaType): void;
   getCookieValue(): string;
   getUserSessionTokenMeta(): UserSessionMetaType;
-  setFeatures(features: FeatureInterface[]): void;
-  getFeatures(): FeatureInterface[];
   setAuthenticationHeaderOverrides(overrides: Record<string, string>): void;
   getAuthenticationHeaderOverrides(): Record<string, string>;
   setAuthenticationService(service: string): void;
@@ -754,13 +751,6 @@ export default (initialState: StateInterface): State => {
     },
     getUserSessionTokenMeta(): UserSessionMetaType {
       return state.userSessionToken;
-    },
-
-    setFeatures(features: FeatureInterface[]) {
-      state.features = features;
-    },
-    getFeatures() {
-      return state.features;
     },
 
     setAuthenticationHeaderOverrides(overrides: Record<string, string>) {
@@ -1285,8 +1275,6 @@ export interface StateInterface {
   // cookie name
   cookieName?: string;
   userSessionToken?: UserSessionMetaType;
-  // feature settings
-  features?: FeatureInterface[];
   // service account settings
   serviceAccountId?: string;
   serviceAccountJwk?: JwkPrivate;

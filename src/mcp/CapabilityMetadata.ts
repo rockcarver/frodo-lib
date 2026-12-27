@@ -3640,8 +3640,6 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'cloud.variable.importVariables': { excludeParameters: ['resultCallback'] },
   'server.importServers': { excludeParameters: ['resultCallback'] },
 
-  'cloud.feature.hasFeature': { mutating: false, riskClass: 'low' },
-
   'cloud.iga.workflow.publishWorkflow': {
     mutating: true,
     destructive: true,
@@ -3677,12 +3675,6 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     // riskClass intentionally left to inference: "ServiceAccount" already
     // matches the credential-keyword regex and infers 'critical'.
-  },
-  'cloud.serviceAccount.isServiceAccountsFeatureAvailable': {
-    mutating: false,
-    riskClass: 'low',
-    notes:
-      'Feature-availability flag only; does not touch service account data. Explicit override corrects the keyword-based critical default.',
   },
   'cloud.serviceAccount.validateServiceAccount': {
     mutating: false,

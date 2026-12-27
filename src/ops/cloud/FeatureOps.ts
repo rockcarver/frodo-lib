@@ -1,12 +1,6 @@
-import {
-  getFeatures as _getFeatures,
-  FeatureInterface,
-} from '../../api/cloud/FeatureApi';
 import { IdmFeatureActionResult } from '../../api/cloud/IdmFeatureApi';
 import { State } from '../../shared/State';
-import { debugMessage } from '../../utils/Console';
 import { featureIdProblem } from '../../utils/FeatureIdUtils';
-import { printableAnswerOf } from '../../utils/RequestOutputUtils';
 import { FrodoError } from '../FrodoError';
 import { InsufficientScopeError } from '../RequiredScopesOps';
 import {
@@ -101,8 +95,7 @@ export type Feature = {
    * before a request is sent, and the source is reported with the reason, not read and not hidden) or `failed` (with the
    * error). The other source is read in every case, so a login that cannot read the cloud features gets the IDM rows.
    * A source that was not read adds no rows: it is never an empty list, and when no source could be read at all the call
-   * throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept
-   * in the state, only `hasFeature` keeps one.
+   * throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept.
    * @experimental
    * @returns {Promise<FeatureList>} a promise that resolves to the rows and the outcome of each source
    */
@@ -160,12 +153,6 @@ export type Feature = {
     source?: FeatureSource,
     options?: EnvFeatureActionOptions
   ): Promise<FeatureActionResult>;
-  /**
-   * Check if feature is available. Unlike readFeatures, it does not fail when the list cannot be read: it answers false, because it is used to decide whether to offer a function, and a credential that may not read the list must not lose functions that it may use. The failure is written to the debug output and the list is not requested again for the same host.
-   * @param {string} featureId feature id (e.g. 'service-accounts')
-   * @returns {Promise<boolean>} a promise that resolves to true if the feature is available and to false otherwise (also when the list cannot be read)
-   */
-  hasFeature(featureId: string): Promise<boolean>;
 };
 
 export default (state: State): Feature => {
@@ -195,10 +182,6 @@ export default (state: State): Feature => {
       options?: EnvFeatureActionOptions
     ): Promise<FeatureActionResult> {
       return uninstallFeature({ featureId, source, options, state });
-    },
-
-    async hasFeature(featureId: string): Promise<boolean> {
-      return hasFeature({ featureId, state });
     },
   };
 };
@@ -561,73 +544,4 @@ export async function uninstallFeature({
     source: 'cloud',
     result: await uninstallEnvFeature({ featureId, options, state }),
   };
-}
-
-/**
- * The hosts for which the feature list could not be read, per state: `hasFeature` asks once and then answers false
- * without asking again.
- */
-const unreadable = new WeakMap<State, string>();
-
-/**
- * Read the list that `hasFeature` decides on, from the route that the library has always used for it, and keep it in
- * the state. Throws a FrodoError when the list cannot be read (for example HTTP 403 for a credential without the scope
- * fr:idc:feature:*); a failed read is not remembered as an empty list.
- * @param {object} params parameters object
- * @param {State} params.state library state
- * @returns {Promise<FeatureInterface[]>} a promise that resolves to an array of feature objects
- */
-async function readFeatureList({
-  state,
-}: {
-  state: State;
-}): Promise<FeatureInterface[]> {
-  if (typeof state.getFeatures() !== 'undefined') return state.getFeatures();
-  try {
-    const { result } = await _getFeatures({ state });
-    state.setFeatures(JSON.parse(JSON.stringify(result)));
-  } catch (error) {
-    throw new FrodoError(`Error reading the features`, error);
-  }
-  return state.getFeatures();
-}
-
-/**
- * Check if feature is available. Never throws for an unreadable list: it answers false (the list is optional
- * information for deciding whether to offer a function), says why in the debug output and does not ask again for the
- * same host.
- * @param {string} featureId feature id (e.g. 'service-accounts')
- * @returns {Promise<boolean>} a promise that resolves to true if the feature is available and to false otherwise
- */
-export async function hasFeature({
-  featureId,
-  state,
-}: {
-  featureId: string;
-  state: State;
-}): Promise<boolean> {
-  if (
-    typeof state.getFeatures() === 'undefined' &&
-    unreadable.get(state) !== state.getHost()
-  ) {
-    try {
-      await readFeatureList({ state });
-    } catch (error) {
-      const cause = (error as FrodoError).originalErrors?.[0] as
-        | {
-            message?: string;
-            response?: { status?: number; data?: unknown };
-          }
-        | undefined;
-      debugMessage({
-        message: `FeatureOps.hasFeature: could not read the feature list, assuming none: ${cause?.message ?? (error as Error).message}${
-          cause?.response?.status ? ` (HTTP ${cause.response.status})` : ''
-        }${cause?.response?.data ? ` ${JSON.stringify(printableAnswerOf(cause))}` : ''}`,
-        state,
-      });
-      unreadable.set(state, state.getHost());
-    }
-  }
-  const features = state.getFeatures() ?? [];
-  return features.map((feature) => feature._id).includes(featureId);
 }

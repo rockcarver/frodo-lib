@@ -21,7 +21,7 @@ import { describe, expect, test } from '@jest/globals';
 import AuthenticateImpl from '../ops/AuthenticateOps';
 import { InsufficientScopeError } from '../ops/RequiredScopesOps';
 import StateImpl from '../shared/State';
-import { getFeatures } from './cloud/FeatureApi';
+import { getServiceAccountScopes } from './cloud/EnvServiceAccountScopesApi';
 import { getFederationInfo } from './cloud/WSFedApi';
 
 type Seen = { method: string; url: string; authorization?: string };
@@ -46,8 +46,8 @@ async function withServer<T>(
           expires_in: 40,
         })
       );
-    } else if (req.url?.startsWith('/feature')) {
-      res.end(JSON.stringify({ result: [{ _id: 'service-accounts' }] }));
+    } else if (req.url?.startsWith('/environment/scopes/')) {
+      res.end(JSON.stringify([{ scope: 'fr:am:*' }]));
     } else {
       res.end(JSON.stringify({}));
     }
@@ -105,7 +105,8 @@ async function interactiveState(
 const onlyAmDomain = (seen: Seen[]) =>
   seen.filter(
     (s) =>
-      s.url.startsWith('/feature') || s.url.includes('/oauth2/access_token')
+      s.url.startsWith('/environment/scopes/') ||
+      s.url.includes('/oauth2/access_token')
   );
 
 describe('an AM-domain call of an interactive session', () => {
@@ -115,7 +116,7 @@ describe('an AM-domain call of an interactive session', () => {
         host,
         interactiveToken({ flow: 'device', session: false })
       );
-      const error: any = await getFeatures({ state }).then(
+      const error: any = await getServiceAccountScopes({ state }).then(
         () => undefined,
         (e) => e
       );
@@ -132,11 +133,11 @@ describe('an AM-domain call of an interactive session', () => {
         host,
         interactiveToken({ flow: 'browser', session: true })
       );
-      await getFeatures({ state });
+      await getServiceAccountScopes({ state });
       const am = onlyAmDomain(seen);
       expect(am.map((s) => `${s.method} ${s.url.split('?')[0]}`)).toEqual([
         'POST /am/oauth2/access_token',
-        'GET /feature',
+        'GET /environment/scopes/service-accounts',
       ]);
       expect(am[1].authorization).toBe('Bearer exchanged-am-token');
     });
@@ -147,7 +148,7 @@ describe('an AM-domain call of an interactive session', () => {
       const token = interactiveToken({ flow: 'browser', session: false });
       delete token.login;
       const state = await interactiveState(host, token);
-      await getFeatures({ state });
+      await getServiceAccountScopes({ state });
       expect(onlyAmDomain(seen).length).toBeGreaterThan(0);
     });
   });
