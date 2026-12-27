@@ -124,8 +124,8 @@ releases missed):
     script). This also applies to the scripts that the journeys and the
     applications pull.
   - `agents`: the password of an agent (`userpassword`) that the tenant answers
-    in the clear gets a variable. A private key set keeps the variable that it had
-    (`${<ID>_JWKSET}`).
+    in the clear gets a variable. A private key set keeps a variable of its own
+    (see the entry on the variables of key sets).
   - `schedules`: a secret in the configuration of a schedule (the globals or the
     context of its script) gets a variable; a schedule whose script holds a
     private key or an address with a password gets no file.
@@ -187,18 +187,18 @@ releases missed):
     no file and a `refused` finding before. A boolean at a member called like a
     secret is written as it is; a number there and a `basicAuth` that is not an
     object still give no file.
-  - `oauth-issuers`: a private key set keeps its variable (`${<ID>_JWKSET}`). Any
-    other secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
-  - `oauth-software-publishers`: a private key set keeps its variable. A
+  - `oauth-issuers`: a private key set keeps a variable of its own. Any other
+    secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps a variable of its own. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
-  - `oauth-cimd-profiles`: a private key set keeps its variable. A
+  - `oauth-cimd-profiles`: a private key set keeps a variable of its own. A
     `userpassword` or another secret in the clear gets a variable
     (`${OAUTH_CIMD_PROFILES_...}`).
-  - `aiagents`: a private key set keeps its variable. A `userpassword` or another
+  - `aiagents`: a private key set keeps a variable of its own. A `userpassword` or another
     secret in the clear gets a variable (`${AIAGENTS_...}`).
-  - `applications`: the variables of the client secret and of the key set
-    (`${APP_...}`) keep their names. Another secret of the record or of the
+  - `applications`: this does not change the variables of the client secret and
+    of the key set (`${APP_...}`). Another secret of the record or of the
     client, such as a `password`, gets a variable (`${APPLICATIONS_...}`). The
     `key` of the single sign-on of a SAML application (`ssoEntities.key`) is an
     id and stays as it is. The settings of the user interface of an application
@@ -3223,7 +3223,11 @@ releases missed):
   session) and level 3, the hard stop (disable). A finding of the first two
   checks on a journey that no journey calls has no level 1, so a call that asks
   for level 1, the default, is answered `refused` with the levels that it has.
-  Nothing writes a journey yet: `apply` refuses it before any request.
+- **A journey can be made inner tree only, or disabled.** `apply` of
+  `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
+  of the three journey checks on a Cloud tenant, and refuses level 2 with
+  "This level has not been shown to work yet". `revert` puts both back, so a
+  revert of a hard stop turns the journey on again.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with
@@ -4147,15 +4151,15 @@ releases missed):
   `realms/<realm>/applications/<name>/`, and, for what applications share,
   `scripts` and `realm-config/saml/COT`. It takes an optional realm and an
   optional `select`, the `id` or the `name` of one application. What it does:
-  - The secret of a confidential OAuth2 client and a key set with private key
-    material are variables with the folder of the realm and the name of the
-    application: `APP_<REALM>_<NAME>_CLIENT_SECRET` and
-    `APP_<REALM>_<NAME>_JWKSET`. A realm of letters and digits and a name of
-    letters, digits and hyphens are written in upper case with each hyphen as
-    an underscore; any other realm or name, and a variable longer than 100
-    characters, ends with a checksum of the exact realm and name. Two
-    applications of a realm whose names differ only in case get no variable:
-    the client that would need one is not written, and a finding says so.
+  - The secret of a confidential OAuth2 client is the variable
+    `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`, and a key set with private key
+    material the variable `APP_<REALM>_<CLIENT ID>_JWKSET`. A realm of letters
+    and digits and a client id of letters, digits and hyphens are written in
+    upper case with each hyphen as an underscore; any other, and a variable
+    longer than 100 characters, ends with a checksum of the exact realm and
+    client id. Two applications of a realm whose names differ only in case, or
+    whose client ids do, get no variable: the client that would need one is not
+    written, and a finding says so.
   - The secrets of a connector and of a SAML2 provider are references to ESVs,
     named as the pulls of the connector definitions and of the SAML2 providers
     name them. A push needs those ESVs.
@@ -4317,6 +4321,81 @@ releases missed):
     `${` that a pull escaped is text again.
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
+
+- **Changed in the 5.0.0 prereleases, breaking for their files: the variables
+  of client secrets and of key sets are named after the realm and the id, never
+  after the name of an application.** A private key set is
+  `APP_<REALM>_<ID>_JWKSET` in every file set that has one: OAuth2 clients,
+  applications, agents, AI agents, trusted JWT issuers, software publishers and
+  CIMD profiles, where `<ID>` is the id of the object (of the client, for an
+  application). The secret of a client is `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`,
+  the same from `pullApplicationsConfig` and from `pullOAuth2ClientsConfig`.
+  Before:
+  - The key sets of agents, AI agents, trusted JWT issuers, software publishers
+    and CIMD profiles, and of the OAuth2 clients that the pull of frodo-cli
+    wrote, were `<ID>_JWKSET`, without a realm, so that one id of two realms got
+    one variable.
+  - `pullApplicationsConfig` wrote `APP_<REALM>_<NAME>_CLIENT_SECRET` and
+    `APP_<REALM>_<NAME>_JWKSET` with the name of the application, so that an
+    application and another client whose id is that name got one variable, and
+    one of the two could get the secret of the other.
+
+  A file that was pulled before is pushed with the names that it holds until it
+  is pulled again; then set the variables that the new files name. A realm of
+  letters and digits and an id of letters, digits and hyphens stay readable (a
+  hyphen is `_`); any other ends with a checksum of the exact realm and id, so
+  that `zion-issuer` and `zion_issuer` no longer share a variable. The variables
+  of the other secrets keep their names, which hold the realm already.
+  `frodo.utils.secrets.replaceKeySets`, which is not told a realm, still names
+  `<ID>_JWKSET` unless the caller names the variable.
+
+- **`updateAccessToken` is the name of a secret.** It holds the registration
+  access token of an OAuth2 client that registered itself. It is treated as the
+  other member names that hold a secret are (in any case, with or without `_`
+  and `-`): the file of a client, of its own or of an application, has a
+  variable in its place when the tenant answers a value, which a push needs, and
+  the value is hidden in the answers to a failed request, in the results of the
+  MCP tools and in recordings.
+
+- New in 5.x: `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` and
+  `pushOAuth2ClientsConfig` (the OAuth2 clients as a file set, one file for
+  each client, `realms/<realm>/realm-config/agents/OAuth2Client/<id>.json`; the
+  type `oauth-clients` of `frodo.config.getSupportedConfigTypes()`), and
+  `readOAuth2ClientPages` (the list of the clients of a realm, page by page).
+  A realm can have more clients than can be held, so the pull gives pages:
+  read it with `for await`, and write the file set of each page as it arrives.
+  No page owns a folder; a page names in `completedFolders` the folders of
+  which every client was read; a folder with a client that could not be read is
+  not one of them. A page of a list that cannot be read throws a
+  `PaginationError` with `realm` and `lastGoodCookie`, which resume the pull. The pull and the push carry the logic that the
+  config-manager pull and push of the OAuth2 clients of frodo-cli had, with
+  the same files but for what follows:
+  - The list of the clients is read with `_pageSize=100` and resource version
+    2.0 (1.0 when the first page is answered with 404), where the command read
+    the whole list with one request. The push reads the files 100 at a time.
+  - The secret of a confidential client is not written: its file holds
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"`, the variable
+    that the applications give the same client.
+    A push needs that variable for every such client. A `userpassword` that an
+    override gives as one placeholder stays. A key set with private key
+    material gets the variable `${APP_<REALM>_<CLIENT ID>_JWKSET}` (the command
+    wrote `${<ID>_JWKSET}`), and any other secret gets a variable
+    `${OAUTH_CLIENTS_...}`.
+  - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
+    command sent a top-level `userpassword` as it stood) and writes with
+    `updateOAuth2Client`, which leaves out the attributes that a tenant refuses
+    and sends the client once more (the command wrote with the agent import).
+  - A push **refuses a client that needs its secret and has none in its file**,
+    and writes nothing for it, because the write replaces the client. A file
+    that a command pulled without an override for the secret is such a file:
+    pull it again, or add
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to it. A public
+    client needs none, and neither does a client that authenticates with `none`,
+    `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and
+    signs and encrypts no token with its secret.
+  - A push writes no empty secret: a placeholder at a member that holds a
+    secret whose value is empty fails its file. `pushApplicationsConfig` does
+    the same for the client of an application (it sent an empty key set before).
 
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its

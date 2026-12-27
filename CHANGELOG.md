@@ -10,6 +10,18 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-100] - 2026-12-27
+
+### Added
+- Introduced the capability to manage OAuth2 clients as a file set, with client secrets handled as variables. This includes the use of `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` and `APP_<REALM>_<CLIENT ID>_JWKSET` variables, and supports reading clients page by page (#1506).
+- Enabled journeys to be configured as "inner tree only" or "disabled," with the ability to revert these settings. This feature is applicable to specific journey checks on Cloud tenants only (#1513).
+
+### Fixed
+- Corrected the naming of key set variables for OAuth2 clients, ensuring they are named after the realm and client ID for consistency and clarity (commit 93e1ac3e0, 1a210ec1f, 48549343d).
+
+### Security
+- Enhanced journey security by allowing configurations to be set to "inner tree only" or "disabled," providing more control over security settings for specific journey checks (#1513).
+
 ## [v5.0.0-99] - 2026-12-27
 
 ### Fixed
@@ -3587,6 +3599,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-100]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-99...v5.0.0-100
 [v5.0.0-99]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-98...v5.0.0-99
 [v5.0.0-98]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-97...v5.0.0-98
 [v5.0.0-97]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-96...v5.0.0-97
