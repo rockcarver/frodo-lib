@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-21
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
@@ -18,6 +18,7 @@ issues:
   - rockcarver/frodo-lib#1273
   - rockcarver/frodo-lib#1234
   - rockcarver/frodo-lib#1192
+seal: sha256-g1:1d55b5790be71a8700802b518b11edd42ec293a685e5d12ca5ef759e4c956137
 ---
 
 # An id from a tenant listing is refused when it holds a question mark, a semicolon or a blank at an end
@@ -46,7 +47,6 @@ Some functions look an object up and delete it by the id that the tenant lists f
 - Not covered, and a known gap: the write paths of a service (`putService`, `putServiceNextDescendent`, a push from a file) do not check the id. So `importService` with `clean` on is refused for an id that is not a plain id (the delete that comes first refuses it and nothing is sent), and with `clean` off sends `PUT` for it as the file holds it (`a;b`, `a?x`, ` a` and `a/b` are all sent).
 - A blank at an end of an id is refused for a plain id only; elsewhere the guard refuses it where it ends the URL.
 - Not known: nobody has tried a `;`, a `?` or a `%25` against a tenant. The harm rests on how a server reads a path, which is not verified, so the record refuses an id that no tenant is known to list and protects against a behaviour that was not observed.
-- The record is proposed. While it is, the decision is reversible: the checks are the whole change.
 
 ## Alternatives considered
 
