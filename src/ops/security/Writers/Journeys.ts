@@ -61,9 +61,9 @@ function refusalOfTree(whole: unknown): string | undefined {
  * Management stores it, read with one request and sent back whole with one
  * request. What is read must be the tree of that very name. The revision of the
  * tree is left out of what is sent, as the library does to disable a journey,
- * and no `If-Match` is sent, so a change that someone else makes between the
- * read and the write is not seen. Whether the platform checks a revision here is
- * not known.
+ * and no `If-Match` is sent: the platform was seen to accept a write with a
+ * stale one, so a change that someone else makes between the read and the write
+ * is lost, and is not seen.
  */
 function journeyWriter(
   name: string,
@@ -71,6 +71,7 @@ function journeyWriter(
   state: State
 ): SecurityElementWriter {
   return {
+    subjectId: name,
     async read() {
       const tree = (await getTree({ id: name, state })) as unknown;
       if (securityOwnMember(tree, '_id') !== name)

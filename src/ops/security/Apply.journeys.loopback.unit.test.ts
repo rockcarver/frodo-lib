@@ -53,6 +53,11 @@ const NOT_READ = 'The object could not be read, so nothing was written';
 const PROOF =
   'The object to write is not the object that was read with exactly the planned change';
 const NO_LEVEL = 'This check has no mitigation at this level';
+const NOT_SHOWN_LEVEL = 'This level has not been shown to work yet';
+const NEVER_ON =
+  'The library does not turn a journey on again: a journal cannot show who turned it off. Turn it on by hand when it is safe';
+const NOT_THE_FINDING =
+  'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
 
 const writeRows = (check: string): SecurityAllowedWrite[] => [
   { check, path: 'innerTreeOnly', from: false, to: true },
@@ -66,6 +71,16 @@ const ROWS = [
   'journey.session-not-gated-no-subject',
 ].flatMap(writeRows);
 const listed: SecurityWriteInternals = { allowed: ROWS };
+
+/** The rows of the library for the journey checks: level 1 and the hard stop, each shown on a Cloud tenant only. */
+const SHOWN = [
+  'journey.session-not-gated',
+  'journey.gate-outcome-reaches-success',
+  'journey.session-not-gated-no-subject',
+].flatMap((check) => [
+  { check, path: 'innerTreeOnly', from: false, to: true },
+  { check, path: 'enabled', from: true, to: false },
+]);
 
 /** What a level writes: the level that a call asks for, the property, and the value before and after. */
 const LEVELS: [number | 'hard-stop', string, boolean, boolean][] = [
@@ -149,7 +164,7 @@ async function applied(
 const stored = (name = 'alpha-login'): Tree => made.trees.get(name)!;
 
 describe('the list of the library', () => {
-  it('has no journey check: the one row is the flag of the journey cookie', () => {
+  it('names level 1 and the hard stop of the three journey checks, for a Cloud tenant only, and level 2 of none', () => {
     expect(ALLOWED_SECURITY_WRITES).toEqual([
       {
         check: 'authn.tree-cookie-not-httponly',
@@ -157,26 +172,50 @@ describe('the list of the library', () => {
         from: false,
         to: true,
       },
+      ...SHOWN,
     ]);
   });
 
-  it.each(LEVELS)(
-    'refuses the write of level %s of a journey finding with no request at all',
-    async (level) => {
+  it.each(LEVELS.filter(([level]) => level !== 2))(
+    'writes level %s of a journey finding',
+    async (level, path, _from, to) => {
       const setup = await prepared(level);
-      expect(setup.plan.status).toBe('ready');
-      const { result, seen, saved } = await applied(setup, level, {});
-      expect(result).toMatchObject({ status: 'refused', reason: NOT_LISTED });
-      expect(seen).toEqual([]);
-      expect(saved).toEqual([]);
+      const { result } = await applied(setup, level, {});
+      expect(result.status).toBe('applied');
+      expect(stored()[path]).toBe(to);
     }
   );
 
-  it('refuses a revert of a journey change with no request at all', async () => {
+  it('refuses level 2 of a journey finding, which it has not shown, with no request at all', async () => {
     const setup = await prepared(2);
-    const done = await applied(setup, 2);
+    expect(setup.plan.status).toBe('ready');
+    const { result, seen, saved } = await applied(setup, 2, {});
+    expect(result).toMatchObject({
+      status: 'refused',
+      reason: NOT_SHOWN_LEVEL,
+    });
+    expect(seen).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(made.puts()).toEqual([]);
+  });
+
+  it.each<[number, string]>([
+    [3, 'This level is the hard stop: ask for it with the word hard-stop'],
+    [4, 'This check has no mitigation at this level'],
+  ])(
+    'answers level %s as it did: the hard stop by its number, and a level that is not there',
+    async (level, reason) => {
+      const setup = await prepared(1);
+      const { result } = await applied(setup, level, {});
+      expect(result).toMatchObject({ status: 'refused', reason });
+      expect(made.puts()).toEqual([]);
+    }
+  );
+
+  it('writes level 1 back by a revert', async () => {
+    const setup = await prepared(1);
+    const done = await applied(setup, 1, {});
     const journal = done.saved[1].journal;
-    const mark = made.tenant.seen().length;
     const [result] = await revertMitigation({
       state: made.state,
       journal,
@@ -184,8 +223,142 @@ describe('the list of the library', () => {
       realm: 'alpha',
       saveJournal: () => undefined,
     });
-    expect(result.status).toBe('refused');
-    expect(after(mark)).toEqual([]);
+    expect(result.status).toBe('reverted');
+    expect(stored().innerTreeOnly).toBe(false);
+  });
+});
+
+describe('a journey that was turned off', () => {
+  async function disabled() {
+    const setup = await prepared('hard-stop');
+    const done = await applied(setup, 'hard-stop', {});
+    expect(done.result.status).toBe('applied');
+    expect(stored().enabled).toBe(false);
+    return done.saved[1].journal;
+  }
+  const revert = async (
+    journal: SecurityJournal,
+    internals?: SecurityWriteInternals
+  ) => {
+    const mark = made.tenant.seen().length;
+    const saved: SecurityJournal[] = [];
+    const [result] = await revertMitigation(
+      {
+        state: made.state,
+        journal,
+        run: journal.entries[0].run,
+        realm: 'alpha',
+        saveJournal: (next) => {
+          saved.push(next);
+        },
+      },
+      internals
+    );
+    return { result, seen: after(mark), saved };
+  };
+
+  it('is journaled as a change that the library does not undo', async () => {
+    const journal = await disabled();
+    expect(journal.entries[0].reversible).toBe(false);
+    expect(journal.entries[0].changes).toEqual([
+      { path: 'enabled', from: true, to: false },
+    ]);
+  });
+
+  it.each<[string, (journal: SecurityJournal) => SecurityJournal]>([
+    ['the journal as it was written', (journal) => journal],
+    [
+      'a journal that says the change can be undone',
+      (journal) => ({
+        schema: 1,
+        entries: [{ ...journal.entries[0], reversible: true }],
+      }),
+    ],
+    [
+      'a journal that was pointed at a journey that a person turned off',
+      (journal) => ({
+        schema: 1,
+        entries: [
+          {
+            ...journal.entries[0],
+            reversible: true,
+            subject: { type: 'journey', id: 'checkout' },
+          },
+        ],
+      }),
+    ],
+  ])(
+    'is not turned on by a revert, with the list of the library or with any other: %s',
+    async (_what, edit) => {
+      const journal = edit(await disabled());
+      stored('checkout').enabled = false;
+      for (const internals of [undefined, listed]) {
+        const { result, seen, saved } = await revert(journal, internals);
+        expect(result).toMatchObject({ status: 'refused', reason: NEVER_ON });
+        expect(seen).toEqual([]);
+        expect(saved).toEqual([]);
+      }
+      expect(stored().enabled).toBe(false);
+      expect(stored('checkout').enabled).toBe(false);
+      expect(made.puts()).toHaveLength(1);
+    }
+  );
+});
+
+describe('an entry that was pointed at another journey', () => {
+  async function innerOnly() {
+    const setup = await prepared(1);
+    const done = await applied(setup, 1, {});
+    return done.saved[1].journal;
+  }
+  const pointedAt = (
+    journal: SecurityJournal,
+    id: string,
+    over: Partial<SecurityJournalEntry> = {}
+  ): SecurityJournal => ({
+    schema: 1,
+    entries: [
+      { ...journal.entries[0], subject: { type: 'journey', id }, ...over },
+    ],
+  });
+  const revert = async (journal: SecurityJournal) => {
+    const [result] = await revertMitigation({
+      state: made.state,
+      journal,
+      run: journal.entries[0].run,
+      realm: 'alpha',
+      saveJournal: () => undefined,
+    });
+    return result;
+  };
+
+  it('does not open an inner journey of a person: the finding id of the entry is not the id of that journey', async () => {
+    const journal = await innerOnly();
+    stored('checkout').innerTreeOnly = true;
+    const result = await revert(pointedAt(journal, 'checkout'));
+    expect(result).toMatchObject({
+      status: 'refused',
+      reason: NOT_THE_FINDING,
+    });
+    expect(stored('checkout').innerTreeOnly).toBe(true);
+    expect(made.puts()).toHaveLength(1);
+  });
+
+  it('is refused when its finding id is the id of no journey', async () => {
+    const journal = await innerOnly();
+    const result = await revert(
+      pointedAt(journal, 'alpha-login', { findingId: 'SEC-JRN-00000000' })
+    );
+    expect(result).toMatchObject({
+      status: 'refused',
+      reason: NOT_THE_FINDING,
+    });
+  });
+
+  it('is written back when it still names the journey of its finding', async () => {
+    const journal = await innerOnly();
+    const result = await revert(pointedAt(journal, 'alpha-login'));
+    expect(result.status).toBe('reverted');
   });
 });
 
@@ -251,7 +424,13 @@ describe.each(LEVELS)(
       expect(made.puts()).toHaveLength(1);
       expect(seen.filter((line) => line.startsWith('PUT '))).toEqual([]);
     });
+  }
+);
 
+// a revert that would turn a journey on is never made: only the other two levels are written back
+describe.each(LEVELS.filter(([, path]) => path !== 'enabled'))(
+  'level %s of an entry journey, written back',
+  (level, path, from) => {
     it('is written back by a revert, only while the flag is still the one that was written', async () => {
       const setup = await prepared(level);
       const done = await applied(setup, level);

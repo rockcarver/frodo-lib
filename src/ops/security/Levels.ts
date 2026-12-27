@@ -239,8 +239,15 @@ export function securityHardStopPreconditions(
   ];
 }
 
-/** The steps of a script that write, `foreach` one by one; a step that is nested deeper is the loader's problem, not looked at here. */
-function writingSteps(script: unknown): SecurityScriptStep[] {
+/**
+ * The steps of a script that write, `foreach` one by one; a step that is nested
+ * deeper is the loader's problem, not looked at here.
+ *
+ * @internal
+ * @param script - The script of a level.
+ * @returns The steps that write.
+ */
+export function securityWritingSteps(script: unknown): SecurityScriptStep[] {
   if (!Array.isArray(script)) return [];
   const steps: SecurityScriptStep[] = [];
   for (const step of script as SecurityScriptStep[]) {
@@ -350,7 +357,9 @@ export function securityMitigationListProblems(
   entries.forEach((entry, index) => {
     const seen = new Set<string>();
     try {
-      for (const step of writingSteps(securityOwnMember(entry, 'script'))) {
+      for (const step of securityWritingSteps(
+        securityOwnMember(entry, 'script')
+      )) {
         const signature = writeSignature(step);
         if (seen.has(signature)) continue;
         seen.add(signature);

@@ -18,8 +18,12 @@ import {
   type SecurityJournalEntry,
 } from './Journal';
 import {
+  SECURITY_HARD_STOP_WORD,
   SECURITY_LEVEL_REASONS,
+  securityLevelChoiceOf,
+  securityMitigationEntriesOf,
   securityMitigationEntryAt,
+  securityWritingSteps,
   type SecurityLevelChoice,
 } from './Levels';
 import { resolveSecurityWritePlansDetailed } from './Mitigate';
@@ -49,6 +53,7 @@ import {
   createSecuritySourceWriter,
   isSecurityElementSource,
   securityCheckProblem,
+  securityLevelProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
   type SecurityElementWriter,
@@ -454,6 +459,19 @@ function preconditionsOf(holder: unknown): unknown[] {
   return Array.isArray(list) ? list : [];
 }
 
+/** The entry of the mitigation of a check for the level that a call asks for, or `undefined` when the check has none. */
+function levelAsked(
+  check: SecurityCheck,
+  option: SecurityLevelChoice | undefined
+): unknown {
+  const choice = securityLevelChoiceOf(option);
+  return choice === SECURITY_HARD_STOP_WORD
+    ? securityMitigationEntriesOf(check).find(
+        (entry) => securityOwnMember(entry, 'hardStop') === true
+      )
+    : securityMitigationEntryAt(check, choice);
+}
+
 /** Apply the mitigation of one finding. */
 async function applyOne(
   context: SecurityWriteContext,
@@ -476,6 +494,18 @@ async function applyOne(
     allowed: context.allowed,
   });
   if (listed) return refuse(listed);
+  // a level of a listed check can write a property that no live test has put on the list
+  const level = levelAsked(check, options.level);
+  const notShown = level
+    ? securityLevelProblem({
+        check: finding.check,
+        paths: securityWritingSteps(securityOwnMember(level, 'script')).map(
+          (step) => step.path
+        ),
+        allowed: context.allowed,
+      })
+    : null;
+  if (notShown) return refuse(notShown);
   const approvals = options.approvals.filter(
     (approval) => securityOwnMember(approval, 'findingId') === finding.id
   );

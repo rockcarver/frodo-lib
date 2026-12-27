@@ -32,7 +32,10 @@
  * time on purpose, when three journey checks gained levels: the four cases of
  * those checks that have a finding moved, a case with a journey that another
  * journey calls was added for one of them, and the pin test again shows that no
- * id, fingerprint or identity did.
+ * id, fingerprint or identity did. It changed a sixth time on purpose, when
+ * levels 1 and 3 of those checks came to say what was seen on a tenant and the
+ * hard stop stopped being reversible: the same five cases moved, and the pin
+ * test again shows that no id, fingerprint or identity did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -739,20 +742,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '5615fe8f6f2fa8d8ecfb',
   'password.no-dictionary: no validator list': 'f5a34002c9e57cfe9d77',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'd754d4828da70fbcc51a',
+    '58c2de8acb6591427981',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '2af77cc85e9918e3468c',
+    '5dc55cecc4f6c5ee07b1',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'd5552a87b20e65e98f67',
+    'c98af8100e8acbeb016d',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '75a58ad6e450a735a5e3',
+    '18dc8222956108752a04',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    '1a9d3c6becd6b7d19baf',
+    'f62dae93c38838252087',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':

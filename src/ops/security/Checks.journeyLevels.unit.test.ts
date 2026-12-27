@@ -135,7 +135,7 @@ describe('the journey checks that offer levels', () => {
   });
 
   it.each(WITH_LEVELS)(
-    '%s asks a person, at every level, to accept that it prevents further use only, and says what no live test has shown',
+    '%s asks a person, at every level, to accept that it prevents further use only, and says what was seen or is not confirmed',
     (id) => {
       for (const entry of checkOf(id).mitigation) {
         const confirmations = (entry.preconditions ?? []).filter(
@@ -145,7 +145,15 @@ describe('the journey checks that offer levels', () => {
         expect(confirmations.length).toBeGreaterThan(0);
         const text = confirmations.map((item) => item.message).join(' ');
         expect(text).toContain(PREVENTS_ONLY);
-        expect(text).toContain('Not confirmed on a real deployment');
+        if (entry.level === 2) {
+          // the level that no live test has shown says so, and cannot be applied
+          expect(text).toContain('Not confirmed on a real deployment');
+          expect(text).toContain('this level cannot be applied');
+        } else {
+          expect(text).toContain('Seen on a Cloud development tenant');
+          expect(text).toContain('does not check a revision');
+          expect(text).toContain('It is read back after the write.');
+        }
         // the word of the last level is "hard stop", and no other word is used for it
         expect(JSON.stringify(entry)).not.toMatch(/kill.?switch/i);
         // the hard stop sentence is the library's, never the check file's
@@ -255,9 +263,40 @@ describe('the journey checks that offer levels', () => {
     }
   );
 
-  it('has no row on the list of writes for any of them: nothing can write a journey yet', () => {
-    expect(
-      ALLOWED_SECURITY_WRITES.filter((row) => row.check.startsWith('journey.'))
-    ).toEqual([]);
+  it.each(WITH_LEVELS)(
+    '%s says at level 1 to allow two minutes, and at the hard stop that callers fail and that the library does not turn it on again',
+    (id) => {
+      const [first, , third] = checkOf(id).mitigation.map((entry) =>
+        (entry.preconditions ?? []).map((item) => item.message).join(' ')
+      );
+      expect(first).toContain('about two minutes after the change');
+      expect(third).toContain('a journey that evaluates it fails');
+      expect(third).toContain('The library does not turn it on again');
+    }
+  );
+
+  it.each(WITH_LEVELS)(
+    '%s says which levels the library can undo: not the hard stop',
+    (id) => {
+      expect(checkOf(id).mitigation.map((entry) => entry.reversible)).toEqual([
+        true,
+        true,
+        false,
+      ]);
+    }
+  );
+
+  it('has a row for level 1 and for the hard stop of each of them, and none for level 2', () => {
+    for (const id of WITH_LEVELS)
+      expect(
+        ALLOWED_SECURITY_WRITES.filter((row) => row.check === id).map((row) => [
+          row.path,
+          row.from,
+          row.to,
+        ])
+      ).toEqual([
+        ['innerTreeOnly', false, true],
+        ['enabled', true, false],
+      ]);
   });
 });

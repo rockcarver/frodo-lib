@@ -35,6 +35,8 @@ export interface SecuritySourceWriter {
  * @internal
  */
 export interface SecurityElementWriter extends SecuritySourceWriter {
+  /** The whole subject id of the object that is written, such as the name of a journey: what the id of its finding is made from. */
+  readonly subjectId: string;
   /** The element of the view as a stored object shows it: what the check is run on after the write. */
   element(stored: unknown): unknown;
 }
@@ -188,6 +190,15 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     from: false,
     to: true,
   },
+  // level 1 (inner tree only) and the hard stop (disable) of the three journey checks, each shown on a Cloud tenant only
+  ...[
+    'journey.session-not-gated',
+    'journey.gate-outcome-reaches-success',
+    'journey.session-not-gated-no-subject',
+  ].flatMap((check) => [
+    { check, path: 'innerTreeOnly', from: false, to: true },
+    { check, path: 'enabled', from: true, to: false },
+  ]),
 ]);
 
 /**
@@ -216,6 +227,28 @@ const isRow = (
       sameValue(row.from, change.from) &&
       sameValue(row.to, change.to)
   );
+
+const LEVEL_NOT_SHOWN = 'This level has not been shown to work yet';
+
+/**
+ * Why a level of a check that is on the list cannot be written, or null when it
+ * can: the level writes a property that no row of the check names, so no live
+ * test of that write has put it on the list. It needs no plan and no request.
+ *
+ * @internal
+ * @param options - The id of the check and the properties that the level writes; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
+ * @returns A fixed reason, or null.
+ */
+export function securityLevelProblem(options: {
+  check: string;
+  paths: readonly (string | undefined)[];
+  allowed?: readonly SecurityAllowedWrite[];
+}): string | null {
+  const rows = listOf(options).filter((row) => row.check === options.check);
+  return options.paths.every((path) => rows.some((row) => row.path === path))
+    ? null
+    : LEVEL_NOT_SHOWN;
+}
 
 /**
  * Why a check can have no write made for it, whatever its plan says, or null
