@@ -3226,9 +3226,8 @@ releases missed):
 - **A journey can be made inner tree only, or disabled.** `apply` of
   `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
   of the three journey checks on a Cloud tenant, and refuses level 2 with
-  "This level has not been shown to work yet". `revert` puts level 1 back and
-  never turns a journey on again: a hard stop is undone by hand, and its plan
-  and its journal entry say that the change is not reversible.
+  "This level has not been shown to work yet". `revert` puts both back, so a
+  revert of a hard stop turns the journey on again.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with
