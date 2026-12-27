@@ -559,6 +559,16 @@ describe('BaseApi with the npm_config_ proxy settings of npm: they are not read'
     }
   );
 
+  test('npm_config_http_proxy does not select a proxy for an http: target', async () => {
+    const target = await startTarget('http');
+    const proxy = await startProxy();
+    process.env.npm_config_http_proxy = proxy.url;
+
+    await ask(target.host);
+
+    expectDirect(proxy, target);
+  });
+
   test('npm_config_no_proxy does not exclude a target from HTTPS_PROXY', async () => {
     const target = await startTarget('https', tls);
     const proxy = await startProxy();

@@ -38,6 +38,7 @@ const COMPONENT_OF = {
   'oauth2-jwks': 'am',
   'saml-entities': 'am',
   'secret-mappings': 'am',
+  'secret-mapping-targets': 'am',
 } as const;
 
 describe('the component of a source', () => {
