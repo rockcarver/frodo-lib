@@ -13,7 +13,7 @@ issues:
 
 ## Context and problem statement
 
-[The writer record](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0025-a-security-mitigation-is-written-only-by-an-allow-listed-writer-that-journals-before-the-write-and-reads-back-after-it.md) sends the object that was read with exactly one property set. Some checks look at an element of a list that the library derives, such as the record of one journey in the analysis of a whole realm, while the object that the platform stores, and that a write sends, is another one: the tree of that journey.
+[The writer record](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0044-a-security-mitigation-is-written-only-by-an-allow-listed-writer-to-a-deployment-that-its-row-was-shown-on-journaled-before-the-write-and-read-back-after-it.md) sends the object that was read with exactly one property set. Some checks look at an element of a list that the library derives, such as the record of one journey in the analysis of a whole realm, while the object that the platform stores, and that a write sends, is another one: the tree of that journey.
 
 ## Decision
 

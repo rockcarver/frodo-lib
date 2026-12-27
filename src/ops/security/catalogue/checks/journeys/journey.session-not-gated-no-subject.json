@@ -42,7 +42,7 @@
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it, so nothing is expected to use it afterwards. Not confirmed on a real deployment: that a start by name is then refused. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it: anything that starts it by its name is expected to stop working, and nothing else is expected to use it. Not confirmed on a real deployment: that a start by name is then refused. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,
