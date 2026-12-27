@@ -5,8 +5,10 @@ import type {
   SecurityOrigin,
   SecurityResolvedWrite,
   SecuritySourceName,
+  SecuritySubject,
 } from '../SecurityTypes';
 import { createAuthenticationSettingsWriter } from './AuthenticationSettings';
+import { createJourneysWriter } from './Journeys';
 
 /**
  * What a writer of one source can do: read the whole object of the source,
@@ -27,6 +29,49 @@ export interface SecuritySourceWriter {
 }
 
 /**
+ * The writer of one object that an element of a source names, such as the
+ * stored tree of one journey of the list of the journeys.
+ *
+ * @internal
+ */
+export interface SecurityElementWriter extends SecuritySourceWriter {
+  /** The element of the view as a stored object shows it: what the check is run on after the write. */
+  element(stored: unknown): unknown;
+}
+
+/**
+ * What a writer of a source can do when the check looks at each element of what
+ * the source answers and the object that is written is not that element: the
+ * data that the plan is made from, and the writer of the one object that an
+ * element, or the subject of a journal entry, names. A writer of this sort is
+ * told apart by having `locate` itself.
+ *
+ * @internal
+ */
+export interface SecurityElementSource {
+  /** What the source answers, as the plan is made from it. */
+  view(): Promise<unknown>;
+  /** The writer of the object of one element of the view, or `undefined` when the element does not name one that can be addressed. */
+  locate(element: unknown): SecurityElementWriter | undefined;
+  /** The writer of the object that the subject of a journal entry names, or `undefined` when there is not exactly one. */
+  find(subject: SecuritySubject): Promise<SecurityElementWriter | undefined>;
+}
+
+/**
+ * Whether a writer of a source is one of the elements of the source. A member
+ * that only a prototype holds does not make it one.
+ *
+ * @internal
+ * @param writer - A writer of a source.
+ * @returns Whether it has `locate` itself.
+ */
+export function isSecurityElementSource(
+  writer: SecuritySourceWriter | SecurityElementSource
+): writer is SecurityElementSource {
+  return Object.hasOwn(writer, 'locate');
+}
+
+/**
  * The writer of a source, for one realm, or `undefined` for a source that has
  * none: a source that no writer is written for is never written, whatever a
  * plan says. The state is a view of the one it is given, with the realm set, so
@@ -44,10 +89,14 @@ export function createSecuritySourceWriter({
   source: SecuritySourceName | undefined;
   realm: string;
   state: State;
-}): SecuritySourceWriter | undefined {
+}): SecuritySourceWriter | SecurityElementSource | undefined {
   switch (source) {
     case 'authn-settings':
       return createAuthenticationSettingsWriter({
+        state: deriveState(state, { getRealm: () => realm }),
+      });
+    case 'journeys':
+      return createJourneysWriter({
         state: deriveState(state, { getRealm: () => realm }),
       });
     default:

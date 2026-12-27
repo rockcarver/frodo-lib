@@ -69,17 +69,21 @@ describe('bundled security catalogue', () => {
         }
         if (check.mitigation[0].strategy !== 'manual') {
           for (const finding of findings) {
-            const simulated = await simulateSecurityMitigation({
-              check,
-              finding,
-              data: fixture.data,
-              policy,
-              deployment: check.applies.deployments[0],
-              params: { [check.id]: fixture.params ?? {} },
-            });
-            expect(simulated.assertsOk).toBe(true);
-            expect(simulated.remaining).toBe(0);
-            expect(simulated.ok).toBe(true);
+            // every level that the finding lists, since a level that does not apply is not one of them
+            for (const { level } of finding.mitigation) {
+              const simulated = await simulateSecurityMitigation({
+                check,
+                finding,
+                level,
+                data: fixture.data,
+                policy,
+                deployment: check.applies.deployments[0],
+                params: { [check.id]: fixture.params ?? {} },
+              });
+              expect(simulated.assertsOk).toBe(true);
+              expect(simulated.remaining).toBe(0);
+              expect(simulated.ok).toBe(true);
+            }
           }
         }
       });

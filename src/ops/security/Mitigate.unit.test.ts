@@ -187,8 +187,14 @@ describe('every bundled check plans from its own fixtures', () => {
     expectTo?: unknown;
   };
   const cases: [string, Fixture][] = [];
-  // the mitigation of a finding that belongs to no realm is not offered
-  const inRealm = loaded.checks.filter((check) => check.component === 'am');
+  // the mitigation of a finding that belongs to no realm is not offered, and a
+  // journey check with levels also reads what names the journey: it is planned,
+  // at every level of every fixture, in the tests of the journey levels
+  const inRealm = loaded.checks.filter(
+    (check) =>
+      check.component === 'am' &&
+      !(check.read === 'journeys' && check.mitigation[0].strategy !== 'manual')
+  );
   for (const check of inRealm)
     for (const fixture of check.tests ?? [])
       if (fixture.expect === 'finding')
@@ -1718,18 +1724,23 @@ describe('what a plan can reach', () => {
       );
   });
 
-  it('reaches the api and ops layers from the writers only for the write of the authentication settings, and the one rule that refuses a secret', () => {
+  it('reaches the api and ops layers from the writers only for the writes of the authentication settings and of one journey, and the one rule that refuses a secret', () => {
     expect(writerFiles.length).toBeGreaterThan(1);
     const byFile = writerFiles.filter(
       (file) => importedFromOutside([file]).size > 0
     );
-    expect(byFile.map((file) => relative(securityDir, file))).toEqual([
+    expect(byFile.map((file) => relative(securityDir, file)).sort()).toEqual([
       join('Writers', 'AuthenticationSettings.ts'),
+      join('Writers', 'Journeys.ts'),
     ]);
     expect([...importedFromOutside(byFile)].sort()).toEqual(
       [
         'AuthenticationSettingsSkeleton',
         'FrodoError',
+        'TreeSkeleton',
+        'getTree',
+        'putTree',
+        'readJourneys',
         'refuseSharedSecretInTheClear',
         'updateAuthenticationSettings',
       ].sort()

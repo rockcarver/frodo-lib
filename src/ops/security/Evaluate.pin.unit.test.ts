@@ -253,6 +253,8 @@ const PIN_ROWS = 91;
  * its line here and never touches `PIN`.
  */
 const ADDED_LATER: Record<string, string> = {
+  'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
+    'the levels of the journey checks came after the table was written',
   'journey.email-link-not-bound: a path past a link that is not bound is a finding':
     'the check of an email link that is not bound came after the table was written',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
