@@ -38,6 +38,14 @@ Most enterprise use of the library goes through a proxy, so a broken proxy suppo
 - While the tenant is down the probe checks nothing about the proxy and a green step does not say otherwise; the warning of the run does. The hermetic tests and the negative control still run.
 - The set pins behaviour of dependencies. A dependency update that changes it fails the set; read the failure before changing the test.
 
+## Known deviations
+
+### Deviation 1
+
+- date: 2026-12-25
+- case: issue 1387
+- reason: A pull request from a fork gets no repository variable, so it has no tenant for the live probe. The workflow sets FRODO_PROXY_LIVE to 0 for such a run, and only for such a run; the rest of the named set runs.
+
 ## Alternatives considered
 
 - Keep running the whole suite through squid: slow, and it hides the gap that recorded tests never open a socket.

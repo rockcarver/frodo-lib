@@ -436,7 +436,7 @@ describe('what is refused with no request that writes', () => {
         });
         expect(result.status).toBe('refused');
         expect(result.reason).toBe(
-          'Direct changes are made to a Cloud tenant only'
+          'The change has not been shown to work on this type of deployment'
         );
         expect(sinceMark(tenant, mark)).toEqual([]);
         expect(probe.calls).toHaveLength(0);
@@ -1210,7 +1210,7 @@ describe('what a caller hands over is read once', () => {
         enumerable: true,
         get: params.get,
       }),
-      policy: Object.defineProperty({}, 'unrelated', {
+      policy: Object.defineProperty({}, 'session', {
         enumerable: true,
         get: policy.get,
       }),
@@ -2109,7 +2109,8 @@ describe('hostile input to apply', () => {
       'the version of the command line is optional',
     ],
     [
-      /^options\.(params|policy): (an object that only inherits its members|an instance of a class that has the members as getters|an object as the object)$|^options: (params|policy) that is an object$|^options\.params: an object that holds itself as the object$|^options: params that is an object that holds itself$/,
+      // a policy takes no key that is not its own, so an object with a member of the caller is refused there
+      /^options\.(params|policy): (an object that only inherits its members|an instance of a class that has the members as getters)$|^options\.params: an object as the object$|^options: params that is an object$|^options\.params: an object that holds itself as the object$|^options: params that is an object that holds itself$/,
       'a record that holds no member of its own, or members that nothing reads',
     ],
     [

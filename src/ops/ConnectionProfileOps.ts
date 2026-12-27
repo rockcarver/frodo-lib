@@ -24,7 +24,12 @@ import {
   SERVICE_ACCOUNT_DEFAULT_SCOPES,
 } from './cloud/ServiceAccountOps';
 import { FrodoError } from './FrodoError';
-import { createJwkRsa, createJwks, getJwkRsaPublic, JwkRsa } from './JoseOps';
+import {
+  createJwkRsa,
+  createJwks,
+  getJwkRsaPublic,
+  JwkPrivate,
+} from './JoseOps';
 
 export type ConnectionProfile = {
   /**
@@ -118,14 +123,14 @@ export type ConnectionProfile = {
    * @param {string} host host tenant, host url, unique substring, or alias
    * @param {string} name unique name for this additional service account, within this profile
    * @param {string} svcacctId service account uuid
-   * @param {JwkRsa} svcacctJwk service account JWK
+   * @param {JwkPrivate} svcacctJwk service account JWK
    * @param {string} svcacctScope (optional) granted OAuth2 scope
    */
   addAdditionalServiceAccount(
     host: string,
     name: string,
     svcacctId: string,
-    svcacctJwk: JwkRsa,
+    svcacctJwk: JwkPrivate,
     svcacctScope?: string
   ): Promise<void>;
   /**
@@ -206,7 +211,7 @@ export default (state: State): ConnectionProfile => {
       host: string,
       name: string,
       svcacctId: string,
-      svcacctJwk: JwkRsa,
+      svcacctJwk: JwkPrivate,
       svcacctScope?: string
     ): Promise<void> {
       return addAdditionalServiceAccount({
@@ -314,7 +319,7 @@ export interface SecureAdditionalServiceAccountInterface {
 export interface AdditionalServiceAccountInterface {
   name: string;
   svcacctId: string;
-  svcacctJwk: JwkRsa;
+  svcacctJwk: JwkPrivate;
   svcacctScope?: string | null;
 }
 
@@ -335,7 +340,7 @@ export interface ConnectionProfileInterface {
   adminClientId?: string | null;
   adminClientRedirectUri?: string | null;
   svcacctId?: string | null;
-  svcacctJwk?: JwkRsa;
+  svcacctJwk?: JwkPrivate;
   svcacctName?: string | null;
   svcacctScope?: string | null;
   amsterPrivateKey?: string | null;
@@ -1631,7 +1636,7 @@ export async function addAdditionalServiceAccount({
   host: string;
   name: string;
   svcacctId: string;
-  svcacctJwk: JwkRsa;
+  svcacctJwk: JwkPrivate;
   svcacctScope?: string;
   state: State;
 }): Promise<void> {

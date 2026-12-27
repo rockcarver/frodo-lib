@@ -1,11 +1,12 @@
 ---
-status: proposed
-date: 2026-12-17
+status: accepted
+date: 2026-12-25
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/ScriptOps.ts
   - src/ops/JourneyOps.ts
+seal: sha256-g1:7c4012e50299d34064dd6c6d459354b8a24e4621fca9164dde194d24bb27c98b
 ---
 
 # A script of any language is a file of the scripts file set, and the text of a Groovy script ends in .groovy

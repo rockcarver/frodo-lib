@@ -1,6 +1,7 @@
 import { deriveState, type State } from '../../../shared/State';
 import { securityReadBackDifferences } from '../ReadBack';
 import type {
+  SecurityDeployment,
   SecurityOrigin,
   SecurityResolvedWrite,
   SecuritySourceName,
@@ -71,7 +72,48 @@ export interface SecurityAllowedWrite {
   from: unknown;
   /** The value that the property is given. */
   to: unknown;
+  /**
+   * The types of deployment that the write has been shown to work on, a Cloud
+   * tenant only when the row names none. A type joins a row only after the
+   * write has been tried on a deployment of that type.
+   */
+  deployments?: readonly SecurityDeployment[];
 }
+
+/** What a row that names no types of deployment has been shown to work on. */
+const CLOUD_ONLY: readonly SecurityDeployment[] = Object.freeze(['cloud']);
+
+const NOT_SHOWN =
+  'The change has not been shown to work on this type of deployment';
+
+/**
+ * Whether a row lists a type of deployment: what it lists itself, as data, or a
+ * Cloud tenant when it names nothing. A member that a prototype holds names
+ * nothing, and a list that cannot be read lists no type at all.
+ */
+const listsDeployment = (
+  row: SecurityAllowedWrite,
+  deployment: unknown
+): boolean => {
+  const own = Object.getOwnPropertyDescriptor(row, 'deployments');
+  const listed: unknown = own === undefined ? CLOUD_ONLY : own.value;
+  return (
+    Array.isArray(listed) && (listed as readonly unknown[]).includes(deployment)
+  );
+};
+
+/**
+ * The rows of a list that a type of deployment is named by. A call that names no
+ * type, as the journal does, is asked about the writes alone: every row counts.
+ * A call that names one, also when it is `undefined`, is asked about that type.
+ */
+const rowsFor = (
+  rows: readonly SecurityAllowedWrite[],
+  options: { deployment?: SecurityDeployment }
+): readonly SecurityAllowedWrite[] =>
+  Object.hasOwn(options, 'deployment')
+    ? rows.filter((row) => listsDeployment(row, options.deployment))
+    : rows;
 
 /** Freeze a value and everything in it, so that nothing can change the list while the library runs. */
 const frozen = <T>(value: T): T => {
@@ -129,26 +171,30 @@ const isRow = (
 /**
  * Why a check can have no write made for it, whatever its plan says, or null
  * when it can: it is not a check of the library (its origin, as the loaded
- * catalogue says it, is not `frodo`), or it has no row on the list. It needs
- * no plan and no request, so a caller asks it first. The answer is a fixed
- * text that names no check.
+ * catalogue says it, is not `frodo`), it has no row on the list, or, for a call
+ * that names the type of the deployment, none of its rows names that type. It
+ * needs no plan and no request, so a caller asks it first. The answer is a
+ * fixed text that names no check.
  *
  * @internal
- * @param options - The id of the check, its origin as the loaded catalogue says it, and `allowed`, a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
+ * @param options - The id of the check, its origin as the loaded catalogue says it, the type of the deployment when the call is about one, and `allowed`, a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
 export function securityCheckProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
+  deployment?: SecurityDeployment;
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
   const { check, origin } = options;
   const allowed = listOf(options);
   if (origin !== 'frodo')
     return 'A check of a customer layer is never written by the library';
-  return allowed.some((row) => row.check === check)
+  if (!allowed.some((row) => row.check === check))
+    return 'The check is not on the list of checks that the library may write';
+  return rowsFor(allowed, options).some((row) => row.check === check)
     ? null
-    : 'The check is not on the list of checks that the library may write';
+    : NOT_SHOWN;
 }
 
 /**
@@ -158,21 +204,24 @@ export function securityCheckProblem(options: {
  * value it is given; assertions are not writes and are left to the check. The
  * list is read by the id of a bundled check, the path and the two values, never
  * by the source, and a check of a customer layer (any `origin` but `frodo`) is
- * never written. The answer is a fixed text that names no check, path or value.
+ * never written. For a call that names the type of the deployment, the rows are
+ * those that name it too. The answer is a fixed text that names no check, path
+ * or value.
  *
  * @internal
- * @param options - The id and origin of the check of the finding, and the raw writes of its plan; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
+ * @param options - The id and origin of the check of the finding, the raw writes of its plan and the type of the deployment when the call is about one; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
 export function securityWritesProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   writes: SecurityResolvedWrite[];
+  deployment?: SecurityDeployment;
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
   const { check, origin, writes } = options;
   const allowed = listOf(options);
-  const checkProblem = securityCheckProblem({ check, origin, allowed });
+  const checkProblem = securityCheckProblem({ ...options, check, origin });
   if (checkProblem) return checkProblem;
   const rows = allowed.filter((row) => row.check === check);
   const changing = writes.filter((write) => write.writes);
@@ -182,9 +231,10 @@ export function securityWritesProblem(options: {
     write.list === undefined &&
     write.index === undefined &&
     isRow(rows, write);
-  return changing.every(listed)
-    ? null
-    : 'A write is not on the list of writes that the library may make';
+  if (!changing.every(listed))
+    return 'A write is not on the list of writes that the library may make';
+  const shown = rowsFor(rows, options);
+  return changing.every((write) => isRow(shown, write)) ? null : NOT_SHOWN;
 }
 
 /**
@@ -195,17 +245,20 @@ export function securityWritesProblem(options: {
  * may make (the check, the path, the value that the property had and the value
  * it was given), made for a check of the library and not of a customer layer.
  * An entry that a person edited, or that another program made, does not make
- * the library write what it names. The answer is a fixed text that names no
- * check, path or value.
+ * the library write what it names. For a call that names the type of the
+ * deployment, a change must be a row that names it too: a change made on a
+ * deployment of one type is not put back on a deployment of a type that the row
+ * does not name. The answer is a fixed text that names no check, path or value.
  *
  * @internal
- * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
+ * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, the changes of the entry and the type of the deployment when the call is about one; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
 export function securityRevertProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   changes: { path: string; from: unknown; to: unknown }[];
+  deployment?: SecurityDeployment;
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
   const { check, origin, changes } = options;
@@ -216,7 +269,8 @@ export function securityRevertProblem(options: {
   if (!rows.length)
     return 'The check of this entry is not on the list of checks that the library may write';
   if (!changes.length) return 'There is no change to revert';
-  return changes.every((change) => isRow(rows, change))
-    ? null
-    : 'A change of this entry is not a write that is on the list of writes that the library may make';
+  if (!changes.every((change) => isRow(rows, change)))
+    return 'A change of this entry is not a write that is on the list of writes that the library may make';
+  const shown = rowsFor(rows, options);
+  return changes.every((change) => isRow(shown, change)) ? null : NOT_SHOWN;
 }

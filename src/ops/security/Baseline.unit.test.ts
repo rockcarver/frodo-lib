@@ -423,7 +423,8 @@ const WITHOUT_COMPONENT =
   'The baseline was written before findings carried a component, so it cannot be used; create it again, and accept again the findings it had accepted';
 const UNKNOWN_COMPONENT =
   'A baseline record names a component that does not exist';
-const AM_WITHOUT_REALM = 'A baseline record of the component am has no realm';
+const AM_REALM_UNUSABLE =
+  'A baseline record of the component am has a realm that is not a realm';
 const NON_AM_WITH_REALM =
   'A baseline record of a component other than am has a realm';
 /** The error that a function throws, or undefined. */
@@ -666,8 +667,13 @@ describe('every baseline record names its component and, for am, its realm', () 
     }
   );
 
+  it('accepts a record of the component am that has no realm, a finding of the whole of Access Management', () => {
+    expect(() =>
+      validateSecurityBaseline(withRecord({ realm: undefined }))
+    ).not.toThrow();
+  });
+
   it.each([
-    ['missing', undefined],
     ['the empty text', ''],
     ['blank', '  '],
     ['a number', 5],
@@ -679,7 +685,7 @@ describe('every baseline record names its component and, for am, its realm', () 
       for (const run of readPaths(withRecord({ realm }))) {
         const error = errorOf(run) as FrodoError;
         expect(error).toBeInstanceOf(FrodoError);
-        expect(error.message).toBe(AM_WITHOUT_REALM);
+        expect(error.message).toBe(AM_REALM_UNUSABLE);
       }
     }
   );
@@ -867,8 +873,28 @@ describe('a baseline that is not plain data is refused with the text it always h
       async () => {
         for (const run of readPaths(legacyOf(twoRealms())))
           expect((errorOf(run) as FrodoError).message).toBe(WITHOUT_COMPONENT);
-        for (const run of readPaths(noRealm))
-          expect((errorOf(run) as FrodoError).message).toBe(AM_WITHOUT_REALM);
+        // a record without a realm is one of the whole of Access Management, and
+        // a polluted realm gives it none: no narrowed run reaches it
+        validateSecurityBaseline(noRealm);
+        const narrowed = compareSecurityBaseline([], {
+          baseline: noRealm as never,
+          realm: '/alpha',
+          prune: true,
+        });
+        expect(narrowed.gone).toEqual([]);
+        expect(Object.keys(narrowed.nextBaseline.findings)).toEqual(['a']);
+        expect(
+          (
+            errorOf(() =>
+              acceptSecurityBaseline(noRealm as never, {
+                check: 'authn.lockout-disabled',
+                realm: 'alpha',
+                reason: 'r',
+                owner: 'o',
+              })
+            ) as FrodoError
+          ).message
+        ).toContain('belong to no realm');
       }
     );
   });
@@ -1098,7 +1124,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
         return rest as SecurityFinding;
       },
     ],
-    ['no realm', () => finding({ realm: undefined as never })],
+    ['a blank realm', () => finding({ realm: ' ' })],
     ['no check', () => finding({ check: undefined as never })],
     [
       'a component other than am and a realm',

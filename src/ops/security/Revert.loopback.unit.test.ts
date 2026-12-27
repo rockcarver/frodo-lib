@@ -561,9 +561,13 @@ describe('what is refused with no request that writes', () => {
         const [result] = await other.security.mitigate.revert({
           journal: setup.journal,
           run: setup.entry.run,
+          realm: 'alpha',
           saveJournal: () => undefined,
         });
         expect(result.status).toBe('refused');
+        expect(result.reason).toBe(
+          'The change has not been shown to work on this type of deployment'
+        );
         expect(sinceMark(tenant, setup.mark)).toEqual([]);
       }
     );

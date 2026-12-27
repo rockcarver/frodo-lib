@@ -59,7 +59,8 @@ const PROXY_ONLY_NAME = 'frodo-target.invalid';
 
 /**
  * Every variable these tests touch: those proxy-from-env reads (lower case
- * first, then upper case, then the npm_config_ ones) and the keep-alive switch.
+ * first, then upper case), the npm_config_ ones, which it no longer reads, and
+ * the keep-alive switch.
  */
 const ENV_NAMES = [
   'HTTP_PROXY',
@@ -541,6 +542,42 @@ describe('BaseApi with HTTPS_PROXY: an HTTPS target is reached through a CONNECT
     );
     expect(proxy.connects).toHaveLength(1);
     expect(target.requests).toEqual([]);
+  });
+});
+
+describe('BaseApi with the npm_config_ proxy settings of npm: they are not read', () => {
+  test.each(['npm_config_proxy', 'npm_config_https_proxy'])(
+    '%s does not select a proxy',
+    async (name) => {
+      const target = await startTarget('https', tls);
+      const proxy = await startProxy();
+      process.env[name] = proxy.url;
+
+      await ask(target.host);
+
+      expectDirect(proxy, target);
+    }
+  );
+
+  test('npm_config_http_proxy does not select a proxy for an http: target', async () => {
+    const target = await startTarget('http');
+    const proxy = await startProxy();
+    process.env.npm_config_http_proxy = proxy.url;
+
+    await ask(target.host);
+
+    expectDirect(proxy, target);
+  });
+
+  test('npm_config_no_proxy does not exclude a target from HTTPS_PROXY', async () => {
+    const target = await startTarget('https', tls);
+    const proxy = await startProxy();
+    process.env.HTTPS_PROXY = proxy.url;
+    process.env.npm_config_no_proxy = '127.0.0.1';
+
+    await ask(target.host);
+
+    expect(proxy.connects.map((c) => c.url)).toEqual([target.hostPort]);
   });
 });
 
@@ -1838,6 +1875,7 @@ describe('the test:proxy script of package.json', () => {
     'src/api/BaseApi.proxy.live.test.ts',
     'src/api/BaseApi.proxyTunnelHandshake.test.ts',
     'src/utils/ProxyAgentUtils.tunnelHandshake.unit.test.ts',
+    'src/api/BaseApi.requirePqc.unit.test.ts',
   ];
   const scripts = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')

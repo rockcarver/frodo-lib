@@ -286,6 +286,14 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
+- **The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case), the library
+  also read `npm_config_proxy`, `npm_config_http_proxy`,
+  `npm_config_https_proxy` and `npm_config_no_proxy`, which npm sets for the
+  programs it starts (`npm run`, `npx`) from its own configuration. They are
+  ignored now, so a proxy that only npm's configuration named is no longer
+  used: the request goes straight to the target. To migrate, set `HTTPS_PROXY`
+  (and `HTTP_PROXY` and `NO_PROXY` as needed).
 - **`--curlirize` output and error views hide the headers of an exporter.** In a
   body that has an `endpoint` beside its `headers` (a log exporter), every header
   value is written as `<redacted>`; the names and values that only name another
@@ -3278,6 +3286,65 @@ releases missed):
   `baseline.compare` itself, without the `subjects` of the run, gets no
   comparison of ways and no verdict on a record that holds `read`.
 
+- **A security scan runs under a profile, reads the Identity Management access
+  rules and the certificates of the environment, and checks its policy
+  strictly.** This changes the security scan
+  (`frodo.security`, experimental). What a caller of the library changes:
+  - a new bundled check, `idm.access-policy-wildcard` (critical), reads the
+    access rules of Identity Management, so a scan that covers `idm` (the
+    default) now makes that request; a credential without the scope of Identity
+    Management leaves the scan incomplete, and `components: ['am']` leaves the
+    component out. Its finding belongs to no realm, so a scan of several realms
+    reports it in each unless only one of them covers `idm`;
+  - on a Cloud deployment two new checks read the certificates of the
+    environment, which needs the scope `fr:idc:certificate:read`. A service
+    account has it by default; a browser or device login does not ask for it,
+    so such a scan is incomplete unless `components` leaves `cloud` out. Their
+    findings belong to no realm;
+  - the namespaces of the bundled check ids are reserved, and now include
+    `idm`, `env`, `saml` and `secrets`: a customer layer whose `namespace` is one
+    of them is refused as a whole, so its checks stop running; the scan lists it in
+    `catalogue.problems` and fails for it only with `strictCatalogue`. Rename
+    the namespace of the layer and the ids of its checks;
+  - `components` has a third word, `cloud`, and a report and a baseline that
+    name no selection list it;
+  - eight new checks of the component `am` read more of each realm that a scan
+    covers: the keys that the OAuth 2.0 provider publishes (one request,
+    without a credential), the SAML providers (the list, and two requests for
+    each hosted entity) and the secret mappings. A source that cannot be read
+    leaves the scan incomplete, a published key endpoint that answers an error
+    included. A lookup of an id of the family `KEY` now also lists the realms
+    and reads the keys and the mappings of each;
+  - the families `FED` (federation) and `KEY` hold these checks, and a report
+    may hold `coverage.secretLabelsUnknown`;
+  - on a Cloud deployment the check `secrets.mapping-secret-missing` (high)
+    reports a secret mapping of a realm that names an ESV secret which does not
+    exist. It also reads the list of the ESV secrets (metadata, no value) once
+    for each realm, with the scope `fr:idc:esv:read`. A service account has the
+    scope by default, and so does a browser login on the built-in client with
+    its default scopes. A session without it leaves such a scan incomplete: a
+    login whose client refused the default scopes and asked again for fewer (its
+    access profile reports `DEFAULT_SCOPES_REDUCED`), a login with a client of
+    your own (`loginClientId`), which asks for `fr:am:* fr:idm:*` only, or a
+    login with a scope of your own that leaves it out. Log in again with the
+    scope, or leave the check out with a profile that excludes it
+    (`select.exclude`);
+  - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
+    `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
+    day. A finding of a dated check has `schedule`, its record `next`, a
+    reopened one `dated`;
+  - the policy refuses a key that its defaults do not have, in a section of the
+    library and at the top unless it is the namespace of a layer of the call;
+    a layer whose `schema` is not `1` is a problem and is not loaded;
+  - `baseline.accept` refuses a record whose `next` day has passed: compare the
+    baseline with a scan first.
+
+  The catalogue version is `2026-12-26`. A baseline made before stays usable:
+  its findings are matched as before, and the first scan writes the profile and
+  the new policy digest. What the new checks find is new to it: the access
+  rules finding is critical, so a scan that fails from high risk fails until the
+  baseline holds it or the rule is narrowed.
+
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
   catalog, and it is now called a capability in every tool name, argument,
@@ -4455,6 +4522,51 @@ releases missed):
   `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
   both. Before, the files were left out without a word. Rename the folder. The
   first folder of a path cannot be looked up through a reader.
+
+- **A token is signed with the algorithm of its key, and the key types are
+  wider.** The service account login, the Amster login and
+  `frodo.utils.jose.createSignedJwtToken` signed with RS256 whatever the key.
+  An RSA key still does, also one that names another `alg`, and its tokens are
+  the same as before. An EC key now signs with ES256, ES384 or ES512 by its
+  curve, an Ed25519 key with EdDSA and an ML-DSA key (`kty` `AKP`, which takes
+  Node.js 24.7 or 26) with the algorithm it names; before, such a key failed.
+  Whether a server accepts it is the server's matter. For the login of a service
+  account PingOne Advanced Identity Cloud accepts RSA (RS256) and EC P-256
+  (ES256) keys. It does **not** accept ML-DSA keys (checked December 2026): it
+  creates the service account and then rejects the login, which fails with the
+  code `SIGNING_ALGORITHM_NOT_ACCEPTED`. A key that cannot sign a token fails
+  with `Unsupported key for signing a token`.
+  The type of a private key is now `JwkPrivate` (`JwkRsa`, `JwkEc`, `JwkOkp` or
+  `JwkAkp`), in `state.setServiceAccountJwk` and `getServiceAccountJwk`, the
+  `serviceAccountJwk` of `StateInterface` (which `state.getState()` returns), the
+  `saJwk` and `jwk` parameters and results of `frodo.admin`, `frodo.conn` and
+  `frodo.cloud.serviceAccount`, and `createSignedJwtToken`;
+  `verifySignedJwtToken` takes a `JwkPublic`. A TypeScript program that reads a
+  member of an RSA key (`n`, `e`) from such a value narrows it first
+  (`state.getServiceAccountJwk() as JwkRsa`). `getJwkRsaPublic` keeps its name,
+  takes every private key and returns a `JwkPublic` (for an RSA key the same
+  members as before; `as JwkRsaPublic` to read them). `createJwkRsa` still
+  creates RSA keys.
+
+- **Post-quantum TLS can be required; nothing changes unless it is.**
+  `state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC` makes the connections of
+  the process offer TLS 1.3 with the key exchange group X25519MLKEM768 only, and
+  refuses a connection that checks no certificate, plain HTTP to another
+  computer or through a proxy, and a runtime without the group. Every request of
+  the library is held to it. A connection that the library does not make is held
+  to it when it is new and made on the same thread: one that was opened before
+  and is kept open, a worker thread and a child process are not reached, so set
+  it before the first connection (for another process: the environment variable
+  where it loads the library, else an `OPENSSL_CONF` file). An `http:` proxy
+  can still be used; its own user name and password go to it unencrypted.
+  `frodo.info.getTlsInfo()` says what a connection negotiates. The `engines` of
+  the package stay at Node.js 22.12: the requirement takes OpenSSL 3.5, which is
+  Node.js 22.20 or later, 24.5 or later, or 26. An older runtime offers no
+  post-quantum group at all, with or without the requirement; with it, every
+  connection fails with `PQC_RUNTIME_UNSUPPORTED`.
+  A TypeScript program that implements the exported types itself adds the new
+  members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
+  `frodo.info`.
 
 **Deprecation**:
 

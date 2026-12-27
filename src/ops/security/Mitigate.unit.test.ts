@@ -187,7 +187,9 @@ describe('every bundled check plans from its own fixtures', () => {
     expectTo?: unknown;
   };
   const cases: [string, Fixture][] = [];
-  for (const check of loaded.checks)
+  // the mitigation of a finding that belongs to no realm is not offered
+  const inRealm = loaded.checks.filter((check) => check.component === 'am');
+  for (const check of inRealm)
     for (const fixture of check.tests ?? [])
       if (fixture.expect === 'finding')
         cases.push([
@@ -265,7 +267,7 @@ describe('every bundled check plans from its own fixtures', () => {
   });
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {
-    const guarded = loaded.checks
+    const guarded = inRealm
       .filter((check) => check.mitigation[0].strategy !== 'manual')
       .map((check) => check.id);
     expect(guarded.length).toBeGreaterThan(0);
@@ -278,7 +280,7 @@ describe('every bundled check plans from its own fixtures', () => {
         ),
       ].sort()
     ).toEqual([...guarded].sort());
-    const manual = loaded.checks
+    const manual = inRealm
       .filter((check) => check.mitigation[0].strategy === 'manual')
       .map((check) => check.id);
     expect(
@@ -1680,14 +1682,22 @@ describe('what a plan can reach', () => {
     expect([...names].sort()).toEqual(
       [
         'FrodoError',
+        'JOURNEY_REFERENCE_SOURCES',
         'OAuth2ClientSkeleton',
         'PagedResult',
+        'canSecretStoreHaveMappings',
+        'findJourneyReferences',
         'getEnvInfo',
+        'getJwkSet',
         'getOAuth2Clients',
+        'getProvider',
         'getRealms',
+        'getSaml2ProviderMetadata',
+        'getSecrets',
         'getService',
         'isNotFoundError',
         'readAuthenticationSettings',
+        'readCertificates',
         'readConfigEntity',
         'readCustomNodes',
         'readJourneys',
@@ -1697,7 +1707,10 @@ describe('what a plan can reach', () => {
         'readNodesByTypeUnversioned',
         'readOAuth2Clients',
         'readOAuth2Provider',
+        'readSaml2ProviderStubs',
         'readScripts',
+        'readSecretStoreMappings',
+        'readSecretStores',
       ].sort()
     );
     for (const name of names)

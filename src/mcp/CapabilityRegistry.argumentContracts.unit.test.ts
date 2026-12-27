@@ -495,14 +495,14 @@ describe('capability argument contracts', () => {
       'admin.executeRfc7523AuthZGrantFlow': [
         'clientId: string',
         'iss: string',
-        'jwk: JwkRsa',
+        'jwk: JwkPrivate',
         'sub: string',
         'scope?: string[]',
       ],
       'admin.generateRfc7523AuthZGrantArtefacts': [
         'clientId: string',
         'iss: string',
-        'jwk?: JwkRsa',
+        'jwk?: JwkPrivate',
         'sub?: string',
         'scope?: string[]',
         'options?: object',
@@ -510,7 +510,7 @@ describe('capability argument contracts', () => {
       'admin.generateRfc7523ClientAuthNArtefacts': [
         'clientId: string',
         'aud?: string',
-        'jwk?: JwkRsa',
+        'jwk?: JwkPrivate',
         'options?: object',
       ],
       'admin.trainAA': [

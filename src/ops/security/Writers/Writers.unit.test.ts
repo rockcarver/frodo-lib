@@ -221,6 +221,58 @@ describe('the writes of a plan against the list', () => {
   });
 });
 
+describe('rows of one check that name different types of deployment', () => {
+  const NOT_SHOWN =
+    'The change has not been shown to work on this type of deployment';
+  const OTHER = 'trees.authenticationTreeCookieMaxAge';
+  // one write is shown on Classic too, the other on a Cloud tenant only
+  const allowed: SecurityAllowedWrite[] = [
+    {
+      check: CHECK,
+      path: PATH,
+      from: false,
+      to: true,
+      deployments: ['cloud', 'classic'],
+    },
+    { check: CHECK, path: OTHER, from: 20, to: 5 },
+  ];
+  const shown = set(PATH, false, true);
+  const cloudOnly = set(OTHER, 20, 5);
+
+  it.each<[string, SecurityResolvedWrite[], 'cloud' | 'classic', unknown]>([
+    ['the write whose row names Classic', [shown], 'classic', null],
+    ['the write whose row is Cloud only', [cloudOnly], 'classic', NOT_SHOWN],
+    ['both together', [shown, cloudOnly], 'classic', NOT_SHOWN],
+    ['both together on a Cloud tenant', [shown, cloudOnly], 'cloud', null],
+  ])(
+    'judges a plan write by write, not by the check: %s',
+    (_what, writes, deployment, answer) => {
+      expect(
+        securityWritesProblem({
+          check: CHECK,
+          origin: 'frodo',
+          writes,
+          deployment,
+          allowed,
+        })
+      ).toBe(answer);
+    }
+  );
+
+  it('judges a revert change by change in the same way', () => {
+    const revert = (path: string, from: unknown, to: unknown) =>
+      securityRevertProblem({
+        check: CHECK,
+        origin: 'frodo',
+        changes: [{ path, from, to }],
+        deployment: 'classic',
+        allowed,
+      });
+    expect(revert(PATH, false, true)).toBeNull();
+    expect(revert(OTHER, 20, 5)).toBe(NOT_SHOWN);
+  });
+});
+
 describe('the list cannot be changed while the library runs', () => {
   it('is frozen, with its rows', () => {
     expect(Object.isFrozen(ALLOWED_SECURITY_WRITES)).toBe(true);
