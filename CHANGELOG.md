@@ -10,6 +10,19 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-104] - 2026-12-28
+
+### Added
+- Introduced the ability to send the Direct Configuration Control header with requests to static configuration, allowing session-specific configuration changes using `state.setDirectConfigurationControl(true)` (#1529).
+
+### Fixed
+- Resolved an issue where no user login occurred on the second environment during a secret export or import if the run did not allow one (#1534).
+- Corrected the behavior where a sign-in would incorrectly save values provided only by environment variables, preventing unintended persistence across runs (#1533).
+- Ensured that a missing service account key remains unset, avoiding the creation of an empty object when `undefined` or `null` is encountered (#1533).
+- Fixed the issue where settings of a connection profile were incorrectly retained across different hosts, ensuring each profile maintains its distinct settings (#1532).
+- Addressed a problem where header overrides of a connection profile were incorrectly applied to other profiles, ensuring headers are specific to their respective hosts (#1531).
+- Prevented the saving of header overrides from environment variables into connection profiles, ensuring they are not persistently applied across runs (#1530).
+
 ## [v5.0.0-103] - 2026-12-28
 
 ### Added
@@ -3634,6 +3647,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-104]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-103...v5.0.0-104
 [v5.0.0-103]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-102...v5.0.0-103
 [v5.0.0-102]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-101...v5.0.0-102
 [v5.0.0-101]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-100...v5.0.0-101

@@ -4887,6 +4887,59 @@ releases missed):
   experimental were written while they were. Signatures and behaviour are
   unchanged.
 
+- **A connection profile no longer saves header overrides that an environment
+  variable gave.** `saveConnectionProfile`, which a login from a saved profile
+  also runs, stored what `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES` held, so that a variable set for one run
+  was sent by every later one, and could not be taken out of the profile again.
+  It saves only what was set on the state, by a caller or from the profile; the
+  variables still apply to the requests of the process that has them. A profile
+  that holds such a header keeps it: remove it with
+  `saveConnectionProfile(host, { removeHeaderOverrides: ['configuration'] })` (or
+  `'authentication'`). A caller that relied on a variable being saved sets the
+  overrides on the state instead.
+
+- **The header overrides of a connection profile apply to its host only.** A
+  second profile that was loaded into one state merged its headers over those
+  of the first. The headers of a loaded profile now take the place of those of
+  the one before, and are neither sent nor saved when the state names another
+  host. Headers that a caller sets with `setAuthenticationHeaderOverrides` or
+  `setConfigurationHeaderOverrides` apply to every host, as before, and such a
+  call still replaces what the state holds. A caller that loaded a profile and
+  then changed the host to send the same headers there sets them itself.
+
+- **The other settings of a connection profile apply to its host only, too.** A
+  second profile that was loaded into one state kept the IDM URL, the OAuth2
+  client and redirect URI of the login, the login journey and the sign-in
+  preferences of the first, where it held none of its own, and could save them
+  into its profile. What a profile or a login says about a host now counts for
+  that host only, the next profile that is loaded takes its place, and another
+  host does not get it. Values that a caller sets apply to every host, as
+  before. A caller that loaded a profile and then changed the host to use the
+  same settings there sets them itself.
+
+- **A service account without a key has no key.** `setServiceAccountJwk` turned
+  `undefined` or `null` into an empty object, which counted as a key: loading and
+  saving a connection profile without a service account wrote an empty
+  `encodedSvcacctJwk`, and `FRODO_SA_JWK` was hidden once such a profile was
+  loaded. An empty value now leaves the state without a key, so the variable
+  applies where the profile holds none, as `FRODO_SA_ID` does.
+
+- **The save of a sign-in does not write what only an environment variable
+  gives (breaking).** A sign-in with a connection profile saves the profile
+  again. In 4.x that save also wrote the values of environment variables, so
+  what was set for one run was used by every later one. It now writes none of
+  `FRODO_IDM_HOST`, `FRODO_USERNAME`, `FRODO_PASSWORD`, `FRODO_LOG_KEY`,
+  `FRODO_LOG_SECRET`, `FRODO_SA_ID`, `FRODO_SA_JWK`,
+  `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AUTHENTICATION_SERVICE`,
+  `FRODO_LOGIN_CLIENT_ID`, `FRODO_LOGIN_REDIRECT_URI` and `FRODO_IGA`; the
+  profile keeps what it holds. The ID and the key of a service account are
+  written together or not at all. A save that is asked for
+  (`saveConnectionProfile`) stores these values as before, and so does
+  everything a caller sets in the state. A caller that saves on its own, without
+  being asked, passes `automatic: true`. `state.getAmsterPrivateKey()` no longer
+  puts the key of the variable into the state.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
