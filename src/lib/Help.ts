@@ -5502,6 +5502,17 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<IdObjectSkeletonInterface>} The raw configuration JSON object at the specified path",
   },
   {
+    typeName: "RawConfig",
+    methodName: "replaceRawConfigSecrets",
+    signature: "replaceRawConfigSecrets( path: string, data: IdObjectSkeletonInterface ): SafeRawConfig",
+    description: "The raw configuration as a pull may write it, by the rule that the pulls of the file sets have for secrets: every secret has a variable in its place, `${RAW_<PATH>_<MEMBER>}`, which a push fills from the variable of that name. A reference (`&{name}`, `${name}`), an empty value and an encrypted value of the tenant (`$crypto`) stay. What is given is not changed. `exportRawConfig` answers with the configuration as the tenant has it, so call this on its answer before it is written to a file or printed.",
+    params: [
+      { name: "path", type: "string", description: "the path of the configuration, which the variables are named after", required: true },
+      { name: "data", type: "IdObjectSkeletonInterface", description: "the configuration, as `exportRawConfig` answers with it", required: true },
+    ],
+    returns: "{SafeRawConfig} a copy of the configuration with the variables, and one sentence for each, which never holds a value",
+  },
+  {
     typeName: "Realm",
     methodName: "readRealms",
     signature: "readRealms(): Promise<RealmSkeleton[]>",
