@@ -2403,7 +2403,7 @@ describe('the words of the library', () => {
     expect(section).not.toMatch(/\bverbose\b/i);
     // the text of the facade methods, which sits above the section, goes into the generated help
     const facade = source.slice(
-      source.indexOf('pull the journeys of the realms as a file set'),
+      source.indexOf('Pull the journeys of the realms as a file set'),
       source.indexOf('pushJourneys(\n    reader: FileSetReader')
     );
     expect(facade).toContain('realm folder');
