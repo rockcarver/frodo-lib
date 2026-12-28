@@ -4918,6 +4918,13 @@ releases missed):
   before. A caller that loaded a profile and then changed the host to use the
   same settings there sets them itself.
 
+- **A service account without a key has no key.** `setServiceAccountJwk` turned
+  `undefined` or `null` into an empty object, which counted as a key: loading and
+  saving a connection profile without a service account wrote an empty
+  `encodedSvcacctJwk`, and `FRODO_SA_JWK` was hidden once such a profile was
+  loaded. An empty value now leaves the state without a key, so the variable
+  applies where the profile holds none, as `FRODO_SA_ID` does.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

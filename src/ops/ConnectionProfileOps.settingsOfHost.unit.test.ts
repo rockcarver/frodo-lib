@@ -158,11 +158,15 @@ describe('the settings of a connection profile stay with its host', () => {
   });
 
   test('4: they are not saved into the profile of another host', async () => {
+    const before = readProfile(otherHost);
     const state = newState();
     await loadConnectionProfileByHost({ host, state });
     await loadConnectionProfileByHost({ host: otherHost, state });
     await saveConnectionProfile({ host: otherHost, state });
     noSettingOfAnother(readProfile(otherHost));
+    expect(Object.keys(readProfile(otherHost)).sort()).toEqual(
+      Object.keys(before).sort()
+    );
 
     // nor when the other profile is saved without being loaded
     const unloaded = newState();
@@ -171,6 +175,35 @@ describe('the settings of a connection profile stay with its host', () => {
     await saveConnectionProfile({ host: otherHost, state: unloaded });
     noSettingOfAnother(readProfile(otherHost));
   });
+
+  test('4b: loading and saving a profile without a service account writes no key', async () => {
+    const before = readProfile(otherHost);
+    const state = newState(otherHost);
+    await loadConnectionProfileByHost({ host: otherHost, state });
+    expect(state.getServiceAccountJwk()).toBeUndefined();
+    await saveConnectionProfile({ host: otherHost, state });
+    expect(readProfile(otherHost)).toEqual(before);
+  });
+
+  test('4c: the key of the environment applies where the profile holds none', async () => {
+    const state = newState(otherHost);
+    process.env.FRODO_SA_JWK = JSON.stringify({ kid: 'made-up-key' });
+    try {
+      await loadConnectionProfileByHost({ host: otherHost, state });
+      expect(state.getServiceAccountJwk()).toEqual({ kid: 'made-up-key' });
+    } finally {
+      delete process.env.FRODO_SA_JWK;
+    }
+  });
+
+  test.each([undefined, null, {}])(
+    '4d: %j set as the key of a service account is no key',
+    (jwk) => {
+      const state = newState();
+      state.setServiceAccountJwk(jwk as any);
+      expect(state.getServiceAccountJwk()).toBeUndefined();
+    }
+  );
 
   test('5: what a caller set counts for every host, before and after a load', async () => {
     const state = newState();

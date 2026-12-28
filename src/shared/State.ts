@@ -1001,7 +1001,10 @@ export default (initialState: StateInterface): State => {
       return state.serviceAccountId || process.env.FRODO_SA_ID;
     },
     setServiceAccountJwk(jwk: JwkPrivate) {
-      state.serviceAccountJwk = { ...jwk };
+      // no key, or an empty object, is none: a copy of it would count as a key, hide the one of the environment and be
+      // saved into a connection profile
+      state.serviceAccountJwk =
+        jwk && Object.keys(jwk).length ? { ...jwk } : undefined;
     },
     getServiceAccountJwk(): JwkPrivate {
       return (
