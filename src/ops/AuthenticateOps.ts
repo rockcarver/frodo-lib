@@ -18,6 +18,7 @@ import { State } from '../shared/State';
 import { theme } from '../utils/ColorTheme';
 import { debugMessage, printMessage, verboseMessage } from '../utils/Console';
 import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
+import { headerOverridesSetOn } from '../utils/HeaderOverridesUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
@@ -4045,7 +4046,7 @@ async function adoptSavedBrowserLoginTarget({
   });
   if (Object.keys(overrides).length > 0) {
     state.setAuthenticationHeaderOverrides(
-      mergeDeep(state.getAuthenticationHeaderOverrides(), overrides)
+      mergeDeep(headerOverridesSetOn(state, 'authentication'), overrides)
     );
   }
   if (!state.getDeploymentType() && saved.deploymentType) {

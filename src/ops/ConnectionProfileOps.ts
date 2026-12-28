@@ -14,6 +14,10 @@ import {
 } from '../utils/ExportImportUtils';
 import { withFileLockSync } from '../utils/FileLockUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
+import {
+  headerOverridesSetOn,
+  type HeaderOverridesKind,
+} from '../utils/HeaderOverridesUtils';
 import { mergeDeep, stringify } from '../utils/JsonUtils';
 import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
@@ -90,12 +94,20 @@ export type ConnectionProfile = {
    * overrides are stored encrypted with the master key. The names of the
    * headers are encrypted with their values. Saving a profile that holds the
    * plain header overrides an older version wrote replaces them with the
-   * encrypted ones. Whether a Cloud environment has Identity Governance is saved
-   * only when it was found out; else the profile keeps what it holds.
+   * encrypted ones. Header overrides are saved from what was set on the state,
+   * by a caller or from the saved profile, and never from what an environment
+   * variable gives. A map that is empty keeps what the profile holds;
+   * `removeHeaderOverrides` removes it. Whether a Cloud
+   * environment has Identity Governance is saved only when it was found out;
+   * else the profile keeps what it holds.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
+   * @param {SaveConnectionProfileOptions} options Optional. The maps of header overrides to remove from the profile.
    * @returns {Promise<boolean>} true if the operation succeeded, false otherwise
    */
-  saveConnectionProfile(host: string): Promise<boolean>;
+  saveConnectionProfile(
+    host: string,
+    options?: SaveConnectionProfileOptions
+  ): Promise<boolean>;
   /**
    * Set an alias for an existing connection profile
    * @param {string} host host url, unique substring, or alias of existing connection profile
@@ -192,8 +204,11 @@ export default (state: State): ConnectionProfile => {
     async loadConnectionProfile(): Promise<boolean> {
       return loadConnectionProfile({ state });
     },
-    async saveConnectionProfile(host: string): Promise<boolean> {
-      return saveConnectionProfile({ host, state });
+    async saveConnectionProfile(
+      host: string,
+      options?: SaveConnectionProfileOptions
+    ): Promise<boolean> {
+      return saveConnectionProfile({ host, ...options, state });
     },
     setConnectionProfileAlias(host: string, alias: string): void {
       setConnectionProfileAlias({ host, alias, state });
@@ -453,7 +468,13 @@ async function encryptUnlessUnchanged(
   return dataProtection.encrypt(value);
 }
 
-type HeaderOverridesKind = 'authentication' | 'configuration';
+/** What to do besides saving what the state holds, see `saveConnectionProfile`. */
+export type SaveConnectionProfileOptions = {
+  /**
+   * The maps of header overrides to remove from the profile: it then holds none of them, whatever the state holds.
+   */
+  removeHeaderOverrides?: HeaderOverridesKind[];
+};
 
 const headerOverridesFields = {
   authentication: {
@@ -982,7 +1003,7 @@ export async function loadConnectionProfileByHost({
   if (conn.authenticationHeaderOverrides) {
     state.setAuthenticationHeaderOverrides(
       mergeDeep(
-        state.getAuthenticationHeaderOverrides(),
+        headerOverridesSetOn(state, 'authentication'),
         conn.authenticationHeaderOverrides
       )
     );
@@ -990,7 +1011,7 @@ export async function loadConnectionProfileByHost({
   if (conn.configurationHeaderOverrides) {
     state.setConfigurationHeaderOverrides(
       mergeDeep(
-        state.getConfigurationHeaderOverrides(),
+        headerOverridesSetOn(state, 'configuration'),
         conn.configurationHeaderOverrides
       )
     );
@@ -1038,8 +1059,9 @@ export async function loadConnectionProfile({
  */
 export async function saveConnectionProfile({
   host,
+  removeHeaderOverrides = [],
   state,
-}: {
+}: SaveConnectionProfileOptions & {
   host: string;
   state: State;
 }): Promise<boolean> {
@@ -1251,49 +1273,28 @@ export async function saveConnectionProfile({
       });
     }
     // The values of the header overrides are secrets: stored encrypted (see
-    // SecureConnectionProfileInterface). Only the names are ever logged.
-    const authenticationHeaderOverrides =
-      state.getAuthenticationHeaderOverrides();
-    if (
-      authenticationHeaderOverrides &&
-      Object.entries(authenticationHeaderOverrides).length
-    ) {
-      debugMessage({
-        message: 'Advanced setting: Authentication Header Overrides: ',
-        state,
-      });
-      debugMessage({
-        message: Object.keys(authenticationHeaderOverrides).join(', '),
-        state,
-      });
+    // SecureConnectionProfileInterface). Only the names are ever logged. Only
+    // what was set on the state is saved, never what an environment variable
+    // gives, see headerOverridesSetOn.
+    for (const [kind, label] of [
+      ['authentication', 'Authentication'],
+      ['configuration', 'Configuration'],
+    ] as const) {
+      if (removeHeaderOverrides.includes(kind)) {
+        delete profile[headerOverridesFields[kind].encoded];
+        delete profile[headerOverridesFields[kind].plain];
+        continue;
+      }
+      const overrides = headerOverridesSetOn(state, kind);
+      if (Object.keys(overrides).length) {
+        debugMessage({
+          message: `Advanced setting: ${label} Header Overrides: `,
+          state,
+        });
+        debugMessage({ message: Object.keys(overrides).join(', '), state });
+      }
+      await encodeHeaderOverrides(profile, kind, overrides, dataProtection);
     }
-    await encodeHeaderOverrides(
-      profile,
-      'authentication',
-      authenticationHeaderOverrides,
-      dataProtection
-    );
-    const configurationHeaderOverrides =
-      state.getConfigurationHeaderOverrides();
-    if (
-      configurationHeaderOverrides &&
-      Object.entries(configurationHeaderOverrides).length
-    ) {
-      debugMessage({
-        message: 'Advanced setting: Configuration Header Overrides: ',
-        state,
-      });
-      debugMessage({
-        message: Object.keys(configurationHeaderOverrides).join(', '),
-        state,
-      });
-    }
-    await encodeHeaderOverrides(
-      profile,
-      'configuration',
-      configurationHeaderOverrides,
-      dataProtection
-    );
 
     // remove the helper key 'tenant'
     delete profile.tenant;

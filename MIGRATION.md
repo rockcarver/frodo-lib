@@ -4887,6 +4887,18 @@ releases missed):
   experimental were written while they were. Signatures and behaviour are
   unchanged.
 
+- **A connection profile no longer saves header overrides that an environment
+  variable gave.** `saveConnectionProfile`, which a login from a saved profile
+  also runs, stored what `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES` held, so that a variable set for one run
+  was sent by every later one, and could not be taken out of the profile again.
+  It saves only what was set on the state, by a caller or from the profile; the
+  variables still apply to the requests of the process that has them. A profile
+  that holds such a header keeps it: remove it with
+  `saveConnectionProfile(host, { removeHeaderOverrides: ['configuration'] })` (or
+  `'authentication'`). A caller that relied on a variable being saved sets the
+  overrides on the state instead.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

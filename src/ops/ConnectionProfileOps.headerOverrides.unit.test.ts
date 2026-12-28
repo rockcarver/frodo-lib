@@ -285,24 +285,101 @@ describe('Connection profile header overrides', () => {
       ).toBeUndefined();
     });
 
-    test('10: overrides given by the environment are stored encrypted too', async () => {
+    test('10: overrides given by the environment are never saved', async () => {
       process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES = JSON.stringify({
         'X-Env-Key': 'test-only-env-secret',
       });
+      process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES = JSON.stringify({
+        'X-Configuration-Type': 'mutable',
+      });
       try {
-        await saveConnectionProfile({ host, state: newState() });
+        const state = newState();
+        state.setUsername('neo');
+        // the requests of this run carry them
+        expect(state.getConfigurationHeaderOverrides()).toEqual({
+          'X-Configuration-Type': 'mutable',
+        });
+        await saveConnectionProfile({ host, state });
       } finally {
         delete process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES;
+        delete process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES;
       }
 
-      expect(readFileText()).not.toContain('test-only-env-secret');
-      const read = await getConnectionProfileByHost({
-        host,
-        state: newState(),
-      });
-      expect(read.authenticationHeaderOverrides).toEqual({
+      expect(Object.keys(readProfile())).toEqual(['username']);
+    });
+
+    test('10b: a login from the profile with the variables set keeps the saved maps as they were', async () => {
+      await saveConnectionProfile({ host, state: stateWithOverrides() });
+      const before = readProfile();
+      process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES = JSON.stringify({
+        'X-Gateway-Key': 'test-only-env-secret',
         'X-Env-Key': 'test-only-env-secret',
       });
+      process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES = JSON.stringify({
+        'X-Env-Key': 'test-only-env-secret',
+      });
+      try {
+        const state = newState();
+        await loadConnectionProfileByHost({ host, state });
+        // a variable still wins over the profile for the requests of the run
+        expect(state.getAuthenticationHeaderOverrides()).toEqual({
+          ...authenticationHeaderOverrides,
+          'X-Gateway-Key': 'test-only-env-secret',
+          'X-Env-Key': 'test-only-env-secret',
+        });
+        await saveConnectionProfile({ host, state });
+      } finally {
+        delete process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES;
+        delete process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES;
+      }
+
+      const after = readProfile();
+      for (const field of [
+        'encodedAuthenticationHeaderOverrides',
+        'encodedConfigurationHeaderOverrides',
+      ]) {
+        expect(after[field]).toBe(before[field]);
+      }
+    });
+
+    test('10c: asked to, a save removes the maps of the profile, one or both', async () => {
+      await saveConnectionProfile({ host, state: stateWithOverrides() });
+      const state = newState();
+      await loadConnectionProfileByHost({ host, state });
+
+      await saveConnectionProfile({
+        host,
+        state,
+        removeHeaderOverrides: ['configuration'],
+      });
+      let read = await getConnectionProfileByHost({ host, state: newState() });
+      expect(read.configurationHeaderOverrides).toEqual({});
+      expect(read.authenticationHeaderOverrides).toEqual(
+        authenticationHeaderOverrides
+      );
+      expect(Object.keys(readProfile())).not.toContain(
+        'encodedConfigurationHeaderOverrides'
+      );
+
+      await saveConnectionProfile({
+        host,
+        state: newState(),
+        removeHeaderOverrides: ['authentication'],
+      });
+      read = await getConnectionProfileByHost({ host, state: newState() });
+      expect(read.authenticationHeaderOverrides).toEqual({});
+    });
+
+    test('10d: removing also removes the plain map of an older version, with no key', async () => {
+      writeOlderVersionProfile();
+
+      await saveConnectionProfile({
+        host,
+        state: newState(),
+        removeHeaderOverrides: ['authentication', 'configuration'],
+      });
+
+      expect(Object.keys(readProfile())).toEqual(['username']);
     });
   });
 
