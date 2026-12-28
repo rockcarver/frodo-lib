@@ -219,6 +219,13 @@ describe('the settings of a connection profile stay with its host', () => {
     made.setHost(otherHost);
     expect(settingsOf(made)).toEqual(OF_NO_PROFILE);
 
+    // a configuration that is given a value of its own takes that value
+    const given = StateImpl({
+      ...state.getState(),
+      defaultCredential: 'svcacct',
+    });
+    expect(given.getPreferredCredential()).toBe('svcacct');
+
     const shallow = StateImpl({ ...state.getState() });
     shallow.setIdmHost('https://idm-caller.example.com/openidm');
     expect(state.getIdmHost()).toBe(idmHost);

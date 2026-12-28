@@ -3231,7 +3231,6 @@ export async function getTokens({
     if (!isValidUrl(state.getHost())) {
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
-      state.setAllowInsecureConnection(undefined);
       state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
       if (state.getDeploymentType() !== conn.deploymentType) {
         state.setDeploymentType(conn.deploymentType, true);

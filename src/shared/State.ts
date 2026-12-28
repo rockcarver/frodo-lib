@@ -677,42 +677,60 @@ export default (initialState: StateInterface): State => {
   // what one state took from the environment is not what a state made from its configuration took
   delete state.namesTakenFromProcessEnvironment;
 
-  // what a saved profile or a login says about one host is not said about another one
-  function settingOfHost<K extends HostSetting>(
+  // What a saved profile or a login says about one host is not said about another one. The settings themselves hold
+  // the values, and `settingsOfHost` notes which of them are of a host, and what a caller had set before. A state that
+  // is made from the configuration of another one, with a value of its own for a setting, takes that value.
+  function setting<K extends HostSetting>(
     name: K,
     host: string
   ): StateInterface[K] {
     const kept = state.settingsOfHost;
-    return kept?.host === host
-      ? (kept.values[name] as StateInterface[K])
-      : undefined;
+    const elsewhere =
+      !!kept &&
+      kept.host !== host &&
+      name in kept.values &&
+      state[name] === kept.values[name];
+    return (elsewhere ? kept.before[name] : state[name]) as StateInterface[K];
   }
 
-  // A value that a caller sets counts for every host and takes the place of one of a host. The object is replaced and
-  // never changed: another state can hold it.
+  // A value that a caller sets counts for every host. The note is replaced and never changed: another state can hold it.
   function keepSetting<K extends HostSetting>(
     name: K,
     value: StateInterface[K],
     host: string,
     ofHost: boolean
   ): void {
-    const kept = state.settingsOfHost;
-    if (ofHost) {
-      state.settingsOfHost = {
-        host,
-        values: {
-          ...(kept?.host === host ? kept.values : {}),
-          [name]: value,
-        },
-      };
+    let kept = state.settingsOfHost;
+    if (!ofHost) {
+      state[name] = value;
+      if (kept) {
+        const values = { ...kept.values };
+        const before = { ...kept.before };
+        delete values[name];
+        delete before[name];
+        state.settingsOfHost = { host: kept.host, values, before };
+      }
       return;
     }
-    state[name] = value;
-    if (kept) {
-      const values = { ...kept.values };
-      delete values[name];
-      state.settingsOfHost = { host: kept.host, values };
+    // the first setting of another host: those of the one before are taken back
+    if (kept && kept.host !== host) {
+      for (const other of Object.keys(kept.values) as HostSetting[]) {
+        if (state[other] === kept.values[other]) {
+          Object.assign(state, { [other]: kept.before[other] });
+        }
+      }
+      kept = undefined;
     }
+    const before =
+      kept && name in kept.values
+        ? kept.before
+        : { ...kept?.before, [name]: state[name] };
+    state[name] = value;
+    state.settingsOfHost = {
+      host,
+      values: { ...kept?.values, [name]: value },
+      before,
+    };
   }
   return {
     getState(): StateInterface {
@@ -738,11 +756,7 @@ export default (initialState: StateInterface): State => {
       keepSetting('idmHost', host, this.getHost(), ofHost);
     },
     getIdmHost() {
-      return (
-        state.idmHost ||
-        process.env.FRODO_IDM_HOST ||
-        settingOfHost('idmHost', this.getHost())
-      );
+      return setting('idmHost', this.getHost()) || process.env.FRODO_IDM_HOST;
     },
 
     setAlias(alias: string) {
@@ -825,9 +839,8 @@ export default (initialState: StateInterface): State => {
     },
     getAdminClientId() {
       return (
-        state.adminClientId ||
-        process.env.FRODO_LOGIN_CLIENT_ID ||
-        settingOfHost('adminClientId', this.getHost())
+        setting('adminClientId', this.getHost()) ||
+        process.env.FRODO_LOGIN_CLIENT_ID
       );
     },
     setAdminClientRedirectUri(redirectUri: string, ofHost = false) {
@@ -840,9 +853,8 @@ export default (initialState: StateInterface): State => {
     },
     getAdminClientRedirectUri() {
       return (
-        state.adminClientRedirectUri ||
-        process.env.FRODO_LOGIN_REDIRECT_URI ||
-        settingOfHost('adminClientRedirectUri', this.getHost())
+        setting('adminClientRedirectUri', this.getHost()) ||
+        process.env.FRODO_LOGIN_REDIRECT_URI
       );
     },
 
@@ -858,10 +870,7 @@ export default (initialState: StateInterface): State => {
       );
     },
     getAllowInsecureConnection() {
-      return (
-        settingOfHost('allowInsecureConnection', this.getHost()) ??
-        state.allowInsecureConnection
-      );
+      return setting('allowInsecureConnection', this.getHost());
     },
     setRequirePqc(requirePqc: boolean) {
       setPqcRequired(requirePqc);
@@ -955,9 +964,8 @@ export default (initialState: StateInterface): State => {
     },
     getAuthenticationService() {
       return (
-        state.authenticationService ||
-        process.env.FRODO_AUTHENTICATION_SERVICE ||
-        settingOfHost('authenticationService', this.getHost())
+        setting('authenticationService', this.getHost()) ||
+        process.env.FRODO_AUTHENTICATION_SERVICE
       );
     },
 
@@ -1034,8 +1042,7 @@ export default (initialState: StateInterface): State => {
     },
     getAuthMode() {
       return (
-        settingOfHost('authMode', this.getHost()) ??
-        state.authMode ??
+        setting('authMode', this.getHost()) ??
         (process.env.FRODO_BROWSER_LOGIN === 'true'
           ? 'interactive'
           : 'noninteractive')
@@ -1053,10 +1060,7 @@ export default (initialState: StateInterface): State => {
       );
     },
     getPreferredCredential() {
-      return (
-        settingOfHost('defaultCredential', this.getHost()) ??
-        state.defaultCredential
-      );
+      return setting('defaultCredential', this.getHost());
     },
     setPreferredDeviceFlow(preferredDeviceFlow: boolean, ofHost = false) {
       keepSetting(
@@ -1067,10 +1071,7 @@ export default (initialState: StateInterface): State => {
       );
     },
     getPreferredDeviceFlow() {
-      return (
-        settingOfHost('preferredDeviceFlow', this.getHost()) ??
-        state.preferredDeviceFlow
-      );
+      return setting('preferredDeviceFlow', this.getHost());
     },
     // Deprecated shims -- see the interface's own JSDoc. Share
     // `state.defaultCredential`'s storage with setPreferredCredential/
@@ -1112,19 +1113,13 @@ export default (initialState: StateInterface): State => {
       keepSetting('browserLoginClientId', clientId, this.getHost(), ofHost);
     },
     getBrowserLoginClientId() {
-      return (
-        settingOfHost('browserLoginClientId', this.getHost()) ??
-        state.browserLoginClientId
-      );
+      return setting('browserLoginClientId', this.getHost());
     },
     setBrowserLoginScope(scope: string, ofHost = false) {
       keepSetting('browserLoginScope', scope, this.getHost(), ofHost);
     },
     getBrowserLoginScope() {
-      return (
-        settingOfHost('browserLoginScope', this.getHost()) ??
-        state.browserLoginScope
-      );
+      return setting('browserLoginScope', this.getHost());
     },
     setAmBearerTokenAcceptanceProbed(probed: boolean) {
       state.amBearerTokenAcceptanceProbed = probed;
@@ -1493,10 +1488,11 @@ export interface StateInterface {
   adminClientId?: string;
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
-  // what a saved connection profile, or a login, says about one host: it counts for that host only
+  // which settings a saved connection profile, or a login, gave for one host, and what was set before
   settingsOfHost?: {
     host: string;
     values: Partial<Pick<StateInterface, HostSetting>>;
+    before: Partial<Pick<StateInterface, HostSetting>>;
   };
   // require post-quantum TLS (off by default, FRODO_REQUIRE_PQC requires it too); for the whole process, see setRequirePqc
   requirePqc?: boolean;
