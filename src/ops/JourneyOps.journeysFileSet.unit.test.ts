@@ -2412,3 +2412,175 @@ describe('the words of the library', () => {
     expect(source).not.toMatch(/config-manager/i);
   });
 });
+
+describe('the pull of a node whose value a secret label replaces', () => {
+  const STORE =
+    '/am/json/realms/root/realms/alpha/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV';
+  const MAPPINGS = `GET ${STORE}/mappings?_queryFilter=true`;
+  const LABEL = 'am.authentication.nodes.captcha.zion.secret';
+  /** The routes of the secret store of the realm, with the labels that it maps. */
+  const mapped = (...labels: string[]): Record<string, Route> => ({
+    [`GET ${STORE}`]: {
+      data: {
+        _id: 'ESV',
+        _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+      },
+    },
+    [MAPPINGS]: {
+      data: {
+        result: labels.map((secretId) => ({ _id: secretId, secretId })),
+        resultCount: labels.length,
+      },
+    },
+  });
+  const captcha = (members: Entity = {}): Entity => ({
+    secretKey: 'sample-value',
+    secretLabelIdentifier: 'zion',
+    ...members,
+  });
+  /** A journey of one node of a type. */
+  const journeyWithNode = (type: string, members: Entity): Entity => {
+    const journey = journeyOf('Login', {
+      node: {
+        ...members,
+        _type: { _id: type, name: type, collection: true },
+      },
+    });
+    journey.tree.nodes[uuid(1)].nodeType = type;
+    return journey;
+  };
+  const pullOf = async (
+    journey: Entity,
+    more: Record<string, Route | undefined> = {}
+  ) => {
+    const tenant = pullTenant({ alpha: { Login: journey } }, more);
+    const result = await pullJourneys({
+      realm: 'alpha',
+      dependencies: [],
+      state: tenant.state,
+    });
+    const nodes = result.fileSet.files
+      .filter(({ path }) => path.includes('/nodes/'))
+      .map(({ content }) => JSON.parse(content) as Entity);
+    return { tenant, result, nodes };
+  };
+  const messagesOf = (result: PullResult) =>
+    result.findings.map(({ message }) => message).join('\n');
+
+  it('writes no value and no variable for it where the realm maps the label, and says so', async () => {
+    const { result, nodes } = await pullOf(
+      journeyWithNode('product-CaptchaNode', captcha()),
+      mapped(LABEL)
+    );
+
+    expect(nodes[0]).not.toHaveProperty('secretKey');
+    expect(nodes[0].secretLabelIdentifier).toBe('zion');
+    expect(JSON.stringify(result.fileSet)).not.toContain('sample-value');
+    expect(JSON.stringify(result.fileSet)).not.toContain('${');
+    expect(messagesOf(result)).toContain(
+      `The value of secretKey of the node ${uuid(1)} is not written: the secret label ${LABEL}, which the realm maps, supplies it`
+    );
+    expect(messagesOf(result)).not.toContain('sample-value');
+  });
+
+  it.each([
+    ['maps no label', mapped()],
+    ['maps the label of another node', mapped(`${LABEL}.other`)],
+  ])('keeps the variable where the realm %s', async (_, routes) => {
+    const { nodes } = await pullOf(
+      journeyWithNode('product-CaptchaNode', captcha()),
+      routes
+    );
+
+    expect(nodes[0].secretKey).toMatch(/^\$\{[A-Z0-9_]+\}$/);
+  });
+
+  it('keeps the variable and says so where the mappings cannot be read', async () => {
+    const { result, nodes } = await pullOf(
+      journeyWithNode('product-CaptchaNode', captcha()),
+      { ...mapped(), [MAPPINGS]: failing(403) }
+    );
+
+    expect(nodes[0].secretKey).toMatch(/^\$\{[A-Z0-9_]+\}$/);
+    expect(result.findings).toContainEqual({
+      kind: 'notice',
+      id: 'alpha',
+      message:
+        'the secret mappings of the realm could not be read (HTTP 403), so a value that a secret label may supply is written as a variable',
+    });
+  });
+
+  it.each([
+    ['no identifier', captcha({ secretLabelIdentifier: null })],
+    [
+      'no value, as the platform answers a password',
+      captcha({ secretKey: null }),
+    ],
+  ])('reads no mappings for a node with %s', async (_, members) => {
+    const { tenant } = await pullOf(
+      journeyWithNode('product-CaptchaNode', members),
+      mapped(LABEL)
+    );
+
+    expect(tenant.seen().filter((line) => line.includes('secrets'))).toEqual(
+      []
+    );
+  });
+
+  it('does it for a node inside a page node too, and reads the mappings of a realm once', async () => {
+    const journey = journeyWithNode('PageNode', {
+      nodes: [
+        {
+          _id: uuid(2),
+          nodeType: 'SetPersistentCookieNode',
+          displayName: 'Cookie',
+        },
+        { _id: uuid(3), nodeType: 'product-CaptchaNode', displayName: 'Bot' },
+      ],
+    });
+    journey.innerNodes = {
+      [uuid(2)]: nodeOf(uuid(2), 'SetPersistentCookieNode', {
+        hmacSigningKey: 'sample-value',
+        hmacSigningKeySecretLabelIdentifier: 'zion',
+      }),
+      [uuid(3)]: nodeOf(uuid(3), 'product-CaptchaNode', captcha()),
+    };
+
+    const { tenant, nodes } = await pullOf(
+      journey,
+      mapped(LABEL, 'am.authentication.nodes.persistentcookie.zion.signing')
+    );
+
+    expect(nodes.filter((node) => 'hmacSigningKey' in node)).toEqual([]);
+    expect(nodes.filter((node) => 'secretKey' in node)).toEqual([]);
+    expect(tenant.seen().filter((line) => line === MAPPINGS)).toHaveLength(1);
+    // the export that was answered is not changed
+    expect(journey.innerNodes[uuid(3)].secretKey).toBe('sample-value');
+  });
+
+  it('pushes the file that holds no value with no value', async () => {
+    const { result } = await pullOf(
+      journeyWithNode('product-CaptchaNode', captcha()),
+      mapped(LABEL)
+    );
+    const tenant = pushTenant({ alpha: [] });
+
+    const outcomes = await pushJourneys({
+      reader: readerOf(
+        Object.fromEntries(
+          result.fileSet.files.map(({ path, content }) => [path, content])
+        )
+      ),
+      realm: 'alpha',
+      dependencies: [],
+      state: tenant.state,
+    });
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const [node] = writes(tenant)
+      .filter(({ path }) => path.includes('/nodes/'))
+      .map(({ body }) => body as Entity);
+    expect(node.secretLabelIdentifier).toBe('zion');
+    expect(node).not.toHaveProperty('secretKey');
+  });
+});

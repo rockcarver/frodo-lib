@@ -208,6 +208,71 @@ describe('importSecretStores', () => {
     expect(response.map((it) => it._id)).toEqual(['a', 'c']);
   });
 
+  const storeWithMappings = (): any => ({
+    secretstore: {
+      a: {
+        ...store('a'),
+        mappings: ['x', 'y', 'z'].map((secretId) => ({
+          _id: secretId,
+          secretId,
+        })),
+      },
+    },
+  });
+
+  test('a refused mapping does not stop the others, and each refused one is named', async () => {
+    putSecretStoreMapping.mockImplementation(
+      async ({ secretStoreMappingData }: any) => {
+        if (secretStoreMappingData.secretId !== 'y') {
+          throw new Error(`HTTP 400 for ${secretStoreMappingData.secretId}`);
+        }
+        return { ...secretStoreMappingData };
+      }
+    );
+    const data = storeWithMappings();
+
+    const response = await importSecretStores({
+      importData: data,
+      globalConfig: false,
+      resultCallback: callback,
+      state,
+    });
+
+    expect(putSecretStoreMapping).toHaveBeenCalledTimes(3);
+    expect(outcomes).toHaveLength(1);
+    const messages = messagesOf(outcomes[0].error);
+    expect(messages).toContain('secret store a');
+    expect(messages).toContain('secret mapping x | HTTP 400 for x');
+    expect(messages).toContain('secret mapping z | HTTP 400 for z');
+    expect(messages).not.toContain('secret mapping y');
+    expect(response).toEqual([]);
+    // the data of the file is not changed
+    expect(data.secretstore.a.mappings).toHaveLength(3);
+  });
+
+  test('without a callback everything is tried, and then the failures are thrown', async () => {
+    putSecretStoreMapping.mockImplementation(
+      async ({ secretStoreId, secretStoreMappingData }: any) => {
+        if (secretStoreId === 'a') throw new Error('HTTP 400');
+        return { ...secretStoreMappingData };
+      }
+    );
+
+    const error = await importSecretStores({
+      importData: importData(),
+      globalConfig: false,
+      state,
+    }).then(
+      () => undefined,
+      (e) => e
+    );
+
+    expect(putSecretStoreMapping).toHaveBeenCalledTimes(3);
+    expect(messagesOf(error)).toContain('secret store a');
+    expect(messagesOf(error)).toContain('secret mapping x | HTTP 400');
+    expect(messagesOf(error)).not.toContain('secret store b');
+  });
+
   test('a store that cannot be written is reported by name', async () => {
     putSecretStore.mockImplementation(async ({ secretStoreData }: any) => {
       if (secretStoreData._id === 'c') throw new Error('HTTP 403');

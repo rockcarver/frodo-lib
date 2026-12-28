@@ -1281,3 +1281,72 @@ describe('the client of an application whose secret a secret label supplies', ()
     expect(mapped.findings).not.toContainEqual(notice);
   });
 });
+
+describe('a password of basic authentication of an application provider that a secret label supplies', () => {
+  const LABEL =
+    'am.applications.federation.entity.providers.saml2.zion.basicauth';
+  const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  /**
+   * The sample application with a single sign-on, whose hosted identity provider and remote service provider both name a label
+   * and hold a password.
+   */
+  const application = (): ApplicationContents => {
+    const [, sso] = sampleInput().applications.alpha as any[];
+    const basicAuthentication = { enabled: true, password: 'sample-value' };
+    sso.identityProvider.config.identityProvider.assertionContent = {
+      basicAuthentication: { ...basicAuthentication },
+      signingAndEncryption: {
+        secretIdAndAlgorithms: { secretIdIdentifier: 'zion' },
+      },
+    };
+    sso.serviceProvider.config.serviceProvider.assertionContent = {
+      basicAuthentication: { ...basicAuthentication },
+      secrets: { secretIdIdentifier: 'zion' },
+    };
+    return sso;
+  };
+  const pullWith = async (...labels: string[]) => {
+    const tenant = tenantOf([application()], {
+      [`GET ${STORE}`]: {
+        data: {
+          _id: 'ESV',
+          _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+        },
+      },
+      [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+        ...labels.map((secretId) => ({ _id: secretId, secretId }))
+      ),
+    });
+    const result = await pullApplicationsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+    const authenticationOf = (file: string, role: string) => {
+      const [path] = Object.keys(textsOf(result)).filter((name) =>
+        name.endsWith(`/saml/${file}.json`)
+      );
+      return JSON.parse(textsOf(result)[path]).config[role].assertionContent
+        .basicAuthentication;
+    };
+    return {
+      result,
+      hosted: authenticationOf('idp', 'identityProvider'),
+      remote: authenticationOf('sp', 'serviceProvider'),
+    };
+  };
+  const VARIABLE = /^\$\{SAML_PROVIDERS_ALPHA_[A-Z0-9_]+\}$/;
+
+  it('is not written for the remote provider where the realm maps the label, and the hosted one keeps its variable', async () => {
+    const mapped = await pullWith(LABEL);
+    const unmapped = await pullWith();
+
+    expect(mapped.remote).toEqual({ enabled: true });
+    expect(mapped.hosted.password).toMatch(VARIABLE);
+    expect(unmapped.remote.password).toMatch(VARIABLE);
+    expect(everythingIn(mapped.result)).toContain(
+      `the secret label ${LABEL}, which the realm maps, supplies it`
+    );
+    expect(everythingIn(mapped.result)).not.toContain('sample-value');
+    expect(everythingIn(unmapped.result)).not.toContain('sample-value');
+  });
+});
