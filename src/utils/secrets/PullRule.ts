@@ -40,6 +40,7 @@ import {
   FILE_KEY_TYPE,
   FILE_PRIVATE_KEY_MEMBER,
   KEY_CONTENT,
+  NAMES_AN_ESV,
   OWN_PLACEHOLDER,
   PEM_IN_BASE64,
   PRIVATE_KEY_BEGIN,
@@ -348,24 +349,37 @@ function stepsOf(holder: object, above: Step): Step[] {
  * With `options.whole`, nothing is refused: the place is that of the whole value that a variable cannot stand for (the text
  * that holds a private key, the number, the key set, the list that holds a key or a secret in a line), which the encryption of an
  * export keeps exactly. An encrypted entry of an export (`$frodoSecret`) stays.
+ * With `options.esvNotSubstituted`, a text that names an ESV (`&{esv.name}`) is a value and no reference, so at a name of a
+ * secret it gets a variable as any other value does: the platform substitutes no reference in an object of such a type.
  * @param {unknown} data the object; it is not changed
  * @param {boolean} options.escaped Optional. True when every `${` of the object was escaped for a file (`\${`), so that a reference that
  * the tenant holds is read as the reference it is, and a placeholder that is not escaped is one that the pull or an override put
  * there, which stays. Default: false
  * @param {boolean} options.whole Optional. True to give the place of a whole value instead of refusing the object. Default: false
+ * @param {boolean} options.esvNotSubstituted Optional. True for a type in whose objects the platform substitutes no reference to
+ * an ESV. Default: false
  * @returns {PulledSecrets} the places of the values that get a variable, in the order of the walk (the members of an object by
  * name, the entries of a list by place), or why the object cannot be written
  */
 export function findPulledSecrets(
   data: unknown,
-  options: { escaped?: boolean; whole?: boolean } = {}
+  options: {
+    escaped?: boolean;
+    whole?: boolean;
+    esvNotSubstituted?: boolean;
+  } = {}
 ): PulledSecrets {
   const escaped = Object.hasOwn(options, 'escaped') && options.escaped === true;
   const whole = Object.hasOwn(options, 'whole') && options.whole === true;
+  const esvNotSubstituted =
+    Object.hasOwn(options, 'esvNotSubstituted') &&
+    options.esvNotSubstituted === true;
+  const isNothing = (text: string): boolean =>
+    holdsNothing(text) && !(esvNotSubstituted && NAMES_AN_ESV.test(text));
   // a text that a variable or an envelope has to stand for, as it is or as a part of it
   const toBeSealed = (text: unknown, secret: boolean): boolean =>
     typeof text === 'string' &&
-    !holdsNothing(text) &&
+    !isNothing(text) &&
     (secret || shapeOf(text).kind !== 'none');
   const places: SecretPath[] = [];
   // the objects that were walked, and whether each was walked below a name of a secret: one that is reached that way after it
@@ -392,7 +406,7 @@ export function findPulledSecrets(
       if (escaped && OWN_PLACEHOLDER.test(value)) continue;
       // as the tenant holds it: the `${` of a file are escaped
       const text = escaped ? value.replaceAll('\\${', '${') : value;
-      if (holdsNothing(text)) continue;
+      if (isNothing(text)) continue;
       const shape = shapeOf(text);
       const isKeySet =
         typeof name === 'string' && holdsSecretKeySet(name, text);
@@ -468,6 +482,38 @@ export function findPulledSecrets(
     }
   }
   return { places };
+}
+
+/** The places of the texts that name an ESV at a place: the text itself, or the entries of a list, at any depth of lists. */
+const esvPlacesAt = (value: unknown, path: SecretPath): SecretPath[] => {
+  if (typeof value === 'string') return NAMES_AN_ESV.test(value) ? [path] : [];
+  return Array.isArray(value)
+    ? value.flatMap((entry, place) => esvPlacesAt(entry, [...path, place]))
+    : [];
+};
+
+/**
+ * The places of an object where a secret is a reference to an ESV (`&{esv.name}`, as a whole or as a part of a text), by the
+ * names and the places of {@link findPulledSecrets}. For an object of a type in whose objects the platform substitutes no
+ * reference, such a secret cannot be written as it is.
+ * @param {unknown} data the object, with its placeholders filled; it is not changed
+ * @returns {SecretPath[]} the places, in the order of the walk; none for an object that holds no such secret
+ */
+export function findEsvReferencesAtSecrets(data: unknown): SecretPath[] {
+  // with `whole`, the rule refuses no object, so there is no answer without places
+  const { places } = findPulledSecrets(data, {
+    whole: true,
+    esvNotSubstituted: true,
+  }) as Extract<PulledSecrets, { places: unknown }>;
+  return places.flatMap((path) =>
+    esvPlacesAt(
+      path.reduce(
+        (holder, step) => (holder as Record<string | number, unknown>)[step],
+        data
+      ),
+      path
+    )
+  );
 }
 
 /**

@@ -25,6 +25,12 @@ export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
  */
 export const OWN_PLACEHOLDER = /^\$\{[^}\r\n\u2028\u2029]+\}$/;
 
+/**
+ * A text that names an ESV, `&{esv.name}`, as a whole or as a part of it. In a type in whose objects the platform substitutes no
+ * reference (see `esvNotSubstituted` of `ConfigTypeDescriptor`), such a text is a value and no reference.
+ */
+export const NAMES_AN_ESV = /&\{\s*esv\./i;
+
 /** A value that is only the name of a value that is filled in later, `&{esv.name}` or `${NAME}`. */
 export const WHOLE_REFERENCE = /^[&$]\{[A-Za-z0-9._-]+\}$/;
 

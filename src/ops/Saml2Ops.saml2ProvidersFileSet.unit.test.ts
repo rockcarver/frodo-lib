@@ -7,7 +7,7 @@
  * `splitSaml2ProvidersConfig` and `mergeSaml2ProvidersConfig` in `src/ops/Saml2Ops.ts`): one file for each provider,
  * `realms/<realm folder>/realm-config/saml/{hosted,remote}/<name>.json`, `{ config, metadata }`. The files are the files that
  * the command line writes today (the entity id names the file, `_rev` kept, no modified property, the metadata as one text),
- * except that a secret of a provider is written as a reference to an ESV. The push sends what `importSaml2Providers` sends.
+ * except that a secret of a provider is written as a variable. The push sends what `importSaml2Providers` sends.
  * Also the read of the entity ids of the providers of a realm, which decides which members a circle of trust may have.
  *
  * Hermetic: made-up providers of the sample data, a tenant that is an axios adapter, a reader over memory; no tenant, no
@@ -46,6 +46,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { facadeOf } from '../test/utils/ThemesServicesKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
+import { SECRET_MEMBER_NAMES } from '../utils/secrets/SecretNames';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { type PushOutcome } from './OpsTypes';
@@ -141,21 +142,22 @@ const writeRoutes = (
   return routes;
 };
 
-/** The routes that answer the ESVs that the golden files name: the two that the pull put in the place of the secrets. */
-const goldenEsvRoutes = (): Record<string, Route> => {
-  const names = Object.values(goldenFiles()).flatMap((text) =>
-    [...text.matchAll(/&\{(esv\.[^}]+)\}/g)].map((match) =>
-      match[1].replaceAll('.', '-')
+/** A value for each variable that the golden files name, which a push fills them with. */
+const goldenValues = (): Record<string, string> =>
+  Object.fromEntries(
+    Object.values(goldenFiles()).flatMap((text) =>
+      [...text.matchAll(/(?<!\\)\$\{([A-Z0-9_]+)\}/g)].map(([, name]) => [
+        name,
+        `sample-value-of-${name.toLowerCase()}`,
+      ])
     )
   );
-  return esvListRoutes(names);
-};
 
-const goldenTenant = (more: Record<string, Route | undefined> = {}) =>
-  routedTenant(
-    { ...writeRoutes(), ...goldenEsvRoutes(), ...more },
-    { scope: SCOPE_WITH_ESV_READ }
-  );
+const goldenTenant = (more: Record<string, Route | undefined> = {}) => {
+  const tenant = routedTenant({ ...writeRoutes(), ...more });
+  tenant.state.setEnvs(goldenValues());
+  return tenant;
+};
 
 const errorsOf = (outcomes: PushOutcome[]) =>
   outcomes.map(({ id, error }) => [id, error ? everythingOf(error) : '']);
@@ -253,6 +255,7 @@ describe('the descriptor and the facade', () => {
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
       secrets: 'replace',
+      esvNotSubstituted: true,
     });
   });
 
@@ -843,8 +846,9 @@ describe('the secrets of a provider', () => {
   });
   const written = (result: ReturnType<typeof splitSaml2ProvidersConfig>) =>
     JSON.parse(result.fileSet.files[0].content).config;
+  const VARIABLE = /^\$\{SAML_PROVIDERS_ALPHA_HOSTED_URN_A_[A-Z0-9_]+\}$/;
 
-  it('are written as references to ESVs, each with a notice that holds the place and not the value', () => {
+  it('are written as variables, each with a notice that holds the place and not the value', () => {
     const result = splitSaml2ProvidersConfig(
       secretProvider({
         advanced: {
@@ -856,23 +860,32 @@ describe('the secrets of a provider', () => {
       })
     );
 
-    expect(written(result).advanced.saeConfiguration).toEqual({
-      applicationSecurityConfiguration: [
-        {
-          secret:
-            '&{esv.saml.provider.alpha.urn.a.advanced.saeconfiguration.applicationsecurityconfiguration.0.df534764}',
-        },
-      ],
-    });
-    expect(written(result).basicAuthentication.password).toBe(
-      '&{esv.saml.provider.alpha.urn.a.basicauthentication.password.88c72b09}'
-    );
+    const [{ secret }] = written(result).advanced.saeConfiguration
+      .applicationSecurityConfiguration as { secret: string }[];
+    expect(secret).toMatch(VARIABLE);
+    const { password } = written(result).basicAuthentication;
+    expect(password).toMatch(VARIABLE);
+    expect(password).not.toBe(secret);
     expect(result.findings.map(({ kind }) => kind)).toEqual([
       'notice',
       'notice',
     ]);
     expect(JSON.stringify(result)).not.toContain('sample-value');
+    expect(JSON.stringify(result)).not.toContain('&{');
   });
+
+  it.each([...SECRET_MEMBER_NAMES].filter((name) => name !== 'key'))(
+    'include a text at a member named `%s`',
+    (name) => {
+      const result = splitSaml2ProvidersConfig(
+        secretProvider({
+          identityProvider: { advanced: { [name]: 'sample-value' } },
+        })
+      );
+
+      expect(written(result).identityProvider.advanced[name]).toMatch(VARIABLE);
+    }
+  );
 
   it('are not the values of the maps of a provider, whose entries are named by a member `key`', () => {
     const result = splitSaml2ProvidersConfig(
@@ -891,22 +904,50 @@ describe('the secrets of a provider', () => {
     expect(result.findings).toEqual([]);
   });
 
-  it('stay when they are a reference already, null or empty', () => {
+  it('stay when they are null or empty, or a variable or a reference that is none of an ESV', () => {
     const result = splitSaml2ProvidersConfig(
       secretProvider({
-        a: { password: '&{esv.kept}' },
-        b: { password: null },
-        c: { password: '' },
+        a: { password: null },
+        b: { password: '' },
+        c: { password: '&{zion.value}' },
+        d: { password: '${ZION}' },
       })
     );
 
     expect(written(result)).toMatchObject({
-      a: { password: '&{esv.kept}' },
-      b: { password: null },
-      c: { password: '' },
+      a: { password: null },
+      b: { password: '' },
+      c: { password: '&{zion.value}' },
+      // a `${` of the tenant is escaped in a file, so that a push reads it as text
+      d: { password: '\\${ZION}' },
     });
     expect(result.findings).toEqual([]);
   });
+
+  it.each([
+    '&{esv.zion}',
+    '&{esv.zion|sample-value}',
+    'Basic &{esv.zion}',
+    'sample-value&{ESV.zion}',
+  ])(
+    'are a variable when the tenant holds %s, which is not substituted in a provider',
+    (value) => {
+      const result = splitSaml2ProvidersConfig(
+        secretProvider({ basicAuthentication: { password: value } })
+      );
+
+      expect(written(result).basicAuthentication.password).toMatch(VARIABLE);
+      expect(result.findings).toEqual([
+        expect.objectContaining({
+          kind: 'notice',
+          message: expect.stringContaining(
+            'holds a reference to an ESV there, which is not substituted'
+          ),
+        }),
+      ]);
+      expect(JSON.stringify(result)).not.toContain('sample-value');
+    }
+  );
 
   it('are not looked for in the metadata, and the `_id` of the engine is not written', () => {
     const result = splitSaml2ProvidersConfig(secretProvider({}));
@@ -918,7 +959,7 @@ describe('the secrets of a provider', () => {
   });
 });
 
-describe('the names of the references of a secret', () => {
+describe('the names of the variables of a secret', () => {
   const secretOf = (
     entityId: string,
     config: Record<string, unknown> = {}
@@ -930,31 +971,36 @@ describe('the names of the references of a secret', () => {
     },
     metadata: ['<a/>'],
   });
-  /** The reference of the first secret of each file of a split, by the file. */
+  /** The variable of the first secret of each file of a split, by the file. */
   const textsOf = (providers: Record<string, unknown[]>) =>
     splitSaml2ProvidersConfig({ providers }).fileSet.files.map(
-      ({ path, content }) => [path, /&\{esv\.[^}]+\}/.exec(content)[0]]
+      ({ path, content }) => [
+        path,
+        /\$\{SAML_PROVIDERS_[A-Z0-9_]+\}/.exec(content)[0],
+      ]
     );
   const nameAlone = (realm: string, provider: object): string =>
     textsOf({ [realm]: [provider] })[0][1];
+  const nameOf = (realm: string, checksum: string): string =>
+    `\${SAML_PROVIDERS_${realm.toUpperCase()}_HOSTED_URN_X_CONFIG_PASSWORD_${checksum}}`;
+  // the checksums are those of an independent implementation (Python 3, hashlib): SHA-256 of the JSON of the type, the realm,
+  // the place with the entity id and the path, as UTF-16LE
+  const EXPECTED = [
+    nameOf('alpha', '92A38A64'),
+    nameOf('bravo', '2D9E894C'),
+    nameOf('charlie', '26734065'),
+    nameOf('delta', '4DD23EF7'),
+  ];
 
-  // the checksums are those of an independent implementation (Python 3, hashlib): SHA-256 of the realm, the entity id and the
-  // place as UTF-16LE
   it('hold the realm and end with a checksum, and are the same whichever realms a pull covers', () => {
     const alpha = textsOf({ alpha: [secretOf('urn:x')] });
     const bravo = textsOf({ bravo: [secretOf('urn:x')] });
 
     expect(alpha).toEqual([
-      [
-        `${FOLDER('alpha', 'hosted')}/urn_x.json`,
-        '&{esv.saml.provider.alpha.urn.x.password.0cb4b4cc}',
-      ],
+      [`${FOLDER('alpha', 'hosted')}/urn_x.json`, EXPECTED[0]],
     ]);
     expect(bravo).toEqual([
-      [
-        `${FOLDER('bravo', 'hosted')}/urn_x.json`,
-        '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
-      ],
+      [`${FOLDER('bravo', 'hosted')}/urn_x.json`, EXPECTED[1]],
     ]);
     expect(
       textsOf({ alpha: [secretOf('urn:x')], bravo: [secretOf('urn:x')] })
@@ -974,12 +1020,7 @@ describe('the names of the references of a secret', () => {
       )
     );
 
-    expect(result.map(([, name]) => name)).toEqual([
-      '&{esv.saml.provider.alpha.urn.x.password.0cb4b4cc}',
-      '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
-      '&{esv.saml.provider.charlie.urn.x.password.17edd5a9}',
-      '&{esv.saml.provider.delta.urn.x.password.a85c84d6}',
-    ]);
+    expect(result.map(([, name]) => name)).toEqual(EXPECTED);
   });
 
   const long = `urn:${'z'.repeat(150)}`;
@@ -1028,7 +1069,7 @@ describe('the names of the references of a secret', () => {
       // two ids that differ only in case are one file, which holds the name of the one that is kept
       expect(together).toHaveLength(files);
       for (const name of together) expect(names).toContain(name);
-      // `&{`, a name of at most 100 characters and `}`
+      // `${`, a name of at most 100 characters and `}`
       for (const name of names) expect(name.length).toBeLessThanOrEqual(103);
     }
   );
@@ -1108,13 +1149,10 @@ describe('the names of the references of a secret', () => {
     ]);
     expect(named.fileSet.files).toEqual(bravo.fileSet.files);
 
-    const tenant = routedTenant(
-      {
-        [CREATE_HOSTED('bravo')]: { status: 201, data: {} },
-        ...esvListRoutes(['esv-saml-provider-bravo-urn-x-password-91d64f15']),
-      },
-      { scope: SCOPE_WITH_ESV_READ }
-    );
+    const tenant = routedTenant({
+      [CREATE_HOSTED('bravo')]: { status: 201, data: {} },
+    });
+    tenant.state.setEnv(EXPECTED[1].slice(2, -1), 'sample-value-of-the-target');
     const outcomes = await pushSaml2ProvidersConfig({
       reader: readerOf(
         Object.fromEntries(
@@ -1129,7 +1167,7 @@ describe('the names of the references of a secret', () => {
       {
         _id: b64u('urn:x'),
         entityId: 'urn:x',
-        password: '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
+        password: 'sample-value-of-the-target',
       },
     ]);
   });
@@ -1245,6 +1283,7 @@ describe('the merge', () => {
   it('reads the two folders of each realm, hosted then remote, and gives what is written for each file', async () => {
     const { reader, asked } = countingReader(goldenFiles());
     const tenant = routedTenant({});
+    tenant.state.setEnvs(goldenValues());
 
     const merged = await mergeSaml2ProvidersConfig({
       reader,
@@ -1530,9 +1569,7 @@ describe('the push', () => {
   });
 
   it('writes no provider that names an ESV that the tenant does not hold, and writes it when it does', async () => {
-    const provider = file('urn:a', {
-      config: { password: '&{esv.zion}' },
-    });
+    const provider = file('urn:a', { config: { note: '&{esv.zion}' } });
 
     const lacking = await pushOne(provider);
 
@@ -1553,6 +1590,162 @@ describe('the push', () => {
     });
     expect(errorsOf(outcomes)).toEqual([['alpha/urn:a', '']]);
     expect(writesOf(tenant.requests())).toHaveLength(1);
+  });
+
+  it.each([
+    ['a reference', '&{esv.zion}'],
+    ['a reference with a default', '&{esv.zion|sample-value}'],
+    ['a reference after a scheme', 'Basic &{esv.zion}'],
+    ['a text that holds a reference', 'sample-value&{ ESV.zion}'],
+  ])(
+    'writes no provider whose secret is %s to an ESV, and says which variable to write instead',
+    async (_what, password) => {
+      const tenant = routedTenant(
+        {
+          [CREATE_HOSTED('alpha')]: { status: 201, data: {} },
+          // the ESV is there: the reference is refused all the same
+          ...esvListRoutes(['esv-zion']),
+        },
+        { scope: SCOPE_WITH_ESV_READ }
+      );
+
+      const outcomes = await pushSaml2ProvidersConfig({
+        reader: readerOf({
+          [`${FOLDER('alpha', 'hosted')}/a.json`]: file('urn:a', {
+            config: { basicAuthentication: { password } },
+          }),
+        }),
+        state: tenant.state,
+      });
+
+      const { message } = outcomes[0].error.originalErrors[0] as Error;
+      expect(message).toContain(`${FOLDER('alpha', 'hosted')}/a.json`);
+      expect(message).toContain('at config.basicAuthentication.password');
+      expect(message).toMatch(
+        /write \$\{SAML_PROVIDERS_ALPHA_HOSTED_URN_A_[A-Z0-9_]+\}/
+      );
+      expect(message).not.toContain('sample-value');
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it('names the variable that a pull writes, and takes the value of it', async () => {
+    const config = {
+      _id: b64u('urn:a'),
+      entityId: 'urn:a',
+      identityProvider: {
+        advanced: {
+          saeConfiguration: {
+            applicationSecurityConfiguration: [
+              { url: 'https://zion.example.com/app', secret: 'sample-value' },
+            ],
+          },
+        },
+      },
+    };
+    const pulled = splitSaml2ProvidersConfig({
+      providers: {
+        alpha: [{ location: 'hosted', config, metadata: ['<a/>'] }],
+      },
+    });
+    const [variable] = /\$\{SAML_PROVIDERS_[A-Z0-9_]+\}/.exec(
+      pulled.fileSet.files[0].content
+    );
+    const text = pulled.fileSet.files[0].content.replace(
+      variable,
+      '&{esv.zion}'
+    );
+
+    const refused = await pushOne(text);
+    const filled = await pushOne(pulled.fileSet.files[0].content, {
+      envs: { [variable.slice(2, -1)]: 'sample-value-of-the-target' },
+    });
+
+    expect(everythingOf(refused.outcomes[0].error)).toContain(
+      `write ${variable}`
+    );
+    expect(writesOf(refused.tenant.requests())).toEqual([]);
+    expect(errorsOf(filled.outcomes)).toEqual([['alpha/urn:a', '']]);
+    expect(JSON.stringify(writesOf(filled.tenant.requests()))).toContain(
+      'sample-value-of-the-target'
+    );
+  });
+
+  it.each([
+    [
+      'the entry of a list holds another secret',
+      { secret: 'sample-value', password: 'sample-other-value' },
+      (entry: any, value: unknown) => (entry.secret = value),
+      (entry: any): string => entry.secret,
+    ],
+    [
+      'the secret is a text of a list',
+      { secret: ['sample-value', 'sample-other-value'] },
+      (entry: any, value: unknown) => (entry.secret[1] = value),
+      (entry: any): string => entry.secret[1],
+    ],
+  ])(
+    'names the variable that a pull writes also when %s',
+    async (_what, secrets, write, read) => {
+      const pulled = splitSaml2ProvidersConfig({
+        providers: {
+          alpha: [
+            {
+              location: 'hosted',
+              config: {
+                _id: b64u('urn:a'),
+                entityId: 'urn:a',
+                applicationSecurityConfiguration: [
+                  // nothing tells the entry apart, so its name ends with a checksum of what it holds besides its secrets
+                  { url: 'https://zion.example.com/${app}', ...secrets },
+                ],
+              },
+              metadata: ['<a/>'],
+            },
+          ],
+        },
+      });
+      const data = JSON.parse(pulled.fileSet.files[0].content);
+      const [entry] = data.config.applicationSecurityConfiguration;
+      const variable = read(entry);
+      write(entry, '&{esv.zion}');
+      // the other secrets of the entry are filled: none of them is part of the name
+      const envs = Object.fromEntries(
+        [...JSON.stringify(data).matchAll(/(?<!\\)\$\{(SAML_[A-Z0-9_]+)\}/g)]
+          .map(([, name]) => name)
+          .map((name) => [name, 'sample-value-of-the-target'])
+      );
+
+      const { outcomes, tenant } = await pushOne(JSON.stringify(data), {
+        envs,
+      });
+
+      expect(Object.keys(envs)).toHaveLength(1);
+      expect(everythingOf(outcomes[0].error)).toContain(`write ${variable}`);
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it('refuses a variable that is filled with a reference to an ESV, and names it', async () => {
+    const { outcomes, tenant } = await pushOne(
+      file('urn:a', { config: { password: '${ZION}' } }),
+      { envs: { ZION: '&{esv.zion}' } }
+    );
+
+    expect(everythingOf(outcomes[0].error)).toContain('write ${ZION}');
+    expect(tenant.requests()).toEqual([]);
+  });
+
+  it('refuses a remote provider whose secret is a reference, and writes the others', async () => {
+    const { outcomes, tenant } = await pushOne(
+      file('urn:a', {
+        config: { serviceProvider: { secret: '&{esv.zion}' } },
+      }),
+      { location: 'remote' }
+    );
+
+    expect(outcomes[0].error).toBeDefined();
+    expect(tenant.requests()).toEqual([]);
   });
 
   it('takes the value of a placeholder inside a string literally, so it adds no member to the provider', async () => {

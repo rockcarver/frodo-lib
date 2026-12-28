@@ -158,7 +158,8 @@ async function roundTrip(
   merge: (parameters: {
     reader: FileSetReader;
     state: State;
-  }) => Promise<unknown>
+  }) => Promise<unknown>,
+  reference: string = REFERENCE
 ): Promise<void> {
   const fileSetOf = (result: PullResult | VirtualFileSet): VirtualFileSet =>
     'fileSet' in result ? result.fileSet : result;
@@ -169,7 +170,7 @@ async function roundTrip(
   );
   expect(variables.length).toBeGreaterThan(0);
   expect(text).not.toContain(CANARY);
-  expectExportEncrypts(files, fileSetOf(split(REFERENCE)));
+  expectExportEncrypts(files, fileSetOf(split(reference)));
 
   const filled = await merge({
     reader: createMemoryFileSetReader(files),
@@ -178,11 +179,11 @@ async function roundTrip(
     ),
   });
   const referenced = await merge({
-    reader: createMemoryFileSetReader(fileSetOf(split(REFERENCE))),
+    reader: createMemoryFileSetReader(fileSetOf(split(reference))),
     state: stateWith({}),
   });
   expect(textOfRead(filled)).toBe(
-    textOfRead(referenced).replaceAll(REFERENCE, CANARY)
+    textOfRead(referenced).replaceAll(reference, CANARY)
   );
   expect(reachableTextOf(filled)).toContain(CANARY);
 
@@ -404,17 +405,20 @@ describe('remote-proxies', () => {
 });
 
 describe('saml-providers', () => {
-  test('a secret that the references of a provider do not cover gets a variable, and the references keep their names', async () => {
+  test('every secret of a provider gets a variable and no reference, and a push fills them', async () => {
     const providers = (secret: string) => {
       const byRealm =
-        golden<Record<string, { config: Record<string, object> }[]>>(
-          'saml-providers'
-        );
-      Object.assign(byRealm.alpha[0].config.identityProvider, {
+        golden<Record<string, { config: any }[]>>('saml-providers');
+      const [zion, matrix] = byRealm.alpha;
+      zion.config.identityProvider.advanced.saeConfiguration.applicationSecurityConfiguration[0].secret =
+        secret;
+      matrix.config.serviceProvider.assertionContent.basicAuthentication.password =
+        secret;
+      Object.assign(zion.config.identityProvider, {
         basicAuthentication: {
           enabled: true,
           userName: 'zion',
-          password: 'zion-provider-password',
+          password: secret,
         },
         basicAuthPassword: secret,
       });
@@ -423,7 +427,9 @@ describe('saml-providers', () => {
     await roundTrip(
       (secret) =>
         splitSaml2ProvidersConfig({ providers: providers(secret) as never }),
-      mergeSaml2ProvidersConfig
+      mergeSaml2ProvidersConfig,
+      // a reference to an ESV is no reference in a provider, which a push refuses
+      '&{zion.reference}'
     );
 
     const text = splitSaml2ProvidersConfig({
@@ -431,7 +437,8 @@ describe('saml-providers', () => {
     })
       .fileSet.files.map(({ content }) => content)
       .join('');
-    expect(text).toMatch(/"password": "&\{esv\.saml\.provider\.alpha\./);
+    expect(text).not.toContain('&{');
+    expect(text).toMatch(/"password": "\$\{SAML_PROVIDERS_[A-Z0-9_]+\}"/);
     expect(text).toMatch(
       /"basicAuthPassword": "\$\{SAML_PROVIDERS_[A-Z0-9_]+\}"/
     );

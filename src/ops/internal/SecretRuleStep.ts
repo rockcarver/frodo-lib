@@ -9,6 +9,7 @@ import {
   type SecretPath,
 } from '../../utils/secrets/PullRule';
 import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
+import { NAMES_AN_ESV } from '../../utils/secrets/SecretShapes';
 import { FrodoError } from '../FrodoError';
 import { type ConfigTypeDescriptor } from '../OpsTypes';
 import { describePlace } from './SecretReferences';
@@ -21,8 +22,11 @@ import { describePlace } from './SecretReferences';
  * is. The functions here are internal: none is on the facade.
  */
 
-/** A type as the step needs it: its key, which names the variables, and its rule. */
-export type TypeSecrets = Pick<ConfigTypeDescriptor, 'key' | 'secrets'>;
+/** A type as the step needs it: its key, which names the variables, its rule, and what the platform does with a reference. */
+export type TypeSecrets = Pick<
+  ConfigTypeDescriptor,
+  'key' | 'secrets' | 'esvNotSubstituted'
+>;
 
 /**
  * What the step knows of one object.
@@ -98,7 +102,12 @@ export function applySecretRule(data: object, of: SecretsOfObject): void {
   const part = Object.hasOwn(of, 'part') ? of.part : undefined;
   const escaped = !(Object.hasOwn(of, 'asAnswered') && of.asAnswered === true);
   if (type.secrets !== 'replace') return;
-  const places = placesOrRefusal(findPulledSecrets(data, { escaped }));
+  // own members only: a changed `Object.prototype` says nothing of a type
+  const esvNotSubstituted =
+    Object.hasOwn(type, 'esvNotSubstituted') && type.esvNotSubstituted === true;
+  const places = placesOrRefusal(
+    findPulledSecrets(data, { escaped, esvNotSubstituted })
+  );
   if (places.length > 0 && !tell) {
     throw new SecretRefusal(
       'it holds a secret, and this pull cannot say that it wrote a variable in its place'
@@ -118,9 +127,15 @@ export function applySecretRule(data: object, of: SecretsOfObject): void {
       },
       names
     );
-    holderAt(data, path)[path.at(-1)] = `\${${variable}}`;
+    const holder = holderAt(data, path);
+    const value = holder[path.at(-1)];
+    const unread =
+      esvNotSubstituted &&
+      typeof value === 'string' &&
+      NAMES_AN_ESV.test(value);
+    holder[path.at(-1)] = `\${${variable}}`;
     tell(
-      `The value of ${describePlace(path)} is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name.`
+      `The value of ${describePlace(path)} is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name.${unread ? ' The tenant holds a reference to an ESV there, which is not substituted in this type of object: the variable has to hold the secret itself.' : ''}`
     );
   }
 }
