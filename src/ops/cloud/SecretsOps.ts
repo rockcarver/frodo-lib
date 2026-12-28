@@ -940,6 +940,7 @@ async function resolveSecretValue({
       const secretEnvName = '' + secretData._id.replaceAll('-', '_');
       const fromEnvironment = readProcessEnvironment(secretEnvName);
       if (fromEnvironment) {
+        state.noteNameTakenFromProcessEnvironment?.(secretEnvName);
         secretValue = fromEnvironment;
       } else if (isEncrypted(secretData.activeValue)) {
         if (source) {
@@ -990,6 +991,7 @@ async function resolveSecretValues({
         const secretEnvName = '' + secret._id.replaceAll('-', '_');
         const fromEnvironment = readProcessEnvironment(secretEnvName);
         if (fromEnvironment) {
+          state.noteNameTakenFromProcessEnvironment?.(secretEnvName);
           secretValue = fromEnvironment;
         } else if (secret.activeValue) {
           secretValue = secret.activeValue;

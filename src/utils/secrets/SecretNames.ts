@@ -521,6 +521,106 @@ export const CREDENTIAL_VARIABLES: ReadonlySet<string> = new Set([
   'FRODO_CI_PAT',
 ]);
 
+/**
+ * The environment variables in which CI systems, cloud providers and package registries hand a program its own
+ * credentials. Like Frodo's own, a name that a file holds never takes their value from the environment of the process
+ * (see `utils/CredentialVariables.ts`). The names are exact, with no prefix or ending, so that a variable that a
+ * pipeline names itself is not caught: a name goes in here when a platform or its own tools define it.
+ */
+export const PLATFORM_CREDENTIAL_VARIABLES: ReadonlySet<string> = new Set([
+  // GitHub and GitHub Actions
+  'GITHUB_TOKEN',
+  'GH_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+  'GITHUB_PAT',
+  'HOMEBREW_GITHUB_API_TOKEN',
+  'ACTIONS_RUNTIME_TOKEN',
+  'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+  // GitLab CI (the repository URL holds the token of the job)
+  'CI_JOB_TOKEN',
+  'CI_JOB_JWT',
+  'CI_JOB_JWT_V1',
+  'CI_JOB_JWT_V2',
+  'CI_REPOSITORY_URL',
+  'CI_REGISTRY_PASSWORD',
+  'CI_DEPLOY_PASSWORD',
+  'CI_DEPENDENCY_PROXY_PASSWORD',
+  'GITLAB_TOKEN',
+  'GITLAB_PRIVATE_TOKEN',
+  'GITLAB_ACCESS_TOKEN',
+  // AWS
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'AWS_SECURITY_TOKEN',
+  'AWS_ACCESS_KEY',
+  'AWS_SECRET_KEY',
+  'AWS_CONTAINER_AUTHORIZATION_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  // Azure and Azure Pipelines
+  'AZURE_CLIENT_SECRET',
+  'AZURE_CLIENT_CERTIFICATE_PASSWORD',
+  'AZURE_PASSWORD',
+  'AZURE_CREDENTIALS',
+  'AZURE_STORAGE_KEY',
+  'AZURE_STORAGE_SAS_TOKEN',
+  'AZURE_STORAGE_CONNECTION_STRING',
+  'AZURE_DEVOPS_EXT_PAT',
+  'ARM_CLIENT_SECRET',
+  'ARM_CLIENT_CERTIFICATE_PASSWORD',
+  'ARM_ACCESS_KEY',
+  'ARM_SAS_TOKEN',
+  'SYSTEM_ACCESSTOKEN',
+  // Google Cloud and Firebase
+  'GOOGLE_APPLICATION_CREDENTIALS',
+  'GOOGLE_CREDENTIALS',
+  'GOOGLE_CLOUD_KEYFILE_JSON',
+  'GCLOUD_KEYFILE_JSON',
+  'GCLOUD_SERVICE_KEY',
+  'GCP_SA_KEY',
+  'GCP_SERVICE_ACCOUNT_KEY',
+  'GOOGLE_OAUTH_ACCESS_TOKEN',
+  'CLOUDSDK_AUTH_ACCESS_TOKEN',
+  'GOOGLE_API_KEY',
+  'FIREBASE_TOKEN',
+  // package and container registries
+  'NPM_TOKEN',
+  'NPM_AUTH_TOKEN',
+  'NODE_AUTH_TOKEN',
+  'NPM_CONFIG__AUTH',
+  'NPM_CONFIG__AUTHTOKEN',
+  'NPM_CONFIG__PASSWORD',
+  'YARN_NPM_AUTH_TOKEN',
+  'PYPI_TOKEN',
+  'TWINE_PASSWORD',
+  'DOCKER_PASSWORD',
+  'DOCKER_AUTH_CONFIG',
+  'DOCKERHUB_TOKEN',
+  'DOCKERHUB_PASSWORD',
+  // other CI systems, clouds and deployment tools
+  'CIRCLE_TOKEN',
+  'CIRCLE_OIDC_TOKEN',
+  'CIRCLE_OIDC_TOKEN_V2',
+  'BITBUCKET_TOKEN',
+  'BITBUCKET_APP_PASSWORD',
+  'BITBUCKET_STEP_OIDC_TOKEN',
+  'BUILDKITE_AGENT_ACCESS_TOKEN',
+  'TF_TOKEN_APP_TERRAFORM_IO',
+  'TFE_TOKEN',
+  'ATLAS_TOKEN',
+  'VAULT_TOKEN',
+  'DIGITALOCEAN_ACCESS_TOKEN',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_API_KEY',
+  'HEROKU_API_KEY',
+  'VERCEL_TOKEN',
+  'NETLIFY_AUTH_TOKEN',
+  'SONAR_TOKEN',
+  'CODECOV_TOKEN',
+  'SSH_PRIVATE_KEY',
+]);
+
 /** A method of the library whose name says that it deals with a secret: it gets the risk `critical` as a capability. */
 export const SECRET_METHOD_NAME =
   /secret|password|token|credential|serviceAccount|apiKey|privateKey/i;
