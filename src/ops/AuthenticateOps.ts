@@ -18,7 +18,6 @@ import { State } from '../shared/State';
 import { theme } from '../utils/ColorTheme';
 import { debugMessage, printMessage, verboseMessage } from '../utils/Console';
 import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
-import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
 import { enforcePqcRequirement } from '../utils/PqcUtils';

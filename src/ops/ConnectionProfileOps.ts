@@ -18,7 +18,7 @@ import {
   headerOverridesSetOn,
   type HeaderOverridesKind,
 } from '../utils/HeaderOverridesUtils';
-import { mergeDeep, stringify } from '../utils/JsonUtils';
+import { stringify } from '../utils/JsonUtils';
 import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { readServiceAccountScopes } from './cloud/EnvServiceAccountScopesOps';
