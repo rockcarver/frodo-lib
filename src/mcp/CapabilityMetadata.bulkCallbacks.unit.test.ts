@@ -75,6 +75,21 @@ const BULK_CALLBACK_CAPABILITIES: [string, string[], string][] = [
     ['oauth2oidc', 'issuer'],
     'deleteOAuth2TrustedJwtIssuers',
   ],
+  [
+    'oauth2oidc.publisher.exportSoftwarePublishers',
+    ['oauth2oidc', 'publisher'],
+    'exportSoftwarePublishers',
+  ],
+  [
+    'oauth2oidc.publisher.importSoftwarePublishers',
+    ['oauth2oidc', 'publisher'],
+    'importSoftwarePublishers',
+  ],
+  [
+    'oauth2oidc.publisher.deleteSoftwarePublishers',
+    ['oauth2oidc', 'publisher'],
+    'deleteSoftwarePublishers',
+  ],
   ['service.importServices', ['service'], 'importServices'],
   ['service.exportServices', ['service'], 'exportServices'],
   ['service.getFullServices', ['service'], 'getFullServices'],

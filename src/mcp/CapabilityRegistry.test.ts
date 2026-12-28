@@ -595,7 +595,22 @@ describe('MCP capability foundation', () => {
       expect(capability?.notes).toMatch(/without registration/);
     }
 
-    // the generic agent capabilities that can write or delete the same objects
+    for (const id of [
+      'oauth2oidc.publisher.importSoftwarePublisher',
+      'oauth2oidc.publisher.importSoftwarePublishers',
+    ]) {
+      const capability = byId.get(id);
+      expect(capability).toBeDefined();
+      expect(capability?.mutating).toBe(true);
+      expect(capability?.riskClass).toBe('high');
+      expect(capability?.notes).toMatch(/trust anchor/);
+    }
+    // a local scaffold, no value to an agent: not offered
+    expect(
+      byId.has('oauth2oidc.publisher.createSoftwarePublisherExportTemplate')
+    ).toBe(false);
+
+    // the generic agent capabilities that can write the same objects, and the deletes that leave them to their modules
     for (const id of [
       'agent.importAgent',
       'agent.importAgents',
@@ -607,6 +622,7 @@ describe('MCP capability foundation', () => {
       expect(capability?.riskClass).toBe('high');
       expect(capability?.notes).toMatch(/oauth2oidc\.issuer/);
       expect(capability?.notes).toMatch(/oauth2oidc\.cimd/);
+      expect(capability?.notes).toMatch(/oauth2oidc\.publisher/);
     }
   });
 

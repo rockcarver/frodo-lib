@@ -18,6 +18,7 @@ import { type AgentSkeleton } from '../../api/AgentApi';
 export const AGENT_SECTION_ROUTES: Record<string, string> = {
   AIAgent: 'aiAgent',
   CIMDProfile: 'cimdProfile',
+  SoftwarePublisher: 'softwarePublisher',
   TrustedJwtIssuer: 'trustedJwtIssuer',
 };
 
