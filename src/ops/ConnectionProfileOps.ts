@@ -14,6 +14,10 @@ import {
 } from '../utils/ExportImportUtils';
 import { withFileLockSync } from '../utils/FileLockUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
+import {
+  headerOverridesSetOn,
+  type HeaderOverridesKind,
+} from '../utils/HeaderOverridesUtils';
 import { mergeDeep, stringify } from '../utils/JsonUtils';
 import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
@@ -91,10 +95,9 @@ export type ConnectionProfile = {
    * headers are encrypted with their values. Saving a profile that holds the
    * plain header overrides an older version wrote replaces them with the
    * encrypted ones. Header overrides are saved from what was set on the state,
-   * by a caller or from the saved profile, and never from the environment
-   * variables `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and
-   * `FRODO_CONFIGURATION_HEADER_OVERRIDES`. A map that is empty keeps what the
-   * profile holds; `removeHeaderOverrides` removes it. Whether a Cloud
+   * by a caller or from the saved profile, and never from what an environment
+   * variable gives. A map that is empty keeps what the profile holds;
+   * `removeHeaderOverrides` removes it. Whether a Cloud
    * environment has Identity Governance is saved only when it was found out;
    * else the profile keeps what it holds.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
@@ -465,9 +468,6 @@ async function encryptUnlessUnchanged(
   return dataProtection.encrypt(value);
 }
 
-/** One of the two maps of header overrides of a connection. */
-export type HeaderOverridesKind = 'authentication' | 'configuration';
-
 /** What to do besides saving what the state holds, see `saveConnectionProfile`. */
 export type SaveConnectionProfileOptions = {
   /**
@@ -475,27 +475,6 @@ export type SaveConnectionProfileOptions = {
    */
   removeHeaderOverrides?: HeaderOverridesKind[];
 };
-
-/**
- * The header overrides that were set on a state, by a caller or from a saved profile. The getters of the state merge
- * the environment variables `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and `FRODO_CONFIGURATION_HEADER_OVERRIDES` over
- * them: what a variable gives is for the requests of this process, and is never part of a saved profile.
- * @param {State} state State object
- * @param {HeaderOverridesKind} kind which of the two maps
- * @returns {Record<string, string>} a copy of the map
- */
-export function headerOverridesSetOn(
-  state: State,
-  kind: HeaderOverridesKind
-): Record<string, string> {
-  const { authenticationHeaderOverrides, configurationHeaderOverrides } =
-    state.getState();
-  return (
-    (kind === 'authentication'
-      ? authenticationHeaderOverrides
-      : configurationHeaderOverrides) ?? {}
-  );
-}
 
 const headerOverridesFields = {
   authentication: {
