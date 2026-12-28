@@ -1000,22 +1000,16 @@ export async function loadConnectionProfileByHost({
   if (conn.authenticationService && !state.getAuthenticationService()) {
     state.setAuthenticationService(conn.authenticationService);
   }
-  if (conn.authenticationHeaderOverrides) {
-    state.setAuthenticationHeaderOverrides(
-      mergeDeep(
-        headerOverridesSetOn(state, 'authentication'),
-        conn.authenticationHeaderOverrides
-      )
-    );
-  }
-  if (conn.configurationHeaderOverrides) {
-    state.setConfigurationHeaderOverrides(
-      mergeDeep(
-        headerOverridesSetOn(state, 'configuration'),
-        conn.configurationHeaderOverrides
-      )
-    );
-  }
+  // the headers of a profile are of its host: they take the place of those of a
+  // profile that was loaded before, and are not sent to any other host
+  state.setAuthenticationHeaderOverrides(
+    conn.authenticationHeaderOverrides ?? {},
+    true
+  );
+  state.setConfigurationHeaderOverrides(
+    conn.configurationHeaderOverrides ?? {},
+    true
+  );
   state.setServiceAccountId(conn.svcacctId);
   state.setServiceAccountJwk(conn.svcacctJwk);
   state.setServiceAccountScope(conn.svcacctScope);

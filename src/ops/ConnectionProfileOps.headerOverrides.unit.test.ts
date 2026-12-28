@@ -18,6 +18,7 @@ import '../index';
 import { frodo } from '../lib/FrodoLib';
 import { buildCapabilityInventory } from '../mcp/CapabilityRegistry';
 import StateImpl, { State } from '../shared/State';
+import { getTokens } from './AuthenticateOps';
 import {
   decryptSavedAuthenticationHeaderOverrides,
   findSavedConnectionTarget,
@@ -380,6 +381,148 @@ describe('Connection profile header overrides', () => {
       });
 
       expect(Object.keys(readProfile())).toEqual(['username']);
+    });
+  });
+
+  describe('the headers of a profile stay with its host', () => {
+    const ownOverrides = { 'X-Zion-Key': 'test-only-zion-secret' };
+
+    /** A profile with overrides for `host`, and one for `otherHost` with those that are given. */
+    async function saveTwo(others: Record<string, string> = {}) {
+      await saveConnectionProfile({ host, state: stateWithOverrides() });
+      const state = newState();
+      state.setHost(otherHost);
+      state.setUsername('trinity');
+      state.setConfigurationHeaderOverrides({ ...others });
+      await saveConnectionProfile({ host: otherHost, state });
+    }
+
+    test('12a: loading a second profile into a state drops those of the first', async () => {
+      await saveTwo(ownOverrides);
+      const state = newState();
+
+      await loadConnectionProfileByHost({ host, state });
+      expect(state.getConfigurationHeaderOverrides()).toEqual(
+        configurationHeaderOverrides
+      );
+      await loadConnectionProfileByHost({ host: otherHost, state });
+
+      expect(state.getAuthenticationHeaderOverrides()).toEqual({});
+      expect(state.getConfigurationHeaderOverrides()).toEqual(ownOverrides);
+
+      await loadConnectionProfileByHost({ host, state });
+      expect(state.getAuthenticationHeaderOverrides()).toEqual(
+        authenticationHeaderOverrides
+      );
+      expect(state.getConfigurationHeaderOverrides()).toEqual(
+        configurationHeaderOverrides
+      );
+    });
+
+    test('12b: they are not saved into the profile of another host', async () => {
+      await saveTwo();
+      const state = newState();
+      await loadConnectionProfileByHost({ host, state });
+      await loadConnectionProfileByHost({ host: otherHost, state });
+      await saveConnectionProfile({ host: otherHost, state });
+      expect(Object.keys(readProfile(otherHost)).join()).not.toMatch(
+        /HeaderOverrides/
+      );
+
+      // nor when the other profile is saved without being loaded
+      const unloaded = newState();
+      await loadConnectionProfileByHost({ host, state: unloaded });
+      unloaded.setHost(otherHost);
+      await saveConnectionProfile({ host: otherHost, state: unloaded });
+      expect(Object.keys(readProfile(otherHost)).join()).not.toMatch(
+        /HeaderOverrides/
+      );
+    });
+
+    test('12c: another host set on the state gets none, and the host of the profile gets them again', async () => {
+      await saveTwo();
+      const state = newState();
+      await loadConnectionProfileByHost({ host, state });
+
+      state.setHost(otherHost);
+      expect(state.getAuthenticationHeaderOverrides()).toEqual({});
+      expect(state.getConfigurationHeaderOverrides()).toEqual({});
+
+      state.setHost(host);
+      expect(state.getConfigurationHeaderOverrides()).toEqual(
+        configurationHeaderOverrides
+      );
+    });
+
+    test('12d: what a caller set stays for every host, beside those of the profile', async () => {
+      await saveTwo();
+      const state = newState();
+      state.setConfigurationHeaderOverrides({ 'X-Set-By-Caller': 'made-up' });
+
+      await loadConnectionProfileByHost({ host, state });
+      expect(state.getConfigurationHeaderOverrides()).toEqual({
+        'X-Set-By-Caller': 'made-up',
+        ...configurationHeaderOverrides,
+      });
+
+      await loadConnectionProfileByHost({ host: otherHost, state });
+      expect(state.getConfigurationHeaderOverrides()).toEqual({
+        'X-Set-By-Caller': 'made-up',
+      });
+    });
+
+    test('12e: setting the overrides replaces what the profile gave', async () => {
+      await saveTwo();
+      const state = newState();
+      await loadConnectionProfileByHost({ host, state });
+
+      state.setConfigurationHeaderOverrides({ 'X-Set-By-Caller': 'made-up' });
+
+      expect(state.getConfigurationHeaderOverrides()).toEqual({
+        'X-Set-By-Caller': 'made-up',
+      });
+      await saveConnectionProfile({ host, state });
+      const read = await getConnectionProfileByHost({
+        host,
+        state: newState(),
+      });
+      expect(read.configurationHeaderOverrides).toEqual({
+        'X-Set-By-Caller': 'made-up',
+      });
+      expect(read.authenticationHeaderOverrides).toEqual(
+        authenticationHeaderOverrides
+      );
+    });
+
+    test('12f: a state made from the configuration of another one keeps them to their host', async () => {
+      await saveTwo();
+      const state = newState();
+      await loadConnectionProfileByHost({ host, state });
+
+      const made = StateImpl(state.getState());
+      expect(made.getConfigurationHeaderOverrides()).toEqual(
+        configurationHeaderOverrides
+      );
+      made.setHost(otherHost);
+      expect(made.getConfigurationHeaderOverrides()).toEqual({});
+    });
+
+    test('12g: the browser login of a saved profile takes the headers of that profile alone', async () => {
+      await saveTwo(ownOverrides);
+      const state = newState();
+      state.setUseTokenCache(false);
+      await loadConnectionProfileByHost({ host: otherHost, state });
+      state.setHost(host);
+
+      // adopts the saved profile of the host and then finds no session
+      await expect(
+        getTokens({ credentialOverride: 'browser', state })
+      ).rejects.toThrow();
+
+      expect(state.getAuthenticationHeaderOverrides()).toEqual(
+        authenticationHeaderOverrides
+      );
+      expect(state.getConfigurationHeaderOverrides()).toEqual({});
     });
   });
 
