@@ -133,6 +133,8 @@ import {
   clientToSend,
   needsGroupForSecret,
   readOAuth2ClientGroups,
+  secretLabelCheck,
+  withNotices,
 } from './internal/OAuth2ClientFile';
 import { copyOfPlainData } from './internal/PlainData';
 import { isObject, shownInNotice } from './internal/SecretReferences';
@@ -539,7 +541,7 @@ export type Application = {
     applicationName: string
   ): Promise<ApplicationStatusChangeResult>;
   /**
-   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}` (a client that uses none, as `pullOAuth2ClientsConfig` tells it, has no `userpassword`), and a key set that holds private or secret key material is `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client (never the name of the application), in upper case. A realm folder of letters and digits and a client id of letters, digits and hyphens stay readable (each hyphen is an underscore); any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and client id, so that two of them do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case, or whose client ids do, get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). The agent groups of a realm are listed once when a client that authenticates with a key or a certificate names one (a `notice` finding when they cannot be read, and such a client keeps the variable). Nothing is written: the caller writes the file set where it wants it.
+   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, named over every script and circle of trust of the realm as those pulls name them (one whose file would be that of another is not written and is a finding), and the folders of those types are not owned. Another secret that the record or the client holds in the clear, such as a `password`, gets a variable `${APPLICATIONS_<REALM>_<NAME>_<PLACE>_<CHECKSUM>}` (`..._OAUTH2_CLIENT_<PLACE>...` for the client; the checksum stands for names that are not lower-case letters and digits) of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding, and a push fills it from the value of that name; a secret that no variable can stand for leaves the object out with a finding. The `key` of the single sign-on (`ssoEntities.key`) of a SAML application is an id and no secret, and is written as it is. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}` (a client whose file needs none, as `pullOAuth2ClientsConfig` tells it, has no `userpassword`; where a secret label supplies the secret and no secret store of the realm maps it, a `notice` finding says so), and a key set that holds private or secret key material is `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client (never the name of the application), in upper case. A realm folder of letters and digits and a client id of letters, digits and hyphens stay readable (each hyphen is an underscore); any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and client id, so that two of them do not give one variable and a variable does not depend on what else is pulled. Two applications of a realm whose names differ only in case, or whose client ids do, get no variable: the client that would need one is not written and a finding says so. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, however many applications use them: every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), the mappings are listed once, and the scripts and the circles of trust of a realm are listed once for each realm that uses one (the requests of `pullScriptsConfig` and `pullCirclesOfTrustConfig`). The agent groups of a realm are listed once when a client that authenticates with a key or a certificate names one (a `notice` finding when they cannot be read, and such a client keeps the variable). Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is read as for all of them, and only the selected application is read further, so that the folders and variables that two applications would share are decided as in a pull of all of them. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and the findings
@@ -549,7 +551,7 @@ export type Application = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (only a text that is not empty is a secret, and without one the member is `null`, on which Cloud keeps the stored secret. A client that needs one and has none in its file refuses the application, with nothing written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (a `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like can only sign its assertion with its secret, and needs it). What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits, a value that the client of the tenant has of its own not being kept by a file that leaves it out. What cannot be told counts as needing the secret, and so does a group or a client that cannot be read; the message says why); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
+   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client (only a text that is not empty is a secret, and without one the member is `null`, on which Cloud keeps the stored secret. A client that needs one and has none in its file refuses the application, with nothing written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (a `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like can only sign its assertion with its secret, and needs it). Neither does a client whose secret a secret label supplies, as `pushOAuth2ClientsConfig` tells it: the outcome of its application has `notices` when no secret store of the realm maps the label. What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits, a value that the client of the tenant has of its own not being kept by a file that leaves it out. What cannot be told counts as needing the secret, and so does a group or a client that cannot be read; the message says why); the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step is the push of one type and writes every object of the step that it can; when one of them fails, no later step is taken, the record is not written, and what was written stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {ObjectSelector} select Optional. The one application to push, `{ name }`, or `{ id }` of an application of the tenant (the applications of the realm are listed, and the folder with its name is pushed). A folder that cannot be read is left alone when the selected application is in another one
@@ -4307,11 +4309,13 @@ function filesOfApplication({
   notices: string[];
   variables: string[];
   complete: boolean;
+  secretLabel?: string;
 } {
   const given = problemsOf(content);
   const problems = [...given];
   const notices: string[] = [];
   const variables: string[] = [];
+  let secretLabel: string | undefined;
   // the rule of the applications for secrets, on the files that are not made by the split of another type
   const secrets: SecretsOfObject = {
     type: applicationsConfigType,
@@ -4397,6 +4401,7 @@ function filesOfApplication({
           });
           notices.push(...file.notices);
           variables.push(...file.variables);
+          secretLabel = file.secretLabel;
         }
       }
     }
@@ -4517,8 +4522,17 @@ function filesOfApplication({
     notices,
     variables,
     complete: !absent && problems.length === 0,
+    ...(secretLabel === undefined ? {} : { secretLabel }),
   };
 }
+
+/** An application whose client file names no secret, because a secret label supplies it: what a pull tells the label of. */
+type SecretLabelUse = {
+  realm: string;
+  id: string;
+  name?: string;
+  label: string;
+};
 
 /**
  * The files of the applications of one realm, its findings and the folders that are owned.
@@ -4531,6 +4545,7 @@ function splitApplicationsOfRealm({
   connectors,
   variables,
   checksum,
+  onSecretLabel,
 }: {
   contents: unknown[];
   realm: string;
@@ -4540,6 +4555,7 @@ function splitApplicationsOfRealm({
   /** For each variable, the client that its value is of, `<realm folder>/<client id>`. */
   variables: Map<string, string>;
   checksum?: (text: string, length: number) => string;
+  onSecretLabel?: (use: SecretLabelUse) => void;
 }): {
   files: VirtualFile[];
   ownedFolders: string[];
@@ -4638,6 +4654,14 @@ function splitApplicationsOfRealm({
       checksum,
     });
     files.push(...application.files);
+    if (application.secretLabel !== undefined) {
+      onSecretLabel?.({
+        realm,
+        id,
+        ...about,
+        label: application.secretLabel,
+      });
+    }
     findings.push(
       ...application.problems.map(({ kind, message }) => ({
         kind,
@@ -4808,6 +4832,7 @@ function connectorsOf(applications: Record<string, unknown>): unknown[] {
  * @param {unknown[]} connectorDefinitions Optional. Every connector definition of the tenant: the references of the secrets of the connectors are named over all of them, as `pullConnectorDefinitionsConfig` names them, so that the names do not depend on which applications are split. Default: the definitions of the applications that are given
  * @param {boolean} partial Optional. True when the read was narrowed to some applications: the set then owns no folder of a realm, only folders of applications, and a finding about an application says its `name`. Default: false
  * @param {(text: string, length: number) => string} checksum Optional. The checksum function of the variables; a test gives another one to make two names meet
+ * @param {(use: SecretLabelUse) => void} onSecretLabel Optional. Told each application whose client file names no secret because a secret label supplies it
  * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<name of the application>`, `<realm folder>/<id>` for a script or a circle of trust)
  */
 export function splitApplicationsConfig({
@@ -4819,6 +4844,7 @@ export function splitApplicationsConfig({
   connectorDefinitions,
   partial = false,
   checksum,
+  onSecretLabel,
 }: {
   applications: Record<string, ApplicationContents[]>;
   scripts?: Record<string, unknown[]>;
@@ -4828,6 +4854,7 @@ export function splitApplicationsConfig({
   connectorDefinitions?: unknown[];
   partial?: boolean;
   checksum?: (text: string, length: number) => string;
+  onSecretLabel?: (use: SecretLabelUse) => void;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -4873,6 +4900,7 @@ export function splitApplicationsConfig({
       connectors,
       variables,
       checksum,
+      onSecretLabel,
     });
     files.push(...split.files);
     ownedFolders.push(...split.ownedFolders);
@@ -5376,7 +5404,9 @@ export async function pullApplicationsConfig(options: {
       });
     }
   }
+  const labelled: SecretLabelUse[] = [];
   const result = splitApplicationsConfig({
+    onSecretLabel: (use) => labelled.push(use),
     applications: Object.fromEntries(applications),
     scripts: Object.fromEntries(scripts),
     circlesOfTrust: Object.fromEntries(circlesOfTrust),
@@ -5385,6 +5415,13 @@ export async function pullApplicationsConfig(options: {
     connectorDefinitions,
     partial: selector !== undefined,
   });
+  const toldOfLabel = secretLabelCheck(state);
+  for (const { realm: visit, label, ...about } of labelled) {
+    const message = await toldOfLabel({ realm: visit, label });
+    if (message !== undefined) {
+      result.findings.push({ kind: 'notice', ...about, message });
+    }
+  }
   return {
     fileSet: result.fileSet,
     findings: [...findings, ...result.findings],
@@ -5428,6 +5465,8 @@ type ApplicationToPush = {
   circlesOfTrust?: Map<string, string>;
   /** Every object that is written by the record, client, connector, mapping, provider and circle steps, for the check of the ESVs. */
   data: unknown[];
+  /** The secret label that supplies the secret of the client, when it is written without one for that reason. */
+  secretLabel?: string;
 };
 
 /**
@@ -5961,7 +6000,7 @@ async function applicationToPush({
   }
   // last, so that a file that cannot be used is refused without a request
   if (application.client) {
-    await assertClientHasItsSecret({
+    application.secretLabel = await assertClientHasItsSecret({
       client: application.client.data,
       path: `${folder}/oauth2-client.json`,
       clientId: application.client.id,
@@ -6055,6 +6094,9 @@ export async function pushApplicationsConfig(options: {
   const files = filesOfPush(reader, state);
   const asked = realm && realm !== constants.DEFAULT_REALM_KEY;
   const outcomes: PushOutcome[] = [];
+  const toldOfLabel = secretLabelCheck(state);
+  // what to tell of the applications that were written, by the id of their outcome
+  const notices = new Map<string, string>();
   for (const visit of asked
     ? [realm]
     : await realmsOfTree(reader, order, state)) {
@@ -6234,6 +6276,16 @@ export async function pushApplicationsConfig(options: {
                 withoutRequest(error)
               );
             }
+            const message =
+              application.secretLabel === undefined
+                ? undefined
+                : await toldOfLabel({
+                    realm: visit,
+                    label: application.secretLabel,
+                  });
+            if (message !== undefined) {
+              notices.set(`${realmFolder}/${found.name}`, message);
+            }
           }
           if (application.providers) {
             await step(
@@ -6290,5 +6342,5 @@ export async function pushApplicationsConfig(options: {
         .map(({ path, skipped }) => ({ id: path, skipped }))
     );
   }
-  return outcomes;
+  return withNotices(outcomes, notices);
 }

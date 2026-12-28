@@ -2438,13 +2438,18 @@ describe('the callback types of OpsTypes', () => {
     );
   });
 
-  it('PushOutcome is an id, an optional error and an optional skipped notice', () => {
+  it('PushOutcome is an id, an optional error, an optional skipped notice and what else a type has to tell', () => {
     const type = typeAlias('ops/OpsTypes.ts', 'PushOutcome').type;
 
     expect(ts.isTypeLiteralNode(type)).toBe(true);
     expect(
       (type as ts.TypeLiteralNode).members.map((m) => m.getText())
-    ).toEqual(['id: string;', 'error?: FrodoError;', 'skipped?: string;']);
+    ).toEqual([
+      'id: string;',
+      'error?: FrodoError;',
+      'skipped?: string;',
+      'notices?: string[];',
+    ]);
   });
 });
 
