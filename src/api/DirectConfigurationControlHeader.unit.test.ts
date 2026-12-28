@@ -14,6 +14,7 @@ import { frodo } from '../lib/FrodoLib';
 import { resolveRequestScopedFrodo } from '../mcp/ToolRuntime';
 import StateImpl, { State } from '../shared/State';
 import { stubAdapter } from '../test/utils/StubAdapter';
+import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
 import {
   generateAmApi,
   generateEnvApi,
@@ -167,6 +168,20 @@ describe('which requests are requests to static configuration', () => {
 
   test.each(NOT_STATIC)('%s is not one: %s', (_, url) => {
     expect(isStaticConfigurationRequest(url, newState())).toBe(false);
+  });
+
+  test.each([
+    'https://openam-matrix.example.com/am',
+    'https://openam-matrix.example.com:8443/am',
+    'https://openam-matrix.example.com/am/',
+  ])('the IDM URL of %s is the one that the library sends to', (host) => {
+    const state = StateImpl({ host });
+    expect(
+      isStaticConfigurationRequest(
+        `${getIdmBaseUrl(state)}/config/managed`,
+        state
+      )
+    ).toBe(true);
   });
 
   test('the IDM URL of the state counts where it is not beside AM', () => {

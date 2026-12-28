@@ -12,7 +12,6 @@
 import type { AxiosInstance } from 'axios';
 import Constants from '../shared/Constants';
 import type { State } from '../shared/State';
-import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
 
 /** The header that says that a request is for the configuration of a session. */
 export const CONFIGURATION_TYPE_HEADER = 'X-Configuration-Type';
@@ -39,6 +38,16 @@ const DYNAMIC_GLOBAL_CONFIG: ReadonlySet<string> = new Set([
 
 /** What `realm-config` holds that is dynamic: agents and OAuth2 clients, and SAML providers. */
 const DYNAMIC_REALM_CONFIG: ReadonlySet<string> = new Set(['agents', 'saml2']);
+
+/**
+ * The IDM URL of the tenant, as `getIdmBaseUrl` of `ForgeRockUtils` names it. It is written again here because the
+ * request layer imports this module: `ForgeRockUtils` imports ops modules, which import the request layer.
+ * @param {State} state State object, which holds a host
+ * @returns {string} the URL
+ */
+function idmBaseUrl(state: State): string {
+  return state.getIdmHost() || `${new URL(state.getHost()).origin}/openidm`;
+}
 
 /**
  * The segments of a path below a base URL.
@@ -101,7 +110,7 @@ export function isStaticConfigurationRequest(
   }
   const am = segmentsBelow(url, host);
   if (am?.[0] === 'json') return isStaticAmPath(am.slice(1));
-  const idm = segmentsBelow(url, getIdmBaseUrl(state));
+  const idm = segmentsBelow(url, idmBaseUrl(state));
   return idm?.[0] === 'config' || idm?.[0] === 'schema';
 }
 
