@@ -1,7 +1,9 @@
 /**
  * Direct Configuration Control of PingOne Advanced Identity Cloud: while a session is open, a request to static
- * configuration reads and changes the configuration of the session only when it carries the header
- * `X-Configuration-Type: mutable`. This is the one place that says which requests are requests to static
+ * configuration reads and changes the session's copy of the configuration only when it carries the header
+ * `X-Configuration-Type: mutable`; without it a request reaches what the environment serves, which changes when the
+ * session is applied. So no request to dynamic configuration may carry it. This is the one place that says which
+ * requests are requests to static
  * configuration, and that puts the header on them when the state says so
  * (`state.setDirectConfigurationControl(true)`). It is applied to every request of the library.
  *

@@ -227,7 +227,9 @@ export type State = {
   /**
    * Say that the caller works inside an open Direct Configuration Control session of PingOne Advanced Identity Cloud:
    * every request to static configuration then carries the header `X-Configuration-Type: mutable`, reads as well as
-   * writes, so that it reads and changes the configuration of the session. Static configuration is AM global
+   * writes, so that it reads and changes the configuration of the session. A request without the header reaches what
+   * the environment serves, which a session changes only when it is applied: a read with this on shows the session's
+   * copy, not what users of the environment see. Static configuration is AM global
    * configuration, the scripts and the realm configuration of the realms, custom node types, and IDM configuration and
    * schema, without what is dynamic in them: agents and OAuth2 clients, SAML providers and circles of trust. No other
    * request carries the header (the environment API with its ESVs, managed objects, internal roles, policies,
