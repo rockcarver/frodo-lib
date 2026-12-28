@@ -10,10 +10,13 @@ import { readJsonContainer, writeJsonLike } from './JsonText';
 /** The member that makes an object an encrypted entry. */
 export const FRODO_SECRET = '$frodoSecret';
 
-/** The version of the entry that this library writes. */
-export const FRODO_SECRET_VERSION = 1;
+/**
+ * The version of the entry that this library writes. The value of an entry of version 2 is authenticated with the place where it
+ * stands, that of version 1 with the name of its member only.
+ */
+export const FRODO_SECRET_VERSION = 2;
 
-/** The algorithm of the entries of version 1: a key derived with scrypt, then AES-256-GCM. */
+/** The algorithm of the entries: a key derived with scrypt, then AES-256-GCM. */
 export const FRODO_SECRET_ALGORITHM = 'scrypt-aes-256-gcm';
 
 /**
@@ -32,7 +35,7 @@ export type FrodoSecretEntry = {
   list?: boolean;
 };
 
-/** The members that an entry of version 1 may hold. */
+/** The members that an entry may hold, of this version and of earlier ones. */
 const MEMBERS: readonly string[] = [
   'version',
   'algorithm',

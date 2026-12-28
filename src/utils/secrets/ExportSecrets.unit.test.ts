@@ -3,10 +3,11 @@
  *
  *        npm run test:only ExportSecrets.unit
  *
- * The secrets of a classic export are encrypted with a key and opened again. Every value is made up, `CANARY` is the value
- * that must not stand in an encrypted export, and the keys are made up too.
+ * The secrets of a classic export are encrypted with a key and opened again, each only where an export writes it. Every value
+ * is made up, `CANARY` is the value that must not stand in an encrypted export, and the keys are made up too.
  */
 import { createDecipheriv, scryptSync } from 'node:crypto';
+import { type Reading } from './ExportSecretPlace';
 import {
   createOpener,
   createSealer,
@@ -27,15 +28,22 @@ type Entry = { $frodoSecret: Record<string, unknown> };
 
 const sealed = <T>(data: T) => sealExportSecrets(data, sealer).data;
 
-const opened = <T>(data: T) => {
-  const result = openExportSecrets(data, opener);
+const opened = <T>(data: T, reading?: Reading) => {
+  const result = openExportSecrets(data, opener, reading);
   if ('malformed' in result) throw new Error('malformed');
+  if ('refused' in result) {
+    throw new Error(`refused: ${result.why} ${result.refused.join('.')}`);
+  }
   return result;
 };
 
+/** The entry of one secret, as an export of one object holds it. */
+const entryOf = (value: unknown = CANARY) =>
+  sealed({ password: value }).password as unknown as Entry;
+
 const isEntry = (value: unknown) =>
   expect(value).toEqual({
-    $frodoSecret: expect.objectContaining({ version: 1 }),
+    $frodoSecret: expect.objectContaining({ version: 2 }),
   });
 
 describe('the entry of an encrypted value', () => {
@@ -49,7 +57,7 @@ describe('the entry of an encrypted value', () => {
     const entry = result.data.application.zion.clientSecret as unknown as Entry;
     expect(entry).toEqual({
       $frodoSecret: {
-        version: 1,
+        version: 2,
         algorithm: 'scrypt-aes-256-gcm',
         keyId: expect.stringMatching(/^[0-9a-f]{8}$/),
         value: expect.any(String),
@@ -66,7 +74,7 @@ describe('the entry of an encrypted value', () => {
     expect(JSON.stringify(open.data)).toBe(before);
   });
 
-  test('the value is AES-256-GCM with a key that scrypt derives, bound to its member', () => {
+  test('the value is AES-256-GCM with a key that scrypt derives, bound to its place', () => {
     const data = sealed({ meta, idm: { zion: { password: CANARY } } });
     const entry = (data.idm.zion.password as unknown as Entry).$frodoSecret;
     const bytes = Buffer.from(entry.value as string, 'base64');
@@ -78,7 +86,9 @@ describe('the entry of an encrypted value', () => {
       { authTagLength: 16 }
     );
     decipher.setAAD(
-      Buffer.from('frodo-export-secret|1|scrypt-aes-256-gcm|password')
+      Buffer.from(
+        'frodo-export-secret|2|scrypt-aes-256-gcm|["idm","zion",null,null,"password"]'
+      )
     );
     decipher.setAuthTag(bytes.subarray(28, 44));
     const plain = Buffer.concat([
@@ -327,6 +337,32 @@ describe('an export is walked object by object', () => {
     expect(sealed(data)).toBe(data);
   });
 
+  test.each(['secret', 'theme', 'variable', 'metadata', 'emailTemplate'])(
+    'one object with a member called `%s` keeps no secret of it in the clear',
+    (name) => {
+      const data = { [name]: { password: CANARY }, config: { a: 'b' } };
+      const result = sealed(data);
+      expect(JSON.stringify(result)).not.toContain(CANARY);
+      expect(opened(result).data).toEqual(data);
+    }
+  );
+
+  test('one object with a member that a document would read as an id', () => {
+    const data = { config: { password: { value: CANARY } } };
+    const result = sealed(data);
+    expect(JSON.stringify(result)).not.toContain(CANARY);
+    expect(opened(result).data).toEqual(data);
+  });
+
+  test('a document without its metadata is sealed as a document', () => {
+    const client = { _id: 'zion', userpassword: CANARY };
+    const data = { application: { zion: client } };
+    const result = sealed(data);
+    // so an import, which reads a document, opens it
+    expect(opened(result, 'document').data).toEqual(data);
+    expect(opened(result).data).toEqual(data);
+  });
+
   test('one object, without the metadata of an export', () => {
     const data = { _id: 'zion', apiKey: CANARY, secret: 'x' };
     const result = sealed(data);
@@ -390,10 +426,17 @@ describe('what cannot be opened', () => {
     [
       'the version is newer',
       (entry: Record<string, unknown>) => {
-        entry.version = 2;
+        entry.version = 3;
         entry.other = 'x';
       },
       'newer version',
+    ],
+    [
+      'the version is that of an earlier prerelease',
+      (entry: Record<string, unknown>) => {
+        entry.version = 1;
+      },
+      'earlier version',
     ],
     [
       'the algorithm is another',
@@ -406,7 +449,11 @@ describe('what cannot be opened', () => {
     const changed = data();
     change((changed.idm.zion.password as unknown as Entry).$frodoSecret);
     const result = openExportSecrets(changed, opener);
-    expect(result).toMatchObject({ unopened: [{ why }] });
+    expect(result).toMatchObject(
+      why === 'altered'
+        ? { refused: ['idm', 'zion', 'password'], why }
+        : { unopened: [{ why }] }
+    );
     expect(JSON.stringify(result)).not.toContain(CANARY);
   });
 
@@ -414,22 +461,12 @@ describe('what cannot be opened', () => {
     ['the list flag of a list is dropped', ['a', 'b'].map((l) => l + CANARY)],
     ['a value that is no list says that it is one', CANARY],
   ])('%s', (_name, value) => {
-    const entry = createSealer(KEY).seal(value, 'password') as unknown as Entry;
+    const entry = entryOf(value);
     if (Array.isArray(value)) delete entry.$frodoSecret.list;
     else entry.$frodoSecret.list = true;
-    expect(openExportSecrets({ password: entry }, opener)).toMatchObject({
-      opened: 0,
-      unopened: [{ path: ['password'], why: 'altered' }],
-    });
-  });
-
-  test('a value that was moved to another member', () => {
-    const moved = data();
-    const zion = moved.idm.zion as Record<string, unknown>;
-    zion.description = zion.password;
-    delete zion.password;
-    expect(openExportSecrets(moved, opener)).toMatchObject({
-      unopened: [{ path: ['idm', 'zion', 'description'], why: 'altered' }],
+    expect(openExportSecrets({ password: entry }, opener)).toEqual({
+      refused: ['password'],
+      why: 'altered',
     });
   });
 
@@ -449,14 +486,15 @@ describe('what cannot be opened', () => {
     });
   });
 
-  test('an entry inside a JSON text is opened', () => {
+  test('an entry inside a JSON text, where no export writes one', () => {
     const entry = data().idm.zion.password;
     const result = openExportSecrets(
-      { idm: { zion: JSON.stringify({ password: entry }) } },
+      { meta, idm: { zion: JSON.stringify({ password: entry }) } },
       opener
     );
-    expect(result).toMatchObject({
-      data: { idm: { zion: JSON.stringify({ password: CANARY }) } },
+    expect(result).toEqual({
+      refused: ['idm', 'zion', 'password'],
+      why: 'misplaced',
     });
   });
 
@@ -483,7 +521,7 @@ describe('what cannot be opened', () => {
   });
 
   test('a member beside an entry that is right in itself makes it none', () => {
-    const entry = createSealer(KEY).seal(CANARY, 'password');
+    const entry = entryOf();
     expect(openExportSecrets({ password: entry }, opener)).toMatchObject({
       opened: 1,
     });
@@ -498,5 +536,392 @@ describe('what cannot be opened', () => {
       throw new Error('no key is needed');
     });
     expect('data' in result && result.data).toBe(data);
+  });
+});
+
+describe('an entry is opened only where an export would have written it', () => {
+  const client = { _id: 'zion', _type: { _id: 'OAuth2Client' } };
+  const exported = (): any =>
+    sealed({
+      meta,
+      application: {
+        zion: { ...client, userpassword: CANARY, note: 'x' },
+        matrix: { _id: 'matrix', _type: { _id: 'OAuth2Client' } },
+      },
+    });
+
+  test.each([
+    [
+      'another member',
+      (data: any, entry: Entry) => (data.application.zion.clientSecret = entry),
+      ['application', 'zion', 'clientSecret'],
+    ],
+    [
+      'a deeper place in the same object',
+      (data: any, entry: Entry) =>
+        (data.application.zion.inner = { userpassword: entry }),
+      ['application', 'zion', 'inner', 'userpassword'],
+    ],
+    [
+      'another object of the same kind',
+      (data: any, entry: Entry) =>
+        (data.application.matrix.userpassword = entry),
+      ['application', 'matrix', 'userpassword'],
+    ],
+    [
+      'the same member of another kind of object',
+      (data: any, entry: Entry) =>
+        (data.agent = { zion: { ...client, userpassword: entry } }),
+      ['agent', 'zion', 'userpassword'],
+    ],
+    [
+      'a configuration object of IDM',
+      (data: any, entry: Entry) =>
+        (data.idm = {
+          'zion/matrix': { _id: 'zion/matrix', userpassword: entry },
+        }),
+      ['idm', 'zion/matrix', 'userpassword'],
+    ],
+    [
+      'an object that is told to have the id, under another one',
+      (data: any, entry: Entry) =>
+        (data.application.matrix = { ...client, userpassword: entry }),
+      ['application', 'matrix', 'userpassword'],
+    ],
+    [
+      'the object under another id than its own',
+      (data: any, entry: Entry) =>
+        (data.application.zion = {
+          ...client,
+          _id: 'matrix',
+          userpassword: entry,
+        }),
+      ['application', 'zion', 'userpassword'],
+    ],
+    [
+      'the object with another type',
+      (data: any, entry: Entry) =>
+        (data.application.zion = {
+          ...client,
+          _type: { _id: 'WebAgent' },
+          userpassword: entry,
+        }),
+      ['application', 'zion', 'userpassword'],
+    ],
+  ])('refuses a copy at %s', (_name, copy, refused) => {
+    const data = exported();
+    const entry = data.application.zion.userpassword;
+    delete data.application.zion.userpassword;
+    copy(data, entry);
+    const result = openExportSecrets(data, opener, 'document');
+    expect(result).toEqual({ refused, why: 'altered' });
+  });
+
+  test.each([
+    [
+      'a section that an export encrypts nothing of',
+      (entry: Entry) => ({ theme: { zion: { userpassword: entry } } }),
+      ['theme', 'zion', 'userpassword'],
+    ],
+    [
+      'the metadata',
+      (entry: Entry) => ({ meta: { userpassword: entry } }),
+      ['meta', 'userpassword'],
+    ],
+  ])('refuses an entry in %s', (_name, data, refused) => {
+    const entry = exported().application.zion.userpassword;
+    expect(
+      openExportSecrets({ meta, ...data(entry) }, opener, 'document')
+    ).toEqual({ refused, why: 'misplaced' });
+  });
+
+  test('refuses an entry where the rule of an export would write none', () => {
+    // an entry that says the right place, for a member that no export encrypts
+    const entry = createSealer(KEY).seal(
+      CANARY,
+      JSON.stringify(['idm', 'zion', 'zion', null, 'description'])
+    );
+    const data = { meta, idm: { zion: { _id: 'zion', description: entry } } };
+    expect(openExportSecrets(data, opener)).toEqual({
+      refused: ['idm', 'zion', 'description'],
+      why: 'misplaced',
+    });
+  });
+
+  test('opens in another realm, and in an export that holds the object alone', () => {
+    const data = sealed({
+      meta,
+      global: {},
+      realm: {
+        alpha: {
+          application: { zion: { ...client, userpassword: CANARY } },
+        },
+      },
+    }) as any;
+    const entry = data.realm.alpha.application.zion;
+    for (const moved of [
+      { meta, global: {}, realm: { bravo: { application: { zion: entry } } } },
+      // a file of its own, also without the metadata
+      { meta, application: { zion: entry } },
+      { application: { zion: entry } },
+      { global: { application: { zion: entry } } },
+    ]) {
+      expect(JSON.stringify(opened(moved, 'document').data)).toContain(CANARY);
+    }
+  });
+
+  test('a host is not part of the place', () => {
+    const data = sealed({
+      meta,
+      idm: { zion: { _id: 'zion', host: 'zion.example', password: CANARY } },
+    });
+    data.idm.zion.host = 'matrix.example';
+    expect(opened(data).data.idm.zion.password).toBe(CANARY);
+  });
+
+  test('an entry of a list is told by its id, not by where it stands', () => {
+    const data = sealed({
+      meta,
+      idm: {
+        zion: {
+          _id: 'zion',
+          handlers: [
+            { name: 'a', password: `${CANARY}-a` },
+            { name: 'b', password: `${CANARY}-b` },
+          ],
+        },
+      },
+    }) as any;
+    const [a, b] = data.idm.zion.handlers;
+    data.idm.zion.handlers = [b, { name: 'c' }, a];
+    expect(opened(data).data.idm.zion.handlers).toEqual([
+      { name: 'b', password: `${CANARY}-b` },
+      { name: 'c' },
+      { name: 'a', password: `${CANARY}-a` },
+    ]);
+    // the secret of one entry does not open in another
+    data.idm.zion.handlers = [{ ...b, password: a.password }];
+    expect(openExportSecrets(data, opener)).toEqual({
+      refused: ['idm', 'zion', 'handlers', 0, 'password'],
+      why: 'altered',
+    });
+  });
+
+  test.each([
+    ['nothing tells them apart', {}, {}],
+    ['both have the same name', { name: 'a' }, { name: 'a' }],
+  ])(
+    'entries of a list are told by where they stand when %s',
+    (_name, first, second) => {
+      const data = sealed({
+        meta,
+        idm: {
+          zion: {
+            handlers: [
+              { ...first, password: `${CANARY}-1` },
+              { ...second, password: `${CANARY}-2` },
+            ],
+          },
+        },
+      }) as any;
+      expect(opened(data).opened).toBe(2);
+      data.idm.zion.handlers.reverse();
+      expect(openExportSecrets(data, opener)).toMatchObject({
+        why: 'altered',
+      });
+    }
+  );
+
+  test('a secret that a list would tell its entry by names nothing', () => {
+    const data = {
+      meta,
+      idm: {
+        zion: {
+          list: [{ key: `${CANARY}-1` }, { key: `${CANARY}-2` }],
+        },
+      },
+    };
+    const result = sealed(data);
+    expect(JSON.stringify(result)).not.toContain(CANARY);
+    expect(opened(result).data).toEqual(data);
+  });
+
+  test('a section whose members all are secrets opens, although they are all objects then', () => {
+    const data = {
+      meta,
+      'amconfig.header.encryption': {
+        'am.encryption.pwd': CANARY,
+        sharedSecret: CANARY,
+      },
+    };
+    const result = sealed(data);
+    expect(JSON.stringify(result)).not.toContain(CANARY);
+    expect(opened(result).data).toEqual(data);
+  });
+
+  const managed = {
+    name: 'alpha_zion',
+    schema: {
+      properties: { apiKey: { type: 'string', default: CANARY } },
+    },
+  };
+
+  test('a managed object opens in a file of its own and in the configuration', () => {
+    const whole = sealed({
+      meta,
+      idm: {
+        managed: { _id: 'managed', objects: [{ name: 'other' }, managed] },
+      },
+    }) as any;
+    const alone = whole.idm.managed.objects[1];
+    expect(opened(alone, { section: '' }).data).toEqual(managed);
+    const single = sealed(managed) as any;
+    expect(
+      opened(
+        { idm: { managed: { _id: 'managed', objects: [single] } } },
+        'document'
+      ).data
+    ).toEqual({
+      idm: { managed: { _id: 'managed', objects: [managed] } },
+    });
+    // another managed object does not take it
+    expect(
+      openExportSecrets({ ...alone, name: 'alpha_matrix' }, opener, {
+        section: '',
+      })
+    ).toMatchObject({ why: 'altered' });
+  });
+
+  test('a managed object definition with a member `meta` of its own is no document', () => {
+    const own = { ...managed, meta: { property: '_meta' } };
+    const data = sealed(own) as any;
+    expect(JSON.stringify(data)).not.toContain(CANARY);
+    expect(opened(data, { section: '' }).data).toEqual(own);
+    expect(opened(data).data).toEqual(own);
+  });
+
+  test.each([
+    [
+      'a managed object definition',
+      (object: object) => ({
+        idm: { managed: { _id: 'managed', objects: [object] } },
+      }),
+      managed,
+    ],
+    [
+      'a legacy mapping',
+      (object: object) => ({ sync: { mappings: [object] } }),
+      { name: 'zion', password: CANARY },
+    ],
+    [
+      'a mapping',
+      (object: object) => ({ mapping: { 'mapping/zion': object } }),
+      { _id: 'mapping/zion', name: 'zion', password: CANARY },
+    ],
+  ])('%s is told by its name, whatever id is added', (_n, held, object) => {
+    const data = sealed({ meta, ...held(object) });
+    const renamed = JSON.parse(
+      JSON.stringify(data).replace(
+        /"name":"(alpha_)?zion"/,
+        `"_id":"${(object as any)._id ?? (object as any).name}","name":"matrix"`
+      )
+    );
+    expect(JSON.stringify(renamed)).toContain('"name":"matrix"');
+    expect(openExportSecrets(renamed, opener, 'document')).toMatchObject({
+      why: 'altered',
+    });
+  });
+
+  test.each([
+    [
+      'a legacy mapping, in the sync configuration and in a mapping export',
+      (mapping: object) => ({
+        idm: { sync: { _id: 'sync', mappings: [mapping] } },
+      }),
+      (mapping: object) => ({ sync: { id: 'sync', mappings: [mapping] } }),
+      { name: 'zion', properties: [], password: CANARY },
+    ],
+    [
+      'a mapping, as a configuration object and beside a connector',
+      (mapping: object) => ({ idm: { 'mapping/zion': mapping } }),
+      (mapping: object) => ({ mapping: { zion: mapping } }),
+      { _id: 'mapping/zion', name: 'zion', password: CANARY },
+    ],
+    [
+      'a connector, as a configuration object and in a connector export',
+      (connector: object) => ({
+        idm: { 'provisioner.openicf/zion': connector },
+      }),
+      (connector: object) => ({ connector: { zion: connector } }),
+      {
+        _id: 'provisioner.openicf/zion',
+        configurationProperties: { password: CANARY },
+      },
+    ],
+    [
+      'a node, in an export of one journey and of many',
+      (node: object) => ({ tree: { _id: 'zion' }, nodes: { a: node } }),
+      (node: object) => ({ trees: { matrix: { nodes: { a: node } } } }),
+      { _id: 'a', _type: { _id: 'zion' }, apiKey: CANARY },
+    ],
+    [
+      'a social provider, in a journey export and in a provider export',
+      (idp: object) => ({ socialIdentityProviders: { zion: idp } }),
+      (idp: object) => ({ idp: { zion: idp } }),
+      { _id: 'zion', clientSecret: CANARY },
+    ],
+  ])('%s', (_name, one: any, other: any, object) => {
+    for (const [from, to] of [
+      [one, other],
+      [other, one],
+    ]) {
+      const data = sealed({ meta, ...from(object) }) as any;
+      expect(JSON.stringify(data)).not.toContain(CANARY);
+      // the object with its entry, as the export holds it
+      const find = (value: any): any =>
+        value && typeof value === 'object'
+          ? value.password?.$frodoSecret ||
+            value.apiKey?.$frodoSecret ||
+            value.clientSecret?.$frodoSecret ||
+            value.configurationProperties
+            ? value
+            : Object.values(value).map(find).find(Boolean)
+          : undefined;
+      expect(opened({ meta, ...to(find(data)) }, 'document').data).toEqual({
+        meta,
+        ...to(object),
+      });
+    }
+  });
+
+  test('an exporter of telemetry is told by its id, in its category', () => {
+    const data = sealed({
+      meta,
+      telemetry: {
+        otlp: [
+          { id: 'a', headers: { x: `${CANARY}-a` } },
+          { id: 'b', headers: { x: `${CANARY}-b` } },
+        ],
+      },
+    }) as any;
+    data.telemetry.otlp.reverse();
+    expect(opened(data).opened).toBe(2);
+    expect(
+      openExportSecrets(
+        { meta, telemetry: { splunk: data.telemetry.otlp } },
+        opener
+      )
+    ).toMatchObject({ why: 'altered' });
+  });
+
+  test('keys are derived for no more salts than the bound', () => {
+    const data = sealed({ meta, idm: { zion: { password: CANARY } } }) as any;
+    const other = sealed({ meta, idm: { matrix: { password: CANARY } } });
+    data.idm.matrix = other.idm.matrix;
+    expect(opened(data).opened).toBe(2);
+    expect(openExportSecrets(data, () => createOpener([KEY], 1))).toEqual({
+      refused: ['idm', 'matrix', 'password'],
+      why: 'too many salts',
+    });
   });
 });

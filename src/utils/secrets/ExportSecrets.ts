@@ -5,7 +5,9 @@
  * variable can stand for is encrypted whole, so that an import gives back exactly what was exported.
  *
  * An export is walked one object at a time, by a table of its sections, so that the id of an object, or the name of a section,
- * is never read as the name of a secret. Pure: it takes the key from the caller, reads no tenant and no file, and prints nothing.
+ * is never read as the name of a secret. Each entry is authenticated with the place of its value (`ExportSecretPlace.ts`), and
+ * is opened only where an export would write one: at that place, and at a secret by the rule of the pull. Pure: it takes the
+ * key from the caller, reads no tenant and no file, and prints nothing.
  */
 import {
   createCipheriv,
@@ -14,6 +16,15 @@ import {
   scryptSync,
 } from 'node:crypto';
 import {
+  createPlaceBinder,
+  hasExportMetadata,
+  isExportDocument,
+  isPlainObject,
+  shapeOfSection,
+  type Path,
+  type Reading,
+} from './ExportSecretPlace';
+import {
   FRODO_SECRET,
   FRODO_SECRET_ALGORITHM,
   FRODO_SECRET_VERSION,
@@ -21,10 +32,8 @@ import {
   unopened,
   type FrodoSecretEntry,
 } from './FrodoSecret';
-import { readJsonContainer, writeJsonLike } from './JsonText';
+import { readJsonContainer } from './JsonText';
 import { findPulledSecrets, holdsNothing } from './PullRule';
-
-type Path = (string | number)[];
 
 const SALT_LENGTH = 16;
 const IV_LENGTH = 12;
@@ -34,12 +43,18 @@ const TAG_LENGTH = 16;
 const KEY_ID_LABEL = 'frodo-export-secret key id';
 
 /**
- * The data that is authenticated with a value: it says what the value is, so that the encrypted field of a connection profile
- * cannot stand for one, and at which member it stands, so that a value cannot be moved to another one.
+ * The most salts that an opener derives keys for. An export uses one salt for each key in a process, so this is far above what
+ * files that were written at different times hold, and it bounds what a file can make an import compute.
  */
-const authenticatedData = (member: string): Buffer =>
+export const MAX_SALTS = 1000;
+
+/**
+ * The data that is authenticated with a value: it says what the value is, so that the encrypted field of a connection profile
+ * cannot stand for one, and the place where it stands (see `ExportSecretPlace.ts`), so that it opens nowhere else.
+ */
+const authenticatedData = (place: string): Buffer =>
   Buffer.from(
-    `frodo-export-secret|${FRODO_SECRET_VERSION}|${FRODO_SECRET_ALGORITHM}|${member}`,
+    `frodo-export-secret|${FRODO_SECRET_VERSION}|${FRODO_SECRET_ALGORITHM}|${place}`,
     'utf8'
   );
 
@@ -50,7 +65,7 @@ const keyIdOf = (key: string): string =>
 /** Encrypts the values of one key. */
 export type ExportSealer = {
   keyId: string;
-  seal: (value: unknown, member: string) => Record<string, unknown>;
+  seal: (value: unknown, place: string) => Record<string, unknown>;
 };
 
 /**
@@ -64,13 +79,13 @@ export function createSealer(key: string): ExportSealer {
   let derived: Buffer;
   return {
     keyId,
-    seal(value: unknown, member: string) {
+    seal(value: unknown, place: string) {
       derived ??= scryptSync(key, salt, 32);
       const iv = randomBytes(IV_LENGTH);
       const cipher = createCipheriv('aes-256-gcm', derived, iv, {
         authTagLength: TAG_LENGTH,
       });
-      cipher.setAAD(authenticatedData(member));
+      cipher.setAAD(authenticatedData(place));
       const encrypted = Buffer.concat([
         cipher.update(JSON.stringify(value), 'utf8'),
         cipher.final(),
@@ -94,26 +109,41 @@ export function createSealer(key: string): ExportSealer {
 }
 
 /** Why an entry cannot be opened. */
-export type NotOpened = 'no key' | 'other key' | 'altered' | 'newer version';
+export type NotOpened =
+  | 'no key'
+  | 'other key'
+  | 'altered'
+  | 'earlier version'
+  | 'newer version'
+  | 'too many salts';
 
 /** Opens the entries that one of the keys encrypted. */
 export type ExportOpener = {
   open: (
     entry: FrodoSecretEntry,
-    member: string
+    place: string
   ) => { value: unknown } | { why: NotOpened };
 };
 
 /**
- * The opener of some keys, which takes the one that the id of an entry names. It derives a key once for each salt.
+ * The opener of some keys, which takes the one that the id of an entry names. It derives a key once for each salt, and for no
+ * more salts than {@link MAX_SALTS}.
  * @param {string[]} keys the keys that the caller has
+ * @param {number} maxSalts Optional. The most salts that it derives keys for
  * @returns {ExportOpener} the opener
  */
-export function createOpener(keys: string[]): ExportOpener {
+export function createOpener(
+  keys: string[],
+  maxSalts = MAX_SALTS
+): ExportOpener {
   let keyIds: string[];
   const derived = new Map<string, Buffer>();
   return {
-    open(entry, member) {
+    open(entry, place) {
+      // version 1 authenticated no more than the name of the member
+      if (entry.version < FRODO_SECRET_VERSION) {
+        return { why: 'earlier version' };
+      }
       if (
         entry.version !== FRODO_SECRET_VERSION ||
         entry.algorithm !== FRODO_SECRET_ALGORITHM
@@ -131,6 +161,7 @@ export function createOpener(keys: string[]): ExportOpener {
       const slot = `${index}|${salt.toString('base64')}`;
       let key = derived.get(slot);
       if (!key) {
+        if (derived.size >= maxSalts) return { why: 'too many salts' };
         key = scryptSync(keys[index], salt, 32);
         derived.set(slot, key);
       }
@@ -141,7 +172,7 @@ export function createOpener(keys: string[]): ExportOpener {
           data.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH),
           { authTagLength: TAG_LENGTH }
         );
-        decipher.setAAD(authenticatedData(member));
+        decipher.setAAD(authenticatedData(place));
         decipher.setAuthTag(data.subarray(SALT_LENGTH + IV_LENGTH, tagEnd));
         const value = JSON.parse(
           Buffer.concat([
@@ -158,52 +189,6 @@ export function createOpener(keys: string[]): ExportOpener {
     },
   };
 }
-
-/**
- * How a section of an export holds its objects:
- * - `none`: nothing of it is encrypted: the values of ESV secrets are encrypted by the tenant, ESV variables are configuration,
- *   and themes, e-mail templates, policy sets, internal roles, circles of trust and SAML metadata are declared to hold none;
- * - `object`: it is one object;
- * - `map`: its members are objects, by their ids;
- * - `exporters`: the telemetry exporters, listed by category, whose header values are all secrets;
- * - `document`: its members are sections;
- * - `documents`: its members are documents, by their ids.
- */
-type SectionShape =
-  'none' | 'object' | 'map' | 'exporters' | 'document' | 'documents';
-
-/** The sections that are no map of objects by id. */
-const SECTIONS: ReadonlyMap<string, SectionShape> = new Map<
-  string,
-  SectionShape
->([
-  ['meta', 'none'],
-  ['secret', 'none'],
-  ['variable', 'none'],
-  ['theme', 'none'],
-  ['themes', 'none'],
-  ['emailTemplate', 'none'],
-  ['emailTemplates', 'none'],
-  ['policyset', 'none'],
-  ['internalRole', 'none'],
-  ['cot', 'none'],
-  ['circlesOfTrust', 'none'],
-  ['metadata', 'none'],
-  ['authentication', 'object'],
-  ['sync', 'object'],
-  ['tree', 'object'],
-  ['defaultProperties', 'object'],
-  ['telemetry', 'exporters'],
-  ['global', 'document'],
-  ['saml', 'document'],
-  ['trees', 'documents'],
-]);
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== 'object') return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
 
 const isMapOfObjects = (value: unknown): value is Record<string, object> =>
   isPlainObject(value) &&
@@ -278,19 +263,7 @@ function placesOfDocument(
 ): void {
   for (const [name, value] of Object.entries(document)) {
     const path = [...at, name];
-    let shape = SECTIONS.get(name) ?? 'map';
-    // the realms of a full export hold sections; those of an export of realms are the realm objects
-    if (name === 'realm') {
-      shape = Object.hasOwn(document, 'global') ? 'documents' : 'map';
-    } else if (
-      // the servers of a full export are a whole export of the servers
-      name === 'server' &&
-      isPlainObject(value) &&
-      (Object.hasOwn(value, 'server') ||
-        Object.hasOwn(value, 'defaultProperties'))
-    ) {
-      shape = 'document';
-    }
+    const shape = shapeOfSection(document, name);
     if (shape === 'none' || value === null || value === undefined) continue;
     if (shape === 'object' && typeof value === 'object') {
       placesOfObject(value, path, name, found);
@@ -322,18 +295,49 @@ function placesOfDocument(
   }
 }
 
-/**
- * The places of an export document or of one object. A caller that knows that it has a document says so; else an object with the
- * metadata of an export is one.
- */
-function placesOf(data: unknown, document: boolean): Found[] {
+/** The places of an export document, or of one object of a section. */
+function placesOf(data: unknown, reading: Reading): Found[] {
   const found: Found[] = [];
-  if (isPlainObject(data) && (document || isPlainObject(data.meta))) {
-    placesOfDocument(data, [], found);
-  } else {
-    placesOfObject(data, [], '', found);
+  if (reading === 'document') {
+    placesOfDocument(data as Record<string, unknown>, [], found);
+  } else if (
+    reading.section === '' ||
+    shapeOfSection({}, reading.section) !== 'none'
+  ) {
+    placesOfObject(data, [], reading.section, found);
   }
   return found;
+}
+
+/** Data as one object whose section is not known. */
+const ONE_OBJECT: Reading = { section: '' };
+
+/** What a caller says, but that data that is no object is no document. */
+const fitting = (data: unknown, reading: Reading): Reading =>
+  reading === 'document' && !isPlainObject(data) ? ONE_OBJECT : reading;
+
+/**
+ * How data is sealed of which the caller says nothing: as a document with the metadata of an export, and without it only when
+ * that encrypts all that one object would. A member of an object that is called like a section, such as one of which an export
+ * encrypts nothing, must not keep its secrets in the clear.
+ */
+function sealingReading(data: unknown): Reading {
+  if (hasExportMetadata(data)) return 'document';
+  if (!isExportDocument(data)) return ONE_OBJECT;
+  const asDocument = new Set(
+    placesOf(data, 'document').map(({ path }) => JSON.stringify(path))
+  );
+  return placesOf(data, ONE_OBJECT).every(({ path }) =>
+    asDocument.has(JSON.stringify(path))
+  )
+    ? 'document'
+    : ONE_OBJECT;
+}
+
+/** The ways in which data of which the caller says nothing may have been sealed. */
+function openingReadings(data: unknown): Reading[] {
+  if (hasExportMetadata(data)) return ['document'];
+  return isExportDocument(data) ? ['document', ONE_OBJECT] : [ONE_OBJECT];
 }
 
 /** A copy in which no object or list is held twice, so that a value can be replaced at each place that holds it. */
@@ -345,10 +349,6 @@ function copyOf(value: unknown): unknown {
   );
 }
 
-/** The name of the member at a place; an entry of a list has that of the list. */
-const memberOf = (path: Path): string =>
-  String(path.findLast((step) => typeof step === 'string') ?? '');
-
 /** An export with its secrets encrypted, and how many were encrypted in each section. */
 export type SealedExport<T> = { data: T; counts: Map<string, number> };
 
@@ -356,36 +356,62 @@ export type SealedExport<T> = { data: T; counts: Map<string, number> };
  * Encrypt the secrets of an export, or of one object of it. A value that is encrypted already, a reference, an empty value and
  * an encrypted value of the tenant (`$crypto`) stay. What is given is not changed, and is handed back as it is when it holds no
  * secret.
- * @param {unknown} data an export document (with its `meta`), or one object
+ * @param {unknown} data an export document, or one object
  * @param {() => ExportSealer} sealer the sealer of the key, asked for only when there is something to encrypt
- * @param {boolean} document Optional. True when the data is an export document, also without its `meta`. Default: false
+ * @param {Reading} reading Optional. What the data is, when the caller knows it (see `ExportSecretPlace.ts`)
  * @returns {SealedExport} the export and what was encrypted
  */
 export function sealExportSecrets<T>(
   data: T,
   sealer: () => ExportSealer,
-  document = false
+  reading?: Reading
 ): SealedExport<T> {
   const counts = new Map<string, number>();
-  if (placesOf(data, document).length === 0) return { data, counts };
+  const read = reading ? fitting(data, reading) : sealingReading(data);
+  if (placesOf(data, read).length === 0) return { data, counts };
   const copy = copyOf(data);
+  const found = placesOf(copy, read);
+  const secrets = new Set(found.map(({ path }) => JSON.stringify(path)));
+  const placeOf = createPlaceBinder(copy, read, (path) =>
+    path.some((_step, last) =>
+      secrets.has(JSON.stringify(path.slice(0, last + 1)))
+    )
+  );
+  // every place is read before a value is replaced, so that the names of the entries of a list are those of the clear data
+  const bound = found.map(({ path, section }) => {
+    const place = placeOf(path);
+    if (place === undefined) {
+      throw new Error('A secret of the export stands at no place of one');
+    }
+    return { path, section, place };
+  });
   const seal = sealer();
-  for (const { path, section } of placesOf(copy, document)) {
+  for (const { path, section, place } of bound) {
     let holder = copy as Record<string | number, unknown>;
     for (const step of path.slice(0, -1)) {
       holder = holder[step] as Record<string | number, unknown>;
     }
     const last = path[path.length - 1];
-    holder[last] = seal.seal(holder[last], memberOf(path));
+    holder[last] = seal.seal(holder[last], place);
     counts.set(section, (counts.get(section) ?? 0) + 1);
   }
   return { data: copy as T, counts };
 }
 
-/** An export with its entries opened, and what could not be opened; or the place of an entry that is in no shape it can be. */
+/**
+ * Why an entry refuses the whole data: it was changed, or does not stand where it was written; it stands where an export does
+ * not write one; or the data holds entries of too many salts.
+ */
+export type Refusal = 'altered' | 'misplaced' | 'too many salts';
+
+/**
+ * An export with its entries opened, and what could not be opened; or the place of an entry that is in no shape it can be, or
+ * of one that refuses the data.
+ */
 export type OpenedExport<T> =
   | { data: T; opened: number; unopened: { path: Path; why: NotOpened }[] }
-  | { malformed: Path };
+  | { malformed: Path }
+  | { refused: Path; why: Refusal };
 
 class Malformed extends Error {
   constructor(readonly path: Path) {
@@ -393,29 +419,61 @@ class Malformed extends Error {
   }
 }
 
+class Refused extends Error {
+  constructor(
+    readonly path: Path,
+    readonly why: Refusal
+  ) {
+    super('refused');
+  }
+}
+
 /**
- * Open every encrypted entry of a value. What cannot be opened is replaced by what keeps the value of the tenant (see
- * `FrodoSecret.ts`). What is given is not changed, and is handed back as it is when it holds no entry.
+ * Open every encrypted entry of a value. An entry is opened only where an export would have written it: at the place that it is
+ * authenticated with, and at a secret by the rule of the pull. An entry that stands elsewhere, or was changed, refuses the data.
+ * What cannot be opened for want of a key, or of the version of the entry, is replaced by what keeps the value of the tenant
+ * (see `FrodoSecret.ts`). What is given is not changed, and is handed back as it is when it holds no entry.
  * @param {unknown} data the value, for example the data of an import
  * @param {() => ExportOpener} opener the opener of the keys that the caller has, asked for only when there is an entry
- * @returns {OpenedExport} the value with what was opened, or the place of an entry that cannot be read
+ * @param {Reading} reading Optional. What the data is, when the caller knows it (see `ExportSecretPlace.ts`)
+ * @returns {OpenedExport} the value with what was opened, or the place of an entry that cannot be read or is refused
  */
 export function openExportSecrets<T>(
   data: T,
-  opener: () => ExportOpener
+  opener: () => ExportOpener,
+  reading?: Reading
+): OpenedExport<T> {
+  let made: ExportOpener;
+  const once = () => (made ??= opener());
+  if (reading) return openRead(data, once, fitting(data, reading));
+  let refused: OpenedExport<T>;
+  for (const read of openingReadings(data)) {
+    const result = openRead(data, once, read);
+    if (!('refused' in result)) return result;
+    refused ??= result;
+  }
+  return refused;
+}
+
+/** Open the entries of data that is read in one way. */
+function openRead<T>(
+  data: T,
+  opener: () => ExportOpener,
+  read: Reading
 ): OpenedExport<T> {
   let open: ExportOpener;
-  let opened = 0;
+  let placeOf: (path: Path) => string | undefined;
+  const opened: Path[] = [];
   const notOpened: { path: Path; why: NotOpened }[] = [];
   const above = new Set<object>();
-  const walk = (value: unknown, path: Path): unknown => {
+  // an export writes no entry inside a text, so one that stands there is refused
+  const walk = (value: unknown, path: Path, inText = false): unknown => {
     if (typeof value === 'string') {
       const json = value.includes(FRODO_SECRET)
         ? readJsonContainer(value)
         : undefined;
-      if (json === undefined) return value;
-      const read = walk(json, path);
-      return read === json ? value : writeJsonLike(read, value);
+      if (json !== undefined) walk(json, path, true);
+      return value;
     }
     if (value === null || typeof value !== 'object' || above.has(value)) {
       return value;
@@ -426,11 +484,17 @@ export function openExportSecrets<T>(
       const entry = (value as Record<string, unknown>)[
         FRODO_SECRET
       ] as FrodoSecretEntry;
+      placeOf ??= createPlaceBinder(data, read);
+      const place = inText ? undefined : placeOf(path);
+      if (place === undefined) throw new Refused(path, 'misplaced');
       open ??= opener();
-      const result = open.open(entry, memberOf(path));
+      const result = open.open(entry, place);
       if ('value' in result) {
-        opened += 1;
+        opened.push(path);
         return result.value;
+      }
+      if (result.why === 'altered' || result.why === 'too many salts') {
+        throw new Refused(path, result.why);
       }
       notOpened.push({ path, why: result.why });
       return unopened(entry);
@@ -439,9 +503,9 @@ export function openExportSecrets<T>(
     above.add(value);
     let changed = false;
     const member = (held: unknown, step: string | number) => {
-      const read = walk(held, [...path, step]);
-      changed ||= read !== held;
-      return read;
+      const next = walk(held, [...path, step], inText);
+      changed ||= next !== held;
+      return next;
     };
     const copy = Array.isArray(value)
       ? value.map(member)
@@ -455,9 +519,23 @@ export function openExportSecrets<T>(
     return changed ? copy : value;
   };
   try {
-    return { data: walk(data, []) as T, opened, unopened: notOpened };
+    const result = walk(data, []) as T;
+    if (opened.length > 0) {
+      // the rule of the pull, over the data with its secrets, says where an export writes an entry
+      const secrets = new Set(
+        placesOf(result, read).map(({ path }) => JSON.stringify(path))
+      );
+      const elsewhere = opened.find(
+        (path) => !secrets.has(JSON.stringify(path))
+      );
+      if (elsewhere) return { refused: elsewhere, why: 'misplaced' };
+    }
+    return { data: result, opened: opened.length, unopened: notOpened };
   } catch (error) {
     if (error instanceof Malformed) return { malformed: error.path };
+    if (error instanceof Refused) {
+      return { refused: error.path, why: error.why };
+    }
     throw error;
   }
 }

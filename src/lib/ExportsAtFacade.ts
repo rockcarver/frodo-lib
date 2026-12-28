@@ -3,7 +3,8 @@
  * to a result callback, has its secrets encrypted with frodo's key (`utils/secrets/ExportSecrets.ts`); an `import*` function has
  * every encrypted entry of its arguments opened before it runs. The library's own code calls the functions of the ops modules,
  * which are not wrapped, so that pulls, pushes and security reads see what the tenant answers. In a call of the MCP tool runtime
- * nothing is encrypted or opened, and no key is read.
+ * nothing is encrypted or opened, and no key is read. An entry is bound to the place of its value, so this says how the objects
+ * that a function hands on or takes are read, where they are no export document.
  */
 import { FrodoError } from '../ops/FrodoError';
 import { State } from '../shared/State';
@@ -18,6 +19,11 @@ import {
   withUnopenedOutcome,
   type UnopenedOutcome,
 } from '../utils/secrets/ExportContext';
+import { refusalMessage } from '../utils/secrets/ExportRefusal';
+import {
+  hasExportMetadata,
+  type Reading,
+} from '../utils/secrets/ExportSecretPlace';
 import {
   createOpener,
   openExportSecrets,
@@ -31,6 +37,35 @@ import { placeInWords } from '../utils/secrets/KeepStored';
 export const EXPORTS_NOT_ENCRYPTED: ReadonlySet<string> = new Set([
   // the raw configuration that `config-manager pull raw` writes, a pull
   'rawConfig.exportRawConfig',
+]);
+
+/**
+ * The section of the objects that an `export*` function hands to its callback, so that a secret of one opens in an export
+ * document that holds it. The functions that are not named here hand documents, or objects that no document holds.
+ */
+const CALLBACK_SECTIONS: ReadonlyMap<string, string> = new Map([
+  ['exportAdminFederationProviders', 'idp'],
+  ['exportApplications', 'managedApplication'],
+  ['exportCIMDProfiles', 'cimdProfile'],
+  ['exportConfigEntities', 'idm'],
+  ['exportOAuth2Clients', 'application'],
+  ['exportOAuth2TrustedJwtIssuers', 'trustedJwtIssuer'],
+  ['exportPolicies', 'policy'],
+  ['exportPoliciesByPolicySet', 'policy'],
+  ['exportPolicySets', 'policyset'],
+  ['exportSaml2Providers', 'saml'],
+  ['exportScripts', 'script'],
+  ['exportScriptTypes', 'scripttype'],
+  ['exportSecretStores', 'secretstore'],
+  ['exportServers', 'server'],
+  ['exportServices', 'service'],
+  ['exportSocialIdentityProviders', 'idp'],
+]);
+
+/** The `import*` functions whose data is one object and no export document. */
+const IMPORTS_OF_ONE_OBJECT: ReadonlySet<string> = new Set([
+  'importRawConfig',
+  'importSubConfigEntity',
 ]);
 
 /** Set on a function of the facade that is wrapped here. */
@@ -94,9 +129,9 @@ function sealing(state: State) {
     keyId = made.sealer.keyId;
     return made.sealer;
   };
-  const seal = <T>(data: T, document = false) => {
+  const seal = <T>(data: T, reading?: Reading) => {
     try {
-      return sealExportSecrets(data, sealer, document);
+      return sealExportSecrets(data, sealer, reading);
     } catch (error) {
       throw new FrodoError(
         'The export holds secrets and they cannot be encrypted, so nothing is exported in the clear',
@@ -105,8 +140,9 @@ function sealing(state: State) {
     }
   };
   return {
-    handed<T>(data: T): T {
-      const sealed = seal(data);
+    handed<T>(data: T, section: string | undefined): T {
+      const oneObject = section !== undefined && !hasExportMetadata(data);
+      const sealed = seal(data, oneObject ? { section } : undefined);
       for (const [section, count] of sealed.counts) {
         fromCallbacks.set(section, (fromCallbacks.get(section) ?? 0) + count);
       }
@@ -114,7 +150,7 @@ function sealing(state: State) {
     },
     // what an export function returns is an export document
     returned<T>(data: T): T {
-      const sealed = seal(data, true);
+      const sealed = seal(data, 'document');
       const counts = sealed.counts.size > 0 ? sealed.counts : fromCallbacks;
       if (counts.size > 0) sayEncrypted(counts, key, keyId, state);
       return sealed.data;
@@ -123,7 +159,8 @@ function sealing(state: State) {
 }
 
 /** An export function whose result, and what it hands to its callbacks, has its secrets encrypted. */
-function encrypting(method: Func, state: State): Func {
+function encrypting(method: Func, state: State, name: string): Func {
+  const section = CALLBACK_SECTIONS.get(name);
   return async function (this: unknown, ...args: unknown[]) {
     if (areSecretsAsGiven()) return method.apply(this, args);
     const call = sealing(state);
@@ -132,7 +169,7 @@ function encrypting(method: Func, state: State): Func {
         ? (...results: unknown[]) =>
             (argument as Func)(
               ...results.map((result, index) =>
-                index === 0 ? result : call.handed(result)
+                index === 0 ? result : call.handed(result, section)
               )
             )
         : argument
@@ -145,8 +182,11 @@ function encrypting(method: Func, state: State): Func {
 const WHY: Readonly<Record<NotOpened, string>> = {
   'no key': 'there is no key to open them with here',
   'other key': 'they are encrypted with another key',
-  altered: 'they were changed, or moved to another member, after the export',
+  altered: 'they were changed after the export',
+  'earlier version':
+    'an earlier version of frodo encrypted them in a format that is no longer opened, export them again',
   'newer version': 'a newer version of frodo encrypted them',
+  'too many salts': 'the data holds entries of too many salts',
 };
 
 /** Say what the import did with the secrets that it could not open. */
@@ -161,7 +201,10 @@ function sayOutcome(outcome: UnopenedOutcome, state: State): void {
 }
 
 /** An import function whose arguments have their encrypted entries opened. */
-function opening(method: Func, state: State): Func {
+function opening(method: Func, state: State, name: string): Func {
+  const reading: Reading = IMPORTS_OF_ONE_OBJECT.has(name)
+    ? { section: '' }
+    : 'document';
   return async function (this: unknown, ...args: unknown[]) {
     if (areSecretsAsGiven()) return method.apply(this, args);
     let opener: ExportOpener;
@@ -169,10 +212,15 @@ function opening(method: Func, state: State): Func {
     let opened = 0;
     const reasons = new Map<NotOpened, number>();
     const read = args.map((argument) => {
-      const result = openExportSecrets(argument, keys);
+      const result = openExportSecrets(argument, keys, reading);
       if ('malformed' in result) {
         throw new FrodoError(
           `The data holds the member "$frodoSecret" in an object that is no encrypted entry, at ${placeInWords(result.malformed)}. Nothing was imported.`
+        );
+      }
+      if ('refused' in result) {
+        throw new FrodoError(
+          `${refusalMessage(result.refused, result.why)} Nothing was imported.`
         );
       }
       opened += result.opened;
@@ -235,7 +283,7 @@ export function protectExportsAndImports(
         : name.startsWith('import') && opening;
       if (!wrap || (member as { [WRAPPED]?: boolean })[WRAPPED]) continue;
       (facade as Record<string, unknown>)[name] = asItWas(
-        wrap(member as Func, state),
+        wrap(member as Func, state, name),
         member as Func
       );
     } else if (

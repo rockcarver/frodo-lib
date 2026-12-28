@@ -5,7 +5,8 @@
  * a name alone says the wrong thing (`SecretPlaces.ts`) and the key sets (`KeySets.ts`). Every output and every pull of the
  * library reads them there; `SecretRulesGuard.unit.test.ts` fails on a list of secret names anywhere else. A secret is never
  * written to a file in the clear (core record 0033, secrets are never exported in the clear): a pull writes a variable or a
- * reference for it, and a classic export encrypts it (`ExportSecrets.ts`).
+ * reference for it, and a classic export encrypts it (`ExportSecrets.ts`), bound to the place where it stands
+ * (`ExportSecretPlace.ts`).
  */
 import { FrodoError } from '../../ops/FrodoError';
 import { State } from '../../shared/State';
@@ -13,6 +14,7 @@ import { printMessage } from '../Console';
 import { redactDebugMessage } from '../ErrorSerializationUtils';
 import { exportOpeningKeys, exportSealer } from '../ExportKeys';
 import { redactRecordedSecrets } from '../RecordingSecrets';
+import { refusalMessage } from './ExportRefusal';
 import {
   createOpener,
   openExportSecrets,
@@ -111,7 +113,9 @@ export type Secrets = {
   /**
    * The data of an export with its secrets encrypted, as the `export*` functions of the library return it: every value that a
    * pull would write a variable or a reference for, and every value that no variable can stand for, has an entry
-   * `{ "$frodoSecret": ... }` in its place. The key is the export key of the process environment when one is set, else frodo's
+   * `{ "$frodoSecret": ... }` in its place. An entry is bound to the place of its value: the section of the export, the id
+   * and type of the object and the path inside it, not the realm or the host. So pass an export document or one object in the
+   * shape in which it will be opened: an entry that was encrypted in one object does not open in another. The key is the export key of the process environment when one is set, else frodo's
    * master key, which is made when there is none. A reference, an empty value, an encrypted value of the tenant (`$crypto`) and an entry that is there
    * already stay, so that a call on the result of an export changes nothing. What is given is not changed. Call it on data that
    * was read and not exported, before it is written to a file.
@@ -122,10 +126,15 @@ export type Secrets = {
   /**
    * The data of an export with every encrypted entry opened, for a caller that reads what an `export*` function of the library
    * returned. It is opened with whichever of the export key, the master key of the environment and the master key file
-   * matches; none is made. What is given is not changed. The `import*` functions of the library do this themselves.
-   * @param {T} data the data
+   * matches; none is made. An object that an export function handed to its callback is opened in the export document that
+   * holds it, such as `{ application: { [client._id]: client } }`. An entry is opened only where an export would write it, at the place that it is bound to (see
+   * `encryptSecrets`). The address fields of an object, such as a host or a URL, are not part of that place, so review changes
+   * to them in an export that others can edit. What is given is not changed. The `import*` functions of the library do this
+   * themselves.
+   * @param {T} data the data: an export document, or one object
    * @returns {T} the data in the clear, or the data itself when it holds no entry
-   * @throws {FrodoError} when an entry cannot be opened, or an object holds the member `$frodoSecret` and is no entry
+   * @throws {FrodoError} when an entry cannot be opened, stands where it was not written, or an object holds the member
+   * `$frodoSecret` and is no entry
    */
   decryptSecrets<T>(data: T): T;
 };
@@ -247,6 +256,9 @@ export function decryptSecrets<T>(data: T, state: State): T {
     throw new FrodoError(
       `The data holds the member "$frodoSecret" in an object that is no encrypted entry, at ${placeInWords(opened.malformed)}`
     );
+  }
+  if ('refused' in opened) {
+    throw new FrodoError(refusalMessage(opened.refused, opened.why));
   }
   if (opened.unopened.length > 0) {
     const { path, why } = opened.unopened[0];
