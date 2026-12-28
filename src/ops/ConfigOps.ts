@@ -215,7 +215,7 @@ export type Config = {
    * With a result callback, internal role failures are reported individually and successfully imported roles are included in the result.
    * @param {FullExportInterface} importData import data
    * @param {FullImportOptions} options import options
-   * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown.
+   * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown. The secret stores and their mappings are imported last, after every object that can name a secret label, because a tenant refuses the mapping of a secret label of an OAuth2 client until a client names it; each store that cannot be imported, or that has a mapping the tenant refuses, is an error of its own in the callback, and the other stores and mappings are still imported.
    */
   importFullConfiguration(
     importData: FullExportInterface,
@@ -1240,6 +1240,9 @@ export async function exportFullConfiguration({
  * the import achieves: a custom node is written on the promise that its ESV is imported after it, and stays written when
  * that import fails. The ids are released when the secrets and the variables have been imported, so that the scripts of the
  * realms, which come after, are checked against the ESVs that the tenant holds.
+ *
+ * The secret stores and their mappings, global ones and those of each realm, are imported after every other object: an object
+ * names a secret label, and a tenant refuses the mapping of a label of an OAuth2 client until a client names it.
  * @param {FullExportInterface} importData import data
  * @param {FullImportOptions} options import options
  * @param {ResultCallback} resultCallback Optional callback to process individual results
@@ -1302,7 +1305,7 @@ async function importEverything({
   releaseEsvIds: () => void;
   state: State;
 }): Promise<(object | any[])[]> {
-  let response: (object | any[])[] = [];
+  const response: (object | any[])[] = [];
   const isClassicDeployment =
     state.getDeploymentType() === Constants.CLASSIC_DEPLOYMENT_TYPE_KEY;
   const isCloudDeployment =
@@ -1329,7 +1332,7 @@ async function importEverything({
   const errorCallback = getErrorCallback(resultCallback);
   // Import to global
   let indicatorId = createProgressIndicator({
-    total: 23,
+    total: 22,
     message: `Importing everything for global...`,
     state,
   });
@@ -1413,21 +1416,6 @@ async function importEverything({
       'Script Types',
       resultCallback,
       isFullAmDeployment && includeStatic && !!importData.global.scripttype
-    )
-  );
-  response.push(
-    await importWithErrorHandling(
-      importSecretStores,
-      {
-        importData: importData.global,
-        globalConfig: true,
-        secretStoreId: '',
-        state,
-      },
-      indicatorId,
-      'Secret Stores',
-      resultCallback,
-      isFullAmDeployment && includeStatic && !!importData.global.secretstore
     )
   );
   response.push(
@@ -1720,7 +1708,7 @@ async function importEverything({
         });
       }
       indicatorId = createProgressIndicator({
-        total: 18,
+        total: 17,
         message: `Importing everything for ${realm} realm...`,
         state,
       });
@@ -1757,21 +1745,6 @@ async function importEverything({
           'Themes',
           resultCallback,
           isIdmDeployment && includeStatic && !!importData.realm[realm].theme
-        )
-      );
-      response.push(
-        await importWithErrorHandling(
-          importSecretStores,
-          {
-            importData: importData.realm[realm],
-            globalConfig: false,
-            secretStoreId: '',
-            state,
-          },
-          indicatorId,
-          'Secret Stores',
-          resultCallback,
-          includeStatic && !!importData.realm[realm].secretstore
         )
       );
       response.push(
@@ -2038,8 +2011,10 @@ async function importEverything({
     state.setRealm(currentRealm);
   }
   // Import everything else
+  const realms = Object.keys(importData.realm);
   indicatorId = createProgressIndicator({
-    total: 1,
+    // the other entities, the global secret stores and those of each realm
+    total: 2 + realms.length,
     message: `Importing all other AM config entities`,
     state,
   });
@@ -2057,19 +2032,61 @@ async function importEverything({
       includeStatic
     )
   );
-  // Filter out any null or empty results
-  response = response.filter(
-    (o) =>
-      o &&
-      (!Array.isArray(o) || o.length > 0) &&
-      (!(o as ServerExportInterface).server ||
-        Object.keys((o as ServerExportInterface).server).length > 0)
+  // The secret stores and their mappings come last, after every object that can name a secret label: a tenant refuses the
+  // mapping of a secret label of an OAuth2 client until a client names the label.
+  // Without a callback of the caller every store and every mapping is tried, and the failures are then thrown.
+  const storeCallback = resultCallback ? errorCallback : undefined;
+  response.push(
+    await importWithErrorHandling(
+      importSecretStores,
+      {
+        importData: importData.global,
+        globalConfig: true,
+        secretStoreId: '',
+        resultCallback: storeCallback,
+        state,
+      },
+      indicatorId,
+      'Secret Stores',
+      resultCallback,
+      isFullAmDeployment && includeStatic && !!importData.global.secretstore
+    )
   );
+  try {
+    for (const realm of realms) {
+      state.setRealm(getRealmUsingExportFormat(realm));
+      response.push(
+        await importWithErrorHandling(
+          importSecretStores,
+          {
+            importData: importData.realm[realm],
+            globalConfig: false,
+            secretStoreId: '',
+            resultCallback: storeCallback,
+            state,
+          },
+          indicatorId,
+          'Secret Stores',
+          resultCallback,
+          includeStatic && !!importData.realm[realm].secretstore
+        )
+      );
+    }
+  } finally {
+    state.setRealm(currentRealm);
+  }
   stopProgressIndicator({
     id: indicatorId,
     message: `Finished Importing all other AM config entities!`,
     status: 'success',
     state,
   });
-  return response;
+  // Filter out any null or empty results
+  return response.filter(
+    (o) =>
+      o &&
+      (!Array.isArray(o) || o.length > 0) &&
+      (!(o as ServerExportInterface).server ||
+        Object.keys((o as ServerExportInterface).server).length > 0)
+  );
 }

@@ -4554,6 +4554,29 @@ releases missed):
     secret stores are not read.
   - A file that holds the variable is pushed as before, with its value.
 
+- **Changed in the 5.0.0 prereleases: a pull writes no variable for a value that
+  a mapped secret label supplies.** This holds for the `secretKey` of a CAPTCHA
+  node, the `password` of the OTP Email and OTP SMS Sender nodes, the
+  `hmacSigningKey` of the persistent cookie nodes (`pullJourneys`) and the
+  password of basic authentication of a SAML2 provider
+  (`pullSaml2ProvidersConfig` and the pull of the applications), when the object
+  has a Secret Label Identifier and a secret store of the realm maps the label
+  that AM makes of it. The file then holds no such member, a push sends nothing
+  there, and a realm that is pushed to has to map the label too. When the label
+  is not mapped, or the mappings cannot be read, the variable is written as
+  before. A file that holds the variable is pushed as before, with its value.
+
+- **Changed in the 5.0.0 prereleases: a secret mapping that the tenant refuses
+  is reported, and a full import imports the secret stores last.**
+  `frodo.secretStore.importSecretStores` tries every mapping, and a store with a
+  refused mapping is one error that holds an error for each, with its secret
+  label. Without a result callback it now throws after everything was tried,
+  where it left the store out of its result and said nothing.
+  `frodo.config.importFullConfiguration` reports those errors to its callback
+  and goes on with the other stores (it dropped them before), and imports the
+  secret stores and mappings after every other object, because a tenant refuses
+  the mapping of a secret label of an OAuth2 client until a client names it.
+
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it

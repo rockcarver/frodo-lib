@@ -176,7 +176,7 @@ export type SecretStore = {
     globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
-   * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
+   * Import secret stores and mappings. Every secret store and every mapping is tried: a mapping that the tenant refuses does not stop the others. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store and holds one error for each mapping that was refused, which names its secret label, and is not part of the result. Without a callback, the function throws one error that holds the errors of those stores, after everything was tried. A mapping of a secret label of an OAuth2 client is refused until a client names the label, so import the objects that name secret labels first. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
    * @param {SecretStoreExportInterface} importData secret store import data
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @param {string} secretStoreId optional secret store id. If supplied, only the secret store of that id is imported.
@@ -262,7 +262,7 @@ export type SecretStore = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used. Given `select`, the push writes the selected mappings only (by `_id`, by name, which is the `_id` too, or by prefixes of it), in every realm that the push visits. The files of a realm are read as they are for every mapping, with the placeholders filled, and the object that a file holds is matched before anything of it is checked: the file of another mapping is not used, whatever else is wrong with it (it has no outcome, its ESVs are not checked and nothing is sent for it). A file that cannot be read as an object is left alone (`skipped`) when a selected mapping was found in another file of its realm, and is the error of its outcome when none was. Every selected file of a realm that holds an id that another selected file of it holds fails. A realm in which no file holds the mapping that an id or a name selects, and none failed, has one outcome with an error, whose id is the realm folder (also a realm folder that holds no mappings at all), so a caller that looks for one mapping finds it when any realm has its outcome; a selection by prefix has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
+   * Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Push the objects that name secret labels before their mappings: a tenant refuses the mapping of a secret label of an OAuth2 client until a client names the label (that mapping is then the error of its outcome, and the others are written). Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used. Given `select`, the push writes the selected mappings only (by `_id`, by name, which is the `_id` too, or by prefixes of it), in every realm that the push visits. The files of a realm are read as they are for every mapping, with the placeholders filled, and the object that a file holds is matched before anything of it is checked: the file of another mapping is not used, whatever else is wrong with it (it has no outcome, its ESVs are not checked and nothing is sent for it). A file that cannot be read as an object is left alone (`skipped`) when a selected mapping was found in another file of its realm, and is the error of its outcome when none was. Every selected file of a realm that holds an id that another selected file of it holds fails. A realm in which no file holds the mapping that an id or a name selects, and none failed, has one outcome with an error, whose id is the realm folder (also a realm folder that holds no mappings at all), so a caller that looks for one mapping finds it when any realm has its outcome; a selection by prefix has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {ObjectSelector} select Optional. The mappings to push: `{ id }`, `{ name }` or `{ prefixes }`; every file when it is left out
@@ -962,7 +962,7 @@ export async function updateSecretStoreMapping({
   });
 }
 /**
- * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
+ * Import secret stores and mappings. Every secret store and every mapping is tried: a mapping that the tenant refuses does not stop the others. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store and holds one error for each mapping that was refused, which names its secret label, and is not part of the result. Without a callback, the function throws one error that holds the errors of those stores, after everything was tried. A mapping of a secret label of an OAuth2 client is refused until a client names the label, so import the objects that name secret labels first. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
  * @param {SecretStoreExportInterface} importData secret store import data
  * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
  * @param {string} secretStoreId optional secret store id. If supplied, only the secret store of that id is imported.
@@ -990,7 +990,11 @@ export async function importSecretStores({
     state,
   });
   const response = [];
+  // without a callback, what could not be imported is thrown after everything was tried
+  const failed: FrodoError[] = [];
   for (const secretStore of Object.values(importData.secretstore)) {
+    // why this store could not be imported; a refused mapping does not stop the others
+    const errors: Error[] = [];
     try {
       if (secretStoreId && secretStore._id !== secretStoreId) {
         continue;
@@ -1016,32 +1020,49 @@ export async function importSecretStores({
       secretStore.mappings = secretStoreMappings;
       // Do mapping imports next
       if (secretStoreMappings) {
-        result.mappings = [];
+        const imported: SecretStoreMappingSkeleton[] = [];
         for (const mapping of secretStoreMappings) {
-          result.mappings.push(
-            await updateSecretStoreMapping({
-              secretStoreId: secretStore._id,
-              secretStoreTypeId: secretStore._type._id,
-              secretStoreMappingData: mapping,
-              globalConfig,
-              state,
-            })
-          );
+          try {
+            imported.push(
+              await updateSecretStoreMapping({
+                secretStoreId: secretStore._id,
+                secretStoreTypeId: secretStore._type._id,
+                secretStoreMappingData: mapping,
+                globalConfig,
+                state,
+              })
+            );
+          } catch (error) {
+            errors.push(
+              new FrodoError(
+                `Error importing secret mapping ${mapping.secretId}`,
+                error
+              )
+            );
+          }
         }
+        result.mappings = imported;
       }
-      response.push(result);
-      if (resultCallback) resultCallback(undefined, result);
+      if (errors.length === 0) {
+        response.push(result);
+        if (resultCallback) resultCallback(undefined, result);
+      }
     } catch (error) {
-      if (resultCallback)
-        resultCallback(
-          new FrodoError(
-            `Error importing ${getCurrentRealmName(state) + ' realm'} secret store ${secretStore._id}`,
-            error
-          )
-        );
+      errors.push(error);
+    }
+    if (errors.length > 0) {
+      const error = new FrodoError(
+        `Error importing ${getCurrentRealmName(state) + ' realm'} secret store ${secretStore._id}`,
+        errors
+      );
+      if (resultCallback) resultCallback(error);
+      else failed.push(error);
     }
   }
   debugMessage({ message: `SecretStoreOps.importSecretStores: end`, state });
+  if (failed.length > 0) {
+    throw new FrodoError('Error importing secret stores', failed);
+  }
   return response;
 }
 

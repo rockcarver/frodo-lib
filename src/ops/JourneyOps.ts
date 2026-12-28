@@ -103,6 +103,7 @@ import {
   listedIdOf,
 } from '../utils/RequestPathUtils';
 import { isUnopened } from '../utils/secrets/FrodoSecret';
+import { labelledValuesOfNode } from '../utils/secrets/LabelSupplied';
 import { createVariableNames } from '../utils/secrets/PullRule';
 import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { readAgentGroups, readAIAgents } from './AgentOps';
@@ -162,6 +163,10 @@ import {
   type ReferenceSource,
 } from './internal/ReferenceLookup';
 import { assertMetadataNamesEntity } from './internal/SamlMetadata';
+import {
+  mappedSecretLabelsForPull,
+  takeOutSuppliedValues,
+} from './internal/SecretLabelSupply';
 import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   CustomNodeExportInterface,
@@ -567,7 +572,7 @@ export type Journey = {
    *
    * Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Apart from a secret, which gets a variable (see below), everything is written as the tenant holds it.
    *
-   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding.
+   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. A value that a secret label replaces gets no variable and is not written, where the realm maps the label: the `secretKey` of a CAPTCHA node (`product-CaptchaNode`), the `password` of the OTP Email and OTP SMS Sender nodes and the `hmacSigningKey` of the persistent cookie nodes, each when the node has a Secret Label Identifier and a secret store of the realm maps the label that AM makes of it (such as `am.authentication.nodes.captcha.<identifier>.secret`); a `notice` finding names the node and the label, and a realm that the journey is pushed to has to map the label too. The mappings of a realm are read only when a node of it has such a value; when they cannot be read, the variable is written and a `notice` finding of the realm says so.
    * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the journeys that this names (see above); every journey when it is left out
@@ -5468,6 +5473,8 @@ type JourneysOfRealm =
       failed?: JourneyFailure[];
       scripts?: unknown[];
       findings?: PullFinding[];
+      /** The secret labels that the realm maps; read only when a node has a value that a label could supply. */
+      mappedLabels?: ReadonlySet<string>;
     }
   | { realm: string; error: unknown };
 
@@ -5602,6 +5609,7 @@ function filesOfJourney({
   journey,
   names,
   tell,
+  mapped,
 }: {
   realmFolder: string;
   id: string;
@@ -5609,6 +5617,7 @@ function filesOfJourney({
   journey: unknown;
   names: ReferenceNamer;
   tell: (notice: string) => void;
+  mapped?: ReadonlySet<string>;
 }): VirtualFile[] {
   if (!isJsonObject(journey)) {
     throw new JourneyRefused('its export is not an object');
@@ -5647,6 +5656,17 @@ function filesOfJourney({
       names,
       tell,
     });
+  // a node without the value that a secret label supplies where the realm maps it, so that no variable is written for it
+  const written = (node: object, nodeId: string): object => {
+    const values = labelledValuesOfNode(node);
+    if (!values.some(({ label }) => mapped?.has(label))) return node;
+    const copy: Record<string, unknown> = { ...node };
+    const of = `of the node ${shownInMessage(nodeId)}`;
+    for (const notice of takeOutSuppliedValues(copy, values, mapped, of)) {
+      tell(notice);
+    }
+    return copy;
+  };
   const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree, id)];
   for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
     compareOrdinal(a, b)
@@ -5659,7 +5679,11 @@ function filesOfJourney({
       )
     );
     files.push(
-      fileOf(`${folder}/nodes/${nodeName}.json`, node as object, nodeId)
+      fileOf(
+        `${folder}/nodes/${nodeName}.json`,
+        written(node as object, nodeId),
+        nodeId
+      )
     );
     if (!JOURNEY_CONTAINER_NODE_TYPES.includes(type)) continue;
     const references = journeyMemberOf(node, 'nodes');
@@ -5690,7 +5714,7 @@ function filesOfJourney({
       files.push(
         fileOf(
           `${folder}/nodes/${nodeName}/${innerName}.json`,
-          inner as object,
+          written(inner as object, innerId),
           innerId
         )
       );
@@ -5845,11 +5869,13 @@ function splitJourneysOfRealm({
   trees,
   failed,
   names: variables,
+  mapped,
 }: {
   realmFolder: string;
   trees: unknown;
   failed: JourneyFailure[];
   names: ReferenceNamer;
+  mapped?: ReadonlySet<string>;
 }): JourneysSplit {
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = failed.map((failure) =>
@@ -5925,6 +5951,7 @@ function splitJourneysOfRealm({
           journey,
           names: variables,
           tell: (message) => told.push(message),
+          mapped,
         })
       );
     } catch (error) {
@@ -6006,6 +6033,7 @@ function splitJourneysOfRealms(
       failed?: JourneyFailure[];
       scripts?: unknown[];
       findings?: PullFinding[];
+      mappedLabels?: ReadonlySet<string>;
     };
     const failed = ownOf(read, 'failed');
     const result = splitJourneysOfRealm({
@@ -6013,6 +6041,7 @@ function splitJourneysOfRealms(
       trees: read.trees,
       failed: Array.isArray(failed) ? failed : [],
       names: variables,
+      mapped: ownOf(read, 'mappedLabels'),
     });
     files.push(...result.files);
     // a pull that was given a selection owns no folder: the journeys that it left out are still there
@@ -6494,13 +6523,42 @@ async function readJourneysOfRealm({
       }
     }
   }
+  // the mappings are read only when a node has a value that a secret label could supply
+  let mappedLabels: ReadonlySet<string> | undefined;
+  if (hasLabelledValue(trees)) {
+    const mapped = await mappedSecretLabelsForPull(state);
+    mappedLabels = mapped.labels;
+    if (mapped.notice) {
+      findings.push({
+        kind: 'notice',
+        id: realmFolder,
+        message: mapped.notice,
+      });
+    }
+  }
   return {
     realm,
     trees,
     failed,
+    ...(mappedLabels ? { mappedLabels } : {}),
     ...(scripts.length > 0 ? { scripts } : {}),
     ...(findings.length > 0 ? { findings } : {}),
   };
+}
+
+/** Whether a node of a journey, also one inside a page node, has a value that a secret label could supply. */
+function hasLabelledValue(trees: Record<string, unknown>): boolean {
+  return Object.values(trees).some((journey) =>
+    ['nodes', 'innerNodes'].some((key) => {
+      const nodes = journeyMemberOf(journey, key);
+      return (
+        isJsonObject(nodes) &&
+        Object.values(nodes).some(
+          (node) => labelledValuesOfNode(node).length > 0
+        )
+      );
+    })
+  );
 }
 
 /**

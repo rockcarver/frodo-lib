@@ -11,6 +11,7 @@ import {
   escapePlaceholders,
   serializeExportJson,
 } from '../../utils/ExportFileFormatUtils';
+import { SECRET_LABEL_IDENTIFIER } from '../../utils/secrets/LabelSupplied';
 import {
   isObject,
   isSecretMemberName,
@@ -23,11 +24,6 @@ import { KEY_SET_FIELD_NAMES } from '../../utils/secrets/SecretPlaces';
 import { WHOLE_REFERENCE } from '../../utils/secrets/SecretShapes';
 import { FrodoError, isNotFoundError } from '../FrodoError';
 import { type PushOutcome } from '../OpsTypes';
-import {
-  canSecretStoreHaveMappings,
-  readSecretStoreMappings,
-  readSecretStores,
-} from '../SecretStoreOps';
 import { toPlainShape } from './AgentFileShape';
 import { redactedKeySetNotice, redactKeySets } from './AgentKeySets';
 import { agentVariableName } from './AgentVariableName';
@@ -40,6 +36,7 @@ import {
   type ListCompanions,
 } from './FileSetEngine';
 import { itemsOfPage } from './OperationNotAvailable';
+import { readMappedSecretLabels } from './SecretLabelSupply';
 import { applySecretRule, type SecretsOfObject } from './SecretRuleStep';
 
 /** What was not written when a client is refused: the client on its own, or the application that owns it. */
@@ -306,9 +303,6 @@ const AUTHENTICATION_WITH_LABELLED_SECRET: ReadonlySet<string> = new Set([
   'client_secret_basic',
   'client_secret_post',
 ]);
-
-/** A Secret Label Identifier that the platform takes: letters, digits and periods, with no period at either end. */
-const SECRET_LABEL_IDENTIFIER = /^[A-Za-z0-9](?:[A-Za-z0-9.]*[A-Za-z0-9])?$/;
 
 /**
  * The secret label that supplies the secret with which a client authenticates, or undefined: the method shows the secret
@@ -693,31 +687,6 @@ export function withNotices(
       ? outcome
       : { ...outcome, notices: [notice] };
   });
-}
-
-/** The labels that the secret stores of the realm of the state map. The global secret stores are not read. */
-async function readMappedSecretLabels(state: State): Promise<Set<string>> {
-  const labels = new Set<string>();
-  for (const store of await readSecretStores({ globalConfig: false, state })) {
-    const type = textMemberOf(ownMemberOf(store, '_type'), '_id');
-    if (!canSecretStoreHaveMappings(type)) continue;
-    const mappings = await readSecretStoreMappings({
-      secretStoreId: textMemberOf(store, '_id'),
-      secretStoreTypeId: type,
-      globalConfig: false,
-      state,
-    });
-    // an answer that holds no list is not a store without mappings
-    if (!Array.isArray(mappings)) {
-      throw new FrodoError(
-        'Error reading the secret mappings: the answer of the tenant holds no list'
-      );
-    }
-    for (const mapping of mappings) {
-      labels.add(textMemberOf(mapping, 'secretId'));
-    }
-  }
-  return labels;
 }
 
 /**
