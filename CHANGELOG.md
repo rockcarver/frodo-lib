@@ -10,6 +10,23 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-102] - 2026-12-28
+
+### Added
+- Introduced variables for the secrets of a raw configuration, allowing for more flexible secret management (#1520).
+
+### Changed
+- Diagnosis and repair texts for the `aiagent` feature now use "uninstalled" instead of "not installed" to align with `frodo-cli` terminology (#1519).
+
+### Fixed
+- Corrected the handling of secret labels for OAuth2 clients. A confidential client with a Secret Label Identifier now correctly sources its secret from the realm's secret mapping, avoiding unnecessary variable creation and push refusals (#1521).
+- Resolved an issue where secret mappings that were refused were not properly reported. Now, each refused mapping is named by its secret label, and the store is not reported as imported if any mapping is refused (#1523).
+- Adjusted the handling of SAML provider secrets to ensure that all secrets are written as variables during pull operations, aligning with other dynamic configuration secrets (#1522).
+- Fixed an issue where encrypted secrets of an export (`$frodoSecret`) were not correctly bound to their original location, ensuring that imports only open them in the correct context (#1518).
+
+### Security
+- The `frodo.security.mitigate.revert` function now restores only what a mitigation could have journaled, improving the accuracy of state restoration (#1520).
+
 ## [v5.0.0-101] - 2026-12-27
 
 ### Changed
@@ -3608,6 +3625,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-102]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-101...v5.0.0-102
 [v5.0.0-101]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-100...v5.0.0-101
 [v5.0.0-100]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-99...v5.0.0-100
 [v5.0.0-99]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-98...v5.0.0-99
