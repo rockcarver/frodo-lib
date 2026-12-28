@@ -4440,6 +4440,24 @@ releases missed):
     `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like, and of a client
     with an ESV reference as a signing or encryption algorithm.
 
+- **Changed in the 5.0.0 prereleases: a confidential client whose secret a
+  secret label supplies needs none in its file.** Such a client has a Secret
+  Label Identifier, authenticates with `client_secret_basic` or
+  `client_secret_post` and signs and encrypts nothing with its secret. The pulls
+  write no `userpassword` for it and the pushes send `null` there, where
+  prereleases up to -101 wrote a variable and refused the client without a
+  value. The secret mapping of the realm supplies the secret under the label
+  `am.applications.oauth2.client.<identifier>.secret`.
+  - The label supplies the secret to authenticate only. A client that signs or
+    encrypts with its secret (`HS256` and its like, `dir`, `A128KW` and its
+    like), or authenticates with `client_secret_jwt`, keeps the variable.
+  - When no secret store of the realm maps the label, the pull has a `notice`
+    finding and the push an outcome with `notices` (a new optional member of
+    `PushOutcome`, which a caller prints). The platform then takes the password
+    that the tenant holds for the client, and a new client has none. Global
+    secret stores are not read.
+  - A file that holds the variable is pushed as before, with its value.
+
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it

@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import axios, { type AxiosAdapter } from 'axios';
 import {
   amRealm,
+  listAnswer,
   REALMS_ROUTE,
   realmsAnswer,
   routedTenant,
@@ -1776,5 +1777,333 @@ describe('a client that uses no secret', () => {
 
     expect(passwordOf(files, 'zion')).toBe(VARIABLE);
     expect(tenant.seen()).not.toContain(GROUPS);
+  });
+});
+
+describe('a client whose secret a secret label supplies', () => {
+  const LABEL = 'am.applications.oauth2.client.zion.web.secret';
+  const VARIABLE = '${APP_ALPHA_ZION_CLIENT_SECRET}';
+  const stated = (value: unknown) => ({ inherited: false, value });
+  const inherited = (value: unknown) => ({ inherited: true, value });
+  /** A confidential client with a Secret Label Identifier, the method and the members of `signEncOAuth2ClientConfig` given. */
+  const labelled = ({
+    method = 'client_secret_basic',
+    identifier = 'zion.web' as unknown,
+    signing = {} as Record<string, unknown>,
+    id = 'zion',
+  } = {}) =>
+    client(
+      id,
+      { secretLabelIdentifier: stated(identifier) },
+      {
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: stated(method),
+        },
+        signEncOAuth2ClientConfig: Object.fromEntries(
+          Object.entries(signing).map(([name, value]) => [name, stated(value)])
+        ),
+      }
+    );
+
+  const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  const MAPPINGS = `GET ${STORE}/mappings?_queryFilter=true`;
+  /** The ESV secret store of the realm, which maps the labels given. */
+  const store = (...labels: string[]): Record<string, Route> => ({
+    [`GET ${STORE}`]: {
+      data: {
+        _id: 'ESV',
+        _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+      },
+    },
+    [MAPPINGS]: listAnswer(
+      ...labels.map((secretId) => ({ _id: secretId, secretId }))
+    ),
+  });
+  const BROKEN = { status: 500, data: { code: 500, message: 'no' } };
+  const UNMAPPED = `no secret store of the realm maps the secret label ${LABEL}: until one does, AM takes the password that the tenant holds for the client, and a new client has none`;
+
+  const pull = async (
+    clients: Record<string, unknown>[],
+    routes: Record<string, Route> = store(LABEL)
+  ) => {
+    const tenant = pagedTenant({
+      [LIST('alpha')]: listPage(clients.map(({ _id }) => _id as string)),
+      ...clientRoutes('alpha', ...clients),
+      ...routes,
+    });
+    const { all, error } = await drain(
+      pullOAuth2ClientsConfig({ realm: 'alpha', state: tenant.state })
+    );
+    expect(error).toBeUndefined();
+    const files = Object.fromEntries(
+      filesOf(all).map((file) => [
+        JSON.parse(file.content)._id as string,
+        file.content,
+      ])
+    );
+    return { tenant, files, findings: findingsOf(all) };
+  };
+  const passwordOf = (files: Record<string, string>, id = 'zion') =>
+    JSON.parse(files[id]).userpassword;
+  const sentPassword = (tenant: ReturnType<typeof pushTenant>) =>
+    (tenant.requests().find(({ method }) => method === 'PUT')?.body as any)
+      .coreOAuth2ClientConfig.userpassword;
+
+  it.each(['client_secret_basic', 'client_secret_post'])(
+    'has no variable for a secret when it authenticates with %s',
+    (method) => {
+      const { data, findings } = split(labelled({ method }));
+
+      expect(data).not.toHaveProperty('userpassword');
+      expect(data.coreOAuth2ClientConfig.secretLabelIdentifier).toBe(
+        'zion.web'
+      );
+      expect(findings).toEqual([]);
+    }
+  );
+
+  it.each(['client_secret_jwt', 'none', ''])(
+    'keeps the variable when its method is %s, for which the label is not known to supply the secret',
+    (method) => {
+      expect(split(labelled({ method })).data.userpassword).toBe(VARIABLE);
+    }
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    ['signs ID tokens with it', { idTokenSignedResponseAlg: 'HS256' }],
+    ['signs the user info with it', { userinfoSignedResponseAlg: 'HS256' }],
+    [
+      'signs introspection answers with it',
+      { tokenIntrospectionSignedResponseAlg: 'HS256' },
+    ],
+    [
+      'signs authorization answers with it',
+      { authorizationResponseSigningAlgorithm: 'HS256' },
+    ],
+    ['signs request objects with it', { requestParameterSignedAlg: 'HS256' }],
+    [
+      'may sign an assertion with it',
+      { tokenEndpointAuthSigningAlgorithm: 'HS256' },
+    ],
+    [
+      'encrypts ID tokens with it',
+      { idTokenEncryptionEnabled: true, idTokenEncryptionAlgorithm: 'A256KW' },
+    ],
+    ['encrypts the user info with it', { userinfoEncryptedResponseAlg: 'dir' }],
+    [
+      'encrypts request objects with it',
+      { requestParameterEncryptedAlg: 'A128KW' },
+    ],
+  ])('keeps the variable when it %s', (_words, signing) => {
+    expect(split(labelled({ signing })).data.userpassword).toBe(VARIABLE);
+  });
+
+  it.each([
+    '',
+    '.zion',
+    'zion.',
+    'zion web',
+    'zion-web',
+    'zion_web',
+    '&{esv.zion.label}',
+    '${LABEL}',
+  ])(
+    'keeps the variable when its identifier is %j, which names no label for certain',
+    (identifier) => {
+      expect(split(labelled({ identifier })).data.userpassword).toBe(VARIABLE);
+    }
+  );
+
+  it('is pushed unchanged after a pull, with no variable set, and with a userpassword that is null', async () => {
+    const source = await pull([labelled()]);
+
+    expect(passwordOf(source.files)).toBeUndefined();
+    expect(source.findings).toEqual([]);
+    const target = pushTenant(store(LABEL));
+    const [outcome] = await push(target, source.files);
+
+    expect(outcome).toEqual({ id: 'alpha/zion' });
+    expect(sentPassword(target)).toBeNull();
+  });
+
+  it('is told of by the pull and by the push when no secret store of the realm maps its label', async () => {
+    const source = await pull([labelled()], store('am.other.secret'));
+
+    expect(passwordOf(source.files)).toBeUndefined();
+    expect(source.findings).toEqual([
+      { kind: 'notice', id: 'alpha/zion', message: UNMAPPED },
+    ]);
+    const target = pushTenant(store());
+    const [outcome] = await push(target, source.files);
+
+    expect(outcome).toEqual({ id: 'alpha/zion', notices: [UNMAPPED] });
+    expect(sentPassword(target)).toBeNull();
+  });
+
+  it('is told of when the secret mappings cannot be read, and is pushed all the same', async () => {
+    const broken = { ...store(), [MAPPINGS]: BROKEN };
+    const unknown = `the secret mappings of the realm could not be read (HTTP 500), so whether one maps the secret label ${LABEL} of the client is not known`;
+
+    const source = await pull([labelled()], broken);
+    expect(source.findings).toEqual([
+      { kind: 'notice', id: 'alpha/zion', message: unknown },
+    ]);
+    const [outcome] = await push(pushTenant(broken), source.files);
+
+    expect(outcome).toEqual({ id: 'alpha/zion', notices: [unknown] });
+  });
+
+  it('has the mappings of a realm read once for all its clients, and not at all without one', async () => {
+    const two = [labelled(), labelled({ id: 'neo' })];
+    const source = await pull(two);
+    const target = pushTenant(store(LABEL));
+    await push(target, source.files);
+
+    for (const tenant of [source.tenant, target]) {
+      expect(tenant.seen().filter((line) => line === MAPPINGS)).toHaveLength(1);
+    }
+    const without = await pull([client('zion')]);
+    expect(without.tenant.seen()).not.toContain(MAPPINGS);
+  });
+
+  it('has the mappings of every store of a realm read, besides Cloud', async () => {
+    const STORES = `${amRealm('alpha')}/realm-config/secrets/stores`;
+    const of = (type: string, id: string) => ({
+      _id: id,
+      _type: { _id: type },
+    });
+    const target = pushTenant({
+      [`POST ${STORES}?_action=nextdescendents`]: listAnswer(
+        of('FileSystemSecretStore', 'files'),
+        of('KeyStoreSecretStore', 'keys')
+      ),
+      [`GET ${STORES}/KeyStoreSecretStore/keys/mappings?_queryFilter=true`]:
+        listAnswer({ _id: LABEL, secretId: LABEL }),
+    });
+    target.state.setDeploymentType('forgeops');
+
+    const [outcome] = await push(target, {
+      zion: fileOf({
+        _id: 'zion',
+        coreOAuth2ClientConfig: {
+          clientType: 'Confidential',
+          secretLabelIdentifier: 'zion.web',
+        },
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: 'client_secret_basic',
+        },
+      }),
+    });
+
+    expect(outcome).toEqual({ id: 'alpha/zion' });
+  });
+
+  it('takes the identifier and the method that its agent group holds', async () => {
+    const GROUPS = `POST ${amRealm('alpha')}/realm-config/agents/groups?_action=nextdescendents`;
+    const groups: Route = {
+      data: {
+        result: [
+          {
+            _id: 'web',
+            _type: { _id: 'OAuth2Client' },
+            coreOAuth2ClientConfig: {
+              clientType: 'Confidential',
+              secretLabelIdentifier: 'zion.web',
+            },
+            advancedOAuth2ClientConfig: {
+              tokenEndpointAuthMethod: 'client_secret_post',
+            },
+          },
+        ],
+      },
+    };
+    const member = client(
+      'zion',
+      {
+        agentgroup: 'web',
+        clientType: inherited('Confidential'),
+        secretLabelIdentifier: inherited('zion.web'),
+      },
+      {
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: inherited('client_secret_post'),
+        },
+      }
+    );
+    const routes = { ...store(LABEL), [GROUPS]: groups };
+
+    const source = await pull([member], routes);
+    expect(passwordOf(source.files)).toBeUndefined();
+    const target = pushTenant(routes);
+    const [outcome] = await push(target, source.files);
+
+    expect(outcome).toEqual({ id: 'alpha/zion' });
+    expect(sentPassword(target)).toBeNull();
+  });
+
+  /** The file of a labelled client, with the members given. */
+  const file = (more: Record<string, unknown> = {}, signing = {}) => ({
+    zion: fileOf({
+      _id: 'zion',
+      coreOAuth2ClientConfig: {
+        clientType: 'Confidential',
+        secretLabelIdentifier: 'zion.web',
+      },
+      advancedOAuth2ClientConfig: {
+        tokenEndpointAuthMethod: 'client_secret_basic',
+      },
+      signEncOAuth2ClientConfig: signing,
+      ...more,
+    }),
+  });
+
+  it('still sends the secret of a file that holds its variable, and asks for no mapping', async () => {
+    const target = pushTenant(store());
+    target.state.setEnv('APP_ALPHA_ZION_CLIENT_SECRET', SECRET);
+
+    const [outcome] = await push(target, file({ userpassword: VARIABLE }));
+
+    expect(outcome).toEqual({ id: 'alpha/zion' });
+    expect(sentPassword(target)).toBe(SECRET);
+    expect(target.seen()).toEqual([PUT('alpha', 'zion')]);
+  });
+
+  it('takes a userpassword that is null as no secret', async () => {
+    const target = pushTenant(store(LABEL));
+
+    const [outcome] = await push(target, file({ userpassword: null }));
+
+    expect(outcome).toEqual({ id: 'alpha/zion' });
+    expect(sentPassword(target)).toBeNull();
+  });
+
+  it('is refused without a secret when it signs with it too, and says that the label does not supply that', async () => {
+    const target = pushTenant(store(LABEL));
+
+    const [outcome] = await push(
+      target,
+      file({}, { idTokenSignedResponseAlg: 'HS256' })
+    );
+
+    expect(messageOf(outcome.error)).toContain(
+      'the client signs or encrypts with its secret (idTokenSignedResponseAlg), which its secret label does not supply'
+    );
+    expect(target.seen()).toEqual([]);
+  });
+
+  it('is refused without a secret when it authenticates with client_secret_jwt', async () => {
+    const target = pushTenant(store(LABEL));
+
+    const [outcome] = await push(
+      target,
+      file({
+        advancedOAuth2ClientConfig: {
+          tokenEndpointAuthMethod: 'client_secret_jwt',
+        },
+      })
+    );
+
+    expect(messageOf(outcome.error)).toContain('holds no userpassword');
+    expect(target.seen()).not.toContain(PUT('alpha', 'zion'));
   });
 });
