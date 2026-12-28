@@ -3260,7 +3260,7 @@ async function signIn({
     if (!isValidUrl(state.getHost())) {
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
-      state.setAllowInsecureConnection(conn.allowInsecureConnection);
+      state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
       if (state.getDeploymentType() !== conn.deploymentType) {
         state.setDeploymentType(conn.deploymentType, true);
       }
@@ -3374,7 +3374,7 @@ async function signIn({
       state.getAmsterPrivateKey()
     ) {
       if (!state.getAuthenticationService()) {
-        state.setAuthenticationService(Constants.DEFAULT_AMSTER_SERVICE);
+        state.setAuthenticationService(Constants.DEFAULT_AMSTER_SERVICE, true);
       }
       if (!state.getUsername()) {
         state.setUsername(Constants.DEFAULT_CLASSIC_USERNAME);
@@ -4064,7 +4064,7 @@ async function adoptSavedBrowserLoginTarget({
     saved.allowInsecureConnection !== undefined &&
     !state.getAllowInsecureConnection()
   ) {
-    state.setAllowInsecureConnection(saved.allowInsecureConnection);
+    state.setAllowInsecureConnection(saved.allowInsecureConnection, true);
   }
   // The header values are secrets, stored encrypted: decrypted here, and only
   // when the profile has any. They are of the host of the profile alone.
@@ -4396,14 +4396,14 @@ async function signInWithBrowser({
           requestedScope: scope,
           adaptations,
         };
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never for the cloud auto-literal, and never a
         // redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         // Opportunistic: capture whatever the token response actually
@@ -4487,13 +4487,13 @@ async function signInWithBrowser({
               timeoutMs,
               state,
             });
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never a redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         state.setRefreshToken(token.refresh_token);
@@ -4544,13 +4544,13 @@ async function signInWithBrowser({
               timeoutMs,
               state,
             });
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never a redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         state.setRefreshToken(token.refresh_token);

@@ -974,8 +974,10 @@ export async function loadConnectionProfileByHost({
 }): Promise<boolean> {
   const conn = await getConnectionProfileByHost({ host, state });
   state.setHost(conn.tenant);
-  state.setIdmHost(state.getIdmHost() || conn.idmHost);
-  state.setAllowInsecureConnection(conn.allowInsecureConnection);
+  // What the profile says about how to reach its host and how to sign in to it is marked as of that host (the `true`):
+  // another host does not get it, and the next profile that is loaded takes its place. What a caller set stays.
+  state.setIdmHost(state.getIdmHost() || conn.idmHost, true);
+  state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
   // a type that a caller set, or that is known for this host, stays
   if (!state.getDeploymentType()) {
     state.setDeploymentType(conn.deploymentType, true);
@@ -989,16 +991,17 @@ export async function loadConnectionProfileByHost({
   ) {
     state.setIsIGA(true);
   }
-  state.setAdminClientId(state.getAdminClientId() || conn.adminClientId);
+  state.setAdminClientId(state.getAdminClientId() || conn.adminClientId, true);
   state.setAdminClientRedirectUri(
-    state.getAdminClientRedirectUri() || conn.adminClientRedirectUri
+    state.getAdminClientRedirectUri() || conn.adminClientRedirectUri,
+    true
   );
   state.setUsername(conn.username);
   state.setPassword(conn.password);
   state.setLogApiKey(conn.logApiKey);
   state.setLogApiSecret(conn.logApiSecret);
   if (conn.authenticationService && !state.getAuthenticationService()) {
-    state.setAuthenticationService(conn.authenticationService);
+    state.setAuthenticationService(conn.authenticationService, true);
   }
   // the headers of a profile are of its host: they take the place of those of a
   // profile that was loaded before, and are not sent to any other host
@@ -1015,19 +1018,19 @@ export async function loadConnectionProfileByHost({
   state.setServiceAccountScope(conn.svcacctScope);
   state.setAmsterPrivateKey(conn.amsterPrivateKey);
   if (conn.authMode) {
-    state.setAuthMode(conn.authMode);
+    state.setAuthMode(conn.authMode, true);
   }
   if (conn.browserLoginClientId) {
-    state.setBrowserLoginClientId(conn.browserLoginClientId);
+    state.setBrowserLoginClientId(conn.browserLoginClientId, true);
   }
   if (conn.browserLoginScope) {
-    state.setBrowserLoginScope(conn.browserLoginScope);
+    state.setBrowserLoginScope(conn.browserLoginScope, true);
   }
   if (conn.preferredDeviceFlow !== undefined) {
-    state.setPreferredDeviceFlow(conn.preferredDeviceFlow);
+    state.setPreferredDeviceFlow(conn.preferredDeviceFlow, true);
   }
   if (conn.defaultCredential) {
-    state.setPreferredCredential(conn.defaultCredential);
+    state.setPreferredCredential(conn.defaultCredential, true);
   }
   return true;
 }
