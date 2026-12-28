@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/OAuth2ClientOps.ts
   - src/ops/ApplicationOps.ts
   - src/ops/internal/**
+seal: sha256-g1:54dbdaa0450fb79cd04fcba6e587dd2eea460ca0f395db6703c4cb07b8daff47
 ---
 
 # A push sends a secret only as its file and variables give it, and refuses a client write that would drop one

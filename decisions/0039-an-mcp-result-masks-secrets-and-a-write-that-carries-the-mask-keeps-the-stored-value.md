@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-25
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ applies-to:
   - src/api/**
 issues:
   - rockcarver/frodo-lib#1486
+seal: sha256-g1:52765bcf8bc2bb5f6443738cabd4e8ec31fec5d0d87015af88d26424caf82aea
 ---
 
 # An MCP result masks secrets, and a write that carries the mask keeps the stored value or sends nothing

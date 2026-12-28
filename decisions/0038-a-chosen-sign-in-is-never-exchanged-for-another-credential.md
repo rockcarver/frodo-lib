@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-25
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -14,6 +14,7 @@ issues:
   - rockcarver/frodo-cli#1765
 supersedes:
   - 0018
+seal: sha256-g1:becd767afb9d523ce822bda87572f70edeb66e8f818a51b295dcf2fa9e1c6b19
 ---
 
 # Access checks share one set of rules, and a chosen sign-in is never exchanged

@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ issues:
   - rockcarver/frodo-lib#1327
 supersedes:
   - 0025
+seal: sha256-g1:5df27c49cd97fdc31215a1931e6bdce16713f5ab9843d274bfeb1f1c1deb0b6e
 ---
 
 # A security mitigation is written only by an allow-listed writer, to a deployment that its row was shown on, journaled before the write and read back after it

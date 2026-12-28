@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -8,6 +8,7 @@ applies-to:
   - src/mcp/**
 issues:
   - rockcarver/frodo-lib#1494
+seal: sha256-g1:f0ded85fae318b152ee86165b133ffab8ba5aae54341f10a884c60cbce8919d7
 ---
 
 # A security profile holds selection, risk, policy and dates, one is always in force, and an unusable one refuses the run

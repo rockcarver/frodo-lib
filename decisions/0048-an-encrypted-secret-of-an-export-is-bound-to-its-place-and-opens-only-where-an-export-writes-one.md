@@ -1,11 +1,12 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/utils/secrets/**
   - src/lib/ExportsAtFacade.ts
+seal: sha256-g1:b9b5de4a5b88e8daa1658c487c7da60659a698b72ee75bf120a3502148645685
 ---
 
 # An encrypted secret of an export is bound to its place and opens only where an export writes one

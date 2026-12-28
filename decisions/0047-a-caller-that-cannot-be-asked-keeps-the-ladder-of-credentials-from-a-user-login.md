@@ -1,11 +1,12 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/AuthenticateOps.ts
   - src/shared/State.ts
+seal: sha256-g1:3d616e079415c84c56f2ffa47e6a65c0b0e617b2c032fd0a26f93098be291eb7
 ---
 
 # A caller that cannot be asked keeps the ladder of credentials from a user login

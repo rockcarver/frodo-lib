@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1494
+seal: sha256-g1:7dd962ec6804b18d1f1ca51ebd8f05ea7ce458ed9d3f2f2dd9909552410cf324
 ---
 
 # A dated risk rises on its day, a baseline reopens only at a step, and an as-of run writes nothing

@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -10,6 +10,7 @@ issues:
   - rockcarver/frodo-lib#1494
 supersedes:
   - 0026
+seal: sha256-g1:d29dd8aa5ac4edacb6b71813f97e8584ac2fe0a28b46e821363b8d46aba61167
 ---
 
 # A finding id is made by one function from its component, check, realm and subject, the components are am, idm and cloud, and only am has realms

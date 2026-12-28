@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ applies-to:
   - src/utils/ExportImportUtils.ts
   - src/ops/cloud/SecretsOps.ts
   - src/shared/State.ts
+seal: sha256-g1:33169e4bffb647a4edec18b5e00909df55af305cfc43de270ac1173e9b353b5e
 ---
 
 # A name that a file holds never takes a credential variable of the process, and the names that were taken are told

@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1494
+seal: sha256-g1:8d73f142457f67759467495817b2d3508385105fcf4a3bd503ee30ad80d39a6a
 ---
 
 # The security policy is checked strictly, and keys of your own stand under the namespace of your layer
