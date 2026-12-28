@@ -322,6 +322,53 @@ releases missed):
   holds for the variable that the value of a secret is looked up in on import.
   To migrate, hand the value over under another variable name, or put it into
   the state yourself (`setEnv`), which is used as before.
+- **The environment is not read for the credential variables of a CI system, a
+  cloud provider or a package registry either.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` with one of these names (in any case) now has no value, and the push
+  fails and names it:
+  - GitHub: `GITHUB_TOKEN`, `GH_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+    `GITHUB_ENTERPRISE_TOKEN`, `GITHUB_PAT`, `HOMEBREW_GITHUB_API_TOKEN`,
+    `ACTIONS_RUNTIME_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`
+  - GitLab: `CI_JOB_TOKEN`, `CI_JOB_JWT`, `CI_JOB_JWT_V1`, `CI_JOB_JWT_V2`,
+    `CI_REPOSITORY_URL`, `CI_REGISTRY_PASSWORD`, `CI_DEPLOY_PASSWORD`,
+    `CI_DEPENDENCY_PROXY_PASSWORD`, `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`,
+    `GITLAB_ACCESS_TOKEN`
+  - AWS: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+    `AWS_SECURITY_TOKEN`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`,
+    `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`
+  - Azure: `AZURE_CLIENT_SECRET`, `AZURE_CLIENT_CERTIFICATE_PASSWORD`,
+    `AZURE_PASSWORD`, `AZURE_CREDENTIALS`, `AZURE_STORAGE_KEY`,
+    `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_CONNECTION_STRING`,
+    `AZURE_DEVOPS_EXT_PAT`, `ARM_CLIENT_SECRET`,
+    `ARM_CLIENT_CERTIFICATE_PASSWORD`, `ARM_ACCESS_KEY`, `ARM_SAS_TOKEN`,
+    `SYSTEM_ACCESSTOKEN`
+  - Google: `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CREDENTIALS`,
+    `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`, `GCLOUD_SERVICE_KEY`,
+    `GCP_SA_KEY`, `GCP_SERVICE_ACCOUNT_KEY`, `GOOGLE_OAUTH_ACCESS_TOKEN`,
+    `CLOUDSDK_AUTH_ACCESS_TOKEN`, `GOOGLE_API_KEY`, `FIREBASE_TOKEN`
+  - package and container registries: `NPM_TOKEN`, `NPM_AUTH_TOKEN`,
+    `NODE_AUTH_TOKEN`, `NPM_CONFIG__AUTH`, `NPM_CONFIG__AUTHTOKEN`,
+    `NPM_CONFIG__PASSWORD`, `YARN_NPM_AUTH_TOKEN`, `PYPI_TOKEN`,
+    `TWINE_PASSWORD`, `DOCKER_PASSWORD`, `DOCKER_AUTH_CONFIG`,
+    `DOCKERHUB_TOKEN`, `DOCKERHUB_PASSWORD`
+  - others: `CIRCLE_TOKEN`, `CIRCLE_OIDC_TOKEN`, `CIRCLE_OIDC_TOKEN_V2`,
+    `BITBUCKET_TOKEN`, `BITBUCKET_APP_PASSWORD`, `BITBUCKET_STEP_OIDC_TOKEN`,
+    `BUILDKITE_AGENT_ACCESS_TOKEN`, `TF_TOKEN_APP_TERRAFORM_IO`, `TFE_TOKEN`,
+    `ATLAS_TOKEN`, `VAULT_TOKEN`, `DIGITALOCEAN_ACCESS_TOKEN`,
+    `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `HEROKU_API_KEY`,
+    `VERCEL_TOKEN`, `NETLIFY_AUTH_TOKEN`, `SONAR_TOKEN`, `CODECOV_TOKEN`,
+    `SSH_PRIVATE_KEY`
+
+  Every other name is filled as before, so a variable that a pipeline names
+  itself keeps working. A value is taken from the environment only when the
+  process has a variable of exactly the name (on Windows the case aside). The same holds for the variable that the value of a
+  secret is looked up in on import. To migrate, rename the placeholder, or put
+  the value into the state yourself (`setEnv`, `setEnvs`), which is used as
+  before: a value that a caller gives by name, from a file or an option that it
+  chose, fills like any other. The names of the variables that were taken from
+  the environment are noted and `state.getNamesTakenFromProcessEnvironment()`
+  answers them, never a value.
 - **A redirect to another server takes no credential along.** When a tenant
   API answers with a redirect to another host or port (from `https` to `http`
   too), a read is followed with no header that says who is asking. A request
