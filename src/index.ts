@@ -120,6 +120,7 @@ export type { OAuth2ClientSkeleton } from './api/OAuth2ClientApi';
 
 export type { AccessTokenResponseType } from './api/OAuth2OIDCApi';
 
+export type { SoftwarePublisherSkeleton } from './api/OAuth2SoftwarePublisherApi';
 export type { OAuth2TrustedJwtIssuerSkeleton } from './api/OAuth2TrustedJwtIssuerApi';
 
 export type { PolicySkeleton } from './api/PoliciesApi';

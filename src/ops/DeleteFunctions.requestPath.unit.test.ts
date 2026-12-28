@@ -584,6 +584,12 @@ const ROWS: Row[] = [
     call: (f, id) => f.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer(id),
   },
   {
+    method: 'oauth2oidc.publisher.deleteSoftwarePublisher',
+    idRule: 'segment',
+    foundInList: true,
+    call: (f, id) => f.oauth2oidc.publisher.deleteSoftwarePublisher(id),
+  },
+  {
     method: 'realm.deleteRealm',
     idRule: 'segment',
     call: (f, id) => f.realm.deleteRealm(id),

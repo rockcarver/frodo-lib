@@ -71,6 +71,9 @@ version, with replacements — is maintained in the
   and an ES module build. `require()` needs Node.js 22.12 or later, Jest in
   CommonJS mode cannot load the real library, and clearing `require.cache` no
   longer resets it; see the [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two).
+- **5.0.0** takes software publishers out of the generic `frodo.agent`
+  functions: use `frodo.oauth2oidc.publisher`. A full export holds them under
+  `softwarePublisher` (see the [Migration Guide](../MIGRATION.md)).
 - **5.x** deprecates the `./types/*` deep-import subpath (see
   [Using the library](#using-the-library)).
 - **5.0.0** widens the type of a token signing key from `JwkRsa` to

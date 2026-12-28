@@ -85,7 +85,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgentTypes",
     signature: "readAgentTypes(refreshCache?: boolean): Promise<AgentType[]>",
-    description: "Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not part of the answer; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list; `frodo.oauth2oidc.cimd.isCIMDProfileAvailable` is the question that answers no without an error.",
+    description: "Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not part of the answer; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list; `frodo.oauth2oidc.cimd.isCIMDProfileAvailable` is the question that answers no without an error.",
     params: [
       { name: "refreshCache", type: "boolean", description: "true to ask the server again and replace the cached list of the realm. Default: false.", required: false },
     ],
@@ -106,7 +106,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgents",
     signature: "readAgents(globalConfig?: boolean): Promise<AgentSkeleton[]>",
-    description: "Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agents: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agents fails as well.",
+    description: "Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agents: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agents fails as well.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: false },
     ],
@@ -116,7 +116,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgent",
     signature: "readAgent(agentId: string, globalConfig?: boolean): Promise<AgentSkeleton>",
-    description: "Read agent. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
+    description: "Read agent. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "string", description: "agent id/name", required: true },
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: false },
@@ -127,7 +127,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteAgents",
     signature: "deleteAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>",
-    description: "Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not deleted; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
+    description: "Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not deleted; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "resultCallback", type: "ResultCallback<AgentSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.", required: false },
     ],
@@ -137,7 +137,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteAgent",
     signature: "deleteAgent(agentId: string): Promise<void>",
-    description: "Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
+    description: "Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
     ],
@@ -147,7 +147,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "exportAgents",
     signature: "exportAgents(globalConfig?: boolean): Promise<AgentExportInterface>",
-    description: "Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.",
+    description: "Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: false },
     ],
@@ -157,7 +157,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "exportAgent",
     signature: "exportAgent( agentId: string, globalConfig?: boolean ): Promise<AgentExportInterface>",
-    description: "Export agent. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
+    description: "Export agent. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: false },
@@ -674,7 +674,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "pullSoftwarePublishersConfig",
     signature: "pullSoftwarePublishersConfig( realm?: string, select?: Record<string, string[]>, overrides?: RealmOverrides ): Promise<PullResult>",
-    description: "Pull the software publishers of every realm (or of one realm, or the ones that are named) as a file set. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself, so what the files hold decides who may register clients after the next push. The file set holds one file for each publisher, `realms/<realm folder>/realm-config/agents/SoftwarePublisher/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no publisher. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull asks the realm for its agent types (a realm that does not list the type has no publisher), lists the publishers of the realm with one request (the list of the agent type `SoftwarePublisher` that `getAgentsByType` makes; it does not call `readAgents`, which lists every agent type), and reads each of them with `readAgentByTypeAndId`, in the realm, and splits what it read. The file is the publisher in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the publisher after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a publisher by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${APP_<REALM>_<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. A `jwkSet` that is a text that is not strict JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), is a text more than three levels deep, or is deeper than 16 levels, longer than 1 MiB or larger than 100,000 parts could hold a private key and cannot be looked into: it is not written either, the file has the same placeholder, and the notice says that it could not be read. The raw text of a key set that looks public is looked at as well: a private or symmetric member name (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`, in any case or spelling) or a PEM block anywhere in it, also in a member that is not a key or in a text inside a text, makes it secret. The name of a file is the id of the publisher, made into a name that a file can have. A secret that the key set rule does not cover, such as a `userpassword` in the clear, is not written either: the rule of the pull for secrets (`frodo.utils.secrets`) writes a variable `${OAUTH_SOFTWARE_PUBLISHERS_<REALM>_<ID>_<PLACE>}` in its place, which ends with a checksum when a name is not lower-case letters and digits, with a `notice` finding that names the place and the variable and never the value, and a push fills it from the value of that name. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a publisher whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another publisher has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. A realm that does not offer the type, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no publisher are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.",
+    description: "Pull the software publishers of every realm (or of one realm, or the ones that are named) as a file set. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself, so what the files hold decides who may register clients after the next push. The file set holds one file for each publisher, `realms/<realm folder>/realm-config/agents/SoftwarePublisher/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no publisher. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull asks the realm for its agent types (a realm that does not list the type has no publisher), lists the publishers of the realm with one request (the list of the agent type `SoftwarePublisher` that `getAgentsByType` makes; it does not call `readAgents`, which does not list publishers), and reads each of them with `readAgentByTypeAndId`, in the realm, and splits what it read. The file is the publisher in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the publisher after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a publisher by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${APP_<REALM>_<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. A `jwkSet` that is a text that is not strict JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), is a text more than three levels deep, or is deeper than 16 levels, longer than 1 MiB or larger than 100,000 parts could hold a private key and cannot be looked into: it is not written either, the file has the same placeholder, and the notice says that it could not be read. The raw text of a key set that looks public is looked at as well: a private or symmetric member name (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, `priv`, in any case or spelling) or a PEM block anywhere in it, also in a member that is not a key or in a text inside a text, makes it secret. The name of a file is the id of the publisher, made into a name that a file can have. A secret that the key set rule does not cover, such as a `userpassword` in the clear, is not written either: the rule of the pull for secrets (`frodo.utils.secrets`) writes a variable `${OAUTH_SOFTWARE_PUBLISHERS_<REALM>_<ID>_<PLACE>}` in its place, which ends with a checksum when a name is not lower-case letters and digits, with a `notice` finding that names the place and the variable and never the value, and a push fills it from the value of that name. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a publisher whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another publisher has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. A realm that does not offer the type, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no publisher are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.",
     params: [
       { name: "realm", type: "string", description: "Optional. The one realm to pull; every realm of the deployment when it is left out", required: false },
       { name: "select", type: "Record<string, string[]>", description: "Optional. The ids of the publishers to read, for each realm; the list is not read, each publisher is read by its id, and a realm that it does not name is not read. An id that no publisher of the realm has, or that is not an id of the type, is a finding for it", required: false },
@@ -5034,6 +5034,104 @@ export const helpMetadata: MethodHelpDoc[] = [
     description: "Delete oauth2 provider",
     params: [],
     returns: "{Promise<OAuth2ProviderSkeleton>} a promise resolving to an oauth2 provider object",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "createSoftwarePublisherExportTemplate",
+    signature: "createSoftwarePublisherExportTemplate(): SoftwarePublisherExportInterface",
+    description: "Create an empty software publisher export template",
+    params: [],
+    returns: "{SoftwarePublisherExportInterface} an empty software publisher export template",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "isSoftwarePublisherAvailable",
+    signature: "isSoftwarePublisherAvailable(refreshCache?: boolean): Promise<boolean>",
+    description: "Find out whether the realm offers software publishers. The answer comes from the agent type list of the deployment; a realm that the deployment does not offer agents in answers false.",
+    params: [
+      { name: "refreshCache", type: "boolean", description: "true to ask the server again before answering. Default: false.", required: false },
+    ],
+    returns: "{Promise<boolean>} a promise that resolves to true if the realm offers the agent type SoftwarePublisher and false otherwise",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "readSoftwarePublishers",
+    signature: "readSoftwarePublishers(): Promise<SoftwarePublisherSkeleton[]>",
+    description: "Read all software publishers of the realm, sorted by id. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself. A realm that does not offer software publishers has none: the result is empty and no request for publishers is made.",
+    params: [],
+    returns: "{Promise<SoftwarePublisherSkeleton[]>} a promise that resolves to an array of software publisher objects",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "readSoftwarePublisher",
+    signature: "readSoftwarePublisher( publisherId: string ): Promise<SoftwarePublisherSkeleton>",
+    description: "Read a software publisher. It is picked from the list of the realm, and only the one whose id is exactly the given id.",
+    params: [
+      { name: "publisherId", type: "string", description: "software publisher id", required: true },
+    ],
+    returns: "{Promise<SoftwarePublisherSkeleton>} a promise that resolves to a software publisher object",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "deleteSoftwarePublishers",
+    signature: "deleteSoftwarePublishers( resultCallback?: ResultCallback<SoftwarePublisherSkeleton> ): Promise<SoftwarePublisherSkeleton[]>",
+    description: "Delete all software publishers of the realm. Every publisher is tried: one that cannot be deleted does not stop the others.",
+    params: [
+      { name: "resultCallback", type: "ResultCallback<SoftwarePublisherSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every publisher is passed to it as it happens (a failed publisher as an error that names it) and a failed publisher does not throw. Without it, the failures are collected and thrown as one error after every publisher was tried. Failing to read the publishers always throws.", required: false },
+    ],
+    returns: "{Promise<SoftwarePublisherSkeleton[]>} a promise that resolves to the software publishers that were deleted",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "deleteSoftwarePublisher",
+    signature: "deleteSoftwarePublisher( publisherId: string ): Promise<SoftwarePublisherSkeleton>",
+    description: "Delete a software publisher. Only the publisher whose id is exactly the given id is deleted.",
+    params: [
+      { name: "publisherId", type: "string", description: "software publisher id", required: true },
+    ],
+    returns: "{Promise<SoftwarePublisherSkeleton>} a promise that resolves to the deleted software publisher object",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "exportSoftwarePublishers",
+    signature: "exportSoftwarePublishers( resultCallback?: ResultCallback<SoftwarePublisherSkeleton> ): Promise<SoftwarePublisherExportInterface>",
+    description: "Export all software publishers of the realm. The response can be saved to file as is. A realm that does not offer software publishers has none to export.",
+    params: [
+      { name: "resultCallback", type: "ResultCallback<SoftwarePublisherSkeleton>", description: "Optional callback to process individual results: every publisher that is part of the export is passed to it.", required: false },
+    ],
+    returns: "{Promise<SoftwarePublisherExportInterface>} a promise that resolves to the export data",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "exportSoftwarePublisher",
+    signature: "exportSoftwarePublisher( publisherId: string ): Promise<SoftwarePublisherExportInterface>",
+    description: "Export a software publisher",
+    params: [
+      { name: "publisherId", type: "string", description: "software publisher id", required: true },
+    ],
+    returns: "{Promise<SoftwarePublisherExportInterface>} a promise that resolves to the export data",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "importSoftwarePublisher",
+    signature: "importSoftwarePublisher( publisherId: string, importData: SoftwarePublisherImportData ): Promise<SoftwarePublisherSkeleton>",
+    description: "Import a software publisher: create it, or replace the one with that id. A software publisher is a trust anchor, so an import changes who may register clients.",
+    params: [
+      { name: "publisherId", type: "string", description: "software publisher id", required: true },
+      { name: "importData", type: "SoftwarePublisherImportData", description: "import data: an export of software publishers, or an agent export that holds software publishers in its agent section", required: true },
+    ],
+    returns: "{Promise<SoftwarePublisherSkeleton>} a promise that resolves to the imported software publisher",
+  },
+  {
+    typeName: "OAuth2SoftwarePublisher",
+    methodName: "importSoftwarePublishers",
+    signature: "importSoftwarePublishers( importData: SoftwarePublisherImportData, resultCallback?: ResultCallback<SoftwarePublisherSkeleton> ): Promise<SoftwarePublisherSkeleton[]>",
+    description: "Import software publishers: create each one, or replace the one with its id. A software publisher is a trust anchor, so an import changes who may register clients. Every publisher is tried.",
+    params: [
+      { name: "importData", type: "SoftwarePublisherImportData", description: "import data: an export of software publishers, or an agent export that holds software publishers in its agent section", required: true },
+      { name: "resultCallback", type: "ResultCallback<SoftwarePublisherSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every publisher is passed to it as it happens (a failed publisher as an error that names it) and a failed publisher does not throw. Without it, the failures are collected and thrown as one error after every publisher was tried.", required: false },
+    ],
+    returns: "{Promise<SoftwarePublisherSkeleton[]>} a promise that resolves to the imported software publishers",
   },
   {
     typeName: "OAuth2TrustedJwtIssuer",

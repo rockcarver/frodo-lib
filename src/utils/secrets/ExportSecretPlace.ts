@@ -124,6 +124,7 @@ const DOCUMENT_SECTIONS: ReadonlySet<string> = new Set([
   'server',
   'service',
   'site',
+  'softwarePublisher',
   'trustedJwtIssuer',
   'user',
   'userGroup',

@@ -59,6 +59,7 @@ const CALLBACK_SECTIONS: ReadonlyMap<string, string> = new Map([
   ['exportServers', 'server'],
   ['exportServices', 'service'],
   ['exportSocialIdentityProviders', 'idp'],
+  ['exportSoftwarePublishers', 'softwarePublisher'],
 ]);
 
 /** The functions whose data is a full export or an AM configuration export, with a global part and realms. */

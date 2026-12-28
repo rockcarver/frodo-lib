@@ -46,6 +46,7 @@ export const BULK_ITEM_METHODS: string[] = [
   'oauth2oidc.client.deleteOAuth2Clients',
   'oauth2oidc.external.deleteSocialIdentityProviders',
   'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuers',
+  'oauth2oidc.publisher.deleteSoftwarePublishers',
   'realm.deleteRealmByName',
   'role.deleteInternalRoleByName',
   'role.deleteInternalRoles',

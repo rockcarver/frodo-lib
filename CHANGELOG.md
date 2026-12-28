@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-103] - 2026-12-28
+
+### Added
+- Introduced a dedicated module for handling software publishers, `frodo.oauth2oidc.publisher`, separating it from generic agent functions. This aligns with the handling of trusted JWT issuers, CIMD profiles, and AI agents (#1526).
+- `pullJourneys` and `pushJourneys` are now stable features as of version 5.0.0, removing their previous experimental status. Corresponding `frodo-cli` commands (`config pull|push journeys`, and the journeys steps of `pull all` and `all-static`) are also stable (#1527).
+
+### Removed
+- Removed the software publisher export template from being offered to MCP callers, ensuring correct functionality (#1526).
+
 ## [v5.0.0-102] - 2026-12-28
 
 ### Added
@@ -3625,6 +3634,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-103]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-102...v5.0.0-103
 [v5.0.0-102]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-101...v5.0.0-102
 [v5.0.0-101]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-100...v5.0.0-101
 [v5.0.0-100]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-99...v5.0.0-100
