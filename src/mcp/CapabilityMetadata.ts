@@ -4706,6 +4706,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
   'oauth2oidc.cimd.createCIMDProfileExportTemplate': { excluded: true },
+  'oauth2oidc.publisher.createSoftwarePublisherExportTemplate': {
+    excluded: true,
+  },
   'app.createApplicationExportTemplate': { excluded: true },
   'role.createInternalRoleExportTemplate': { excluded: true },
   'saml2.circlesOfTrust.createCirclesOfTrustExportTemplate': {

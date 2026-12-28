@@ -605,6 +605,10 @@ describe('MCP capability foundation', () => {
       expect(capability?.riskClass).toBe('high');
       expect(capability?.notes).toMatch(/trust anchor/);
     }
+    // a local scaffold, no value to an agent: not offered
+    expect(
+      byId.has('oauth2oidc.publisher.createSoftwarePublisherExportTemplate')
+    ).toBe(false);
 
     // the generic agent capabilities that can write the same objects, and the deletes that leave them to their modules
     for (const id of [
