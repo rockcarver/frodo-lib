@@ -19,6 +19,7 @@ import { canonicalSecurityRealm } from './Baseline';
 import { securityComponentOfSource } from './Components';
 import { checkSecurityDeployment } from './Environment';
 import {
+  securityCheckSubject,
   securityFindingDigest,
   securityFindingIdMatches,
   securityGet,
@@ -32,10 +33,12 @@ import {
   type SecurityJournalEntry,
   type SecurityJournalSelector,
 } from './Journal';
+import { securityMitigationEntries } from './Levels';
 import {
   securityReadBackDifferences,
   securityStoredObjectDifferences,
 } from './ReadBack';
+import { securityOwnMember } from './Safety';
 import type { SecurityWriteResult } from './SecurityOps';
 import type {
   SecurityCheck,
@@ -60,6 +63,8 @@ const NOT_LOCATED =
   'The object that the entry is about cannot be told apart, or is not there, so it is changed back by a person';
 const NOT_THE_FINDING =
   'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
+const NOT_ONE_LEVEL =
+  'The changes of the entry are not what one level of the mitigation of its check writes, so it is left as it is';
 const NOT_AFTER_THE_WRITE =
   'The property is not what it was after the write, so it is left as it is';
 const PROOF_FAILED =
@@ -220,6 +225,50 @@ function isFindingOf(
   );
 }
 
+/**
+ * Whether an entry is about what its check makes a finding about, for a check
+ * whose object is the source itself, such as the settings of a realm: the
+ * subject of the entry is the subject of the check in the realm of the entry,
+ * and the finding id is the id of that finding.
+ */
+function isFindingOfSource(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry
+): boolean {
+  const subject = securityCheckSubject({
+    check,
+    realm: canonicalSecurityRealm(entry.realm),
+    policy: {},
+  });
+  return (
+    entry.subject.type === subject.type &&
+    entry.subject.id === subject.id &&
+    isFindingOf(check, entry, subject.id)
+  );
+}
+
+/**
+ * Whether the changes of an entry are what one run writes: one level of the
+ * mitigation of the check, and each property once.
+ */
+function isOneLevel(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry
+): boolean {
+  const paths = entry.changes.map((change) => change.path);
+  if (new Set(paths).size !== paths.length) return false;
+  const levels =
+    securityMitigationEntries(securityOwnMember(check, 'mitigation')) ?? [];
+  return levels.some((level) => {
+    const set = new Set(
+      (level.script ?? [])
+        .filter((step) => step.op === 'set')
+        .map((step) => step.path)
+    );
+    return paths.every((path) => set.has(path));
+  });
+}
+
 /** Revert one entry that may be reverted. */
 async function revertOne(
   context: SecurityWriteContext,
@@ -252,6 +301,7 @@ async function revertOne(
     allowed: context.allowed,
   });
   if (unlisted) return refuse(unlisted);
+  if (!isOneLevel(check, entry)) return refuse(NOT_ONE_LEVEL);
   const credential = securityCredentialOf(context.state);
   if (!credential) return refuse(NO_IDENTITY);
   const source = context.writerFor({
@@ -260,6 +310,9 @@ async function revertOne(
     state: context.state,
   });
   if (!source) return refuse(NO_WRITER);
+  // an object that is the source itself is named by the check, so the entry is judged before anything is asked
+  if (!isSecurityElementSource(source) && !isFindingOfSource(check, entry))
+    return refuse(NOT_THE_FINDING);
   const environment = await securityEnvironmentRefusal(context);
   if (environment) return refuse(environment);
 

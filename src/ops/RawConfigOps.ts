@@ -19,6 +19,7 @@ import {
 import { State } from '../shared/State';
 import { mergeDeep } from '../utils/JsonUtils';
 import { FrodoError } from './FrodoError';
+import { applySecretRule } from './internal/SecretRuleStep';
 
 export type RawConfig = {
   /**
@@ -39,6 +40,25 @@ export type RawConfig = {
     options: RawImportOptions,
     data: IdObjectSkeletonInterface
   ): Promise<IdObjectSkeletonInterface>;
+  /**
+   * The raw configuration as a pull may write it, by the rule that the pulls of the file sets have for secrets: every secret has a variable in its place, `${RAW_<PATH>_<MEMBER>}`, which a push fills from the variable of that name. A reference (`&{name}`, `${name}`), an empty value and an encrypted value of the tenant (`$crypto`) stay. What is given is not changed. `exportRawConfig` answers with the configuration as the tenant has it, so call this on its answer before it is written to a file or printed.
+   * @param {string} path the path of the configuration, which the variables are named after
+   * @param {IdObjectSkeletonInterface} data the configuration, as `exportRawConfig` answers with it
+   * @returns {SafeRawConfig} a copy of the configuration with the variables, and one sentence for each, which never holds a value
+   * @throws {FrodoError} when a secret is one that no variable can stand for, such as a private key inside a script
+   */
+  replaceRawConfigSecrets(
+    path: string,
+    data: IdObjectSkeletonInterface
+  ): SafeRawConfig;
+};
+
+/** A raw configuration that is safe to write to a file, and what was replaced in it. */
+export type SafeRawConfig = {
+  /** a copy of the configuration with a variable in the place of every secret */
+  data: IdObjectSkeletonInterface;
+  /** one sentence for each variable: where the secret was and the name of the variable, never a value */
+  notices: string[];
 };
 
 export default (state: State): RawConfig => {
@@ -53,6 +73,12 @@ export default (state: State): RawConfig => {
       data: IdObjectSkeletonInterface
     ): Promise<IdObjectSkeletonInterface> {
       return importRawConfig({ options, data, state });
+    },
+    replaceRawConfigSecrets(
+      path: string,
+      data: IdObjectSkeletonInterface
+    ): SafeRawConfig {
+      return replaceRawConfigSecrets({ path, data });
     },
   };
 };
@@ -91,6 +117,38 @@ export interface RawImportOptions {
    * An optional object containing the properties 'protocol' and 'resource' for the Accept-API-Version header of the import request. For a path under /am or /environment it takes precedence over a `_pushApiVersion` in the data; a `_pushApiVersion` in the data applies to those two roots only and is removed from the data for every root. Without a version, requests under /am, /environment and /iga send protocol 2.0 and resource 1.0, and requests under the other roots send no version.
    */
   apiVersion?: ApiVersion;
+}
+
+/** See {@link RawConfig.replaceRawConfigSecrets}. */
+export function replaceRawConfigSecrets({
+  path,
+  data,
+}: {
+  path: string;
+  data: IdObjectSkeletonInterface;
+}): SafeRawConfig {
+  try {
+    const notices: string[] = [];
+    // as a file holds it, so that what is looked at is what would be written
+    const holder = { raw: JSON.parse(JSON.stringify(data)) };
+    applySecretRule(
+      typeof holder.raw === 'object' && holder.raw !== null
+        ? holder.raw
+        : holder,
+      {
+        type: { key: 'raw', secrets: 'replace' },
+        name: path.replace(/^\/+/, ''),
+        asAnswered: true,
+        tell: (notice) => notices.push(notice),
+      }
+    );
+    return { data: holder.raw, notices };
+  } catch (error) {
+    throw new FrodoError(
+      `Error replacing the secrets of the raw configuration ${path}`,
+      error
+    );
+  }
 }
 
 /**

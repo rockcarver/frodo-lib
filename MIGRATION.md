@@ -3331,6 +3331,13 @@ releases missed):
   of the three journey checks on a Cloud tenant, and refuses level 2 with
   "This level has not been shown to work yet". `revert` puts both back, so a
   revert of a hard stop turns the journey on again.
+- **`revert` of `frodo.security.mitigate` (experimental) puts back only what a
+  mitigation could have journaled.** It refuses, with no request for it, an
+  entry whose changes are not the writes of one level of the mitigation of its
+  check, or whose finding id is not the id of a finding about what its subject
+  names, in its realm. Before, that test of the id was made for journeys only,
+  so an entry about a setting of a realm was reverted whatever its id and
+  subject said. A journal that frodo wrote is put back as before.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with

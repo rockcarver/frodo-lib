@@ -4063,6 +4063,11 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     // higher risk than the read side. Excluded for the same reason.
     excluded: true,
   },
+  'rawConfig.replaceRawConfigSecrets': {
+    // A transform of data that the caller holds, which puts variables in the place of secrets before a file is
+    // written: it reads no tenant, and the two methods that would give a tool such data are excluded.
+    excluded: true,
+  },
 
   'oauth2oidc.endpoint.accessToken': {
     mutating: true,
