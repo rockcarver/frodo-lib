@@ -51,6 +51,7 @@ import {
   isSensitiveHeaderName,
   redactHeaderValue,
 } from '../utils/SensitiveDataUtils';
+import { attachDirectConfigurationControlHeader } from './DirectConfigurationControlHeader';
 import { attachKeptSecretWrite } from './KeptSecretWrite';
 import { attachMaskedWrite } from './MaskedWrite';
 import { assertRequestPath } from './RequestPathRefusal';
@@ -260,6 +261,13 @@ function createAxiosInstance(
   if (state.getCurlirize()) {
     curlirizeRequests(axiosInstance, state);
   }
+
+  // A request to static configuration carries the header of a Direct
+  // Configuration Control session when the state says so. Registered right after
+  // curlirize, so that it judges the request as the others leave it (also the one
+  // a renewed credential or a read of a stored value sends) and the curl command
+  // shows the header.
+  attachDirectConfigurationControlHeader(axiosInstance, state);
 
   // A request that waits for its proxy has no socket yet, so its own timeout is
   // not running: the proxy agent is told the timeout, and gives up with it.
