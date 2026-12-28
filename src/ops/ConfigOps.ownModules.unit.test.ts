@@ -96,6 +96,7 @@ const OWN_KEY: Record<string, string> = {
   TrustedJwtIssuer: 'trustedJwtIssuer',
   CIMDProfile: 'cimdProfile',
   AIAgent: 'aiAgent',
+  SoftwarePublisher: 'softwarePublisher',
 };
 
 /**

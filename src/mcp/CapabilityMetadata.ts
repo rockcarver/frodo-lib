@@ -2824,6 +2824,16 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Reports whether the realm offers CIMD profiles (agent type CIMDProfile); changes nothing. Where it answers false, reading all profiles gives an empty list and the functions that name a profile fail with the code CIMD_PROFILES_NOT_AVAILABLE.',
   },
 
+  'oauth2oidc.publisher.isSoftwarePublisherAvailable': {
+    operationType: 'read',
+    objectType: 'SoftwarePublisher',
+    mutating: false,
+    riskClass: 'low',
+    supportsRealm: true,
+    notes:
+      'Reports whether the realm offers software publishers (agent type SoftwarePublisher); changes nothing. Where it answers false, reading all publishers gives an empty list.',
+  },
+
   // ── IDM managed objects ─────────────────────────────────────────────────────
   // Covers all idm.managed.* methods (createManagedObject, readManagedObject,
   // readManagedObjects, countManagedObjects, updateManagedObject, etc.)
@@ -4130,13 +4140,13 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: true,
     riskClass: 'high',
     notes:
-      'Imports agents of any type the realm lists, which includes trust settings: trusted JWT issuers (trust anchors for the RFC 7523 JWT-bearer grant, see oauth2oidc.issuer) and CIMD profiles (which https:// client ids may act as OAuth 2.0 clients without registration, see oauth2oidc.cimd). Prefer the capabilities of those modules for them.',
+      'Imports agents of any type the realm lists, which includes trust settings: trusted JWT issuers (trust anchors for the RFC 7523 JWT-bearer grant, see oauth2oidc.issuer), software publishers (whose software statements let a client register itself, see oauth2oidc.publisher) and CIMD profiles (which https:// client ids may act as OAuth 2.0 clients without registration, see oauth2oidc.cimd). Prefer the capabilities of those modules for them.',
   },
   'agent.importAgent': {
     mutating: true,
     riskClass: 'high',
     notes:
-      'Imports one agent of any type the realm lists, which includes trust settings: trusted JWT issuers (trust anchors for the RFC 7523 JWT-bearer grant, see oauth2oidc.issuer) and CIMD profiles (which https:// client ids may act as OAuth 2.0 clients without registration, see oauth2oidc.cimd). Prefer the capabilities of those modules for them.',
+      'Imports one agent of any type the realm lists, which includes trust settings: trusted JWT issuers (trust anchors for the RFC 7523 JWT-bearer grant, see oauth2oidc.issuer), software publishers (whose software statements let a client register itself, see oauth2oidc.publisher) and CIMD profiles (which https:// client ids may act as OAuth 2.0 clients without registration, see oauth2oidc.cimd). Prefer the capabilities of those modules for them.',
   },
   'agent.importIdentityGatewayAgents': {
     excludeParameters: ['resultCallback'],
@@ -4196,15 +4206,37 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuers': {
     excludeParameters: ['resultCallback'],
   },
+  'oauth2oidc.publisher.exportSoftwarePublishers': {
+    excludeParameters: ['resultCallback'],
+  },
+  // A software publisher is a trust anchor: its writes are `high`, as those of trusted JWT issuers and CIMD profiles.
+  'oauth2oidc.publisher.importSoftwarePublishers': {
+    excludeParameters: ['resultCallback'],
+    mutating: true,
+    riskClass: 'high',
+    notes:
+      'Import all software publishers of an export. Each one is a trust anchor: a software statement that it signs is accepted when a client registers itself. Existing publishers are replaced by what the export holds.',
+  },
+  'oauth2oidc.publisher.importSoftwarePublisher': {
+    mutating: true,
+    riskClass: 'high',
+    notes:
+      'Import one software publisher from an export. It is a trust anchor: a software statement that it signs is accepted when a client registers itself. An existing publisher is replaced by what the export holds.',
+  },
+  'oauth2oidc.publisher.deleteSoftwarePublishers': {
+    excludeParameters: ['resultCallback'],
+    notes:
+      'Deletes every software publisher of the realm. Registrations that present a software statement signed by one of them are rejected afterwards. Irreversible.',
+  },
   'service.importServices': { excludeParameters: ['resultCallback'] },
   'agent.deleteAgents': {
     excludeParameters: ['resultCallback'],
     notes:
-      'Deletes every agent of every type the realm lists, which includes trust settings: trusted JWT issuers (see oauth2oidc.issuer) and CIMD profiles (see oauth2oidc.cimd). Irreversible.',
+      'Deletes every agent of every type that has no module of its own. Not deleted: trusted JWT issuers (see oauth2oidc.issuer), software publishers (see oauth2oidc.publisher), CIMD profiles (see oauth2oidc.cimd), AI agents and OAuth2 clients. Irreversible.',
   },
   'agent.deleteAgent': {
     notes:
-      'Deletes one agent of any type, which includes trust settings: a trusted JWT issuer (see oauth2oidc.issuer) or a CIMD profile (see oauth2oidc.cimd). Irreversible.',
+      'Deletes one agent of a type that has no module of its own. Not found, so not deleted: a trusted JWT issuer (see oauth2oidc.issuer), a software publisher (see oauth2oidc.publisher), a CIMD profile (see oauth2oidc.cimd), an AI agent or an OAuth2 client. Irreversible.',
   },
   'agent.deleteIdentityGatewayAgents': {
     excludeParameters: ['resultCallback'],
@@ -4674,6 +4706,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
   'oauth2oidc.cimd.createCIMDProfileExportTemplate': { excluded: true },
+  'oauth2oidc.publisher.createSoftwarePublisherExportTemplate': {
+    excluded: true,
+  },
   'app.createApplicationExportTemplate': { excluded: true },
   'role.createInternalRoleExportTemplate': { excluded: true },
   'saml2.circlesOfTrust.createCirclesOfTrustExportTemplate': {

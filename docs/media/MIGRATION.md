@@ -1057,6 +1057,36 @@ releases missed):
   this version is read by an earlier version that does not know the key
   `aiAgent` except for its AI agents, which that version skips without a
   message.
+- **Breaking: the generic agent functions no longer handle software
+  publishers.** `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`,
+  `exportAgents`, `exportAgent`, `deleteAgents` and `deleteAgent` (realm level)
+  no longer list, return, export, delete or find agents of the type
+  `SoftwarePublisher`: `readAgent(id)`, `exportAgent(id)` and `deleteAgent(id)`
+  of a publisher now fail with "not found", `deleteAgents` deletes no publisher
+  and `readAgentTypes` no longer lists the type. Software publishers are handled
+  by the new module `frodo.oauth2oidc.publisher` (`isSoftwarePublisherAvailable`,
+  `readSoftwarePublishers`, `readSoftwarePublisher`, `deleteSoftwarePublishers`,
+  `deleteSoftwarePublisher`, `exportSoftwarePublishers`,
+  `exportSoftwarePublisher`, `importSoftwarePublishers`,
+  `importSoftwarePublisher`), as
+  [core 0022](decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md)
+  requires. A program that asked `readAgentTypes` whether a realm offers the
+  type, or that took the publishers from `readAgents`, would now find none and
+  must call the module. `readAgentByTypeAndId`, `importAgent` and `importAgents`
+  still accept the type, so an agent export made by an earlier version, with
+  publishers in it, imports as before; the import functions of the new module
+  read such a file as well. `frodo.agent.pullSoftwarePublishersConfig` and
+  `pushSoftwarePublishersConfig` are not changed.
+- `frodo.config.exportFullConfiguration` writes software publishers to
+  `realm.<realm>.softwarePublisher` and no longer to `realm.<realm>.agent`. The
+  objects are the same. The key is left out for a realm that has no publisher or
+  does not offer the type, so an export of such a realm is unchanged.
+  `frodo.config.importFullConfiguration` reads both places and writes each
+  publisher once: an export made by an earlier version, with the publishers in
+  the `agent` section, imports completely, and if both sections hold a publisher
+  with the same id the copy of `softwarePublisher` is the one written. An export
+  made by this version that is imported by an earlier version loses its
+  publishers without a message, because that version does not know the key.
 - `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
@@ -2834,15 +2864,9 @@ releases missed):
     enable and disable, and the guard that a replace-all or a delete of journeys
     needs.
 
-- New in 5.x, experimental: `frodo.authn.journey.pullJourneys` and `pushJourneys`
+- New in 5.x: `frodo.authn.journey.pullJourneys` and `pushJourneys`
   take a selection and a list of dependencies, and **what they pull and push by
-  default is not what they did in 5.0.0-77**. The two functions are experimental: the
-  documentation of each carries `@experimental`, which says that the dependencies
-  that a pull and a push of the journeys follow, and the files that they write for
-  them, may change in any release. What is experimental is not bound by the
-  records about compatibility: see
-  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
-  (experimental features are not bound by compatibility records). The signatures are
+  default is not what they did in 5.0.0-77**. The signatures are
   `pullJourneys(realm?, select?, dependencies?)` and
   `pushJourneys(reader, realm?, select?, dependencies?, validate?)`.
   - `select` is the selection of the other types of the file sets, exactly one of
@@ -4854,6 +4878,14 @@ releases missed):
   update off, `updateRequestForm` and `updateRequestType` return `null` when the
   tenant holds the same object already, and the imports leave such objects out
   of what they return. The return types of the two functions say `| null`.
+
+- **`frodo.authn.journey.pullJourneys` and `pushJourneys` are not experimental
+  from 5.0.0.** Their documentation, and that of the module functions behind
+  them, no longer carries `@experimental`: the dependencies that they follow and
+  the files that they write are bound by the rules about compatibility like
+  those of any other function. The entries of this guide that call them
+  experimental were written while they were. Signatures and behaviour are
+  unchanged.
 
 **Deprecation**:
 

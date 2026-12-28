@@ -16,6 +16,7 @@ import { VariableSkeleton } from '../api/cloud/VariablesApi';
 import { CustomNodeSkeleton } from '../api/NodeApi';
 import { CIMDProfileSkeleton } from '../api/OAuth2CIMDProfileApi';
 import { OAuth2ClientSkeleton } from '../api/OAuth2ClientApi';
+import { type SoftwarePublisherSkeleton } from '../api/OAuth2SoftwarePublisherApi';
 import { OAuth2TrustedJwtIssuerSkeleton } from '../api/OAuth2TrustedJwtIssuerApi';
 import { PolicySkeleton } from '../api/PoliciesApi';
 import { PolicySetSkeleton } from '../api/PolicySetApi';
@@ -139,6 +140,11 @@ import {
 import { exportCustomNodes, importCustomNodes } from './NodeOps';
 import { exportCIMDProfiles, importCIMDProfiles } from './OAuth2CIMDProfileOps';
 import { exportOAuth2Clients, importOAuth2Clients } from './OAuth2ClientOps';
+import {
+  exportSoftwarePublishers,
+  importSoftwarePublishers,
+  type SoftwarePublisherExportInterface,
+} from './OAuth2SoftwarePublisherOps';
 import {
   exportOAuth2TrustedJwtIssuers,
   importOAuth2TrustedJwtIssuers,
@@ -335,8 +341,8 @@ export interface FullExportOptions {
    *
    * Dynamic configuration is what changes at run time in the environment where
    * it is made and is not promoted: servers, sites, agents and agent groups,
-   * OAuth2 clients, trusted JWT issuers, CIMD profiles, SAML providers and
-   * circles of trust, policies, policy sets, resource types, managed
+   * OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles,
+   * SAML providers and circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
    * forms and types, scopes, workflows).
@@ -404,8 +410,8 @@ export interface FullImportOptions {
    *
    * Dynamic configuration is what changes at run time in the environment where
    * it is made and is not promoted: servers, sites, agents and agent groups,
-   * OAuth2 clients, trusted JWT issuers, CIMD profiles, SAML providers and
-   * circles of trust, policies, policy sets, resource types, managed
+   * OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles,
+   * SAML providers and circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
    * forms and types, scopes, workflows).
@@ -480,6 +486,12 @@ export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   script: Record<string, ScriptSkeleton> | undefined;
   secretstore: Record<string, SecretStoreExportSkeleton> | undefined;
   service: Record<string, AmServiceSkeleton> | undefined;
+  /**
+   * The software publishers of the realm, keyed by id. The key is left out when the realm has none, or does not offer the
+   * type. An export made before the software publishers had a key of their own holds them in the section `agent`; a full
+   * import reads both places and writes each publisher once, from this key when both have it.
+   */
+  softwarePublisher?: Record<string, SoftwarePublisherSkeleton>;
   theme: Record<string, ThemeSkeleton> | undefined;
   trees: Record<string, SingleTreeExportInterface> | undefined;
   trustedJwtIssuer: Record<string, OAuth2TrustedJwtIssuerSkeleton> | undefined;
@@ -531,6 +543,24 @@ async function exportRealmAIAgents({
     state,
   });
   return { aiAgent };
+}
+
+/**
+ * Read the software publishers of the realm that the state is set to, for a full export. A realm that has none, or does not
+ * offer the type, answers nothing: the step then counts as no item of its own, and no key is written.
+ * @param {object} params structured and named parameters
+ * @param {State} params.state the state object, set to the realm
+ * @returns {Promise<SoftwarePublisherExportInterface | null>} the export of the publishers, or null when there are none
+ */
+async function exportRealmSoftwarePublishers({
+  state,
+}: {
+  state: State;
+}): Promise<SoftwarePublisherExportInterface | null> {
+  const exportData = await exportSoftwarePublishers({ state });
+  return Object.keys(exportData.softwarePublisher).length > 0
+    ? exportData
+    : null;
 }
 
 /**
@@ -1017,6 +1047,19 @@ export async function exportFullConfiguration({
             requestable && includeDynamic
           )
         )?.cimdProfile;
+        // Software publishers have a module and an export key of their own, so
+        // the generic agent export below does not carry them. The key is left
+        // out when the realm has none, or does not offer the type, as for the
+        // CIMD profiles.
+        const softwarePublisher = (
+          await exportWithErrorHandling(
+            exportRealmSoftwarePublishers,
+            stateObj,
+            'Software Publishers',
+            resultCallback,
+            requestable && includeDynamic
+          )
+        )?.softwarePublisher;
         // AI agents have a module and an export key of their own, so the generic
         // agent export below does not carry them. The key is left out when the
         // realm has none, or does not offer the type, as for the CIMD profiles.
@@ -1205,6 +1248,7 @@ export async function exportFullConfiguration({
           ...(cimdProfile && Object.keys(cimdProfile).length > 0
             ? { cimdProfile }
             : {}),
+          ...(softwarePublisher ? { softwarePublisher } : {}),
           ...(aiAgent && Object.keys(aiAgent).length > 0 ? { aiAgent } : {}),
           ...config?.realm[realm],
         };
@@ -1691,15 +1735,16 @@ async function importEverything({
   try {
     for (const realm of Object.keys(importData.realm)) {
       state.setRealm(getRealmUsingExportFormat(realm));
-      // An object that a module owns (a trusted JWT issuer, a CIMD profile, an
-      // AI agent) is written once, by its module, whichever section of the file
-      // holds it. An export of 4.0.0 and later holds each issuer under `agent`
+      // An object that a module owns (a trusted JWT issuer, a software publisher,
+      // a CIMD profile, an AI agent) is written once, by its module, whichever
+      // section of the file holds it. An export of 4.0.0 and later holds each issuer under `agent`
       // and under `trustedJwtIssuer`; an `agent` export of the 4.x line only
       // under `agent`. A CIMD profile that an export made before the module
       // existed holds under `agent` is written by the module as well, so a
       // deployment that does not offer the type is told once, in the same words
       // as for the `cimdProfile` section. An AI agent that such an export holds
-      // under `agent` is written by the AI agent import.
+      // under `agent` is written by the AI agent import, and a software publisher
+      // by the software publisher import.
       const routing = routeAgentSection(importData.realm[realm]);
       for (const { id, key } of routing.skipped) {
         debugMessage({
@@ -1770,6 +1815,30 @@ async function importEverything({
           resultCallback,
           includeDynamic && !!routing.agent
         )
+      );
+      // Software publishers are written by their module, once, whichever section
+      // of the file holds them: the key `softwarePublisher`, or the section
+      // `agent` of an export made before they had a key of their own. They were
+      // part of the Agents step, so this step follows it, and it makes no entry in
+      // the progress bar of the realm: the bar is the one of the steps that every
+      // export has.
+      const softwarePublishers = routing.routed.softwarePublisher;
+      response.push(
+        includeDynamic &&
+          softwarePublishers &&
+          Object.keys(softwarePublishers).length > 0
+          ? await getResult(
+              resultCallback,
+              'Error Importing Software Publishers',
+              importSoftwarePublishers,
+              {
+                importData: { softwarePublisher: softwarePublishers },
+                // only a callback of the caller makes the publishers items of their own, as for the journeys
+                resultCallback: resultCallback ? errorCallback : undefined,
+                state,
+              }
+            )
+          : null
       );
       response.push(
         await importWithErrorHandling(

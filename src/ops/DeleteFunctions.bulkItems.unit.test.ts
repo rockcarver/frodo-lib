@@ -114,6 +114,13 @@ const classic = FrodoLib({
   realm: 'alpha',
 });
 
+/** a deployment whose agent type list no other scenario has asked for, so none of their answers is cached for it */
+const forgeops = FrodoLib({
+  host: HOST,
+  deploymentType: 'forgeops',
+  realm: 'alpha',
+});
+
 /** a text that no refusal may hold; the refused id is built around it */
 const MARK = 'zz-marker';
 const GOOD_FIRST = 'good-one';
@@ -836,6 +843,25 @@ SCENARIOS.push(
       ]),
     run: (f, _ids, onError) =>
       f.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuers(onError),
+  },
+  {
+    method: 'oauth2oidc.publisher.deleteSoftwarePublishers',
+    items: 3,
+    tenant: (ids) =>
+      tenant([
+        [
+          'POST',
+          `${AM}/realm-config/agents?_action=getAllTypes`,
+          { result: [{ _id: 'SoftwarePublisher' }] },
+        ],
+        [
+          'GET',
+          `${AM}/realm-config/agents/SoftwarePublisher?_queryFilter=true`,
+          { result: ids.map((_id) => ({ _id })) },
+        ],
+      ]),
+    run: (_f, _ids, onError) =>
+      forgeops.oauth2oidc.publisher.deleteSoftwarePublishers(onError),
   },
   {
     method: 'saml2.circlesOfTrust.deleteCirclesOfTrust',
