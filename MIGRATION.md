@@ -1057,6 +1057,36 @@ releases missed):
   this version is read by an earlier version that does not know the key
   `aiAgent` except for its AI agents, which that version skips without a
   message.
+- **Breaking: the generic agent functions no longer handle software
+  publishers.** `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`,
+  `exportAgents`, `exportAgent`, `deleteAgents` and `deleteAgent` (realm level)
+  no longer list, return, export, delete or find agents of the type
+  `SoftwarePublisher`: `readAgent(id)`, `exportAgent(id)` and `deleteAgent(id)`
+  of a publisher now fail with "not found", `deleteAgents` deletes no publisher
+  and `readAgentTypes` no longer lists the type. Software publishers are handled
+  by the new module `frodo.oauth2oidc.publisher` (`isSoftwarePublisherAvailable`,
+  `readSoftwarePublishers`, `readSoftwarePublisher`, `deleteSoftwarePublishers`,
+  `deleteSoftwarePublisher`, `exportSoftwarePublishers`,
+  `exportSoftwarePublisher`, `importSoftwarePublishers`,
+  `importSoftwarePublisher`), as
+  [core 0022](decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md)
+  requires. A program that asked `readAgentTypes` whether a realm offers the
+  type, or that took the publishers from `readAgents`, would now find none and
+  must call the module. `readAgentByTypeAndId`, `importAgent` and `importAgents`
+  still accept the type, so an agent export made by an earlier version, with
+  publishers in it, imports as before; the import functions of the new module
+  read such a file as well. `frodo.agent.pullSoftwarePublishersConfig` and
+  `pushSoftwarePublishersConfig` are not changed.
+- `frodo.config.exportFullConfiguration` writes software publishers to
+  `realm.<realm>.softwarePublisher` and no longer to `realm.<realm>.agent`. The
+  objects are the same. The key is left out for a realm that has no publisher or
+  does not offer the type, so an export of such a realm is unchanged.
+  `frodo.config.importFullConfiguration` reads both places and writes each
+  publisher once: an export made by an earlier version, with the publishers in
+  the `agent` section, imports completely, and if both sections hold a publisher
+  with the same id the copy of `softwarePublisher` is the one written. An export
+  made by this version that is imported by an earlier version loses its
+  publishers without a message, because that version does not know the key.
 - `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
