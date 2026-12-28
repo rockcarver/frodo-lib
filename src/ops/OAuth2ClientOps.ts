@@ -71,12 +71,14 @@ import {
   assertClientHasItsSecret,
   clientFileChecks,
   clientToSend,
-  clientUsesNoSecret,
+  fileNeedsNoSecret,
   isConfidentialType,
   needsGroupForSecret,
   propertyOfClient,
   readOAuth2ClientGroups,
+  secretLabelCheck,
   textOf,
+  withNotices,
   writeClientSecretVariable,
 } from './internal/OAuth2ClientFile';
 import {
@@ -130,7 +132,7 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections. A client is never sent again without a `userpassword` that it holds: when the server does not list that attribute, the write fails.
+   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections. A client is never sent again without a `userpassword` that it holds: when the server does not list that attribute, the write fails. Nor is a client that holds no secret sent again without its Secret Label Identifier: when the server does not list `secretLabelIdentifier`, the write fails.
    * @param {string} clientId client id
    * @param {any} clientData oauth2client object
    * @returns {Promise<any>} a promise that resolves to an oauth2client object
@@ -220,7 +222,7 @@ export type OAuth2Client = {
     pageCookie?: string
   ): AsyncIterable<OAuth2ClientSkeleton[]>;
   /**
-   * Pull the OAuth2 clients of every realm (or of one realm, or the ones that are named) as a file set, page by page, with `for await`: a realm that registers clients dynamically can have more of them than can be held, so the pull gives one page at a time and the caller writes each page as it arrives. There is one file for each client, `realms/<realm folder>/realm-config/agents/OAuth2Client/<name>.json`, where the folder of the root realm is `root`. A page is `{ fileSet, findings, completedFolders }`. Its file set owns no folder, because no one page holds all the clients of a folder; `completedFolders` names the folder of a realm once every page of that realm was read, and every client of it too, on a page of its own after its last page. A caller that removes what the tenant no longer has keeps the paths of the files of every page, and removes from a completed folder the files that no page listed. No folder is completed for a selection, for a pull that resumes from a cookie, for a realm that does not offer the type, or for a realm of which a client could not be read (a finding of the kind `unreadable`, also one that was deleted between the list and its read): a client that is still there keeps its file. The pull reads the list of the clients of a realm a page of at most 100 at a time (the requests of `readOAuth2ClientPages`) and reads each client of the page with `readOAuth2Client`, in the order of the ids; what it keeps over the pages is the name of each file and the variables that it gave. The file is the client in the plain shape (a property that is set on the client as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the client after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a client by its id, ignoring case. A secret is never written. A confidential client (what it states, else what it inherits, after the overrides) that may use its secret, and a client that holds a password all the same, gets the variable `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}` in `userpassword`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client, in upper case: `pullApplicationsConfig` gives the client of an application the same variable (a realm folder of letters and digits and a name of letters, digits and hyphens stay readable, each hyphen as an underscore; any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id). A `userpassword` that an override gives as one whole placeholder or reference stays as it is. A confidential client uses no secret, and its file holds no `userpassword`, when it authenticates with `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (no `HS256` and its like, no `dir` or `A128KW` and its like, no `HS256` for the assertion of `private_key_jwt`, and no algorithm that is a placeholder or a reference): a push of that file takes it as it is. What the file states decides, else what the agent group that it names holds, else what the client inherits. The agent groups of a realm are read once, when a client with one of these methods names one; if they cannot be read, a `notice` finding says so and such a client gets the variable. AM applies the method to the requests of OpenID Connect with the `openid` scope only, and no setting tells whether a client uses its secret elsewhere. A push keeps the stored secret of such a client (see `pushOAuth2ClientsConfig`) and creates a new one without: add the `userpassword` to the file of one that needs it there. A key set (`jwkSet`) that holds private or secret key material, or that could not be read as one, is written as `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, which `pullApplicationsConfig` gives the client of an application too. Any other secret gets a variable `${OAUTH_CLIENTS_<REALM>_<ID>_<PLACE>}` of the rule of the pull for secrets (`frodo.utils.secrets`). Each variable is a `notice` finding that names the place and the variable and never the value. What cannot be read or written is a finding of its page and not an error, so one bad entry does not stop the others: a client whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another client has, on this page or an earlier one (a client that the list gives twice is in the pull once). A realm that does not offer OAuth2 clients, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no client (told after the last page of its realm) are findings of the kind `notice`. A page of a list, or the list of realms, that cannot be read is not a finding: it throws a `PaginationError` out of the iteration, with the `realm` and the `lastGoodCookie`; give the realm, and the cookie as `pageCookie`, to resume after the last page that was read. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file sets where it wants them.
+   * Pull the OAuth2 clients of every realm (or of one realm, or the ones that are named) as a file set, page by page, with `for await`: a realm that registers clients dynamically can have more of them than can be held, so the pull gives one page at a time and the caller writes each page as it arrives. There is one file for each client, `realms/<realm folder>/realm-config/agents/OAuth2Client/<name>.json`, where the folder of the root realm is `root`. A page is `{ fileSet, findings, completedFolders }`. Its file set owns no folder, because no one page holds all the clients of a folder; `completedFolders` names the folder of a realm once every page of that realm was read, and every client of it too, on a page of its own after its last page. A caller that removes what the tenant no longer has keeps the paths of the files of every page, and removes from a completed folder the files that no page listed. No folder is completed for a selection, for a pull that resumes from a cookie, for a realm that does not offer the type, or for a realm of which a client could not be read (a finding of the kind `unreadable`, also one that was deleted between the list and its read): a client that is still there keeps its file. The pull reads the list of the clients of a realm a page of at most 100 at a time (the requests of `readOAuth2ClientPages`) and reads each client of the page with `readOAuth2Client`, in the order of the ids; what it keeps over the pages is the name of each file and the variables that it gave. The file is the client in the plain shape (a property that is set on the client as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the client after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a client by its id, ignoring case. A secret is never written. A confidential client (what it states, else what it inherits, after the overrides) that may use its secret, and a client that holds a password all the same, gets the variable `${APP_<REALM>_<CLIENT_ID>_CLIENT_SECRET}` in `userpassword`, where `<REALM>` is the folder of the realm and `<CLIENT_ID>` the id of the client, in upper case: `pullApplicationsConfig` gives the client of an application the same variable (a realm folder of letters and digits and a name of letters, digits and hyphens stay readable, each hyphen as an underscore; any other, and a variable that would be longer than 100 characters, ends with a checksum of the exact realm and id). A `userpassword` that an override gives as one whole placeholder or reference stays as it is. A confidential client uses no secret, and its file holds no `userpassword`, when it authenticates with `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (no `HS256` and its like, no `dir` or `A128KW` and its like, no `HS256` for the assertion of `private_key_jwt`, and no algorithm that is a placeholder or a reference): a push of that file takes it as it is. What the file states decides, else what the agent group that it names holds, else what the client inherits. The agent groups of a realm are read once, when a client with one of these methods names one; if they cannot be read, a `notice` finding says so and such a client gets the variable. AM applies the method to the requests of OpenID Connect with the `openid` scope only, and no setting tells whether a client uses its secret elsewhere. A push keeps the stored secret of such a client (see `pushOAuth2ClientsConfig`) and creates a new one without: add the `userpassword` to the file of one that needs it there. Neither does the file of a confidential client with a Secret Label Identifier hold one when it authenticates with `client_secret_basic` or `client_secret_post` and signs and encrypts nothing with its secret: the secret mapping of the realm supplies the secret, under the label `am.applications.oauth2.client.<identifier>.secret`, which supplies no other use of it. When no secret store of the realm maps that label, or the mappings cannot be read, a `notice` finding says so; the mappings of a realm are read once, when such a client is pulled. A key set (`jwkSet`) that holds private or secret key material, or that could not be read as one, is written as `${APP_<REALM>_<CLIENT_ID>_JWKSET}`, which `pullApplicationsConfig` gives the client of an application too. Any other secret gets a variable `${OAUTH_CLIENTS_<REALM>_<ID>_<PLACE>}` of the rule of the pull for secrets (`frodo.utils.secrets`). Each variable is a `notice` finding that names the place and the variable and never the value. What cannot be read or written is a finding of its page and not an error, so one bad entry does not stop the others: a client whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another client has, on this page or an earlier one (a client that the list gives twice is in the pull once). A realm that does not offer OAuth2 clients, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no client (told after the last page of its realm) are findings of the kind `notice`. A page of a list, or the list of realms, that cannot be read is not a finding: it throws a `PaginationError` out of the iteration, with the `realm` and the `lastGoodCookie`; give the realm, and the cookie as `pageCookie`, to resume after the last page that was read. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file sets where it wants them.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {Record<string, string[]>} select Optional. The ids of the clients to read, for each realm; the list of the clients is not read, each client is read by its id, 100 to a page, and a realm that it does not name is not read. An id that no client of the realm has, or that is not an id of the type, is a finding for it
    * @param {RealmOverrides} overrides Optional. The overrides of the clients, for each realm: a list of entries, each with the id of a client and the values to merge into it
@@ -236,7 +238,7 @@ export type OAuth2Client = {
     pageCookie?: string
   ): AsyncIterable<PullPage>;
   /**
-   * Push the OAuth2 clients from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/OAuth2Client` through the reader, read every file of it whose name ends in `.json` (no other file is read), 100 files at a time in the order of their names, so that no more are held than that, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each client with `updateOAuth2Client`, with the state set to its realm: a client that does not exist is created and one that does is replaced by the file. The write is the one of the type: when the tenant refuses a client with "Invalid attribute specified." and names the attributes that it takes, the others are left out and the client is sent once more, and never without a secret that it holds. A client is never deleted. The secret of a client is the `userpassword` of its file (or of its `coreOAuth2ClientConfig`; two different ones are refused), which is sent as `coreOAuth2ClientConfig.userpassword`. A file that holds none is sent with `null` there, as an export of the client holds it: Cloud keeps the stored secret on such a write, and a new client is created without one. A push never writes a placeholder that has no value, and never an empty secret: a placeholder without a value is the error of its file, and so is a placeholder at a member that holds a secret (the secret of the client, a key set, a member named like a secret) whose value is empty. A client that needs its secret and has none in its file is refused and nothing is written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (a `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like can only sign its assertion with its secret, and needs it; an algorithm that is a reference counts as using the secret). What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits (the group and the client are read only when a file holds no secret and does not say enough itself); what cannot be told counts as needing the secret. The id of a client is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. Two files of one folder whose ids are one, or differ only in case, are not both pushed. The clients are written in the order of their ids within each batch of 100 files, batch by batch, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for a client is the error of its outcome, and the push does not throw for it: the other clients are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request holds the secret. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * Push the OAuth2 clients from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/OAuth2Client` through the reader, read every file of it whose name ends in `.json` (no other file is read), 100 files at a time in the order of their names, so that no more are held than that, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each client with `updateOAuth2Client`, with the state set to its realm: a client that does not exist is created and one that does is replaced by the file. The write is the one of the type: when the tenant refuses a client with "Invalid attribute specified." and names the attributes that it takes, the others are left out and the client is sent once more, and never without a secret that it holds. A client is never deleted. The secret of a client is the `userpassword` of its file (or of its `coreOAuth2ClientConfig`; two different ones are refused), which is sent as `coreOAuth2ClientConfig.userpassword`. A file that holds none is sent with `null` there, as an export of the client holds it: Cloud keeps the stored secret on such a write, and a new client is created without one. A push never writes a placeholder that has no value, and never an empty secret: a placeholder without a value is the error of its file, and so is a placeholder at a member that holds a secret (the secret of the client, a key set, a member named like a secret) whose value is empty. A client that needs its secret and has none in its file is refused and nothing is written for it, because the write replaces the client and the secret that the tenant holds may not survive it. A public client needs none, and neither does a client that authenticates with `none`, `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and signs and encrypts no token with its secret (a `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like can only sign its assertion with its secret, and needs it; an algorithm that is a reference counts as using the secret). Neither does a client with a Secret Label Identifier that authenticates with `client_secret_basic` or `client_secret_post` and signs and encrypts nothing with its secret, the same algorithms counting: the outcome of one that was written, and whose label no secret store of the realm maps or whose mappings cannot be read, says so in `notices`. What decides is what the client is once its file is written: what the file states, else what the agent group that the file names holds, else what the client of the tenant inherits (the group and the client are read only when a file holds no secret and does not say enough itself); what cannot be told counts as needing the secret. The id of a client is the `_id` that its file holds once its placeholders are filled (a placeholder can make it), and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. Two files of one folder whose ids are one, or differ only in case, are not both pushed. The clients are written in the order of their ids within each batch of 100 files, batch by batch, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for a client is the error of its outcome, and the push does not throw for it: the other clients are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request holds the secret. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
@@ -609,6 +611,35 @@ function repairDropsSecret(
   );
 }
 
+/** Whether an attribute of a client holds a text, as it is or in the writable shape. */
+function holdsText(attribute: unknown): boolean {
+  const value =
+    attribute !== null && typeof attribute === 'object'
+      ? (attribute as { value?: unknown }).value
+      : attribute;
+  return typeof value === 'string' && value !== '';
+}
+
+/**
+ * Whether the repair of a client would leave out the Secret Label Identifier of a client that holds no secret: the client
+ * would be written with neither. A server that does not know the attribute does not take a secret from the mapping of a label.
+ */
+function repairDropsLabelWithoutSecret(
+  clientData: object,
+  validAttributes: string[]
+): boolean {
+  if (validAttributes.includes('secretLabelIdentifier')) return false;
+  const holders = [clientData, ...Object.values(clientData)].filter(
+    (holder): holder is Record<string, unknown> =>
+      holder !== null && typeof holder === 'object'
+  );
+  const holds = (name: string) =>
+    holders.some(
+      (holder) => Object.hasOwn(holder, name) && holdsText(holder[name])
+    );
+  return holds('secretLabelIdentifier') && !holds('userpassword');
+}
+
 /**
  * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the
  * attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and
@@ -651,6 +682,12 @@ export async function updateOAuth2Client({
     if (repairs && repairDropsSecret(clientData, validAttributes)) {
       throw new FrodoError(
         `Error updating ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}: the server does not list userpassword among the attributes that it takes, and the client is not sent again without its secret`,
+        error
+      );
+    }
+    if (repairs && repairDropsLabelWithoutSecret(clientData, validAttributes)) {
+      throw new FrodoError(
+        `Error updating ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}: the server does not list secretLabelIdentifier among the attributes that it takes, and a client that holds no secret is not sent again without its secret label`,
         error
       );
     }
@@ -1295,13 +1332,15 @@ function noteAnswers(
 }
 
 /**
- * The step of a split of the clients after the overrides are merged in: the secret of each client that may use one (see
- * `clientUsesNoSecret`) gets its variable, and a key set with private material gets its own, both named after the realm and
- * the client id (see `agentVariableName` and `redactKeySetsAfterOverrides`). Make one step for each pull and each split.
+ * The step of a split of the clients after the overrides are merged in: the secret of each client whose file has to name one
+ * (see `fileNeedsNoSecret`) gets its variable, and a key set with private material gets its own, both named after the realm and
+ * the client id (see `agentVariableName` and `redactKeySetsAfterOverrides`). A client whose secret a label supplies is told to
+ * `onSecretLabel`. Make one step for each pull and each split.
  */
 function clientStepAfterOverrides(
   clients: Map<string, unknown>,
-  groups: Map<string, unknown> = new Map()
+  groups: Map<string, unknown> = new Map(),
+  onSecretLabel?: (parameters: { id: string; label: string }) => void
 ): AfterOverrides {
   const keySets = redactKeySetsAfterOverrides();
   return (parameters) => {
@@ -1316,19 +1355,24 @@ function clientStepAfterOverrides(
         propertyOfClient(client, 'coreOAuth2ClientConfig', 'clientType').value
       );
     const groupId = agentGroupOfClient(data);
-    const written = writeClientSecretVariable(data, {
-      needsSecret:
-        isConfidentialType(type) &&
-        !clientUsesNoSecret({
+    const confidential = isConfidentialType(type);
+    const secretless = confidential
+      ? fileNeedsNoSecret({
           data,
           client,
           group:
             groupId === undefined
               ? undefined
               : groups.get(clientKey(realm, groupId)),
-        }),
+        })
+      : undefined;
+    const written = writeClientSecretVariable(data, {
+      needsSecret: confidential && secretless === undefined,
       variable,
     });
+    if (written === undefined && secretless?.label !== undefined) {
+      onSecretLabel?.({ id, label: secretless.label });
+    }
     const notices =
       written === 'variable'
         ? [
@@ -1648,8 +1692,13 @@ export async function* pullOAuth2ClientsConfig({
   // the clients of one page, and the agent groups of the realms that needed them
   const answers = new Map<string, unknown>();
   const groups = new Map<string, unknown>();
+  // the clients of one page whose secret a label supplies
+  const labelled: { id: string; label: string }[] = [];
+  const toldOfLabel = secretLabelCheck(state);
   // one step for the whole pull, so that a variable that two pages share is told
-  const afterOverrides = clientStepAfterOverrides(answers, groups);
+  const afterOverrides = clientStepAfterOverrides(answers, groups, (client) =>
+    labelled.push(client)
+  );
   const names = new Map<string, string>();
   for (const visit of realms) {
     const realmFolder = realmFolderIfName(visit);
@@ -1715,6 +1764,16 @@ export async function* pullOAuth2ClientsConfig({
         partial: true,
       });
       answers.clear();
+      for (const { id, label } of labelled.splice(0)) {
+        const message = await toldOfLabel({ realm: visit, label });
+        if (message !== undefined) {
+          split.findings.push({
+            kind: 'notice',
+            id: `${realmFolder}/${id}`,
+            message,
+          });
+        }
+      }
       allRead &&= !split.findings.some(({ kind }) => kind === 'unreadable');
       const page = withoutNamesOfEarlierPages({
         page: split,
@@ -1808,6 +1867,9 @@ export async function pushOAuth2ClientsConfig({
   );
   // the file that held each id first: a merge sees the files of its own batch only
   const holders = new Map<string, string>();
+  const toldOfLabel = secretLabelCheck(state);
+  // what to tell of the clients that were written, by the id of their outcome
+  const notices = new Map<string, string>();
   const write = async ({
     realm: visit,
     id,
@@ -1833,7 +1895,7 @@ export async function pushOAuth2ClientsConfig({
       );
     }
     const clientData = clientToSend(object, path);
-    await assertClientHasItsSecret({
+    const label = await assertClientHasItsSecret({
       client: clientData,
       path,
       clientId: id,
@@ -1847,11 +1909,19 @@ export async function pushOAuth2ClientsConfig({
       readClient: readOAuth2Client,
       state,
     });
-    return updateOAuth2Client({
+    const written = await updateOAuth2Client({
       clientId: id,
       clientData: clientData as OAuth2ClientSkeleton,
       state,
     });
+    const message =
+      label === undefined
+        ? undefined
+        : await toldOfLabel({ realm: visit, label });
+    if (message !== undefined) {
+      notices.set(`${realmFolderIfName(visit)}/${id}`, message);
+    }
+    return written;
   };
   const outcomes: PushOutcome[] = [];
   for (const visit of await realmsToVisit({
@@ -1871,5 +1941,5 @@ export async function pushOAuth2ClientsConfig({
       );
     }
   }
-  return outcomes;
+  return withNotices(outcomes, notices);
 }

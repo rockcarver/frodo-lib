@@ -1226,3 +1226,58 @@ describe('the OAuth2 client of an application that uses no secret', () => {
     });
   });
 });
+
+describe('the client of an application whose secret a secret label supplies', () => {
+  const LABEL = 'am.applications.oauth2.client.zion.secret';
+  const client = confidential('zion', {
+    coreOAuth2ClientConfig: {
+      clientType: { inherited: false, value: 'Confidential' },
+      secretLabelIdentifier: { inherited: false, value: 'zion' },
+    },
+    advancedOAuth2ClientConfig: {
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    },
+  });
+  const application = {
+    record: record('Zion', { ssoEntities: { oidcId: 'zion' } }),
+    client,
+  };
+  const fileOfClient = (result: PullResult) =>
+    JSON.parse(textsOf(result)[`${ALPHA}/Zion/oauth2-client.json`]);
+  const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  const pullWith = async (...labels: string[]) => {
+    const tenant = tenantOf([application], {
+      [`GET ${STORE}`]: {
+        data: {
+          _id: 'ESV',
+          _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+        },
+      },
+      [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+        ...labels.map((secretId) => ({ _id: secretId, secretId }))
+      ),
+    });
+    return pullApplicationsConfig({ realm: 'alpha', state: tenant.state });
+  };
+
+  it('has no variable for a secret', () => {
+    const result = split([application]);
+
+    expect(fileOfClient(result)).not.toHaveProperty('userpassword');
+    expect(failures(result)).toEqual([]);
+  });
+
+  it('is told of by the pull when no secret store of the realm maps its label, and not when one does', async () => {
+    const unmapped = await pullWith();
+    const mapped = await pullWith(LABEL);
+    const notice = {
+      kind: 'notice',
+      id: 'alpha/Zion',
+      message: `no secret store of the realm maps the secret label ${LABEL}: until one does, AM takes the password that the tenant holds for the client, and a new client has none`,
+    };
+
+    expect(fileOfClient(unmapped)).not.toHaveProperty('userpassword');
+    expect(unmapped.findings).toContainEqual(notice);
+    expect(mapped.findings).not.toContainEqual(notice);
+  });
+});

@@ -112,7 +112,7 @@ describe('an export', () => {
       host: 'smtp.zion.example',
       auth: {
         username: 'zion',
-        password: { $frodoSecret: { version: 1 } },
+        password: { $frodoSecret: { version: 2 } },
       },
     });
     // Windows has no such mode: the permissions test of the credential files looks at its own
@@ -328,6 +328,325 @@ describe('an import', () => {
     expect(
       requests.requests.map((request) => String(request.data)).join()
     ).not.toContain(CANARY);
+  });
+});
+
+describe('an import opens an entry only where an export wrote it', () => {
+  /** An entry of the password of the provider, and the export that holds it. */
+  const exported = async () => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    tenant({ data: provider() });
+    const result =
+      await instance.idm.config.exportConfigEntity('external.email');
+    const copy = JSON.parse(JSON.stringify(result));
+    return { copy, entry: copy.idm['external.email'].auth.password };
+  };
+
+  test.each([
+    [
+      'another configuration object',
+      (entry: unknown) => ({
+        idm: {
+          'zion/matrix': {
+            _id: 'zion/matrix',
+            auth: { password: entry },
+          },
+        },
+      }),
+    ],
+    [
+      'the object under another id',
+      (entry: unknown) => ({
+        idm: {
+          'zion/matrix': {
+            _id: 'external.email',
+            auth: { password: entry },
+          },
+        },
+      }),
+    ],
+  ])('refuses %s, before anything is sent', async (_name, moved) => {
+    const { entry } = await exported();
+    const { instance } = connection();
+    const requests = tenant({ data: {} });
+    await expect(
+      instance.idm.config.importConfigEntities(moved(entry) as never)
+    ).rejects.toThrow(
+      /The encrypted secret at "idm.zion\/matrix.auth.password" cannot be opened there: .* Nothing was imported\./
+    );
+    expect(requests.sent()).toEqual([]);
+  });
+
+  test('refuses an entry in a section that an export encrypts nothing of', async () => {
+    const { entry } = await exported();
+    const { instance } = connection();
+    const requests = tenant({ data: {} });
+    await expect(
+      instance.theme.importThemes({
+        theme: { zion: { _id: 'zion', name: 'zion', password: entry } },
+      } as never)
+    ).rejects.toThrow('an export does not write an encrypted secret there');
+    expect(requests.sent()).toEqual([]);
+  });
+
+  test('refuses it in the functions of the library for secrets too', async () => {
+    const { copy } = await exported();
+    const { instance } = connection();
+    copy.idm['external.email'].auth.other =
+      copy.idm['external.email'].auth.password;
+    delete copy.idm['external.email'].auth.password;
+    expect(() => instance.utils.secrets.decryptSecrets(copy)).toThrow(
+      'cannot be opened there'
+    );
+  });
+
+  test('keeps the value of the tenant for an entry of an earlier prerelease', async () => {
+    const { copy, entry } = await exported();
+    entry.$frodoSecret.version = 1;
+    const { instance, warnings } = connection();
+    const stored = {
+      ...provider(),
+      auth: { username: 'zion', password: { $crypto: { type: 'x' } } },
+    };
+    const requests = tenant({ data: stored }, { data: {} });
+    await instance.idm.config.importConfigEntities(copy);
+    expect(requests.writes()).toEqual([stored]);
+    expect(warnings[0]).toContain('export them again');
+  });
+
+  const definition = {
+    name: 'alpha_zion',
+    schema: { properties: { apiKey: { type: 'string', default: CANARY } } },
+  };
+
+  test.each([
+    [
+      'encrypted on its own',
+      (encrypt: <T>(data: T) => T) => encrypt(definition),
+    ],
+    [
+      'taken out of an export of the configuration',
+      (encrypt: <T>(data: T) => T) =>
+        encrypt({
+          meta: {},
+          idm: { managed: { _id: 'managed', objects: [definition] } },
+        }).idm.managed.objects[0],
+    ],
+  ])(
+    'opens a managed object definition that is %s',
+    async (_name, held: (encrypt: <T>(data: T) => T) => unknown) => {
+      const { instance } = connection();
+      process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+      const data = held((value) =>
+        instance.utils.secrets.encryptSecrets(value)
+      );
+      expect(JSON.stringify(data)).not.toContain(CANARY);
+      const requests = tenant({
+        data: { _id: 'managed', objects: [{ name: 'alpha_zion' }] },
+      });
+      await instance.idm.config.importSubConfigEntity(
+        'managed',
+        data as never,
+        { validate: false }
+      );
+      expect(requests.writes()).toEqual([
+        { _id: 'managed', objects: [definition] },
+      ]);
+    }
+  );
+
+  /** An entry that a definition on its own, or in an export of the configuration, holds. */
+  const definitionEntry = (
+    instance: ReturnType<typeof connection>['instance']
+  ) =>
+    (instance.utils.secrets.encryptSecrets(definition) as any).schema.properties
+      .apiKey.default;
+
+  test.each([
+    ['a raw configuration object', 'openidm/config/zion/matrix'],
+    ['a raw object of Access Management', 'am/json/realms/root/zion'],
+  ])('opens nothing in %s', async (_name, path) => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    const entry = definitionEntry(instance);
+    const requests = tenant({ data: {} });
+    for (const data of [
+      {
+        name: 'alpha_zion',
+        schema: { properties: { apiKey: { default: entry } } },
+      },
+      { _id: 'zion', password: entry },
+    ]) {
+      await expect(
+        instance.rawConfig.importRawConfig({ path }, data as never)
+      ).rejects.toThrow('an export does not write an encrypted secret there');
+    }
+    expect(requests.sent()).toEqual([]);
+  });
+
+  test('opens a part of no configuration entity but a managed object', async () => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    const entry = definitionEntry(instance);
+    const requests = tenant({ data: { _id: 'zion/matrix', objects: [] } });
+    await expect(
+      instance.idm.config.importSubConfigEntity(
+        'zion/matrix',
+        {
+          name: 'alpha_zion',
+          schema: { properties: { apiKey: { default: entry } } },
+        } as never,
+        { validate: false }
+      )
+    ).rejects.toThrow('Nothing was imported');
+    expect(requests.sent()).toEqual([]);
+  });
+
+  test.each([
+    [
+      'an import of realms',
+      (instance: any, client: unknown) =>
+        instance.realm.importRealms({
+          meta: {},
+          realm: {
+            x: {},
+            zion: { _id: 'zion', name: 'zion', application: { zion: client } },
+          },
+        }),
+    ],
+    [
+      'an import of servers',
+      (instance: any, client: unknown) =>
+        instance.server.importServers(
+          { meta: {}, server: { server: {}, application: { zion: client } } },
+          {}
+        ),
+    ],
+  ])('refuses the secret of a client inside %s', async (_name, run) => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    const client = (
+      instance.utils.secrets.encryptSecrets({
+        meta: {},
+        application: {
+          zion: {
+            _id: 'zion',
+            _type: { _id: 'OAuth2Client' },
+            userpassword: CANARY,
+          },
+        },
+      }) as any
+    ).application.zion;
+    const requests = tenant({ data: {} });
+    await expect(run(instance, client)).rejects.toThrow('Nothing was imported');
+    expect(requests.sent()).toEqual([]);
+  });
+
+  test('opens a client that an export handed to its callback', async () => {
+    const { instance } = connection();
+    instance.state.setRealm('alpha');
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    const client = {
+      _id: 'zion',
+      _type: { _id: 'OAuth2Client' },
+      coreOAuth2ClientConfig: { userpassword: CANARY },
+    };
+    // the provider, and the clients
+    tenant(
+      { data: { _id: '', _type: { _id: 'oauth-oidc' } } },
+      {
+        data: { result: [client] },
+      }
+    );
+    const handed: { _id: string }[] = [];
+    await instance.oauth2oidc.client.exportOAuth2Clients(
+      { deps: false, useStringArrays: true },
+      (_error, result) => result && handed.push(result as never)
+    );
+    expect(handed).toHaveLength(1);
+    expect(JSON.stringify(handed)).not.toContain(CANARY);
+    const requests = tenant({ data: {} });
+    await instance.oauth2oidc.client.importOAuth2Client(
+      'zion',
+      { application: { zion: handed[0] } } as never,
+      { deps: false }
+    );
+    expect(requests.writes()).toEqual([
+      expect.objectContaining({
+        coreOAuth2ClientConfig: { userpassword: CANARY },
+      }),
+    ]);
+  });
+
+  test('opens an object that an export handed to its callback', async () => {
+    const { instance } = connection();
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    tenant(
+      { data: { result: [{ _id: 'external.email' }] } },
+      { data: provider() }
+    );
+    const handed: { _id: string }[] = [];
+    await instance.idm.config.exportConfigEntities(
+      undefined,
+      (_error, entity) => handed.push(entity as never)
+    );
+    const requests = tenant({ data: {} });
+    await instance.idm.config.importConfigEntities({
+      idm: { [handed[0]._id]: handed[0] },
+    } as never);
+    expect(requests.writes()).toEqual([provider()]);
+  });
+
+  test('opens the secret of a node before it gets a new id', async () => {
+    const { instance } = connection();
+    instance.state.setRealm('alpha');
+    process.env.FRODO_EXPORT_KEY = 'zion-export-key';
+    const id = '11111111-1111-4111-8111-111111111111';
+    const journey = instance.utils.secrets.encryptSecrets({
+      meta: {},
+      nodes: {
+        [id]: {
+          _id: id,
+          _type: { _id: 'OneTimePasswordSmtpSenderNode' },
+          password: CANARY,
+        },
+      },
+      tree: { _id: 'zion', entryNodeId: id, nodes: { [id]: {} } },
+    });
+    expect(JSON.stringify(journey)).not.toContain(CANARY);
+    const requests = tenant({ data: {} });
+    await instance.authn.journey.importJourney(journey as never, {
+      reUuid: true,
+      deps: false,
+    });
+    const node = requests.writes().find((body) => 'password' in body);
+    expect(node.password).toBe(CANARY);
+    expect(node._id).not.toBe(id);
+  });
+});
+
+describe('the data of the import functions', () => {
+  test('is a document, but for the functions that are named here', () => {
+    const other: string[] = [];
+    const walk = (node: object) => {
+      for (const [name, member] of Object.entries(node)) {
+        if (typeof member === 'function') {
+          const parameters = member.toString().split('{')[0];
+          if (
+            name.startsWith('import') &&
+            !/\b(importData|treeObject|treesMap)\b/.test(parameters)
+          ) {
+            other.push(name);
+          }
+        } else if (member && typeof member === 'object' && name !== 'state') {
+          walk(member);
+        }
+      }
+    };
+    walk(frodo);
+    // a new name here needs a decision on how its data is read (`ExportsAtFacade.ts`)
+    expect(other.sort()).toEqual(['importRawConfig', 'importSubConfigEntity']);
   });
 });
 

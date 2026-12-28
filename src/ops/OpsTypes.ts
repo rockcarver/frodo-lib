@@ -40,11 +40,14 @@ export type LeftOutAttributesCallback = (
  *   object that was selected was found in another file of its realm, so the file is left alone. It is a notice and never an error:
  *   the object was not pushed, and the run does not fail for it (a tree that was made for a newer deployment can be pushed to an
  *   older one). An outcome has either an `error` or `skipped`, never both, and an outcome of an object that was pushed has neither.
+ * - `notices`: what the caller should tell of an object that was pushed: nothing failed, but it may not work as it is (a secret
+ *   label of an OAuth2 client that no secret store of the realm maps). Only an outcome without an `error` has them.
  */
 export type PushOutcome = {
   id: string;
   error?: FrodoError;
   skipped?: string;
+  notices?: string[];
 };
 
 export type ErrorFilter = (error: FrodoError) => boolean;

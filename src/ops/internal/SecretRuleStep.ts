@@ -36,6 +36,7 @@ export type TypeSecrets = Pick<
  * @property {string} part Optional. The part of the object that the data is, for an object of more than one file: it comes before the place in the variable, so that two parts never share one
  * @property {ReferenceNamer} names Optional. The namer of the variables of the pull, shared by the objects of one pull
  * @property {(notice: string) => void} tell Optional. Told one sentence for each variable that was written, which never holds a value. An object with a secret is not written when nothing can be told
+ * @property {boolean} asAnswered Optional. True for data as the tenant answered it, where no `${` is escaped: only a whole reference stays, and any other text at the place of a secret is one
  */
 export type SecretsOfObject = {
   type: TypeSecrets;
@@ -44,6 +45,7 @@ export type SecretsOfObject = {
   part?: string;
   names?: ReferenceNamer;
   tell?: (notice: string) => void;
+  asAnswered?: boolean;
 };
 
 /** An object that the rule of its type for secrets keeps out of a file set: why, with the place and never a value. */
@@ -96,14 +98,15 @@ function holderAt(data: object, path: SecretPath): Record<string, unknown> {
  */
 export function applySecretRule(data: object, of: SecretsOfObject): void {
   const { type, realm, name, names = createVariableNames(), tell } = of;
-  // own members only: a changed `Object.prototype` names no part
+  // own members only: a changed `Object.prototype` names no part and takes no escaping away
   const part = Object.hasOwn(of, 'part') ? of.part : undefined;
+  const escaped = !(Object.hasOwn(of, 'asAnswered') && of.asAnswered === true);
   if (type.secrets !== 'replace') return;
   // own members only: a changed `Object.prototype` says nothing of a type
   const esvNotSubstituted =
     Object.hasOwn(type, 'esvNotSubstituted') && type.esvNotSubstituted === true;
   const places = placesOrRefusal(
-    findPulledSecrets(data, { escaped: true, esvNotSubstituted })
+    findPulledSecrets(data, { escaped, esvNotSubstituted })
   );
   if (places.length > 0 && !tell) {
     throw new SecretRefusal(

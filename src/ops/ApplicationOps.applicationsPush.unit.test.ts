@@ -2255,3 +2255,58 @@ describe('the secrets that a pull writes a variable for', () => {
     expect(writes(tenant)).toEqual([]);
   });
 });
+
+describe('the client of an application whose secret a secret label supplies', () => {
+  const LABEL = 'am.applications.oauth2.client.zion.portal.secret';
+  const STORE = `${ALPHA}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  const store = (...labels: string[]): Record<string, Route> => ({
+    [`GET ${STORE}`]: {
+      data: {
+        _id: 'ESV',
+        _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+      },
+    },
+    [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+      ...labels.map((secretId) => ({ _id: secretId, secretId }))
+    ),
+  });
+  const labelled: Change[] = [
+    method('client_secret_basic'),
+    (client) => {
+      client.coreOAuth2ClientConfig.secretLabelIdentifier = 'zion.portal';
+    },
+  ];
+
+  it('is written with a userpassword that is null, and nothing is told when a store maps its label', async () => {
+    const pushed = await pushPortal(labelled, store(LABEL));
+
+    expectPushedWithoutSecret(pushed);
+    expect(pushed.outcomes).toEqual([{ id: 'alpha/Zion Portal' }]);
+  });
+
+  it('is told of when no store of the realm maps its label', async () => {
+    const pushed = await pushPortal(labelled, store());
+
+    expectPushedWithoutSecret(pushed);
+    expect(pushed.outcomes).toEqual([
+      {
+        id: 'alpha/Zion Portal',
+        notices: [
+          `no secret store of the realm maps the secret label ${LABEL}: until one does, AM takes the password that the tenant holds for the client, and a new client has none`,
+        ],
+      },
+    ]);
+  });
+
+  it('is refused without a secret when it signs with it too', async () => {
+    const pushed = await pushPortal(
+      [...labelled, algorithm('idTokenSignedResponseAlg', 'HS256')],
+      store(LABEL)
+    );
+
+    expectRefused(
+      pushed,
+      'signs or encrypts with its secret (idTokenSignedResponseAlg), which its secret label does not supply'
+    );
+  });
+});

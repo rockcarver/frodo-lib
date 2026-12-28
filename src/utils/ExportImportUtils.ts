@@ -30,6 +30,7 @@ import {
 } from './Console';
 import {
   isCredentialEnvironmentVariable,
+  isPlatformCredentialEnvironmentVariable,
   readProcessEnvironment,
 } from './CredentialVariables';
 import {
@@ -1017,8 +1018,9 @@ export function readJsonFile({
 /**
  * The value for the name of a placeholder: the value that the state holds for the name (`setEnv`, `setEnvs`) and,
  * only when the state holds none and the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the
- * variable of that name in the environment of the process (`readProcessEnvironment`, which never gives one of Frodo's
- * own credential variables). The value of a variable is never put into a message.
+ * variable of that name in the environment of the process (`readProcessEnvironment`, which never gives a credential
+ * variable). The name of a variable that was taken is noted on the state. The value of a variable is never put into a
+ * message.
  * @param {string} name the name of the placeholder, without `${` and `}`
  * @param {State} state the state that holds the values (and the switch)
  * @returns {string | undefined} the value (an empty string is a value), or undefined if there is none
@@ -1032,21 +1034,28 @@ function placeholderValue(name: string, state: State): string | undefined {
   if (!state.getUseProcessEnvironmentForPlaceholders?.()) {
     return undefined;
   }
-  return readProcessEnvironment(name);
+  const fromEnvironment = readProcessEnvironment(name);
+  if (fromEnvironment !== undefined) {
+    state.noteNameTakenFromProcessEnvironment?.(name);
+  }
+  return fromEnvironment;
 }
 
 /**
- * What the error for a placeholder without a value says. A name of one of Frodo's own credential variables is told
- * apart, because the variable may well be set in the process.
+ * What the error for a placeholder without a value says. A name of a credential variable, of Frodo or of a platform, is
+ * told apart, because the variable may well be set in the process.
  * @param {string} name the name of the placeholder
  * @param {State} state the state that holds the values (and the switch)
  * @returns {string} the message
  */
 function noValueFor(name: string, state: State): string {
   const message = `No value found for placeholder "${name}"`;
-  return state.getUseProcessEnvironmentForPlaceholders?.() &&
-    isCredentialEnvironmentVariable(name)
-    ? `${message}: it is one of Frodo's own credential variables, which are never read from the environment of the process to fill a placeholder`
+  if (!state.getUseProcessEnvironmentForPlaceholders?.()) return message;
+  if (isCredentialEnvironmentVariable(name)) {
+    return `${message}: it is one of Frodo's own credential variables, which are never read from the environment of the process to fill a placeholder`;
+  }
+  return isPlatformCredentialEnvironmentVariable(name)
+    ? `${message}: it is a credential variable of a CI system, a cloud provider or a package registry, which is never read from the environment of the process to fill a placeholder. A value that is given for the name is used`
     : message;
 }
 
