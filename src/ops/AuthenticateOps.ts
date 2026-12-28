@@ -61,6 +61,7 @@ import {
   decryptSavedAuthenticationHeaderOverrides,
   findSavedConnectionTarget,
   getConnectionProfile,
+  headerOverridesSetOn,
   loadConnectionProfile,
   saveConnectionProfile,
 } from './ConnectionProfileOps';
@@ -4045,7 +4046,7 @@ async function adoptSavedBrowserLoginTarget({
   });
   if (Object.keys(overrides).length > 0) {
     state.setAuthenticationHeaderOverrides(
-      mergeDeep(state.getAuthenticationHeaderOverrides(), overrides)
+      mergeDeep(headerOverridesSetOn(state, 'authentication'), overrides)
     );
   }
   if (!state.getDeploymentType() && saved.deploymentType) {

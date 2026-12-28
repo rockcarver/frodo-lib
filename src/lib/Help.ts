@@ -1709,10 +1709,11 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "ConnectionProfile",
     methodName: "saveConnectionProfile",
-    signature: "saveConnectionProfile(host: string): Promise<boolean>",
-    description: "Save connection profile The password, the log API secret, the service account key, the Amster private key and the values of the authentication and configuration header overrides are stored encrypted with the master key. The names of the headers are encrypted with their values. Saving a profile that holds the plain header overrides an older version wrote replaces them with the encrypted ones. Whether a Cloud environment has Identity Governance is saved only when it was found out; else the profile keeps what it holds.",
+    signature: "saveConnectionProfile( host: string, options?: SaveConnectionProfileOptions ): Promise<boolean>",
+    description: "Save connection profile The password, the log API secret, the service account key, the Amster private key and the values of the authentication and configuration header overrides are stored encrypted with the master key. The names of the headers are encrypted with their values. Saving a profile that holds the plain header overrides an older version wrote replaces them with the encrypted ones. Header overrides are saved from what was set on the state, by a caller or from the saved profile, and never from the environment variables `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and `FRODO_CONFIGURATION_HEADER_OVERRIDES`. A map that is empty keeps what the profile holds; `removeHeaderOverrides` removes it. Whether a Cloud environment has Identity Governance is saved only when it was found out; else the profile keeps what it holds.",
     params: [
       { name: "host", type: "string", description: "host url for new profiles, unique substring or alias for existing profiles", required: true },
+      { name: "options", type: "SaveConnectionProfileOptions", description: "Optional. The maps of header overrides to remove from the profile.", required: false },
     ],
     returns: "{Promise<boolean>} true if the operation succeeded, false otherwise",
   },
