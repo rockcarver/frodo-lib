@@ -4925,6 +4925,21 @@ releases missed):
   loaded. An empty value now leaves the state without a key, so the variable
   applies where the profile holds none, as `FRODO_SA_ID` does.
 
+- **The save of a sign-in does not write what only an environment variable
+  gives (breaking).** A sign-in with a connection profile saves the profile
+  again. In 4.x that save also wrote the values of environment variables, so
+  what was set for one run was used by every later one. It now writes none of
+  `FRODO_IDM_HOST`, `FRODO_USERNAME`, `FRODO_PASSWORD`, `FRODO_LOG_KEY`,
+  `FRODO_LOG_SECRET`, `FRODO_SA_ID`, `FRODO_SA_JWK`,
+  `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AUTHENTICATION_SERVICE`,
+  `FRODO_LOGIN_CLIENT_ID`, `FRODO_LOGIN_REDIRECT_URI` and `FRODO_IGA`; the
+  profile keeps what it holds. The ID and the key of a service account are
+  written together or not at all. A save that is asked for
+  (`saveConnectionProfile`) stores these values as before, and so does
+  everything a caller sets in the state. A caller that saves on its own, without
+  being asked, passes `automatic: true`. `state.getAmsterPrivateKey()` no longer
+  puts the key of the variable into the state.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
