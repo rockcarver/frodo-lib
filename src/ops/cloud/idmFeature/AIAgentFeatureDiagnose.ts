@@ -498,8 +498,8 @@ export async function diagnoseAIAgentFeature(
           'definitions-cosmetic-drift',
           needsEnable ? 'error' : 'warning',
           needsEnable
-            ? `${cosmetic.length} definition(s) of the feature differ from the original ${what}; that is why the registry reads not installed, and the enable action, which installs the feature internally, must not run until they are aligned.`
-            : `${cosmetic.length} definition(s) of the feature differ from the original ${what}; that is why the registry reads not installed. AI agents are not affected.${
+            ? `${cosmetic.length} definition(s) of the feature differ from the original ${what}; that is why the registry reads uninstalled, and the enable action, which installs the feature internally, must not run until they are aligned.`
+            : `${cosmetic.length} definition(s) of the feature differ from the original ${what}; that is why the registry reads uninstalled. AI agents are not affected.${
                 customizations
                   ? ` ${customizations} of them ${customizations === 1 ? 'is a customization' : 'are customizations'}, which a repair leaves alone while nothing else is wrong.`
                   : ''
