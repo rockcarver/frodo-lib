@@ -1459,6 +1459,13 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
     ) {
       scopedFrodo.state.setShowSecretsInToolResults(true);
     }
+    // a root that keeps its calls from a user login keeps those of its instances from it
+    if (
+      frodoRoot.state.getAllowUserLoginEscalation?.() === false &&
+      scopedFrodo.state.getAllowUserLoginEscalation?.() !== false
+    ) {
+      scopedFrodo.state.setAllowUserLoginEscalation(false);
+    }
     if (
       frodoRoot.state.getUseTemplateCatalogCache?.() === true &&
       scopedFrodo.state.getUseTemplateCatalogCache?.() !== true
@@ -1483,8 +1490,8 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
  * process from the root instance: air-gapped mode, the switch of the template
  * catalog cache and the directory of that cache (a scoped instance can not
  * turn off or redirect what the root has set), the permission to write
- * script text that names an unresolved ESV placeholder, and whether results
- * show secrets.
+ * script text that names an unresolved ESV placeholder, whether results show
+ * secrets, and that a user login is not reached from another credential.
  *
  * @param context Request-scoped runtime context.
  * @param frodoRoot Root frodo instance exposing `createInstance*` helpers.

@@ -35,9 +35,23 @@ export function isPlatformCredentialEnvironmentVariable(name: string): boolean {
 }
 
 /**
- * The variable of the process for a name that a file holds. The process environment is an object that inherits from
- * `Object.prototype`, so only the variables the process itself has count: a name such as `constructor` is no variable.
- * A credential variable, of Frodo or of a platform, is never read this way.
+ * Whether the process has a variable of exactly this name (Windows takes the case of a name for the same). Asking the
+ * process for a name is not enough: the system does not always take the name as it is written (it can stop at a NUL or
+ * an `=`), and then answers with another variable than the one that was judged by its name. The list of the variables
+ * also leaves out what the object of the environment inherits, such as `constructor`.
+ * @param {string} name the name
+ * @returns {boolean} true if the process lists a variable of that name
+ */
+function isNameOfAVariable(name: string): boolean {
+  const names = Object.keys(process.env);
+  if (process.platform !== 'win32') return names.includes(name);
+  const wanted = String(name).toUpperCase();
+  return names.some((held) => held.toUpperCase() === wanted);
+}
+
+/**
+ * The variable of the process for a name that a file holds. Only a name that is exactly the name of a variable of the
+ * process is read, and a credential variable, of Frodo or of a platform, is never read this way.
  * @param {string} name the name of the variable
  * @returns {string | undefined} the value (an empty string is a value), or undefined if there is none to give
  */
@@ -48,7 +62,5 @@ export function readProcessEnvironment(name: string): string | undefined {
   ) {
     return undefined;
   }
-  return Object.prototype.hasOwnProperty.call(process.env, name)
-    ? process.env[name]
-    : undefined;
+  return isNameOfAVariable(name) ? process.env[name] : undefined;
 }

@@ -115,8 +115,10 @@ function server(settings: {
   cache?: boolean;
   cachePath?: string;
   allowEsv?: boolean;
+  noUserLogin?: boolean;
 }) {
   const root = FrodoLib({ host: HOST, deploymentType: 'classic' });
+  if (settings.noUserLogin) root.state.setAllowUserLoginEscalation(false);
   if (settings.airGapped) root.state.setAirGapped(true);
   if (settings.allowEsv) root.state.setAllowUnresolvedEsvPlaceholders(true);
   if (settings.cache) root.state.setUseTemplateCatalogCache(true);
@@ -256,6 +258,23 @@ describe('the settings of the process on a request-scoped instance', () => {
           contextOf(refused.root)
         );
         expect(off.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
+      });
+
+      test('4c: keeps its calls from a user login when the root instance does, and only then', async () => {
+        const kept = server({ noUserLogin: true });
+        const off = await scopedFor(
+          kept.root,
+          kept.scoped,
+          contextOf(kept.root)
+        );
+        expect(off.state.getAllowUserLoginEscalation()).toBe(false);
+        const open = server({});
+        const on = await scopedFor(
+          open.root,
+          open.scoped,
+          contextOf(open.root)
+        );
+        expect(on.state.getAllowUserLoginEscalation()).toBe(true);
       });
 
       test('4b: the permission of the root instance is not changed by what the scoped instance does', async () => {
@@ -400,6 +419,16 @@ describe('the settings of the process on a request-scoped instance', () => {
       return built;
     });
     expect(built.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
+  });
+
+  test('11a: a custom resolver that builds an instance without the helper is kept from a user login too', async () => {
+    const { root } = server({ noUserLogin: true });
+    let built: any;
+    await call(root, contexts['admin-account'], () => {
+      built = FrodoLib({ host: HOST, deploymentType: 'classic' });
+      return built;
+    });
+    expect(built.state.getAllowUserLoginEscalation()).toBe(false);
   });
 
   test('12: no capability of the inventory sets the permission: the state is not a tool', () => {

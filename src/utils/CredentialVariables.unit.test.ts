@@ -12,6 +12,7 @@
  */
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { runWorker } from '../../test/support/runWorkers';
 import { importSecret, importSecrets } from '../ops/cloud/SecretsOps';
 import { replaceWithValues } from '../ops/internal/FileSetEngine';
 import State from '../shared/State';
@@ -279,6 +280,65 @@ describe('the credential variables of a CI system, a cloud provider or a package
   });
 });
 
+describe('a name with a NUL or an = after the name of a variable', () => {
+  // the system does not always take the name that it is asked for as it is written
+  const NUL = String.fromCharCode(0);
+  const LONGER = [NUL, `${NUL}abc`, '=', '=made'];
+
+  describe.each(LONGER)('with %j after it', (tail) => {
+    test.each([
+      'GITHUB_TOKEN',
+      'FRODO_SA_JWK',
+      'AWS_SECRET_ACCESS_KEY',
+      'AWS_REGION',
+    ])(
+      '%s is not filled, also not from Base64 or for a whole value',
+      (held) => {
+        process.env[held] = 'made-up-value-of-the-process';
+        const name = `${held}${tail}`;
+        const state = pushingState();
+
+        expect(readProcessEnvironment(name)).toBeUndefined();
+        for (const content of [
+          `"\${${name}}"`,
+          `"\${BASE64:${name}}"`,
+          `{"a":\${${name}}}`,
+        ]) {
+          expect(() => replaceWithValues(content, state)).toThrow(
+            'No value found for placeholder'
+          );
+        }
+        expect(state.getNamesTakenFromProcessEnvironment()).toEqual([]);
+      }
+    );
+  });
+
+  // the environment of the test runner is an object of its own: only a process shows what the system answers
+  test('is not read in a process of its own, where the system answers for it', async () => {
+    const held = ['GITHUB_TOKEN', 'FRODO_SA_JWK', 'AWS_REGION'];
+    for (const name of held) process.env[name] = 'made-up-value';
+    const longer = held.flatMap((name) =>
+      LONGER.map((tail) => `${name}${tail}`)
+    );
+
+    const { read } = await runWorker<{ read: string[] }>(
+      'processEnvironmentWorker.ts',
+      { names: [...held, ...longer] }
+    );
+
+    // of all of them only the name that is on no list, exactly as it is
+    expect(read).toEqual(['AWS_REGION']);
+  }, 60000);
+
+  test('only the exact name of a variable is read', () => {
+    process.env.FRODO_TEST_PE_ONE = 'made-up-value';
+    expect(readProcessEnvironment('FRODO_TEST_PE_ONE')).toBe('made-up-value');
+    for (const name of ['FRODO_TEST_PE_ON', 'FRODO_TEST_PE_ONE ', '']) {
+      expect(readProcessEnvironment(name)).toBeUndefined();
+    }
+  });
+});
+
 describe('the names of the variables that were taken from the process', () => {
   test('are noted once each, sorted, and hold no value', () => {
     process.env.GOOGLE_CLIENT_SECRET = 'made-up-own-value';
@@ -356,10 +416,11 @@ describe('the value of a secret that is looked up in the process', () => {
   async function sentFor(
     id: string,
     one = false,
-    state = newState({ scope: 'fr:idm:* fr:idc:esv:*' })
+    state = newState({ scope: 'fr:idm:* fr:idc:esv:*' }),
+    mayFail = false
   ): Promise<string> {
     const requests = answer({ status: 200, data: {} });
-    await (one ? importSecret : importSecrets)({
+    const imported = (one ? importSecret : importSecrets)({
       secretId: id,
       importData: {
         secret: {
@@ -375,6 +436,8 @@ describe('the value of a secret that is looked up in the process', () => {
       options: { includeActiveValues: true, source: '' },
       state,
     });
+    // an id that no request can carry is refused after its value was looked up
+    await (mayFail ? imported.catch(() => undefined) : imported);
     return JSON.stringify(seen(requests));
   }
 
@@ -400,8 +463,36 @@ describe('the value of a secret that is looked up in the process', () => {
   );
 
   test.each([
+    [`github-token${String.fromCharCode(0)}`, 'github_token'],
+    [
+      `esv-frodo-test-pe-one${String.fromCharCode(0)}x`,
+      'esv_frodo_test_pe_one',
+    ],
+    [`frodo-password${String.fromCharCode(0)}`, 'frodo_password'],
+  ])(
+    'a secret whose id %j holds a NUL takes no variable of the process',
+    async (id, name) => {
+      const before = process.env[name];
+      process.env[name] = 'made-up-credential';
+      const state = newState({ scope: 'fr:idm:* fr:idc:esv:*' });
+      try {
+        for (const one of [false, true]) {
+          const sent = await sentFor(id, one, state, true);
+          expect(sent).not.toContain('made-up-credential');
+          expect(sent).not.toContain(base64('made-up-credential'));
+        }
+        expect(state.getNamesTakenFromProcessEnvironment()).toEqual([]);
+      } finally {
+        if (before === undefined) delete process.env[name];
+        else process.env[name] = before;
+      }
+    }
+  );
+
+  test.each([
     ['github-token', 'GITHUB_TOKEN'],
     ['CI-JOB-TOKEN', 'CI_JOB_TOKEN'],
+    ['GITHUB-TOKEN=made', 'GITHUB_TOKEN'],
   ])(
     'a secret whose id %s names a credential variable of a platform takes the value of the file',
     async (id, name) => {

@@ -321,7 +321,8 @@ releases missed):
     `SSH_PRIVATE_KEY`
 
   Every other name is filled as before, so a variable that a pipeline names
-  itself keeps working. The same holds for the variable that the value of a
+  itself keeps working. A value is taken from the environment only when the
+  process has a variable of exactly the name (on Windows the case aside). The same holds for the variable that the value of a
   secret is looked up in on import. To migrate, rename the placeholder, or put
   the value into the state yourself (`setEnv`, `setEnvs`), which is used as
   before: a value that a caller gives by name, from a file or an option that it
