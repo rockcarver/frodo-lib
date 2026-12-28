@@ -2654,6 +2654,10 @@ async function authenticateUser(
 const WITHHELD =
   'The sign-in was chosen, so no other credential was used in its place.';
 
+/** What the error of a call says when the caller kept the ladder from the user name and password that are held. */
+const USER_LOGIN_NOT_ALLOWED =
+  'The user name and password that are held were not used: the caller does not allow a user login here.';
+
 /**
  * Whether a user name and password login could not carry what a refused call needs, for the scopes of the features
  * API. Such a login asks for a fixed list of scopes that holds none of them, and the features routes take a bearer
@@ -2690,6 +2694,9 @@ function isBeyondPasswordLogin(error: Error | undefined): boolean {
  * A user name and password login is left out when the refused call needs a
  * scope that such a login never obtains (see `isBeyondPasswordLogin`): the
  * ladder goes to a credential with more scope, and that login has none there.
+ * It is also left out when the caller does not allow it
+ * (`setAllowUserLoginEscalation(false)`), because it can ask for a second
+ * factor and the caller has nobody to answer; the refusal then says so.
  *
  * @remarks
  * Lazy in a second, more important sense than just "no classification
@@ -2738,19 +2745,34 @@ function buildPrivilegeEscalationHandler({
     ) {
       untriedSources.push('svcacct');
     }
-    if (
+    // a user login that the caller does not allow is held back, not used
+    const userHeld =
       !tried.has('user') &&
-      state.getUsername() &&
-      state.getPassword() &&
-      !isBeyondPasswordLogin(error)
-    ) {
+      !!state.getUsername() &&
+      !!state.getPassword() &&
+      !isBeyondPasswordLogin(error);
+    const userAllowed = state.getAllowUserLoginEscalation?.() !== false;
+    if (userHeld && userAllowed) {
       untriedSources.push('user');
     }
     if (chosen) {
-      if (error && untriedSources.length && !error.message.includes(WITHHELD)) {
+      if (
+        error &&
+        (untriedSources.length || userHeld) &&
+        !error.message.includes(WITHHELD)
+      ) {
         error.message = `${error.message} ${WITHHELD}`;
       }
       return false;
+    }
+    if (
+      userHeld &&
+      !userAllowed &&
+      !untriedSources.length &&
+      error &&
+      !error.message.includes(USER_LOGIN_NOT_ALLOWED)
+    ) {
+      error.message = `${error.message} ${USER_LOGIN_NOT_ALLOWED}`;
     }
     let next: EscalationCandidate | undefined;
     if (untriedSources.length === 1) {

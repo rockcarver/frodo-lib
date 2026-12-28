@@ -355,3 +355,102 @@ describe('a user login that cannot carry the scope is not tried', () => {
     expect(error.message).not.toContain(WITHHELD);
   });
 });
+
+describe('a caller that does not allow a user login', () => {
+  const NOT_ALLOWED = 'the caller does not allow a user login here';
+
+  async function serviceAccountSession() {
+    const state = stateWith('cloud');
+    state.setAllowUserLoginEscalation(false);
+    await getTokens({ autoRefresh: false, state });
+    expect(state.getActiveCredentialSource()).toBe('svcacct');
+    step.mockClear();
+    return state;
+  }
+
+  test('gets no user login for a refused call, and the refusal says so', async () => {
+    const state = await serviceAccountSession();
+
+    const { escalated, message } = await escalate(state);
+
+    expect(escalated).toBe(false);
+    expect(step).not.toHaveBeenCalled();
+    expect(state.getActiveCredentialSource()).toBe('svcacct');
+    expect(message).toContain(NOT_ALLOWED);
+    expect(message).not.toContain(WITHHELD);
+  });
+
+  test('gets none after a refresh of the token either', async () => {
+    const state = stateWith('cloud');
+    state.setAllowUserLoginEscalation(false);
+    await getTokens({ state });
+    state.setBearerTokenMeta(undefined);
+    await state.getTokenRefreshHandler()();
+    state.getAutoRefreshTimer() && clearTimeout(state.getAutoRefreshTimer());
+    step.mockClear();
+
+    const { escalated } = await escalate(state);
+
+    expect(escalated).toBe(false);
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  test('gets none for a call that the server refused, without an error to add to', async () => {
+    const state = await serviceAccountSession();
+
+    expect(await state.getPrivilegeEscalationHandler()()).toBe(false);
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  test('still logs in with a user name and password from the start', async () => {
+    const state = stateWith('cloud');
+    state.setServiceAccountId(undefined);
+    state.setAllowUserLoginEscalation(false);
+
+    await getTokens({ autoRefresh: false, state });
+
+    expect(step).toHaveBeenCalled();
+    expect(state.getActiveCredentialSource()).toBe('user');
+  });
+
+  test('a service account is still the next credential of a user session', async () => {
+    const state = stateWith('cloud');
+    const held = state.getServiceAccountId();
+    state.setServiceAccountId(undefined);
+    state.setAllowUserLoginEscalation(false);
+    await getTokens({ autoRefresh: false, state });
+    state.setServiceAccountId(held);
+    accessToken.mockClear();
+
+    const { escalated } = await escalate(state);
+
+    expect(escalated).toBe(true);
+    expect(state.getActiveCredentialSource()).toBe('svcacct');
+  });
+
+  test('a chosen sign-in is said to have withheld the credential, as before', async () => {
+    const state = stateWith('cloud');
+    state.setAllowUserLoginEscalation(false);
+    await getTokens({
+      credentialOverride: 'svcacct',
+      autoRefresh: false,
+      state,
+    });
+
+    const { escalated, message } = await escalate(state);
+
+    expect(escalated).toBe(false);
+    expect(message).toContain(WITHHELD);
+    expect(message).not.toContain(NOT_ALLOWED);
+  });
+
+  test('is allowed again with setAllowUserLoginEscalation(true), and by default', async () => {
+    expect(StateImpl({}).getAllowUserLoginEscalation()).toBe(true);
+    const state = await serviceAccountSession();
+    state.setAllowUserLoginEscalation(true);
+
+    await escalate(state);
+
+    expect(step).toHaveBeenCalled();
+  });
+});
