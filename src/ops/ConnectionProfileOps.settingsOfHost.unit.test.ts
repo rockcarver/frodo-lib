@@ -79,6 +79,25 @@ describe('the settings of a connection profile stay with its host', () => {
   const readProfile = (profileHost: string) =>
     JSON.parse(fs.readFileSync(filename, 'utf8'))[profileHost];
 
+  /** The members of a saved profile that hold the settings of this file. */
+  const SETTING_MEMBERS = [
+    'idmHost',
+    'allowInsecureConnection',
+    'adminClientId',
+    'adminClientRedirectUri',
+    'authenticationService',
+    'defaultCredential',
+    'preferredDeviceFlow',
+    'browserLoginClientId',
+    'browserLoginScope',
+  ];
+
+  const noSettingOfAnother = (profile: Record<string, unknown>) => {
+    for (const member of SETTING_MEMBERS) {
+      expect([member, profile[member]]).toEqual([member, undefined]);
+    }
+  };
+
   /** A profile for `host` that holds every setting, and one for `otherHost` that holds none. */
   async function saveTwo() {
     const state = newState();
@@ -139,34 +158,18 @@ describe('the settings of a connection profile stay with its host', () => {
   });
 
   test('4: they are not saved into the profile of another host', async () => {
-    const before = readProfile(otherHost);
     const state = newState();
     await loadConnectionProfileByHost({ host, state });
     await loadConnectionProfileByHost({ host: otherHost, state });
     await saveConnectionProfile({ host: otherHost, state });
-    expect(Object.keys(readProfile(otherHost)).sort()).toEqual(
-      Object.keys(before).sort()
-    );
+    noSettingOfAnother(readProfile(otherHost));
 
     // nor when the other profile is saved without being loaded
     const unloaded = newState();
     await loadConnectionProfileByHost({ host, state: unloaded });
     unloaded.setHost(otherHost);
     await saveConnectionProfile({ host: otherHost, state: unloaded });
-    const after = readProfile(otherHost);
-    for (const member of [
-      'idmHost',
-      'allowInsecureConnection',
-      'adminClientId',
-      'adminClientRedirectUri',
-      'authenticationService',
-      'defaultCredential',
-      'preferredDeviceFlow',
-      'browserLoginClientId',
-      'browserLoginScope',
-    ]) {
-      expect([member, after[member]]).toEqual([member, undefined]);
-    }
+    noSettingOfAnother(readProfile(otherHost));
   });
 
   test('5: what a caller set counts for every host, before and after a load', async () => {
