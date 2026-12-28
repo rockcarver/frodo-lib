@@ -4908,6 +4908,16 @@ releases missed):
   call still replaces what the state holds. A caller that loaded a profile and
   then changed the host to send the same headers there sets them itself.
 
+- **The other settings of a connection profile apply to its host only, too.** A
+  second profile that was loaded into one state kept the IDM URL, the OAuth2
+  client and redirect URI of the login, the login journey and the sign-in
+  preferences of the first, where it held none of its own, and could save them
+  into its profile. What a profile or a login says about a host now counts for
+  that host only, the next profile that is loaded takes its place, and another
+  host does not get it. Values that a caller sets apply to every host, as
+  before. A caller that loaded a profile and then changed the host to use the
+  same settings there sets them itself.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

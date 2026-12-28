@@ -974,8 +974,6 @@ export async function loadConnectionProfileByHost({
 }): Promise<boolean> {
   const conn = await getConnectionProfileByHost({ host, state });
   state.setHost(conn.tenant);
-  state.setIdmHost(state.getIdmHost() || conn.idmHost);
-  state.setAllowInsecureConnection(conn.allowInsecureConnection);
   // a type that a caller set, or that is known for this host, stays
   if (!state.getDeploymentType()) {
     state.setDeploymentType(conn.deploymentType, true);
@@ -989,17 +987,28 @@ export async function loadConnectionProfileByHost({
   ) {
     state.setIsIGA(true);
   }
-  state.setAdminClientId(state.getAdminClientId() || conn.adminClientId);
+  // What the profile says about how to reach its host and how to sign in to it counts for that host only: another host
+  // does not get it, and the next profile that is loaded takes its place. Every setting is written, also one that the
+  // profile does not hold.
+  state.setIdmHost(conn.idmHost ?? undefined, true);
+  // the profile says whether the connection is checked: what was set before does not go on
+  state.setAllowInsecureConnection(undefined);
+  state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
+  state.setAdminClientId(conn.adminClientId ?? undefined, true);
   state.setAdminClientRedirectUri(
-    state.getAdminClientRedirectUri() || conn.adminClientRedirectUri
+    conn.adminClientRedirectUri ?? undefined,
+    true
   );
+  state.setAuthenticationService(conn.authenticationService ?? undefined, true);
+  state.setAuthMode(conn.authMode, true);
+  state.setBrowserLoginClientId(conn.browserLoginClientId ?? undefined, true);
+  state.setBrowserLoginScope(conn.browserLoginScope ?? undefined, true);
+  state.setPreferredDeviceFlow(conn.preferredDeviceFlow, true);
+  state.setPreferredCredential(conn.defaultCredential, true);
   state.setUsername(conn.username);
   state.setPassword(conn.password);
   state.setLogApiKey(conn.logApiKey);
   state.setLogApiSecret(conn.logApiSecret);
-  if (conn.authenticationService && !state.getAuthenticationService()) {
-    state.setAuthenticationService(conn.authenticationService);
-  }
   // the headers of a profile are of its host: they take the place of those of a
   // profile that was loaded before, and are not sent to any other host
   state.setAuthenticationHeaderOverrides(
@@ -1014,21 +1023,6 @@ export async function loadConnectionProfileByHost({
   state.setServiceAccountJwk(conn.svcacctJwk);
   state.setServiceAccountScope(conn.svcacctScope);
   state.setAmsterPrivateKey(conn.amsterPrivateKey);
-  if (conn.authMode) {
-    state.setAuthMode(conn.authMode);
-  }
-  if (conn.browserLoginClientId) {
-    state.setBrowserLoginClientId(conn.browserLoginClientId);
-  }
-  if (conn.browserLoginScope) {
-    state.setBrowserLoginScope(conn.browserLoginScope);
-  }
-  if (conn.preferredDeviceFlow !== undefined) {
-    state.setPreferredDeviceFlow(conn.preferredDeviceFlow);
-  }
-  if (conn.defaultCredential) {
-    state.setPreferredCredential(conn.defaultCredential);
-  }
   return true;
 }
 
