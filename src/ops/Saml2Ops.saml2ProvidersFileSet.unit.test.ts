@@ -2459,24 +2459,27 @@ describe('the password of basic authentication that a secret label supplies', ()
     return { tenant, result, authentications };
   };
 
-  it('is not written, and gets no variable, where the realm maps the label, for a hosted and a remote provider', async () => {
+  it('is not written, and gets no variable, where the realm maps the label, for a remote provider', async () => {
     const { tenant, result, authentications } = await pullOf(
       [
-        provider('hosted', 'urn:zion', 'sample-value'),
+        provider('remote', 'urn:zion', 'sample-value'),
         provider('remote', 'urn:matrix', '&{esv.zion}'),
+        // a `${` that the tenant holds is text, which is escaped in the file and is no value to take out
+        provider('remote', 'urn:zz', '${ZION}'),
       ],
       mapped(LABEL)
     );
 
+    const without = { enabled: true, userName: 'zion' };
     expect(authentications).toEqual([
-      { enabled: true, userName: 'zion' },
-      { enabled: true, userName: 'zion' },
+      without,
+      without,
+      { ...without, password: '\\${ZION}' },
     ]);
     expect(JSON.stringify(result.fileSet)).not.toContain('sample-value');
-    expect(JSON.stringify(result.fileSet)).not.toContain('${');
     expect(result.findings).toEqual(
-      // the hosted provider comes first
-      ['alpha/urn:zion', 'alpha/urn:matrix'].map((id) => ({
+      // in the order of the entity ids
+      ['alpha/urn:matrix', 'alpha/urn:zion'].map((id) => ({
         kind: 'notice',
         id,
         message: `The value of config.serviceProvider.assertionContent.basicAuthentication.password is not written: the secret label ${LABEL}, which the realm maps, supplies it, so the file has no variable for it. A realm that the object is pushed to has to map the label too.`,
@@ -2485,9 +2488,21 @@ describe('the password of basic authentication that a secret label supplies', ()
     expect(tenant.seen().filter((line) => line === MAPPINGS)).toHaveLength(1);
   });
 
+  it('keeps its variable for a hosted provider, and no mappings are read for it', async () => {
+    const { tenant, authentications } = await pullOf(
+      [provider('hosted', 'urn:zion', 'sample-value')],
+      mapped(LABEL)
+    );
+
+    expect(authentications[0].password).toMatch(VARIABLE);
+    expect(tenant.seen().filter((line) => line.includes('secrets'))).toEqual(
+      []
+    );
+  });
+
   it('gets its variable where the realm does not map the label', async () => {
     const { authentications } = await pullOf(
-      [provider('hosted', 'urn:zion', 'sample-value')],
+      [provider('remote', 'urn:zion', 'sample-value')],
       mapped(`${LABEL}.other`)
     );
 
@@ -2496,7 +2511,7 @@ describe('the password of basic authentication that a secret label supplies', ()
 
   it('gets its variable, and the realm a notice, where the mappings cannot be read', async () => {
     const { result, authentications } = await pullOf(
-      [provider('hosted', 'urn:zion', 'sample-value')],
+      [provider('remote', 'urn:zion', 'sample-value')],
       { ...mapped(), [MAPPINGS]: { status: 403, data: {} } }
     );
 
@@ -2517,7 +2532,7 @@ describe('the password of basic authentication that a secret label supplies', ()
     'reads no mappings, and writes what it did, for a provider that %s',
     async (_, password, identifier) => {
       const { tenant, authentications } = await pullOf(
-        [provider('hosted', 'urn:zion', password, identifier)],
+        [provider('remote', 'urn:zion', password, identifier)],
         mapped(LABEL)
       );
 

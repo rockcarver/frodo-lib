@@ -79,13 +79,11 @@ const NODE_LABELS: ReadonlyMap<string, NodeLabel> = new Map([
 ]);
 
 /**
- * Where a role of a SAML2 provider holds its Secret Label Identifier, below its `assertionContent`: the first place in a hosted
- * provider, the second in a remote one.
+ * Where a role of a remote SAML2 provider holds its Secret Label Identifier, below its `assertionContent`. The entity reference
+ * of AM says for a remote provider, and not for a hosted one, that the password of basic authentication is ignored where the
+ * label is mapped, so a hosted provider, which holds its identifier elsewhere, keeps its variable.
  */
-const PROVIDER_IDENTIFIERS = [
-  ['signingAndEncryption', 'secretIdAndAlgorithms', 'secretIdIdentifier'],
-  ['secrets', 'secretIdIdentifier'],
-];
+const REMOTE_PROVIDER_IDENTIFIER = ['secrets', 'secretIdIdentifier'];
 
 /**
  * The values of a node of a journey that a secret label replaces and that a pull would write a variable for.
@@ -111,9 +109,8 @@ export function labelledValuesOfNode(node: unknown): LabelledValue[] {
 }
 
 /**
- * The passwords of basic authentication of a SAML2 provider that a secret label replaces and that a pull would write a variable
- * for. Each role of a provider has its own password and its own identifier. A role that holds two identifiers that differ has
- * none that can be told.
+ * The passwords of basic authentication of a remote SAML2 provider that a secret label replaces and that a pull would write a
+ * variable for. Each role of a provider has its own password and its own identifier. A hosted provider has none.
  * @param {unknown} config the configuration of the provider, as the tenant answered it or as the data of its file; it is not changed
  * @param {boolean} escaped Optional. True when every `${` of the configuration is escaped for a file. Default: false
  * @returns {LabelledValue[]} the passwords, with their places from the root of the configuration
@@ -124,15 +121,14 @@ export function labelledValuesOfProvider(
 ): LabelledValue[] {
   if (!isObject(config)) return [];
   return Object.keys(config).flatMap((role): LabelledValue[] => {
-    const content = valueAt(config, [role, 'assertionContent']);
-    const identifiers = PROVIDER_IDENTIFIERS.map((path) =>
-      valueAt(content, path)
-    ).filter((id) => id !== undefined && id !== null && id !== '');
-    const [identifier] = identifiers;
-    const path = [role, 'assertionContent', 'basicAuthentication', 'password'];
+    const content = [role, 'assertionContent'];
+    const identifier = valueAt(config, [
+      ...content,
+      ...REMOTE_PROVIDER_IDENTIFIER,
+    ]);
+    const path = [...content, 'basicAuthentication', 'password'];
     if (
       typeof identifier !== 'string' ||
-      identifiers.some((other) => other !== identifier) ||
       !SECRET_LABEL_IDENTIFIER.test(identifier) ||
       // AM substitutes no reference to an ESV in a SAML provider, so a reference gets a variable too
       !getsAVariable(config, path, { escaped, esvNotSubstituted: true })

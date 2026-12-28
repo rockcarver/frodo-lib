@@ -2034,7 +2034,7 @@ async function importEverything({
   );
   // The secret stores and their mappings come last, after every object that can name a secret label: a tenant refuses the
   // mapping of a secret label of an OAuth2 client until a client names the label.
-  // Without a callback of the caller every store and every mapping is tried, and the failures are then thrown.
+  // Without a callback of the caller the first step with a failure throws, after every store and mapping of that step was tried.
   const storeCallback = resultCallback ? errorCallback : undefined;
   response.push(
     await importWithErrorHandling(

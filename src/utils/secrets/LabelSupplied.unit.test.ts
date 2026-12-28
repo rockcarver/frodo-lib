@@ -136,11 +136,11 @@ describe('the passwords of a SAML2 provider that a secret label replaces', () =>
     'password',
   ];
 
-  it('are those of each role, where a hosted and where a remote provider names the identifier', () => {
+  it('are those of each role of a remote provider', () => {
     expect(
       labelledValuesOfProvider({
         entityId: 'urn:zion',
-        identityProvider: hosted('sample-value'),
+        identityProvider: remote('sample-value'),
         serviceProvider: remote('sample-value'),
       })
     ).toEqual([
@@ -149,31 +149,32 @@ describe('the passwords of a SAML2 provider that a secret label replaces', () =>
     ]);
   });
 
+  it('are none of a hosted provider, for which AM documents no label in place of the password', () => {
+    expect(
+      labelledValuesOfProvider({
+        entityId: 'urn:zion',
+        identityProvider: hosted('sample-value'),
+        serviceProvider: hosted('&{esv.zion.password}'),
+      })
+    ).toEqual([]);
+  });
+
   it('are those that are a reference to an ESV, which a provider does not substitute', () => {
     expect(
       labelledValuesOfProvider({
-        identityProvider: hosted('&{esv.zion.password}'),
+        identityProvider: remote('&{esv.zion.password}'),
       })
     ).toEqual([{ path: passwordOf('identityProvider'), label }]);
   });
 
   it.each([
-    ['no identifier', hosted('sample-value', null)],
-    ['an empty identifier', hosted('sample-value', '')],
-    ['an identifier that the platform does not take', hosted('x', '.zion')],
-    ['no password, as the platform answers it', hosted(undefined)],
-    ['a password that is null', hosted(null)],
-    ['an empty password', hosted('')],
-    ['a variable in an escaped file', hosted('${ZION}')],
-    [
-      'two identifiers that differ',
-      {
-        assertionContent: {
-          ...hosted('sample-value').assertionContent,
-          secrets: { secretIdIdentifier: 'matrix' },
-        },
-      },
-    ],
+    ['no identifier', remote('sample-value', null)],
+    ['an empty identifier', remote('sample-value', '')],
+    ['an identifier that the platform does not take', remote('x', '.zion')],
+    ['no password, as the platform answers it', remote(undefined)],
+    ['a password that is null', remote(null)],
+    ['an empty password', remote('')],
+    ['a variable in an escaped file', remote('${ZION}')],
   ])('are none with %s', (_, role) => {
     expect(labelledValuesOfProvider({ identityProvider: role }, true)).toEqual(
       []

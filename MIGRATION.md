@@ -4558,13 +4558,14 @@ releases missed):
   a mapped secret label supplies.** This holds for the `secretKey` of a CAPTCHA
   node, the `password` of the OTP Email and OTP SMS Sender nodes, the
   `hmacSigningKey` of the persistent cookie nodes (`pullJourneys`) and the
-  password of basic authentication of a SAML2 provider
+  password of basic authentication of a remote SAML2 provider
   (`pullSaml2ProvidersConfig` and the pull of the applications), when the object
   has a Secret Label Identifier and a secret store of the realm maps the label
   that AM makes of it. The file then holds no such member, a push sends nothing
   there, and a realm that is pushed to has to map the label too. When the label
   is not mapped, or the mappings cannot be read, the variable is written as
-  before. A file that holds the variable is pushed as before, with its value.
+  before, and so it is for a hosted SAML2 provider. A file that holds the
+  variable is pushed as before, with its value.
 
 - **Changed in the 5.0.0 prereleases: a secret mapping that the tenant refuses
   is reported, and a full import imports the secret stores last.**

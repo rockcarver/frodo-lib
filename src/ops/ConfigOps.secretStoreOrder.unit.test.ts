@@ -20,11 +20,18 @@ const UNKNOWN_LABEL = 'am.applications.oauth2.client.matrix.secret';
 
 const writes: string[] = [];
 const clients: string[] = [];
+/** The realm in the URL of each mapping that was written, and `global` for a mapping of a global store. */
+const mappingRealms: string[] = [];
 
 function answer(method: string, url: string, body?: any) {
   if (method === 'PUT' && url.includes('/mappings/')) {
     const label = url.split('/mappings/')[1];
     writes.push(`mapping ${label}`);
+    mappingRealms.push(
+      url.includes('/global-config/')
+        ? 'global'
+        : (/\/realms\/root\/realms\/([^/]+)\//.exec(url)?.[1] ?? url)
+    );
     const named = /^am\.applications\.oauth2\.client\.([^.]+)\.secret$/.exec(
       label
     )?.[1];
@@ -86,10 +93,10 @@ jest.unstable_mockModule('../api/BaseApi', () => ({
 const { default: State } = await import('../shared/State');
 const { importFullConfiguration } = await import('./ConfigOps');
 
-function newState() {
+function newState(deploymentType = 'cloud') {
   const state = State({});
   state.setHost('https://tenant.example.com/am');
-  state.setDeploymentType('cloud');
+  state.setDeploymentType(deploymentType);
   state.setRealm('/alpha');
   state.setPrintHandler(() => undefined);
   return state;
@@ -138,6 +145,7 @@ const options = {
   source: '',
   includeStatic: true,
   includeDynamic: true,
+  onlyCustom: false,
 };
 
 /** Every message of an error and of everything that it holds. */
@@ -149,6 +157,15 @@ const messagesOf = (error: any): string =>
 beforeEach(() => {
   writes.length = 0;
   clients.length = 0;
+  mappingRealms.length = 0;
+});
+
+const storeOfMappings = (...labels: string[]) => ({
+  ESV: {
+    _id: 'ESV',
+    _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+    mappings: labels.map(mapping),
+  },
 });
 
 describe('importFullConfiguration with secret mappings', () => {
@@ -191,5 +208,56 @@ describe('importFullConfiguration with secret mappings', () => {
 
     expect(writes).toHaveLength(4);
     expect(messagesOf(error)).toContain(`secret mapping ${UNKNOWN_LABEL}`);
+  });
+
+  test('writes the mappings of each realm to that realm, and reports each refused store on its own', async () => {
+    const errors: any[] = [];
+
+    await importFullConfiguration({
+      importData: {
+        global: {},
+        realm: {
+          'root-alpha': { secretstore: storeOfMappings(UNKNOWN_LABEL) },
+          'root-bravo': {
+            secretstore: storeOfMappings(UNKNOWN_LABEL, OTHER_LABEL),
+          },
+        },
+      } as any,
+      options,
+      resultCallback: (error) => {
+        if (error) errors.push(error);
+      },
+      state: newState(),
+    });
+
+    expect(mappingRealms).toEqual(['alpha', 'bravo', 'bravo']);
+    expect(errors.map((error) => error.message)).toEqual([
+      'Error importing alpha realm secret store ESV',
+      'Error importing bravo realm secret store ESV',
+    ]);
+  });
+
+  test('writes the mappings of the global secret stores of a classic deployment, after the objects', async () => {
+    const errors: any[] = [];
+
+    await importFullConfiguration({
+      importData: {
+        global: { secretstore: storeOfMappings(OTHER_LABEL) },
+        realm: {
+          'root-alpha': {
+            application: importData().realm['root-alpha'].application,
+          },
+        },
+      } as any,
+      options,
+      resultCallback: (error) => {
+        if (error) errors.push(error);
+      },
+      state: newState('classic'),
+    });
+
+    expect(writes).toEqual(['client zion', `mapping ${OTHER_LABEL}`]);
+    expect(mappingRealms).toEqual(['global']);
+    expect(errors).toEqual([]);
   });
 });

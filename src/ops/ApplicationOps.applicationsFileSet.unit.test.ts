@@ -1286,14 +1286,22 @@ describe('a password of basic authentication of an application provider that a s
   const LABEL =
     'am.applications.federation.entity.providers.saml2.zion.basicauth';
   const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
-  /** The sample application with a single sign-on, whose identity provider names a label and holds a password. */
+  /**
+   * The sample application with a single sign-on, whose hosted identity provider and remote service provider both name a label
+   * and hold a password.
+   */
   const application = (): ApplicationContents => {
     const [, sso] = sampleInput().applications.alpha as any[];
+    const basicAuthentication = { enabled: true, password: 'sample-value' };
     sso.identityProvider.config.identityProvider.assertionContent = {
-      basicAuthentication: { enabled: true, password: 'sample-value' },
+      basicAuthentication: { ...basicAuthentication },
       signingAndEncryption: {
         secretIdAndAlgorithms: { secretIdIdentifier: 'zion' },
       },
+    };
+    sso.serviceProvider.config.serviceProvider.assertionContent = {
+      basicAuthentication: { ...basicAuthentication },
+      secrets: { secretIdIdentifier: 'zion' },
     };
     return sso;
   };
@@ -1313,24 +1321,28 @@ describe('a password of basic authentication of an application provider that a s
       realm: 'alpha',
       state: tenant.state,
     });
-    const [path] = Object.keys(textsOf(result)).filter((name) =>
-      name.endsWith('/saml/idp.json')
-    );
+    const authenticationOf = (file: string, role: string) => {
+      const [path] = Object.keys(textsOf(result)).filter((name) =>
+        name.endsWith(`/saml/${file}.json`)
+      );
+      return JSON.parse(textsOf(result)[path]).config[role].assertionContent
+        .basicAuthentication;
+    };
     return {
       result,
-      authentication: JSON.parse(textsOf(result)[path]).config.identityProvider
-        .assertionContent.basicAuthentication,
+      hosted: authenticationOf('idp', 'identityProvider'),
+      remote: authenticationOf('sp', 'serviceProvider'),
     };
   };
+  const VARIABLE = /^\$\{SAML_PROVIDERS_ALPHA_[A-Z0-9_]+\}$/;
 
-  it('is not written where the realm maps the label, and gets its variable where it does not', async () => {
+  it('is not written for the remote provider where the realm maps the label, and the hosted one keeps its variable', async () => {
     const mapped = await pullWith(LABEL);
     const unmapped = await pullWith();
 
-    expect(mapped.authentication).toEqual({ enabled: true });
-    expect(unmapped.authentication.password).toMatch(
-      /^\$\{SAML_PROVIDERS_ALPHA_[A-Z0-9_]+\}$/
-    );
+    expect(mapped.remote).toEqual({ enabled: true });
+    expect(mapped.hosted.password).toMatch(VARIABLE);
+    expect(unmapped.remote.password).toMatch(VARIABLE);
     expect(everythingIn(mapped.result)).toContain(
       `the secret label ${LABEL}, which the realm maps, supplies it`
     );
