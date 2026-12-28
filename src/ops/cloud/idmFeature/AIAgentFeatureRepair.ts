@@ -280,7 +280,7 @@ export async function planAIAgentFeatureRepair(
       blockers.push({
         id: 'registry-unexplained',
         message:
-          'The enable action installs the feature internally and is not safe while the registry reads not installed for a reason the library does not know.',
+          'The enable action installs the feature internally and is not safe while the registry reads uninstalled for a reason the library does not know.',
       });
     } else {
       aligns = cosmetic;
@@ -658,7 +658,7 @@ export async function repairAIAgentFeature(
   const assertRealm = (realm: unknown): string => {
     if (typeof realm !== 'string' || !AI_AGENT_FEATURE_REALMS.includes(realm)) {
       throw new StalePlanError(
-        `The plan names the realm ${String(realm)}, which the feature is not installed for; it is refused.`
+        `The plan names the realm ${String(realm)}, which is not a realm of the feature; it is refused.`
       );
     }
     return realm;
