@@ -2864,15 +2864,9 @@ releases missed):
     enable and disable, and the guard that a replace-all or a delete of journeys
     needs.
 
-- New in 5.x, experimental: `frodo.authn.journey.pullJourneys` and `pushJourneys`
+- New in 5.x: `frodo.authn.journey.pullJourneys` and `pushJourneys`
   take a selection and a list of dependencies, and **what they pull and push by
-  default is not what they did in 5.0.0-77**. The two functions are experimental: the
-  documentation of each carries `@experimental`, which says that the dependencies
-  that a pull and a push of the journeys follow, and the files that they write for
-  them, may change in any release. What is experimental is not bound by the
-  records about compatibility: see
-  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
-  (experimental features are not bound by compatibility records). The signatures are
+  default is not what they did in 5.0.0-77**. The signatures are
   `pullJourneys(realm?, select?, dependencies?)` and
   `pushJourneys(reader, realm?, select?, dependencies?, validate?)`.
   - `select` is the selection of the other types of the file sets, exactly one of
@@ -4884,6 +4878,14 @@ releases missed):
   update off, `updateRequestForm` and `updateRequestType` return `null` when the
   tenant holds the same object already, and the imports leave such objects out
   of what they return. The return types of the two functions say `| null`.
+
+- **`frodo.authn.journey.pullJourneys` and `pushJourneys` are not experimental
+  from 5.0.0.** Their documentation, and that of the module functions behind
+  them, no longer carries `@experimental`: the dependencies that they follow and
+  the files that they write are bound by the rules about compatibility like
+  those of any other function. The entries of this guide that call them
+  experimental were written while they were. Signatures and behaviour are
+  unchanged.
 
 **Deprecation**:
 
