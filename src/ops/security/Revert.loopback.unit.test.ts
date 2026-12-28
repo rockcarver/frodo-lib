@@ -32,6 +32,8 @@ import {
   type SecurityLoopback,
 } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
+import { canonicalSecurityRealm } from './Baseline';
+import { securityFindingDigest, securityFindingShortId } from './Evaluate';
 import type { SecurityJournal, SecurityJournalEntry } from './Journal';
 import { ALLOWED_SECURITY_WRITES } from './Writers';
 
@@ -76,6 +78,27 @@ async function applied() {
     probe: revertProbe,
     mark: beforeRevert,
     revert,
+  };
+}
+
+/** An entry as a scan of another realm would have made it: its realm, its subject and the id of that finding. */
+function inRealm(
+  entry: SecurityJournalEntry,
+  realm: string
+): SecurityJournalEntry {
+  const path = canonicalSecurityRealm(realm);
+  const digest = securityFindingDigest({
+    component: 'am',
+    check: entry.check,
+    realm: path,
+    subjectType: entry.subject.type,
+    subjectId: path,
+  });
+  return {
+    ...entry,
+    realm,
+    findingId: securityFindingShortId('ATH', digest),
+    subject: { type: entry.subject.type, id: path },
   };
 }
 
@@ -395,16 +418,15 @@ describe('what is refused with no request that writes', () => {
       expect(sinceMark(tenant, setup.mark)).toEqual([]);
     });
 
-    it('with a subject of another source: the source is the one of the check and not the one of the entry', async () => {
+    it('with a subject of another source: it is not the subject of the check, so nothing is requested', async () => {
       const setup = await base();
       const result = await revertOf(setup, {
         ...setup.entry,
         subject: { type: 'oauth2-clients', id: 'client-1' },
       });
-      expect(result.status).toBe('reverted');
-      expect(putsOf().at(-1)!.path).toBe(
-        '/am/json/realms/root/realms/alpha/realm-config/authentication'
-      );
+      expect(result.status).toBe('refused');
+      expect(result.reason).toContain('finding id');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
     });
 
     it('with another realm, when the call is for a realm: nothing is requested', async () => {
@@ -442,15 +464,32 @@ describe('what is refused with no request that writes', () => {
       }
     );
 
-    it('with another realm than the default one, when the call is for that realm: that realm is written, and only that one', async () => {
+    it('with the entry of one realm copied to another, when the call is for that realm: the finding id is not that of the realm, so nothing is requested', async () => {
+      const setup = await base();
+      tenant.held.bravo = authenticationSettings(true);
+      const before = structuredClone(tenant.held);
+      const result = await revertOf(
+        setup,
+        {
+          ...setup.entry,
+          realm: '/bravo',
+          subject: { type: 'authn-settings', id: '/bravo' },
+        },
+        { realm: 'bravo' }
+      );
+      expect(result.status).toBe('refused');
+      expect(result.reason).toContain('finding id');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      expect(tenant.held).toEqual(before);
+    });
+
+    it('with the entry of another realm than the default one, when the call is for that realm: that realm is written, and only that one', async () => {
       const setup = await base();
       tenant.held.bravo = authenticationSettings(true);
       const alpha = heldNow();
-      const result = await revertOf(
-        setup,
-        { ...setup.entry, realm: '/bravo' },
-        { realm: 'bravo' }
-      );
+      const result = await revertOf(setup, inRealm(setup.entry, '/bravo'), {
+        realm: 'bravo',
+      });
       expect(result.status).toBe('reverted');
       expect(putsOf().at(-1)!.path).toBe(
         '/am/json/realms/root/realms/bravo/realm-config/authentication'
@@ -490,11 +529,9 @@ describe('what is refused with no request that writes', () => {
         const setup = await base();
         tenant.held.bravo = authenticationSettings(true);
         const alpha = heldNow();
-        const result = await revertOf(
-          setup,
-          { ...setup.entry, realm },
-          { realm: 'bravo' }
-        );
+        const result = await revertOf(setup, inRealm(setup.entry, realm), {
+          realm: 'bravo',
+        });
         expect(result.status).toBe('reverted');
         const paths = tenant.requests
           .slice(setup.mark)
@@ -514,11 +551,9 @@ describe('what is refused with no request that writes', () => {
 
     it('with a realm that the tenant does not have, when the call is for that realm: no request that writes', async () => {
       const setup = await base();
-      const result = await revertOf(
-        setup,
-        { ...setup.entry, realm: '/nowhere' },
-        { realm: 'nowhere' }
-      );
+      const result = await revertOf(setup, inRealm(setup.entry, '/nowhere'), {
+        realm: 'nowhere',
+      });
       expect(result.status).toBe('unreadable');
       expect(putsOf()).toHaveLength(1);
     });

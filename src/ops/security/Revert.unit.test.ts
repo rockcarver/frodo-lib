@@ -16,6 +16,7 @@ import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import { SKIPPED_REASON, UNKNOWN_ERROR } from './Apply';
 import { BUILTIN_SECURITY_CATALOGUE, loadSecurityCatalogue } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { securityFindingDigest, securityFindingShortId } from './Evaluate';
 import type { SecurityJournal, SecurityJournalEntry } from './Journal';
 import {
   revertSecurityMitigations,
@@ -40,6 +41,23 @@ const LOCKOUT_ROW: SecurityAllowedWrite = {
 };
 const SECRET = 'placeholder-shared-secret-0009';
 const NOW = new Date('2026-12-15T10:20:30.000Z');
+
+/** The id of the finding of a check about the settings of a realm, as a scan makes it. */
+const findingIdOf = (check: string, realm = '/alpha'): string => {
+  const { family } = BUILTIN_SECURITY_CATALOGUE.checks.find(
+    (item) => item.id === check
+  )!;
+  return securityFindingShortId(
+    family,
+    securityFindingDigest({
+      component: 'am',
+      check,
+      realm,
+      subjectType: 'authn-settings',
+      subjectId: realm,
+    })
+  );
+};
 
 const stateOf = (identity = true) => {
   const state = StateImpl({
@@ -87,7 +105,7 @@ const entryOf = (
 ): SecurityJournalEntry => ({
   id,
   run: 'run-1',
-  findingId: `SEC-ATH-${id.toUpperCase().padEnd(8, '0')}`.slice(0, 16),
+  findingId: findingIdOf(check),
   realm: '/alpha',
   check,
   subject: { type: 'authn-settings', id: '/alpha' },
@@ -218,6 +236,91 @@ describe('the entries of a journal, with a list that has a second row', () => {
       'refused',
     ]);
     expect(results.map((result) => result.entry?.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('an entry that no mitigation could have written', () => {
+  const NOT_THE_FINDING =
+    'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
+  const NOT_ONE_LEVEL =
+    'The changes of the entry are not what one level of the mitigation of its check writes, so it is left as it is';
+
+  async function refusal(
+    entry: SecurityJournalEntry,
+    realm = entry.realm
+  ): Promise<string | undefined> {
+    const { options, journals } = setup(journalOf(entry));
+    const writer = memoryWriter();
+    const environment = jest.fn(open);
+    const [result] = await revertSecurityMitigations(
+      { ...options, realm },
+      { readEnvInfo: environment, writerFor: () => writer }
+    );
+    expect(result.status).toBe('refused');
+    // nothing is asked and nothing is written for it, also not to the journal
+    expect(environment).not.toHaveBeenCalled();
+    expect(writer.read).not.toHaveBeenCalled();
+    expect(writer.write).not.toHaveBeenCalled();
+    expect(journals).toEqual([]);
+    return result.reason;
+  }
+
+  it.each<[string, Partial<SecurityJournalEntry>]>([
+    ['a finding id that is made up', { findingId: 'SEC-ATH-FORGED01' }],
+    [
+      'the finding id of the same check in another realm',
+      { realm: '/bravo', subject: { type: 'authn-settings', id: '/bravo' } },
+    ],
+    ['the finding id of another check', { findingId: findingIdOf(LOCKOUT) }],
+    [
+      'a subject that is another realm than the entry',
+      { subject: { type: 'authn-settings', id: '/bravo' } },
+    ],
+    [
+      'a subject of another type',
+      { subject: { type: 'journey', id: '/alpha' } },
+    ],
+  ])('refuses %s', async (_name, changed) => {
+    expect(await refusal({ ...cookieEntry(), ...changed })).toBe(
+      NOT_THE_FINDING
+    );
+  });
+
+  it('takes the entry of another realm with the id of its own finding', async () => {
+    const entry = {
+      ...cookieEntry(),
+      findingId: findingIdOf(TREE_COOKIE, '/bravo'),
+      realm: '/bravo',
+      subject: { type: 'authn-settings', id: '/bravo' },
+    };
+    const { options } = setup(journalOf(entry));
+    const writer = memoryWriter();
+    const results = await revertSecurityMitigations(
+      { ...options, realm: '/bravo' },
+      { readEnvInfo: open, writerFor: () => writer }
+    );
+    expect(results.map((result) => result.status)).toEqual(['reverted']);
+  });
+
+  it('refuses a property that is changed twice', async () => {
+    const [change] = cookieEntry().changes;
+    expect(
+      await refusal({ ...cookieEntry(), changes: [change, { ...change }] })
+    ).toBe(NOT_ONE_LEVEL);
+  });
+
+  it('refuses the writes of two levels in one entry', async () => {
+    expect(
+      await refusal({
+        ...cookieEntry(),
+        check: 'journey.session-not-gated',
+        subject: { type: 'journey', id: 'Login' },
+        changes: [
+          { path: 'innerTreeOnly', from: false, to: true },
+          { path: 'enabled', from: true, to: false },
+        ],
+      })
+    ).toBe(NOT_ONE_LEVEL);
   });
 });
 
