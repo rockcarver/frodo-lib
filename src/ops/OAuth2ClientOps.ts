@@ -132,7 +132,7 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections. A client is never sent again without a `userpassword` that it holds: when the server does not list that attribute, the write fails.
+   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections. A client is never sent again without a `userpassword` that it holds: when the server does not list that attribute, the write fails. Nor is a client that holds no secret sent again without its Secret Label Identifier: when the server does not list `secretLabelIdentifier`, the write fails.
    * @param {string} clientId client id
    * @param {any} clientData oauth2client object
    * @returns {Promise<any>} a promise that resolves to an oauth2client object
@@ -611,6 +611,35 @@ function repairDropsSecret(
   );
 }
 
+/** Whether an attribute of a client holds a text, as it is or in the writable shape. */
+function holdsText(attribute: unknown): boolean {
+  const value =
+    attribute !== null && typeof attribute === 'object'
+      ? (attribute as { value?: unknown }).value
+      : attribute;
+  return typeof value === 'string' && value !== '';
+}
+
+/**
+ * Whether the repair of a client would leave out the Secret Label Identifier of a client that holds no secret: the client
+ * would be written with neither. A server that does not know the attribute does not take a secret from the mapping of a label.
+ */
+function repairDropsLabelWithoutSecret(
+  clientData: object,
+  validAttributes: string[]
+): boolean {
+  if (validAttributes.includes('secretLabelIdentifier')) return false;
+  const holders = [clientData, ...Object.values(clientData)].filter(
+    (holder): holder is Record<string, unknown> =>
+      holder !== null && typeof holder === 'object'
+  );
+  const holds = (name: string) =>
+    holders.some(
+      (holder) => Object.hasOwn(holder, name) && holdsText(holder[name])
+    );
+  return holds('secretLabelIdentifier') && !holds('userpassword');
+}
+
 /**
  * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the
  * attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and
@@ -653,6 +682,12 @@ export async function updateOAuth2Client({
     if (repairs && repairDropsSecret(clientData, validAttributes)) {
       throw new FrodoError(
         `Error updating ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}: the server does not list userpassword among the attributes that it takes, and the client is not sent again without its secret`,
+        error
+      );
+    }
+    if (repairs && repairDropsLabelWithoutSecret(clientData, validAttributes)) {
+      throw new FrodoError(
+        `Error updating ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}: the server does not list secretLabelIdentifier among the attributes that it takes, and a client that holds no secret is not sent again without its secret label`,
         error
       );
     }

@@ -2057,6 +2057,34 @@ describe('a client whose secret a secret label supplies', () => {
     }),
   });
 
+  it('is not written without its label by a server that does not take the attribute', async () => {
+    const target = pushTenant({
+      ...store(),
+      [PUT('alpha', 'zion')]: {
+        status: 400,
+        data: {
+          code: 400,
+          message: 'Invalid attribute specified.',
+          detail: {
+            validAttributes: [
+              'clientType',
+              'tokenEndpointAuthMethod',
+              'userpassword',
+            ],
+          },
+        },
+      },
+    });
+
+    const [outcome] = await push(target, file());
+
+    expect(messageOf(outcome.error)).toContain(
+      'the server does not list secretLabelIdentifier among the attributes that it takes'
+    );
+    expect(outcome.notices).toBeUndefined();
+    expect(target.seen()).toEqual([PUT('alpha', 'zion')]);
+  });
+
   it('still sends the secret of a file that holds its variable, and asks for no mapping', async () => {
     const target = pushTenant(store());
     target.state.setEnv('APP_ALPHA_ZION_CLIENT_SECRET', SECRET);

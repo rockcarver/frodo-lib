@@ -4461,7 +4461,9 @@ releases missed):
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it
-  takes: the write fails and says so.
+  takes: the write fails and says so. The same holds for a client that holds no
+  secret and has a Secret Label Identifier, on a server that does not list
+  `secretLabelIdentifier`: it would be written with neither.
 
 - `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
   `validateApplication`, `validateApplicationByName`, `validateApplications`
