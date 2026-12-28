@@ -234,6 +234,10 @@ export type State = {
    * guide) is never read from the environment, whatever the switch says; a value that the state holds under such a name
    * is used like any other.
    *
+   * A credential variable of a CI system, a cloud provider or a package registry (`GITHUB_TOKEN`, `CI_JOB_TOKEN`,
+   * `AWS_SECRET_ACCESS_KEY`, `AZURE_CLIENT_SECRET`, `NPM_TOKEN` and the like, see the migration guide) is never read
+   * either. The names that were taken from the environment are noted (see `getNamesTakenFromProcessEnvironment`).
+   *
    * Off by default and not persisted: the state does not read the switch from the environment, a connection profile or a
    * file, so the caller decides every time. It is off because a file that names `${SOME_VARIABLE}` would otherwise copy a
    * variable of the process into whatever the file is written to, and the library is embedded in programs that run with
@@ -252,6 +256,39 @@ export type State = {
    * @returns {boolean} true if `setUseProcessEnvironmentForPlaceholders(true)` was called
    */
   getUseProcessEnvironmentForPlaceholders(): boolean;
+  /**
+   * Note that the value of a variable of the environment of the process was taken into something that the library reads or
+   * sends. The library notes the names itself; only the name is kept, never the value.
+   * @param {string} name the name of the variable
+   */
+  noteNameTakenFromProcessEnvironment(name: string): void;
+  /**
+   * The names of the variables of the environment of the process whose values were taken: for a placeholder `${NAME}` (see
+   * `setUseProcessEnvironmentForPlaceholders`) or for the value of a secret that is looked up by its id. A caller shows
+   * them to the person who runs it, who then knows what left the environment of the process. Each name once, sorted,
+   * since the last `clearNamesTakenFromProcessEnvironment` or `reset`. Never a value.
+   * @returns {string[]} the names
+   */
+  getNamesTakenFromProcessEnvironment(): string[];
+  /**
+   * Forget the names that `getNamesTakenFromProcessEnvironment` answers, for a program that runs one operation after the
+   * other and reports each on its own.
+   */
+  clearNamesTakenFromProcessEnvironment(): void;
+  /**
+   * Say whether a call that needs more rights than the sign-in of the run has may go on to a login with the user name and
+   * password that are held. Such a login can ask for a second factor, so a caller that nobody can answer turns it off; the
+   * call then fails with its own error, which says that the held user name and password were not used. It changes nothing
+   * for the other credentials of that ladder, and nothing for a login that is made with a user name and password from the
+   * start. On by default and not persisted.
+   * @param {boolean} allow false to keep the ladder away from a user login
+   */
+  setAllowUserLoginEscalation(allow: boolean): void;
+  /**
+   * Whether a call may go on to a login with a user name and password (see `setAllowUserLoginEscalation`).
+   * @returns {boolean} false only after `setAllowUserLoginEscalation(false)`
+   */
+  getAllowUserLoginEscalation(): boolean;
   setCookieName(name: string): void;
   getCookieName(): string;
   setUserSessionTokenMeta(value: UserSessionMetaType): void;
@@ -583,6 +620,8 @@ export default (initialState: StateInterface): State => {
   // configuration can ask for it, and no state holds a copy that could go stale.
   if (initialState?.requirePqc === true) setPqcRequired(true);
   delete state.requirePqc;
+  // what one state took from the environment is not what a state made from its configuration took
+  delete state.namesTakenFromProcessEnvironment;
   return {
     getState(): StateInterface {
       // Drop the auto-refresh timer: Node Timeouts are circular and make
@@ -735,6 +774,22 @@ export default (initialState: StateInterface): State => {
     },
     getUseProcessEnvironmentForPlaceholders() {
       return state.useProcessEnvironmentForPlaceholders === true;
+    },
+    noteNameTakenFromProcessEnvironment(name: string) {
+      state.namesTakenFromProcessEnvironment ??= new Set<string>();
+      state.namesTakenFromProcessEnvironment.add(name);
+    },
+    getNamesTakenFromProcessEnvironment() {
+      return [...(state.namesTakenFromProcessEnvironment ?? [])].sort();
+    },
+    clearNamesTakenFromProcessEnvironment() {
+      state.namesTakenFromProcessEnvironment = undefined;
+    },
+    setAllowUserLoginEscalation(allow: boolean) {
+      state.allowUserLoginEscalation = allow;
+    },
+    getAllowUserLoginEscalation() {
+      return state.allowUserLoginEscalation !== false;
     },
 
     setCookieName(name: string) {
@@ -1261,6 +1316,10 @@ export interface StateInterface {
   // require post-quantum TLS (off by default, FRODO_REQUIRE_PQC requires it too); for the whole process, see setRequirePqc
   requirePqc?: boolean;
   airGapped?: boolean;
+  // the names of the variables of the process whose values were taken, never a value (see getNamesTakenFromProcessEnvironment)
+  namesTakenFromProcessEnvironment?: Set<string>;
+  // false keeps a call that needs more rights from a login with a user name and password (see setAllowUserLoginEscalation)
+  allowUserLoginEscalation?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
   // show secrets in the results of MCP tools (off by default, never read from the environment)
