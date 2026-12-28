@@ -3896,8 +3896,7 @@ releases missed):
     and a push of applications refuses the application.
   - **A tree that a prerelease of 5.0.0 pulled holds such references**
     (`&{esv.saml.provider...}`). Pull the providers and applications again, or
-    write a variable in place of each. If such a file was pushed to a tenant, set
-    the secret of that provider again.
+    write a variable in place of each.
   - A push checks each provider for the other ESVs that it names, and writes none
     that names one that the tenant does not hold.
   - The id of a provider is `config.entityId` once its placeholders are filled, so
