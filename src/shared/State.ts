@@ -18,6 +18,10 @@ import {
   ProgressIndicatorType,
 } from '../utils/Console';
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
+import {
+  heldHeaderOverrides,
+  type HeaderOverridesOfProfile,
+} from '../utils/HeaderOverridesUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
 import { printableAnswerOf } from '../utils/RequestOutputUtils';
 import {
@@ -294,11 +298,32 @@ export type State = {
   setUserSessionTokenMeta(value: UserSessionMetaType): void;
   getCookieValue(): string;
   getUserSessionTokenMeta(): UserSessionMetaType;
-  setAuthenticationHeaderOverrides(overrides: Record<string, string>): void;
+  /**
+   * Set the headers that are sent with every request (see `getAuthenticationHeaderOverrides`). A call replaces what the
+   * state holds, also what a saved connection profile gave.
+   * @param {Record<string, string>} overrides the headers
+   * @param {boolean} ofProfile true for the headers of a saved connection profile: they are added to what a caller
+   * set, are of the host that the state names now, are neither sent nor saved for another host, and are replaced by
+   * those of the next profile that is loaded
+   */
+  setAuthenticationHeaderOverrides(
+    overrides: Record<string, string>,
+    ofProfile?: boolean
+  ): void;
   getAuthenticationHeaderOverrides(): Record<string, string>;
   setAuthenticationService(service: string): void;
   getAuthenticationService(): string;
-  setConfigurationHeaderOverrides(overrides: Record<string, string>): void;
+  /**
+   * Set the headers that are sent with every configuration request. A call replaces what the state holds, also what a
+   * saved connection profile gave.
+   * @param {Record<string, string>} overrides the headers
+   * @param {boolean} ofProfile true for the headers of a saved connection profile, see
+   * `setAuthenticationHeaderOverrides`
+   */
+  setConfigurationHeaderOverrides(
+    overrides: Record<string, string>,
+    ofProfile?: boolean
+  ): void;
   getConfigurationHeaderOverrides(): Record<string, string>;
   setServiceAccountId(uuid: string): void;
   getServiceAccountId(): string;
@@ -808,12 +833,27 @@ export default (initialState: StateInterface): State => {
       return state.userSessionToken;
     },
 
-    setAuthenticationHeaderOverrides(overrides: Record<string, string>) {
-      state.authenticationHeaderOverrides = overrides;
+    setAuthenticationHeaderOverrides(
+      overrides: Record<string, string>,
+      ofProfile = false
+    ) {
+      if (ofProfile) {
+        state.authenticationHeaderOverridesOfProfile = {
+          host: this.getHost(),
+          overrides,
+        };
+      } else {
+        state.authenticationHeaderOverrides = overrides;
+        state.authenticationHeaderOverridesOfProfile = undefined;
+      }
     },
     getAuthenticationHeaderOverrides() {
       return mergeEnvironmentOverrides(
-        state.authenticationHeaderOverrides,
+        heldHeaderOverrides(
+          state.authenticationHeaderOverrides,
+          state.authenticationHeaderOverridesOfProfile,
+          this.getHost()
+        ),
         process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES
       );
     },
@@ -826,12 +866,27 @@ export default (initialState: StateInterface): State => {
       );
     },
 
-    setConfigurationHeaderOverrides(overrides: Record<string, string>) {
-      state.configurationHeaderOverrides = overrides;
+    setConfigurationHeaderOverrides(
+      overrides: Record<string, string>,
+      ofProfile = false
+    ) {
+      if (ofProfile) {
+        state.configurationHeaderOverridesOfProfile = {
+          host: this.getHost(),
+          overrides,
+        };
+      } else {
+        state.configurationHeaderOverrides = overrides;
+        state.configurationHeaderOverridesOfProfile = undefined;
+      }
     },
     getConfigurationHeaderOverrides() {
       return mergeEnvironmentOverrides(
-        state.configurationHeaderOverrides,
+        heldHeaderOverrides(
+          state.configurationHeaderOverrides,
+          state.configurationHeaderOverridesOfProfile,
+          this.getHost()
+        ),
         process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES
       );
     },
@@ -1328,9 +1383,12 @@ export interface StateInterface {
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication
   authenticationHeaderOverrides?: Record<string, string>;
+  // the headers of the saved connection profile that was loaded, of its host only
+  authenticationHeaderOverridesOfProfile?: HeaderOverridesOfProfile;
   authenticationService?: string;
   // customize configuration headers
   configurationHeaderOverrides?: Record<string, string>;
+  configurationHeaderOverridesOfProfile?: HeaderOverridesOfProfile;
   // cookie name
   cookieName?: string;
   userSessionToken?: UserSessionMetaType;

@@ -18,8 +18,6 @@ import { State } from '../shared/State';
 import { theme } from '../utils/ColorTheme';
 import { debugMessage, printMessage, verboseMessage } from '../utils/Console';
 import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
-import { headerOverridesSetOn } from '../utils/HeaderOverridesUtils';
-import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
 import { enforcePqcRequirement } from '../utils/PqcUtils';
@@ -4039,16 +4037,11 @@ async function adoptSavedBrowserLoginTarget({
     state.setAllowInsecureConnection(saved.allowInsecureConnection);
   }
   // The header values are secrets, stored encrypted: decrypted here, and only
-  // when the profile has any.
-  const overrides = await decryptSavedAuthenticationHeaderOverrides({
-    saved,
-    state,
-  });
-  if (Object.keys(overrides).length > 0) {
-    state.setAuthenticationHeaderOverrides(
-      mergeDeep(headerOverridesSetOn(state, 'authentication'), overrides)
-    );
-  }
+  // when the profile has any. They are of the host of the profile alone.
+  state.setAuthenticationHeaderOverrides(
+    await decryptSavedAuthenticationHeaderOverrides({ saved, state }),
+    true
+  );
   if (!state.getDeploymentType() && saved.deploymentType) {
     state.setDeploymentType(saved.deploymentType, true);
   }

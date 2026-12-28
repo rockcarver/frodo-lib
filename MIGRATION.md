@@ -4899,6 +4899,15 @@ releases missed):
   `'authentication'`). A caller that relied on a variable being saved sets the
   overrides on the state instead.
 
+- **The header overrides of a connection profile apply to its host only.** A
+  second profile that was loaded into one state merged its headers over those
+  of the first. The headers of a loaded profile now take the place of those of
+  the one before, and are neither sent nor saved when the state names another
+  host. Headers that a caller sets with `setAuthenticationHeaderOverrides` or
+  `setConfigurationHeaderOverrides` apply to every host, as before, and such a
+  call still replaces what the state holds. A caller that loaded a profile and
+  then changed the host to send the same headers there sets them itself.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
