@@ -90,8 +90,10 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
   secrets are never exported in the clear.
 - **An encrypted entry of an export opens only where the export wrote it.** Its
-  value is tied to the kind of object, the object's id and type, and the path
-  inside it, not to the realm or the host. The entries are of `"version": 2`.
+  value is tied to the kind of object, the id the object stands under and the
+  path to the value, with the ids, names and types of the object and of every
+  object on the way. It is not tied to the realm or the host. The entries are of
+  `"version": 2`.
   - **Exports that an earlier 5.0.0 prerelease encrypted (`"version": 1`) no
     longer open.** An import of one writes everything else, keeps the tenant's
     values and warns. Export again from the tenant. Where the tenant no longer
@@ -103,13 +105,17 @@ releases missed):
     imported, when an entry stands where an export did not write it or was
     changed. These edits of an export now do that: moving or copying an entry to
     another member or object, such as to make a second client or connector from
-    one; changing the `_id` (for an object without one, its `id` or `name`) or
-    the `_type` of an object that holds a secret; renaming a mapping or a
-    managed object definition that holds one; changing what tells an entry of a
+    one; changing the `_id`, `id`, `name`, `uuid`, `entityId`,
+    `entityLocation`, `serviceName`, `secretId`, `aiAgentIdentityUid` or `_type`
+    of the object that holds a secret or of an object on the way to it; moving a
+    SAML provider between hosted and remote; changing what tells an entry of a
     list apart (its `_id`, `id`, `name`, `kid`, `config.name`, `target`,
     `header` or `key`), or adding a second entry with the same one; reordering
     entries that have none; and putting an entry inside a JSON text. Put the
     secret itself in the place of the entry instead.
+  - `rawConfig.importRawConfig` (and so a push of raw configuration) opens no
+    entry: no export writes one there. `idm.config.importSubConfigEntity` opens
+    entries of a managed object definition only.
   - A caller that takes a part of an export and merges it into another object,
     such as a property definition into a managed object, opens it with
     `decryptSecrets` first.
@@ -118,7 +124,8 @@ releases missed):
     separate runs can reach that: import it in parts.
   - An object that an `export*` function hands to its result callback opens in
     the export document that holds it, for example
-    `decryptSecrets({ application: { [client._id]: client } })`, not on its own.
+    `decryptSecrets({ application: { [client._id]: client } })`. A SAML provider
+    that is handed to a callback opens on its own only.
   - The address fields of an object, such as a host or a URL, are not tied to
     its secrets. Someone who can edit an export can change where a secret is
     used, so review changes to hosts and URLs before an import.

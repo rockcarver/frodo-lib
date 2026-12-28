@@ -53,7 +53,6 @@ const CALLBACK_SECTIONS: ReadonlyMap<string, string> = new Map([
   ['exportPolicies', 'policy'],
   ['exportPoliciesByPolicySet', 'policy'],
   ['exportPolicySets', 'policyset'],
-  ['exportSaml2Providers', 'saml'],
   ['exportScripts', 'script'],
   ['exportScriptTypes', 'scripttype'],
   ['exportSecretStores', 'secretstore'],
@@ -62,11 +61,33 @@ const CALLBACK_SECTIONS: ReadonlyMap<string, string> = new Map([
   ['exportSocialIdentityProviders', 'idp'],
 ]);
 
-/** The `import*` functions whose data is one object and no export document. */
-const IMPORTS_OF_ONE_OBJECT: ReadonlySet<string> = new Set([
-  'importRawConfig',
-  'importSubConfigEntity',
+/** The functions whose data is a full export or an AM configuration export, with a global part and realms. */
+const FULL_EXPORTS: ReadonlySet<string> = new Set([
+  'exportAmConfigEntities',
+  'exportFullConfiguration',
+  'importAmConfigEntities',
+  'importFullConfiguration',
 ]);
+
+/** How the data of an export or import function is read: the function says it, never the data. */
+const documentOf = (name: string): Reading =>
+  FULL_EXPORTS.has(name) ? 'full' : 'document';
+
+/**
+ * How the data of an import is read. Two functions do not take an export document: a raw configuration object, of which no
+ * export writes a secret, and a part of a configuration entity of IDM, of which an export writes one only for a managed
+ * object definition.
+ * @param {string} name the name of the function
+ * @param {unknown[]} args its arguments
+ * @returns {Reading} how its data is read
+ */
+function readingOfImport(name: string, args: unknown[]): Reading {
+  if (name === 'importRawConfig') return 'none';
+  if (name === 'importSubConfigEntity') {
+    return args[0] === 'managed' ? { section: 'managedObject' } : 'none';
+  }
+  return documentOf(name);
+}
 
 /** Set on a function of the facade that is wrapped here. */
 export const WRAPPED = Symbol('secrets of exports and imports');
@@ -119,7 +140,7 @@ function sayEncrypted(
 }
 
 /** Encrypts the values of one call of an export function, and says at the end what was encrypted. */
-function sealing(state: State) {
+function sealing(state: State, name: string) {
   let key: ExportKey;
   let keyId: string;
   const fromCallbacks = new Map<string, number>();
@@ -150,7 +171,7 @@ function sealing(state: State) {
     },
     // what an export function returns is an export document
     returned<T>(data: T): T {
-      const sealed = seal(data, 'document');
+      const sealed = seal(data, documentOf(name));
       const counts = sealed.counts.size > 0 ? sealed.counts : fromCallbacks;
       if (counts.size > 0) sayEncrypted(counts, key, keyId, state);
       return sealed.data;
@@ -163,7 +184,7 @@ function encrypting(method: Func, state: State, name: string): Func {
   const section = CALLBACK_SECTIONS.get(name);
   return async function (this: unknown, ...args: unknown[]) {
     if (areSecretsAsGiven()) return method.apply(this, args);
-    const call = sealing(state);
+    const call = sealing(state, name);
     const wrapped = args.map((argument) =>
       typeof argument === 'function'
         ? (...results: unknown[]) =>
@@ -202,15 +223,13 @@ function sayOutcome(outcome: UnopenedOutcome, state: State): void {
 
 /** An import function whose arguments have their encrypted entries opened. */
 function opening(method: Func, state: State, name: string): Func {
-  const reading: Reading = IMPORTS_OF_ONE_OBJECT.has(name)
-    ? { section: '' }
-    : 'document';
   return async function (this: unknown, ...args: unknown[]) {
     if (areSecretsAsGiven()) return method.apply(this, args);
     let opener: ExportOpener;
     const keys = () => (opener ??= createOpener(exportOpeningKeys(state)));
     let opened = 0;
     const reasons = new Map<NotOpened, number>();
+    const reading = readingOfImport(name, args);
     const read = args.map((argument) => {
       const result = openExportSecrets(argument, keys, reading);
       if ('malformed' in result) {

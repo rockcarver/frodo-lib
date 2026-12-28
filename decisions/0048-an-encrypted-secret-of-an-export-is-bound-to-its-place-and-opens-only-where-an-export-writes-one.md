@@ -16,8 +16,9 @@ applies-to:
 
 ## Decision
 
-- **An entry is bound to its place:** the kind of object (its section of the export), the id that the object stands under, the object's own id and type, and the path inside it. An entry of a list is named by what tells it apart (such as its `_id`, `id` or `name`) where no other has that, not by its index.
-- **Not to the realm, the host or the rest of the file.** An export imports into other realms and environments, and a file for each object holds the same places. An object that exports hold in more than one form, such as a mapping, a connector, a managed object definition or a node, has one place in all of them.
+- **An entry is bound to its place:** the kind of object (its section of the export), the id that the object stands under, and the path to the value. The object and every object on the way say which they are by the members that a write addresses them by (ids, name, type and the like); a write that takes its target from another member adds it. An entry of a list is named by what tells it apart where no other has that, not by its index.
+- **Not to the realm, the host or the rest of the file.** An export imports into other realms and environments, and a file for each object holds the same places. An object that exports hold in more than one form, such as a mapping, a connector, a managed object definition or a node, has one place in all of them. A definition on its own has a kind of its own.
+- **The function that writes the data says how it is read, never the data.** A write of a raw configuration object opens nothing, and a write of a part of a configuration entity opens only a managed object definition. A new function that takes other data than an export document says how it is read.
 - **An import opens an entry only where an export writes one:** at its place, and at a member that the export rule encrypts. An entry that stands elsewhere, or was changed, refuses the whole data before anything is written. A missing or other key, or a version that is not opened, keeps the tenant's values, as core 0033 says.
 - **What is authenticated has a version.** A change to it takes a new version of the entry.
 - **One import derives keys for a bounded number of salts.**
@@ -25,9 +26,9 @@ applies-to:
 
 ## Consequences
 
-- An edit that copies or moves an entry, or changes the id or type of its object, no longer opens: the secret itself goes in its place.
+- An edit that copies or moves an entry, or changes what says which an object on the way is, no longer opens: the secret itself goes in its place.
 - A program that splits or merges export data keeps the names of sections and the ids of objects. One that moves a part of an object into another object opens it first.
-- A new name for a section, or an export function that hands objects to a callback, is added to the places that the library knows, or its secrets open only in the shape in which they were written.
+- An export function that hands objects to a callback says their section, or their secrets open only in the shape in which they were written.
 - Entries of version 1, which only prereleases wrote, are not opened.
 
 ## Alternatives considered

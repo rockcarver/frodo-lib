@@ -19,8 +19,11 @@ import {
   createPlaceBinder,
   hasExportMetadata,
   isExportDocument,
+  isNeverSealed,
   isPlainObject,
+  levelBelow,
   shapeOfSection,
+  type Level,
   type Path,
   type Reading,
 } from './ExportSecretPlace';
@@ -259,20 +262,21 @@ function placesOfMember(
 function placesOfDocument(
   document: Record<string, unknown>,
   at: Path,
+  level: Level,
   found: Found[]
 ): void {
   for (const [name, value] of Object.entries(document)) {
     const path = [...at, name];
-    const shape = shapeOfSection(document, name);
+    const shape = shapeOfSection(level, name);
     if (shape === 'none' || value === null || value === undefined) continue;
     if (shape === 'object' && typeof value === 'object') {
       placesOfObject(value, path, name, found);
     } else if (shape === 'document' && isPlainObject(value)) {
-      placesOfDocument(value, path, found);
+      placesOfDocument(value, path, levelBelow(level, name), found);
     } else if (shape === 'documents' && isMapOfObjects(value)) {
       for (const [id, entry] of Object.entries(value)) {
         if (isPlainObject(entry)) {
-          placesOfDocument(entry, [...path, id], found);
+          placesOfDocument(entry, [...path, id], 'inner', found);
         }
       }
     } else if (shape === 'exporters' && isPlainObject(value)) {
@@ -298,12 +302,9 @@ function placesOfDocument(
 /** The places of an export document, or of one object of a section. */
 function placesOf(data: unknown, reading: Reading): Found[] {
   const found: Found[] = [];
-  if (reading === 'document') {
-    placesOfDocument(data as Record<string, unknown>, [], found);
-  } else if (
-    reading.section === '' ||
-    shapeOfSection({}, reading.section) !== 'none'
-  ) {
+  if (reading === 'document' || reading === 'full') {
+    placesOfDocument(data as Record<string, unknown>, [], reading, found);
+  } else if (reading !== 'none' && !isNeverSealed(reading.section)) {
     placesOfObject(data, [], reading.section, found);
   }
   return found;
@@ -314,7 +315,18 @@ const ONE_OBJECT: Reading = { section: '' };
 
 /** What a caller says, but that data that is no object is no document. */
 const fitting = (data: unknown, reading: Reading): Reading =>
-  reading === 'document' && !isPlainObject(data) ? ONE_OBJECT : reading;
+  (reading === 'document' || reading === 'full') && !isPlainObject(data)
+    ? ONE_OBJECT
+    : reading;
+
+/**
+ * The document that data of which the caller says nothing is: a full export has both a global part and realms. A caller that
+ * writes what it reads says how it is read instead.
+ */
+const documentOf = (data: unknown): Reading =>
+  isPlainObject(data) && isPlainObject(data.global) && isPlainObject(data.realm)
+    ? 'full'
+    : 'document';
 
 /**
  * How data is sealed of which the caller says nothing: as a document with the metadata of an export, and without it only when
@@ -322,22 +334,24 @@ const fitting = (data: unknown, reading: Reading): Reading =>
  * encrypts nothing, must not keep its secrets in the clear.
  */
 function sealingReading(data: unknown): Reading {
-  if (hasExportMetadata(data)) return 'document';
+  const document = documentOf(data);
+  if (hasExportMetadata(data)) return document;
   if (!isExportDocument(data)) return ONE_OBJECT;
   const asDocument = new Set(
-    placesOf(data, 'document').map(({ path }) => JSON.stringify(path))
+    placesOf(data, document).map(({ path }) => JSON.stringify(path))
   );
   return placesOf(data, ONE_OBJECT).every(({ path }) =>
     asDocument.has(JSON.stringify(path))
   )
-    ? 'document'
+    ? document
     : ONE_OBJECT;
 }
 
 /** The ways in which data of which the caller says nothing may have been sealed. */
 function openingReadings(data: unknown): Reading[] {
-  if (hasExportMetadata(data)) return ['document'];
-  return isExportDocument(data) ? ['document', ONE_OBJECT] : [ONE_OBJECT];
+  const document = documentOf(data);
+  if (hasExportMetadata(data)) return [document];
+  return isExportDocument(data) ? [document, ONE_OBJECT] : [ONE_OBJECT];
 }
 
 /** A copy in which no object or list is held twice, so that a value can be replaced at each place that holds it. */

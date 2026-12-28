@@ -87,7 +87,7 @@ describe('the entry of an encrypted value', () => {
     );
     decipher.setAAD(
       Buffer.from(
-        'frodo-export-secret|2|scrypt-aes-256-gcm|["idm","zion",null,null,"password"]'
+        'frodo-export-secret|2|scrypt-aes-256-gcm|["idm","zion",[],["password",null]]'
       )
     );
     decipher.setAuthTag(bytes.subarray(28, 44));
@@ -639,7 +639,7 @@ describe('an entry is opened only where an export would have written it', () => 
     // an entry that says the right place, for a member that no export encrypts
     const entry = createSealer(KEY).seal(
       CANARY,
-      JSON.stringify(['idm', 'zion', 'zion', null, 'description'])
+      JSON.stringify(['idm', 'zion', [['_id', 'zion']], ['description', null]])
     );
     const data = { meta, idm: { zion: { _id: 'zion', description: entry } } };
     expect(openExportSecrets(data, opener)).toEqual({
@@ -659,14 +659,21 @@ describe('an entry is opened only where an export would have written it', () => 
       },
     }) as any;
     const entry = data.realm.alpha.application.zion;
-    for (const moved of [
-      { meta, global: {}, realm: { bravo: { application: { zion: entry } } } },
+    for (const [moved, reading] of [
+      [
+        {
+          meta,
+          global: {},
+          realm: { bravo: { application: { zion: entry } } },
+        },
+        'full',
+      ],
+      [{ meta, global: { application: { zion: entry } } }, 'full'],
       // a file of its own, also without the metadata
-      { meta, application: { zion: entry } },
-      { application: { zion: entry } },
-      { global: { application: { zion: entry } } },
-    ]) {
-      expect(JSON.stringify(opened(moved, 'document').data)).toContain(CANARY);
+      [{ meta, application: { zion: entry } }, 'document'],
+      [{ application: { zion: entry } }, 'document'],
+    ] as const) {
+      expect(JSON.stringify(opened(moved, reading).data)).toContain(CANARY);
     }
   });
 
@@ -922,6 +929,240 @@ describe('an entry is opened only where an export would have written it', () => 
     expect(openExportSecrets(data, () => createOpener([KEY], 1))).toEqual({
       refused: ['idm', 'matrix', 'password'],
       why: 'too many salts',
+    });
+  });
+});
+
+describe('how data is read is what the caller says, never what the data says', () => {
+  const client = {
+    _id: 'zion',
+    _type: { _id: 'OAuth2Client' },
+    userpassword: CANARY,
+  };
+  const entryOfClient = () =>
+    (sealed({ meta, application: { zion: client } }) as any).application.zion;
+
+  test.each([
+    [
+      'a realm that is no realm object makes the realms no documents',
+      (object: unknown) => ({
+        meta,
+        realm: {
+          x: {},
+          zion: { _id: 'zion', name: 'matrix', application: { zion: object } },
+        },
+      }),
+      ['realm', 'zion', 'application', 'zion', 'userpassword'],
+    ],
+    [
+      'a member `server` makes the servers no document',
+      (object: unknown) => ({
+        meta,
+        server: { server: {}, application: { zion: object } },
+      }),
+      ['server', 'application', 'zion', 'userpassword'],
+    ],
+    [
+      'a member `global` makes a document no full export',
+      (object: unknown) => ({
+        meta,
+        global: { application: { zion: object } },
+        realm: {},
+      }),
+      ['global', 'application', 'zion', 'userpassword'],
+    ],
+  ])('%s', (_name, data, refused) => {
+    expect(
+      openExportSecrets(data(entryOfClient()), opener, 'document')
+    ).toEqual({ refused, why: 'altered' });
+  });
+
+  test('a full export holds nothing beside the servers in its servers', () => {
+    expect(
+      openExportSecrets(
+        {
+          meta,
+          global: {
+            server: { application: { zion: entryOfClient() }, server: {} },
+          },
+          realm: {},
+        },
+        opener,
+        'full'
+      )
+    ).toEqual({
+      refused: ['global', 'server', 'application', 'zion', 'userpassword'],
+      why: 'misplaced',
+    });
+  });
+
+  test('data that no export writes opens nothing, also without a key', () => {
+    const data = { meta, application: { zion: entryOfClient() } };
+    for (const open of [opener, () => createOpener([])]) {
+      expect(openExportSecrets(data, open, 'none')).toEqual({
+        refused: ['application', 'zion', 'userpassword'],
+        why: 'misplaced',
+      });
+    }
+  });
+
+  test('the servers of a full export and of an export of servers are one place', () => {
+    const servers = {
+      server: { a: { _id: 'a', properties: { password: CANARY } } },
+      defaultProperties: { security: { sharedSecret: CANARY } },
+    };
+    const data = sealed({
+      meta,
+      global: { server: servers },
+      realm: {},
+    }) as any;
+    expect(JSON.stringify(data)).not.toContain(CANARY);
+    expect(opened({ meta, ...data.global.server }, 'document').data).toEqual({
+      meta,
+      ...servers,
+    });
+  });
+});
+
+describe('a definition on its own has a place of its own', () => {
+  const definition = {
+    name: 'alpha_zion',
+    schema: { properties: { apiKey: { type: 'string', default: CANARY } } },
+  };
+  const properties = {
+    properties: { apiKey: { type: 'string', default: CANARY } },
+  };
+
+  test('an entry of a definition opens in no other object on its own', () => {
+    const data = sealed(definition) as any;
+    for (const other of [
+      { ...data, _id: 'alpha_zion' },
+      { ...data, id: 'alpha_zion' },
+      { properties: data.schema.properties },
+    ]) {
+      expect(openExportSecrets(other, opener)).toMatchObject({
+        why: 'altered',
+      });
+    }
+    expect(
+      openExportSecrets(data, opener, { section: 'application' })
+    ).toMatchObject({ why: 'altered' });
+    expect(opened(data, { section: 'managedObject' }).data).toEqual(definition);
+  });
+
+  test('an entry of a property definition opens in one only', () => {
+    const data = sealed(properties) as any;
+    expect(opened(data).data).toEqual(properties);
+    expect(
+      openExportSecrets({ ...data, name: 'alpha_zion' }, opener)
+    ).toMatchObject({ why: 'altered' });
+    expect(
+      openExportSecrets(data, opener, { section: 'managedObject' })
+    ).toMatchObject({ why: 'altered' });
+  });
+});
+
+describe('every member by which a write addresses an object keeps its value', () => {
+  const secret = { password: CANARY };
+  test.each([
+    [
+      'the id of a mapping whose name stays',
+      { mapping: { zion: { _id: 'mapping/zion', name: 'zion', ...secret } } },
+      (data: any) => (data.mapping.zion._id = 'mapping/matrix'),
+    ],
+    [
+      'the id that makes a mapping a legacy one',
+      { mapping: { zion: { _id: 'mapping/zion', name: 'zion', ...secret } } },
+      (data: any) => (data.mapping.zion._id = 'sync/zion'),
+    ],
+    [
+      'the entity id of a SAML provider',
+      { saml: { remote: { a: { _id: 'a', entityId: 'zion', ...secret } } } },
+      (data: any) => (data.saml.remote.a.entityId = 'matrix'),
+    ],
+    [
+      'the location of a SAML provider of a journey',
+      {
+        saml2Entities: {
+          a: { _id: 'a', entityLocation: 'hosted', ...secret },
+        },
+      },
+      (data: any) => (data.saml2Entities.a.entityLocation = 'remote'),
+    ],
+    [
+      'where a SAML provider is',
+      { saml: { hosted: { a: { _id: 'a', ...secret } }, remote: {} } },
+      (data: any) => {
+        data.saml.remote.a = data.saml.hosted.a;
+        delete data.saml.hosted.a;
+      },
+    ],
+    [
+      'the service name of a custom node',
+      { nodeTypes: { a: { _id: 'a', serviceName: 'zion', ...secret } } },
+      (data: any) => (data.nodeTypes.a.serviceName = 'matrix'),
+    ],
+    [
+      'the id of the workflow that a draft names',
+      { workflow: { zion: { draft: { id: 'zion', ...secret } } } },
+      (data: any) => (data.workflow.zion.draft.id = 'matrix'),
+    ],
+    [
+      'the type of an object inside another',
+      {
+        service: {
+          zion: {
+            _type: { _id: 'zion' },
+            nextDescendents: [{ _id: 'a', _type: { _id: 'b' }, ...secret }],
+          },
+        },
+      },
+      (data: any) => (data.service.zion.nextDescendents[0]._type._id = 'c'),
+    ],
+    [
+      'the name of an object inside another',
+      { idm: { zion: { inner: { name: 'a', ...secret } } } },
+      (data: any) => (data.idm.zion.inner.name = 'b'),
+    ],
+  ])('%s', (_name, object, change: (data: any) => void) => {
+    const data = sealed({ meta, ...object }) as any;
+    expect(JSON.stringify(data)).not.toContain(CANARY);
+    expect(opened(data, 'document').opened).toBe(1);
+    change(data);
+    expect(openExportSecrets(data, opener, 'document')).toMatchObject({
+      why: 'altered',
+    });
+  });
+
+  test('a service stands under its type, also on its own with a name', () => {
+    const service = {
+      _id: '',
+      name: 'matrix',
+      _type: { _id: 'zion' },
+      ...secret,
+    };
+    const data = sealed(service) as any;
+    const alone = sealExportSecrets(service, sealer, { section: 'service' })
+      .data as any;
+    expect(opened({ meta, service: { zion: alone } }, 'document').data).toEqual(
+      { meta, service: { zion: service } }
+    );
+    // on its own without a section, it is no object of an export of services
+    expect(
+      openExportSecrets({ meta, service: { zion: data } }, opener, 'document')
+    ).toMatchObject({ why: 'altered' });
+  });
+
+  test('an AI agent opens under the key of the agents', () => {
+    const agent = {
+      _id: 'zion',
+      _type: { _id: 'AIAgent' },
+      userpassword: CANARY,
+    };
+    const data = sealed({ meta, aiAgent: { zion: agent } }) as any;
+    expect(opened({ meta, agent: data.aiAgent }, 'document').data).toEqual({
+      meta,
+      agent: { zion: agent },
     });
   });
 });
