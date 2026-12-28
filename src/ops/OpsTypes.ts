@@ -271,6 +271,12 @@ export interface ConfigTypeDescriptor {
   /** What the pull of the type does about the secrets of its objects. */
   secrets: SecretRule;
   /**
+   * True for a type in whose objects the platform substitutes no reference to an ESV (`&{esv.name}`), because they are dynamic
+   * configuration in which it reads the text as it stands. A reference at a secret of such an object is a value, so a pull
+   * writes a variable for it. Default: false.
+   */
+  esvNotSubstituted?: boolean;
+  /**
    * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull that visits
    * every type has nothing to pull for it without one. A push needs none. Default: false.
    */

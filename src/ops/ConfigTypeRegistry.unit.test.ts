@@ -1234,6 +1234,7 @@ describe('the registry of configuration types', () => {
       pull: pullSaml2ProvidersConfig,
       push: pushSaml2ProvidersConfig,
       secrets: 'replace',
+      esvNotSubstituted: true,
     });
   });
 

@@ -9,6 +9,7 @@
 import { maskToolResult } from './MaskResults';
 import {
   createVariableNames,
+  findEsvReferencesAtSecrets,
   findPulledSecrets,
   secretVariableName,
   type SecretPath,
@@ -508,6 +509,39 @@ describe('PullRule - by the place of a value', () => {
       'properties.0.default',
       'properties.1.default',
       'properties.2.default',
+    ]);
+  });
+});
+
+describe('PullRule - a type in which no reference to an ESV is substituted', () => {
+  it.each([
+    '&{esv.zion}',
+    '&{esv.zion|sample}',
+    'Basic &{esv.zion}',
+    'sample&{ ESV.zion}',
+  ])('takes %s at a name of a secret for a value', (value) => {
+    expect(
+      findPulledSecrets({ password: value }, { esvNotSubstituted: true })
+    ).toEqual({ places: [['password']] });
+  });
+
+  it('leaves a reference of an ESV alone at every other type', () => {
+    expect(findPulledSecrets({ password: '&{esv.zion}' })).toEqual({
+      places: [],
+    });
+  });
+
+  it('gives the places of the secrets that name an ESV, in lists too', () => {
+    const data = {
+      a: { password: '&{esv.zion}' },
+      b: { secret: ['x', '&{esv.zion}'] },
+      c: { password: '&{zion}', secret: '${ZION}' },
+      d: { note: '&{esv.zion}', password: null },
+    };
+
+    expect(findEsvReferencesAtSecrets(data)).toEqual([
+      ['a', 'password'],
+      ['b', 'secret'],
     ]);
   });
 });

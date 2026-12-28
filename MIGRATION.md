@@ -182,11 +182,10 @@ releases missed):
     with the same names. A secret that no reference stands for, such as a member
     `adminPassword` or an address with a password, gets a variable
     (`${REMOTE_PROXIES_...}`).
-  - `saml-providers`: the references `&{esv.saml.provider...}` stay as they were,
-    with the same names. A secret that no reference stands for, such as a member
-    `basicAuthPassword` or an address with a password, gets a variable
-    (`${SAML_PROVIDERS_...}`). The providers of an application follow the same
-    rule.
+  - `saml-providers`: every secret of a provider gets a variable
+    (`${SAML_PROVIDERS_...}`), also where a prerelease of 5.0.0 wrote a reference
+    `&{esv.saml.provider...}` (see the entry on the SAML2 providers below). The
+    providers of an application follow the same rule.
   - `service-objects`: a secret of a found object gets a variable
     (`${SERVICE_OBJECTS_...}`) and a `notice` finding, where the object got no
     file and a `refused` finding before. So does an override that holds a value
@@ -3655,9 +3654,9 @@ releases missed):
   `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`,
   `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. A name is
   still taken whole. A pull does at these names what it does at the others: the
-  connector definitions, the applications, the remote proxies and the SAML2
-  providers put a reference to an ESV in the place of a value; the connector
-  servers, the IDM authentication configuration, the service objects and the
+  connector definitions, the applications and the remote proxies put a reference
+  to an ESV in the place of a value (the SAML2 providers put a variable); the
+  connector servers, the IDM authentication configuration, the service objects and the
   telemetry exporters refuse the object when such a member holds a text or a
   number in the clear (a boolean, and a list or an object that holds no text and
   no number, at one of these added names are written, as before); and the digests of the security checks
@@ -3879,24 +3878,28 @@ releases missed):
   removed, and the functions differ in these ways, so a command line that moves to
   them changes with them:
   - A secret is never written in the clear
-    ([secrets are never exported in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md)):
+    ([secrets are never exported in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md)):
     a value at a member whose name holds a secret, such as the secret of an
     application of secure attribute exchange
     (`applicationSecurityConfiguration`) or a password of basic authentication,
-    is written as a reference to an ESV,
-    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>.<checksum>}`,
-    with a `notice` finding that names the place and never the value. The
-    checksum is made of the realm, the entity id and the place as they are (the
-    first 8 hexadecimal characters of a SHA-256), so two providers or realms
-    never share an ESV (`urn:a-b` and `urn:a.b` give the same words), and a name
-    does not depend on which other providers or realms a pull or a `select`
-    covers. A name of more than 100 characters is cut and ends with a checksum
-    of the whole name. Put the value into the ESV of that name before a push; a
-    push sends what the file holds. A member called `key` is no secret: it names
-    an entry of a map. Whether the tenant reads a reference in each of these
-    places was not tried on a tenant.
-  - A push checks each provider for the ESVs that it names, and writes none that
-    names one that the tenant does not hold.
+    is written as a variable,
+    `${SAML_PROVIDERS_<REALM>_<HOSTED or REMOTE>_<ENTITY ID>_<PLACE>_<CHECKSUM>}`
+    (cut when it is longer than 100 characters), with a `notice` finding that
+    names the place and the variable and never the value. A push fills it with
+    the value of that name, as it does the variables of the OAuth2 clients and of
+    the agents. A SAML provider is dynamic configuration, in which AM substitutes
+    no reference to an ESV. A member called `key` is no secret: it names an entry
+    of a map.
+  - A push refuses a provider that holds a reference to an ESV (`&{esv.<name>}`)
+    at a secret, as the file holds it or as a placeholder filled it. The error
+    names the place and what to write there, nothing is sent for the provider,
+    and a push of applications refuses the application.
+  - **A tree that a prerelease of 5.0.0 pulled holds such references**
+    (`&{esv.saml.provider...}`). Pull the providers and applications again, or
+    write a variable in place of each. If such a file was pushed to a tenant, set
+    the secret of that provider again.
+  - A push checks each provider for the other ESVs that it names, and writes none
+    that names one that the tenant does not hold.
   - The id of a provider is `config.entityId` once its placeholders are filled, so
     an entity id can be a value of the environment, as with the command. The
     request is made for its base64url and a file without `config._id` is written
@@ -4176,9 +4179,9 @@ releases missed):
     client id. Two applications of a realm whose names differ only in case, or
     whose client ids do, get no variable: the client that would need one is not
     written, and a finding says so.
-  - The secrets of a connector and of a SAML2 provider are references to ESVs,
-    named as the pulls of the connector definitions and of the SAML2 providers
-    name them. A push needs those ESVs.
+  - The secrets of a connector are references to ESVs, and those of a SAML2
+    provider are variables, named as the pulls of the connector definitions and
+    of the SAML2 providers name them. A push needs those ESVs and those values.
   - A password that an OAuth2 client holds, also in
     `coreOAuth2ClientConfig`, is not written.
   - A `${` in a mapping or in a circle of trust is written escaped and comes back

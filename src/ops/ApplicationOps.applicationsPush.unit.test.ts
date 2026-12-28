@@ -105,10 +105,29 @@ const ESV_IDS = Object.values(goldenFiles()).flatMap((text) =>
 
 const PROVIDER_LIST = `GET ${amRealm('alpha')}/realm-config/saml2?_queryFilter=true`;
 
+/** The names of the variables that the SAML2 providers of a set of files name. */
+const providerVariablesOf = (files: Record<string, string>): string[] =>
+  Object.values(files).flatMap((text) =>
+    [...text.matchAll(/(?<!\\)\$\{(SAML_PROVIDERS_[A-Z0-9_]+)\}/g)].map(
+      ([, name]) => name
+    )
+  );
+
+/** The value that fills a variable of a provider of the files. */
+const providerValueOf = (name: string): string =>
+  `sample-value-of-${name.toLowerCase()}`;
+
+/** Give the state of a tenant a value for each variable of the providers of the golden files. */
+const holdProviderValues = (tenant: RoutedTenant): void => {
+  for (const name of providerVariablesOf(goldenFiles())) {
+    tenant.state.setEnv(name, providerValueOf(name));
+  }
+};
+
 /**
  * A tenant that has no application, holds every ESV that the files name, and takes every write.
  * @param {Record<string, Route>} routes what it answers besides, or instead
- * @returns {RoutedTenant} the tenant, whose state holds the value of the secret of the client
+ * @returns {RoutedTenant} the tenant, whose state holds the value of the secret of the client and those of the providers
  */
 function pushTenant(
   routes: Record<string, Route | undefined> = {}
@@ -131,6 +150,7 @@ function pushTenant(
     { scope: SCOPE_WITH_ESV_READ }
   );
   tenant.state.setEnv(VARIABLE, SECRET);
+  holdProviderValues(tenant);
   return tenant;
 }
 
@@ -988,6 +1008,7 @@ describe('what refuses an application, with no request at all', () => {
   it('a placeholder without a value: the message names it, and the other applications are pushed', async () => {
     const tenant = pushTenant();
     tenant.state.setEnvs({}, true);
+    holdProviderValues(tenant);
 
     const outcomes = await push(tenant, goldenFiles(), { realm: 'alpha' });
 
@@ -1068,25 +1089,45 @@ describe('what refuses an application, with no request at all', () => {
     ]);
   });
 
-  it.each([
-    ['Matrix SSO', 0],
-    ['Zion HR', 1],
-  ])(
-    'an ESV that %s names and the tenant does not hold: nothing of the application is written',
-    async (name, index) => {
-      const missing = ESV_IDS.filter((id) =>
-        index === 0 ? id.includes('saml') : id.includes('connector')
-      );
-      const tenant = pushTenant(
-        esvListRoutes(ESV_IDS.filter((id) => !missing.includes(id)))
-      );
+  it('an ESV that Zion HR names and the tenant does not hold: nothing of the application is written', async () => {
+    const tenant = pushTenant(
+      esvListRoutes(ESV_IDS.filter((id) => !id.includes('connector')))
+    );
 
-      const outcomes = await push(tenant, goldenFiles(), only(name));
+    const outcomes = await push(tenant, goldenFiles(), only('Zion HR'));
 
-      expect(failureOf(outcomes)).toContain('do not exist');
-      expect(writes(tenant)).toEqual([]);
-    }
-  );
+    expect(failureOf(outcomes)).toContain('do not exist');
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('an ESV that a provider of Matrix SSO names and the tenant does not hold: nothing of the application is written', async () => {
+    const tenant = pushTenant();
+    const files = changed(`${SSO}/saml/idp.json`, (provider) => {
+      provider.config.identityProvider.advanced.note = '&{esv.zion.nowhere}';
+    });
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(failureOf(outcomes)).toContain('does not exist');
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('a reference to an ESV at a secret of a provider: nothing of the application is written, and the variable is named', async () => {
+    const tenant = pushTenant();
+    const files = changed(`${SSO}/saml/sp.json`, (provider) => {
+      provider.config.serviceProvider.assertionContent.basicAuthentication.password =
+        '&{esv.zion.scope}';
+    });
+    const [variable] = providerVariablesOf({
+      sp: goldenFiles()[`${SSO}/saml/sp.json`],
+    });
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(failureOf(outcomes)).toContain(`${SSO}/saml/sp.json`);
+    expect(failureOf(outcomes)).toContain(`write \${${variable}}`);
+    expect(writes(tenant)).toEqual([]);
+  });
 
   it('an ESV that only a circle of trust of a provider names', async () => {
     const tenant = pushTenant();
@@ -2021,7 +2062,7 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
   const written = (tenant: RoutedTenant) =>
     JSON.stringify(writeRequests(tenant).map(({ body }) => body));
 
-  it('has a reference in the place of each of them, and no value in any file', () => {
+  it('has a reference or a variable in the place of each of them, and no value in any file', () => {
     const files = pulled();
 
     const all = JSON.stringify(files);
@@ -2036,12 +2077,16 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
     expect(
       provider.config.identityProvider.assertionContent.signingAndEncryption
         .keyPassword
-    ).toMatch(/^&\{esv\.saml\.provider\..*\.[0-9a-f]{8}\}$/);
+    ).toMatch(/^\$\{SAML_PROVIDERS_ALPHA_HOSTED_[A-Z0-9_]+\}$/);
   });
 
-  it('writes the references as they are, with no value, and deletes nothing', async () => {
+  it('writes the references as they are and the providers with the values of their variables, and deletes nothing', async () => {
     const files = pulled();
     const tenant = pushTenant(esvListRoutes(esvIdsOf(files)));
+    const variables = providerVariablesOf(files);
+    for (const name of variables) {
+      tenant.state.setEnv(name, providerValueOf(name));
+    }
 
     const outcomes = await push(tenant, files, { realm: 'alpha' });
 
@@ -2053,28 +2098,24 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
       proxyPassword: '&{esv.connector.zionhr.proxypassword}',
       trustStorePassword: '&{esv.connector.zionhr.truststorepassword}',
     });
-    expect(written(tenant)).toContain('"keyPassword":"&{esv.saml.provider.');
+    expect(written(tenant)).toMatch(
+      /"keyPassword":"sample-value-of-saml_providers_alpha_hosted_/
+    );
+    expect(written(tenant)).not.toContain('&{esv.saml');
     expect(
       tenant.requests().filter(({ method }) => method === 'DELETE')
     ).toEqual([]);
   });
 
-  it.each([
-    ['Zion HR', 'openidm/config/provisioner.openicf'],
-    ['Matrix SSO', 'realm-config/saml2/hosted'],
-  ])(
-    'writes nothing of the application %s when the tenant holds no ESV for its reference',
-    async (name, part) => {
-      const files = pulled();
-      const tenant = pushTenant(esvListRoutes([]));
+  it('writes nothing of the application Zion HR when the tenant holds no ESV for its reference', async () => {
+    const files = pulled();
+    const tenant = pushTenant(esvListRoutes([]));
 
-      const outcomes = await push(tenant, files, only(name));
+    const outcomes = await push(tenant, files, only('Zion HR'));
 
-      expect(failureOf(outcomes)).toContain('&{esv.');
-      expect(bodies(tenant, part)).toEqual([]);
-      expect(writes(tenant)).toEqual([]);
-    }
-  );
+    expect(failureOf(outcomes)).toContain('&{esv.');
+    expect(writes(tenant)).toEqual([]);
+  });
 });
 
 describe('the key set of a client, filled from its variable, with curlirize on', () => {
