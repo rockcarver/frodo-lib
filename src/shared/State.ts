@@ -229,6 +229,32 @@ export type State = {
    */
   getShowSecretsInToolResults(): boolean;
   /**
+   * Say that the caller works inside an open Direct Configuration Control session of PingOne Advanced Identity Cloud:
+   * every request to static configuration then carries the header `X-Configuration-Type: mutable`, reads as well as
+   * writes, so that it reads and changes the configuration of the session. A request without the header reaches what
+   * the environment serves, which a session changes only when it is applied: a read with this on shows the session's
+   * copy, not what users of the environment see. Static configuration is AM global
+   * configuration, the scripts and the realm configuration of the realms, custom node types, and IDM configuration and
+   * schema, without what is dynamic in them: agents and OAuth2 clients, SAML providers and circles of trust. No other
+   * request carries the header (the environment API with its ESVs, managed objects, internal roles, policies,
+   * governance and the like).
+   *
+   * Nothing detects a session and nothing turns this on by itself, because a write with the header takes effect in
+   * whatever session the tenant has open. Without an open session the platform refuses a write that carries the
+   * header. A login (`getTokens()`, `getTokensInteractive()`, `applyAccessToken()`) to a deployment that is not Cloud
+   * fails while this is on, and no header is sent there.
+   *
+   * The headers of `setConfigurationHeaderOverrides` are sent as before, and a value that they give for this header
+   * stays. Off by default, not persisted and never read from the environment.
+   * @param {boolean} enabled true to send the header
+   */
+  setDirectConfigurationControl(enabled: boolean): void;
+  /**
+   * Whether the caller works inside a Direct Configuration Control session (see `setDirectConfigurationControl`).
+   * @returns {boolean} true if `setDirectConfigurationControl(true)` was called
+   */
+  getDirectConfigurationControl(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
@@ -793,6 +819,12 @@ export default (initialState: StateInterface): State => {
     },
     getShowSecretsInToolResults() {
       return state.showSecretsInToolResults === true;
+    },
+    setDirectConfigurationControl(enabled: boolean) {
+      state.directConfigurationControl = enabled;
+    },
+    getDirectConfigurationControl() {
+      return state.directConfigurationControl === true;
     },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
@@ -1379,6 +1411,9 @@ export interface StateInterface {
   allowUnresolvedEsvPlaceholders?: boolean;
   // show secrets in the results of MCP tools (off by default, never read from the environment)
   showSecretsInToolResults?: boolean;
+  // send the header of a Direct Configuration Control session on requests to static configuration (off by default,
+  // never read from the environment)
+  directConfigurationControl?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication

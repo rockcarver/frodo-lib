@@ -1427,7 +1427,10 @@ function normalizeDeploymentType(
  * this it would start with air-gapped mode off (a request could reach the
  * public catalog host although the process must not), with the catalog cache
  * off (every request would download the catalog again) and without the
- * permission that the human gave to the process. The scoped instance
+ * permission that the human gave to the process. The same holds for a process
+ * that was started inside a Direct Configuration Control session
+ * (`setDirectConfigurationControl`): no tool sets it, and without it a request
+ * would not reach the configuration of the session. The scoped instance
  * takes the settings from the root instance, whatever the auth mode.
  * Nothing a request or a scoped instance does can loosen them: air-gapped mode
  * and the cache switch only ever go on, and the directory of the root, if it
@@ -1458,6 +1461,12 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
       scopedFrodo.state.getShowSecretsInToolResults?.() !== true
     ) {
       scopedFrodo.state.setShowSecretsInToolResults(true);
+    }
+    if (
+      frodoRoot.state.getDirectConfigurationControl?.() === true &&
+      scopedFrodo.state.getDirectConfigurationControl?.() !== true
+    ) {
+      scopedFrodo.state.setDirectConfigurationControl(true);
     }
     // a root that keeps its calls from a user login keeps those of its instances from it
     if (
@@ -1491,7 +1500,8 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
  * catalog cache and the directory of that cache (a scoped instance can not
  * turn off or redirect what the root has set), the permission to write
  * script text that names an unresolved ESV placeholder, whether results show
- * secrets, and that a user login is not reached from another credential.
+ * secrets, whether the process works inside a Direct Configuration Control
+ * session, and that a user login is not reached from another credential.
  *
  * @param context Request-scoped runtime context.
  * @param frodoRoot Root frodo instance exposing `createInstance*` helpers.

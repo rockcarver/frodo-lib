@@ -2885,6 +2885,26 @@ function withAccessProfile(tokens: Tokens, state: State): Tokens {
 }
 
 /**
+ * Direct Configuration Control exists in PingOne Advanced Identity Cloud only:
+ * a login to another deployment is refused while the state says that the caller
+ * works inside a session (`state.setDirectConfigurationControl(true)`).
+ * @param {State} state State object
+ * @throws {FrodoError} If the state says so and the deployment is not Cloud
+ */
+function assertDirectConfigurationControlDeployment(state: State): void {
+  const deploymentType = state.getDeploymentType();
+  if (
+    state.getDirectConfigurationControl() &&
+    deploymentType &&
+    deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY
+  ) {
+    throw new FrodoError(
+      `Direct Configuration Control exists in PingOne Advanced Identity Cloud only, and ${removeUserInfo(state.getHost())} is a ${deploymentType} deployment.`
+    );
+  }
+}
+
+/**
  * Get tokens
  * @param {boolean} forceLoginAsUser true to force login as user even if a service account or Amster account is available (default: false)
  * @param {boolean} autoRefresh true to automatically refresh tokens before they expire (default: true)
@@ -2893,7 +2913,16 @@ function withAccessProfile(tokens: Tokens, state: State): Tokens {
  * @param {State} state library state
  * @returns {Promise<Tokens>} object containing the tokens
  */
-export async function getTokens({
+export async function getTokens(
+  params: Parameters<typeof signIn>[0]
+): Promise<Tokens> {
+  const tokens = await signIn(params);
+  assertDirectConfigurationControlDeployment(params.state);
+  return tokens;
+}
+
+/** Sign in with what the state and the caller give: the work of `getTokens()`. */
+async function signIn({
   forceLoginAsUser = process.env.FRODO_FORCE_LOGIN_AS_USER ? true : false,
   credentialOverride,
   autoRefresh = true,
@@ -3865,6 +3894,7 @@ async function applyAccessToken({
       `Cannot apply an externally-issued access token: no deployment type is configured on this instance.`
     );
   }
+  assertDirectConfigurationControlDeployment(state);
   try {
     // Remember that this token was issued elsewhere (a copy: the caller's
     // object is not changed), so the access profile can say so.
@@ -4224,7 +4254,16 @@ async function tryReuseCachedBrowserSession({
  * @param {State} state library state
  * @returns {Promise<Tokens>} object containing the tokens
  */
-export async function getTokensInteractive({
+export async function getTokensInteractive(
+  params: BrowserLoginOptions & { state: State }
+): Promise<Tokens> {
+  const tokens = await signInWithBrowser(params);
+  assertDirectConfigurationControlDeployment(params.state);
+  return tokens;
+}
+
+/** A browser login: the work of `getTokensInteractive()`. */
+async function signInWithBrowser({
   deploymentType,
   useDeviceFlow = false,
   loginClientId,
