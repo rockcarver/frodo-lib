@@ -24,6 +24,7 @@ import {
 } from '../utils/HeaderOverridesUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
 import { printableAnswerOf } from '../utils/RequestOutputUtils';
+import { settingOfHost } from '../utils/StateValuesUtils';
 import {
   applyPqcTlsDefaults,
   isPqcRequired,
@@ -675,7 +676,7 @@ function mergeEnvironmentOverrides(
  * The settings that a saved connection profile, or a login, can give for one host: how to reach it and how to sign in
  * to it.
  */
-type HostSetting =
+export type HostSetting =
   | 'idmHost'
   | 'allowInsecureConnection'
   | 'adminClientId'
@@ -686,6 +687,25 @@ type HostSetting =
   | 'browserLoginScope'
   | 'preferredDeviceFlow'
   | 'defaultCredential';
+
+// the key of FRODO_AMSTER_PRIVATE_KEY as it was last converted, so that the same key is converted only once
+let convertedAmsterKey: { key: string; passphrase: string; pem: string };
+
+function amsterPrivateKeyOfVariable(): string {
+  const key = process.env.FRODO_AMSTER_PRIVATE_KEY;
+  const passphrase = process.env.FRODO_AMSTER_PASSPHRASE || undefined;
+  if (
+    convertedAmsterKey?.key !== key ||
+    convertedAmsterKey.passphrase !== passphrase
+  ) {
+    convertedAmsterKey = {
+      key,
+      passphrase,
+      pem: convertPrivateKeyToPem({ key, passphrase }),
+    };
+  }
+  return convertedAmsterKey.pem;
+}
 
 export default (initialState: StateInterface): State => {
   const state: StateInterface = {
@@ -710,13 +730,7 @@ export default (initialState: StateInterface): State => {
     name: K,
     host: string
   ): StateInterface[K] {
-    const kept = state.settingsOfHost;
-    const elsewhere =
-      !!kept &&
-      kept.host !== host &&
-      name in kept.values &&
-      state[name] === kept.values[name];
-    return (elsewhere ? kept.before[name] : state[name]) as StateInterface[K];
+    return settingOfHost(state, name, host);
   }
 
   // A value that a caller sets counts for every host. The note is replaced and never changed: another state can hold it.
@@ -1033,7 +1047,10 @@ export default (initialState: StateInterface): State => {
       return state.serviceAccountId || process.env.FRODO_SA_ID;
     },
     setServiceAccountJwk(jwk: JwkPrivate) {
-      state.serviceAccountJwk = { ...jwk };
+      // no key, or an empty object, is none: a copy of it would count as a key, hide the one of the environment and be
+      // saved into a connection profile
+      state.serviceAccountJwk =
+        jwk && Object.keys(jwk).length ? { ...jwk } : undefined;
     },
     getServiceAccountJwk(): JwkPrivate {
       return (
@@ -1054,13 +1071,11 @@ export default (initialState: StateInterface): State => {
       state.amsterPrivateKey = key;
     },
     getAmsterPrivateKey(): string {
-      if (!state.amsterPrivateKey && process.env.FRODO_AMSTER_PRIVATE_KEY) {
-        state.amsterPrivateKey = convertPrivateKeyToPem({
-          key: process.env.FRODO_AMSTER_PRIVATE_KEY,
-          passphrase: process.env.FRODO_AMSTER_PASSPHRASE || undefined,
-        });
-      }
-      return state.amsterPrivateKey || undefined;
+      if (state.amsterPrivateKey) return state.amsterPrivateKey;
+      // the key of the variable is not put into the state: a save would take it for one that the caller put there
+      return process.env.FRODO_AMSTER_PRIVATE_KEY
+        ? amsterPrivateKeyOfVariable()
+        : undefined;
     },
 
     setUseBearerTokenForAmApis(useBearerTokenForAmApis: boolean) {

@@ -2588,12 +2588,13 @@ async function runAutoRefresh(
  * Save the connection profile that was just used to log in. The login does not
  * wait for it and does not fail with it, so a save that fails (the file is
  * locked by another process for too long, or cannot be parsed) is reported in
- * the debug output and never becomes an unhandled rejection.
+ * the debug output and never becomes an unhandled rejection. Nobody asked for
+ * this save, so it writes nothing that only an environment variable gives.
  * @param {State} state library state
  */
 function saveConnectionProfileInBackground(state: State): void {
   Promise.resolve(
-    saveConnectionProfile({ host: state.getHost(), state })
+    saveConnectionProfile({ host: state.getHost(), automatic: true, state })
   ).catch((error) => {
     debugMessage({
       message: `AuthenticateOps: connection profile not saved: ${error}`,
