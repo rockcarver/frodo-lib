@@ -541,7 +541,7 @@ describe('PullRule - a type in which no reference to an ESV is substituted', () 
 
     expect(findEsvReferencesAtSecrets(data)).toEqual([
       ['a', 'password'],
-      ['b', 'secret'],
+      ['b', 'secret', 1],
     ]);
   });
 });

@@ -1671,6 +1671,61 @@ describe('the push', () => {
     );
   });
 
+  it.each([
+    [
+      'the entry of a list holds another secret',
+      { secret: 'sample-value', password: 'sample-other-value' },
+      (entry: any, value: unknown) => (entry.secret = value),
+      (entry: any): string => entry.secret,
+    ],
+    [
+      'the secret is a text of a list',
+      { secret: ['sample-value', 'sample-other-value'] },
+      (entry: any, value: unknown) => (entry.secret[1] = value),
+      (entry: any): string => entry.secret[1],
+    ],
+  ])(
+    'names the variable that a pull writes also when %s',
+    async (_what, secrets, write, read) => {
+      const pulled = splitSaml2ProvidersConfig({
+        providers: {
+          alpha: [
+            {
+              location: 'hosted',
+              config: {
+                _id: b64u('urn:a'),
+                entityId: 'urn:a',
+                applicationSecurityConfiguration: [
+                  // nothing tells the entry apart, so its name ends with a checksum of what it holds besides its secrets
+                  { url: 'https://zion.example.com/${app}', ...secrets },
+                ],
+              },
+              metadata: ['<a/>'],
+            },
+          ],
+        },
+      });
+      const data = JSON.parse(pulled.fileSet.files[0].content);
+      const [entry] = data.config.applicationSecurityConfiguration;
+      const variable = read(entry);
+      write(entry, '&{esv.zion}');
+      // the other secrets of the entry are filled: none of them is part of the name
+      const envs = Object.fromEntries(
+        [...JSON.stringify(data).matchAll(/(?<!\\)\$\{(SAML_[A-Z0-9_]+)\}/g)]
+          .map(([, name]) => name)
+          .map((name) => [name, 'sample-value-of-the-target'])
+      );
+
+      const { outcomes, tenant } = await pushOne(JSON.stringify(data), {
+        envs,
+      });
+
+      expect(Object.keys(envs)).toHaveLength(1);
+      expect(everythingOf(outcomes[0].error)).toContain(`write ${variable}`);
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
   it('refuses a variable that is filled with a reference to an ESV, and names it', async () => {
     const { outcomes, tenant } = await pushOne(
       file('urn:a', { config: { password: '${ZION}' } }),

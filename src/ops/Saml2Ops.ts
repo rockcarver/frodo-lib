@@ -26,6 +26,7 @@ import {
   convertBase64UrlTextToArray,
   convertTextArrayToBase64,
   convertTextArrayToBase64Url,
+  escapePlaceholders,
   findFailedRequest,
   getMetadata,
 } from '../utils/ExportImportUtils';
@@ -47,6 +48,7 @@ import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   createVariableNames,
   findEsvReferencesAtSecrets,
+  findPulledSecrets,
   namePlaces,
   secretVariableName,
   type SecretPath,
@@ -2149,22 +2151,39 @@ function assertNoEsvReferenceAtSecret({
 }): void {
   const places = findEsvReferencesAtSecrets(data);
   if (places.length === 0) return;
+  // The names are those of a pull, which escapes the object and names all of its secret places: the checksum of an entry of a
+  // list then holds none of its secrets, the ones that are no reference included.
+  const pulled = escapePlaceholders(data as object);
+  const found = findPulledSecrets(pulled, {
+    escaped: true,
+    esvNotSubstituted: true,
+  });
+  const secrets = 'places' in found ? found.places : [];
+  const named = namePlaces(pulled, secrets);
+  const namedAt = new Map(
+    'named' in named
+      ? secrets.map((place, index) => [
+          JSON.stringify(place),
+          named.named[index],
+        ])
+      : []
+  );
   const names = createVariableNames();
-  const named = namePlaces(data, places);
-  const fixes = places.map((place, index) => {
+  const fixes = places.map((place) => {
     const written = textAt(raw, place);
-    // a place that cannot be named for a variable (see `namePlaces`) gets a general word
+    const name = namedAt.get(JSON.stringify(place));
+    // a place that a pull cannot name for a variable (see `findPulledSecrets` and `namePlaces`) gets a general word
     const variable =
       written !== undefined && OWN_PLACEHOLDER.test(written)
         ? written
-        : 'named' in named
+        : name
           ? `\${${secretVariableName(
               {
                 type: saml2ProvidersConfigType.key,
                 realm: realmFolder,
                 name: `${location}-${entityId}`,
-                path: named.named[index].path,
-                said: named.named[index].said,
+                path: name.path,
+                said: name.said,
               },
               names
             )}}`

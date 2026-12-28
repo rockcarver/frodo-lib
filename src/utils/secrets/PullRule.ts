@@ -484,11 +484,13 @@ export function findPulledSecrets(
   return { places };
 }
 
-/** Whether a value is a text that names an ESV, or a list that holds one. */
-const namesAnEsv = (value: unknown): boolean =>
-  typeof value === 'string'
-    ? NAMES_AN_ESV.test(value)
-    : Array.isArray(value) && value.some(namesAnEsv);
+/** The places of the texts that name an ESV at a place: the text itself, or the entries of a list, at any depth of lists. */
+const esvPlacesAt = (value: unknown, path: SecretPath): SecretPath[] => {
+  if (typeof value === 'string') return NAMES_AN_ESV.test(value) ? [path] : [];
+  return Array.isArray(value)
+    ? value.flatMap((entry, place) => esvPlacesAt(entry, [...path, place]))
+    : [];
+};
 
 /**
  * The places of an object where a secret is a reference to an ESV (`&{esv.name}`, as a whole or as a part of a text), by the
@@ -503,12 +505,13 @@ export function findEsvReferencesAtSecrets(data: unknown): SecretPath[] {
     whole: true,
     esvNotSubstituted: true,
   }) as Extract<PulledSecrets, { places: unknown }>;
-  return places.filter((path) =>
-    namesAnEsv(
+  return places.flatMap((path) =>
+    esvPlacesAt(
       path.reduce(
         (holder, step) => (holder as Record<string | number, unknown>)[step],
         data
-      )
+      ),
+      path
     )
   );
 }
