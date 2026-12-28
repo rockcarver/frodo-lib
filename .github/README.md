@@ -219,6 +219,8 @@ A secret that the tenant does return in the clear, for example some journey node
 
 - The key is `FRODO_EXPORT_KEY` when it is set, which is used for export files only, else frodo's master key (`FRODO_MASTER_KEY`, or the master key file, by default `~/.frodo/masterkey.key`). An export makes the master key file when there is none: back it up.
 - To move an export to another machine, set `FRODO_EXPORT_KEY` to the same value on both. Use a long random value, for example from `openssl rand -base64 32`: whoever has the file can try guesses of a short key.
+- An encrypted value opens only where the export wrote it: in the same kind of object, at the same place in it, with the same ids, names and types on the way. The realm and the host are not part of that, so an export imports into another realm or environment. An import refuses a file in which an encrypted value stands elsewhere. A push of a raw configuration object opens none.
+- The address fields of an object, such as a host or a URL, are not tied to its secrets. Someone who can edit an export can change where a secret is used, so review changes to hosts and URLs before you import.
 - An import without the key writes everything else and leaves the tenant's secrets as they are, with a warning. It never makes a key.
 - A pull writes a variable or a reference in place of a secret, which a push fills.
 

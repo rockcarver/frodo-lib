@@ -53,7 +53,7 @@ releases missed):
   other scope behaves as before.
 - **An export encrypts the secrets that the tenant answers in the clear.**
   Every `export*` function of the library (the facade), and what it hands to a
-  result callback, holds `{ "$frodoSecret": { "version": 1, "algorithm":
+  result callback, holds `{ "$frodoSecret": { "version": 2, "algorithm":
   "scrypt-aes-256-gcm", "keyId": "...", "value": "..." } }` in place of a secret
   (with `"list": true` for a list, such as the lines of a script). What is
   encrypted is what a pull would replace with a variable, and whole values that
@@ -89,6 +89,46 @@ releases missed):
   See
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
   secrets are never exported in the clear.
+- **An encrypted entry of an export opens only where the export wrote it.** Its
+  value is tied to the kind of object, the id the object stands under and the
+  path to the value, with the ids, names and types of the object and of every
+  object on the way. It is not tied to the realm or the host. The entries are of
+  `"version": 2`.
+  - **Exports that an earlier 5.0.0 prerelease encrypted (`"version": 1`) no
+    longer open.** An import of one writes everything else, keeps the tenant's
+    values and warns. Export again from the tenant. Where the tenant no longer
+    has the values, open the old file with the version that wrote it
+    (`frodo.utils.secrets.decryptSecrets`) and encrypt it with this one
+    (`frodo.utils.secrets.encryptSecrets`), or put the secret itself in the
+    place of the entry.
+  - `import*` functions and `decryptSecrets` refuse the whole data, with nothing
+    imported, when an entry stands where an export did not write it or was
+    changed. These edits of an export now do that: moving or copying an entry to
+    another member or object, such as to make a second client or connector from
+    one; changing the `_id`, `id`, `name`, `uuid`, `entityId`,
+    `entityLocation`, `serviceName`, `secretId`, `aiAgentIdentityUid` or `_type`
+    of the object that holds a secret or of an object on the way to it; moving a
+    SAML provider between hosted and remote; changing what tells an entry of a
+    list apart (its `_id`, `id`, `name`, `kid`, `config.name`, `target`,
+    `header` or `key`), or adding a second entry with the same one; reordering
+    entries that have none; and putting an entry inside a JSON text. Put the
+    secret itself in the place of the entry instead.
+  - `rawConfig.importRawConfig` (and so a push of raw configuration) opens no
+    entry: no export writes one there. `idm.config.importSubConfigEntity` opens
+    entries of a managed object definition only.
+  - A caller that takes a part of an export and merges it into another object,
+    such as a property definition into a managed object, opens it with
+    `decryptSecrets` first.
+  - An import refuses data whose entries have more than 1000 different salts.
+    Each export run adds one, so only a very large collection of files from
+    separate runs can reach that: import it in parts.
+  - An object that an `export*` function hands to its result callback opens in
+    the export document that holds it, for example
+    `decryptSecrets({ application: { [client._id]: client } })`. A SAML provider
+    that is handed to a callback opens on its own only.
+  - The address fields of an object, such as a host or a URL, are not tied to
+    its secrets. Someone who can edit an export can change where a secret is
+    used, so review changes to hosts and URLs before an import.
 - **A pull to a file set writes a variable in place of a secret.** For the types
   below, a pull no longer writes a secret as the tenant answers it. Where an
   object holds one (see how a secret is told, below), the file holds
@@ -3291,6 +3331,13 @@ releases missed):
   of the three journey checks on a Cloud tenant, and refuses level 2 with
   "This level has not been shown to work yet". `revert` puts both back, so a
   revert of a hard stop turns the journey on again.
+- **`revert` of `frodo.security.mitigate` (experimental) puts back only what a
+  mitigation could have journaled.** It refuses, with no request for it, an
+  entry whose changes are not the writes of one level of the mitigation of its
+  check, or whose finding id is not the id of a finding about what its subject
+  names, in its realm. Before, that test of the id was made for journeys only,
+  so an entry about a setting of a realm was reverted whatever its id and
+  subject said. A journal that frodo wrote is put back as before.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with
