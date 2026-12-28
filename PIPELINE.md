@@ -166,6 +166,19 @@ otherwise stays where it is until something else moves it.
   `src/pipelineWorkflow.test.ts` fails when that stops being true. Do not
   dispatch the pipeline on the branch: a dispatched run is not a pull request.
 
+## Actions are pinned to commits
+
+Every `uses:` in the workflows that this repository writes names the full commit
+SHA of the action, with its version in a comment (`@<sha> # v1.2.3`), our own
+`gearsnlevers/*` actions included: a tag can be moved to other code, and some of
+these jobs can publish packages and write to the repository. Dependabot looks
+weekly and proposes each new version as a pull request that moves the SHA and
+the comment; a person merges it
+([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
+Add a new action the same way. The pin covers the action itself, not what a
+composite action uses inside. The Issue Concierge's and Record Keeper's files
+are changed by their updaters, not here.
+
 ## Jobs
 
 ### Detect code changes
@@ -308,8 +321,8 @@ full suite.
 Build does the following:
 
 - Uses deep checkout with tags (`fetch-depth: 0`, `fetch-tags: true`)
-- Computes next version with `gearsnlevers/version-bump-action@v1` (manual release runs)
-- Updates manifests with `gearsnlevers/manifest-version-update-action@v1` (manual release runs)
+- Computes next version with `gearsnlevers/version-bump-action` (manual release runs)
+- Updates manifests with `gearsnlevers/manifest-version-update-action` (manual release runs)
 - Runs `npm run check` (ESLint 10 + Prettier, including import order) and a
   critical-level security audit (check only: it fails the build on a critical
   advisory and never rewrites the lockfile)
@@ -441,7 +454,7 @@ of the log of the gate prints the result of every job.
 
 ### npm-release
 
-`npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action@v1`.
+`npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action`.
 It needs `Build`, the `Test` matrix and `Cross-Platform gate`, and its `if`
 asks for the result of each of them next to `!cancelled()` instead of the
 implicit `success()`. GitHub skips a job when a job anywhere in its chain of
@@ -486,7 +499,7 @@ the entry of the version being published is written afterwards, by `Release`.
 
 Release job (needs build + npm-release):
 
-- Generates and promotes changelog content with `gearsnlevers/ai-changelog-action@v1`
+- Generates and promotes changelog content with `gearsnlevers/ai-changelog-action`
 - Commits changelog/version/docs changes to `main` (pushed as the
   `FRODO_CI_PAT` identity — the repository admin the ruleset's bypass
   covers; a plain `GITHUB_TOKEN` push would be rejected by the required
