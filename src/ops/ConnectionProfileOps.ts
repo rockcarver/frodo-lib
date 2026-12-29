@@ -100,7 +100,11 @@ export type ConnectionProfile = {
    * variable gives. A map that is empty keeps what the profile holds;
    * `removeHeaderOverrides` removes it. Whether a Cloud
    * environment has Identity Governance is saved only when it was found out;
-   * else the profile keeps what it holds.
+   * else the profile keeps what it holds. The scope list of a service account
+   * that is saved is the one of the token that signed in, and that sign-in asks
+   * for the list the profile holds: for the save to pick up scopes that were
+   * granted to the account later, turn on
+   * `state.setRenewServiceAccountScopes(true)` before the sign-in.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
    * @param {SaveConnectionProfileOptions} options Optional. The maps of header overrides to remove from the profile.
    * @returns {Promise<boolean>} true if the operation succeeded, false otherwise

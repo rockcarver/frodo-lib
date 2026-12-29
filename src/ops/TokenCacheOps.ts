@@ -738,6 +738,30 @@ export function evictToken({
   }
 }
 
+/**
+ * Remove the cache entry of this type for the current host and subject, whatever it holds: for a login that asks for
+ * other scopes than the cached token may have. Never throws.
+ * @param {object} params parameters object
+ * @param {tokenType} params.tokenType token type
+ * @param {State} params.state library state
+ * @returns {boolean} true if an entry was removed
+ */
+export function removeToken({
+  tokenType,
+  state,
+}: {
+  tokenType: tokenType;
+  state: State;
+}): boolean {
+  try {
+    return removeFile(getEntryFile(tokenType, state));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  } catch (error) {
+    // the entry cannot be named without the credential: nothing to remove
+    return false;
+  }
+}
+
 export async function readToken({
   tokenType,
   state,
