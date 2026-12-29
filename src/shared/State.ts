@@ -365,6 +365,23 @@ export type State = {
   getServiceAccountJwk(): JwkPrivate;
   setServiceAccountScope(scope: string): void;
   getServiceAccountScope(): string;
+  /**
+   * Ask for the default scopes of the service account again at its next sign-in, in place of the list that the state
+   * holds (the saved list of a connection profile), and take no token of the token cache for that sign-in. For a caller
+   * that saves a connection: a scope that was granted to the account after the connection was saved is found this way,
+   * and the scopes that the account is refused are left out, as at any sign-in. The sign-in that does it stores its token
+   * in the cache in the place of the one of the old list, leaves the scope list that the platform granted on the state,
+   * and turns the setting off again, so no later sign-in and no refresh is changed. Off by default, not persisted and
+   * never read from the environment.
+   * @param {boolean} renew true for the next sign-in with a service account to ask anew
+   */
+  setRenewServiceAccountScopes(renew: boolean): void;
+  /**
+   * Whether the next sign-in with a service account asks for its default scopes anew (see
+   * `setRenewServiceAccountScopes`).
+   * @returns {boolean} true after `setRenewServiceAccountScopes(true)` until that sign-in
+   */
+  getRenewServiceAccountScopes(): boolean;
   setAmsterPrivateKey(key: string): void;
   getAmsterPrivateKey(): string;
   setUseBearerTokenForAmApis(useBearerTokenForAmApis: boolean): void;
@@ -1066,6 +1083,12 @@ export default (initialState: StateInterface): State => {
     getServiceAccountScope(): string {
       return state.serviceAccountScope;
     },
+    setRenewServiceAccountScopes(renew: boolean): void {
+      state.renewServiceAccountScopes = renew;
+    },
+    getRenewServiceAccountScopes(): boolean {
+      return state.renewServiceAccountScopes === true;
+    },
 
     setAmsterPrivateKey(key: string) {
       state.amsterPrivateKey = key;
@@ -1572,6 +1595,8 @@ export interface StateInterface {
   serviceAccountId?: string;
   serviceAccountJwk?: JwkPrivate;
   serviceAccountScope?: string;
+  // see setRenewServiceAccountScopes: used up by the sign-in that renews
+  renewServiceAccountScopes?: boolean;
   // Amster settings
   amsterPrivateKey?: string;
   // browser-login settings

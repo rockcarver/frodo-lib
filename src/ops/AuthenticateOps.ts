@@ -96,6 +96,7 @@ import {
   readToken,
   readUserBearerToken,
   readUserSessionToken,
+  removeToken,
   saveToken as saveCachedToken,
   saveSaBearerToken,
   saveToken,
@@ -301,6 +302,7 @@ export default (state: State): Authenticate => {
         autoRefresh,
         types,
         credentialOverride,
+        state.getRenewServiceAccountScopes(),
       ]);
       const running = loginsInFlight.get(state);
       if (running?.call === call) return running.promise;
@@ -1675,10 +1677,13 @@ export async function getSaBearerTokenForScope({
 export async function getFreshSaBearerToken({
   saId = undefined,
   saJwk = undefined,
+  scopes = undefined,
   state,
 }: {
   saId?: string;
   saJwk?: JwkPrivate;
+  /** the space separated scopes to ask for; else the list of the state, else the default list */
+  scopes?: string;
   state: State;
 }): Promise<AccessTokenMetaType> {
   debugMessage({
@@ -1689,7 +1694,8 @@ export async function getFreshSaBearerToken({
   saJwk = saJwk ? saJwk : state.getServiceAccountJwk();
   const payload = createPayload(saId, state.getHost());
   const jwt = await createSignedJwtToken(payload, saJwk);
-  const scope = state.getServiceAccountScope() || serviceAccountDefaultScopes;
+  const scope =
+    scopes || state.getServiceAccountScope() || serviceAccountDefaultScopes;
   const bodyFormData = `assertion=${jwt}&client_id=service-account&grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&scope=${scope}`;
   let response: AccessTokenMetaType;
   try {
@@ -1865,7 +1871,13 @@ export async function getSaBearerToken({
       state,
     });
     let token: AccessTokenMetaType = null;
-    if (state.getUseTokenCache() && (await hasSaBearerToken({ state }))) {
+    // a renewal asks for the default list, whatever the state holds, and no cached token answers it
+    const renew = state.getRenewServiceAccountScopes();
+    if (
+      !renew &&
+      state.getUseTokenCache() &&
+      (await hasSaBearerToken({ state }))
+    ) {
       try {
         token = await readSaBearerToken({ state });
         token.from_cache = true;
@@ -1882,12 +1894,22 @@ export async function getSaBearerToken({
       }
     }
     if (!token) {
-      token = await getFreshSaBearerToken({ state });
+      token = await getFreshSaBearerToken({
+        scopes: renew ? serviceAccountDefaultScopes : undefined,
+        state,
+      });
       token.from_cache = false;
       debugMessage({
         message: `AuthenticateOps.getSaBearerToken: end [fresh]`,
         state,
       });
+    }
+    if (renew) {
+      // the cache must not hand out a token of the old list again, also to a later run when this one does not use it
+      removeToken({ tokenType: 'saBearer', state });
+      // what was granted is the list of this instance from now on: a refresh asks for it and needs no second request
+      state.setServiceAccountScope(token.scope);
+      state.setRenewServiceAccountScopes(false);
     }
     if (state.getUseTokenCache() && !token.from_cache) {
       await saveSaBearerToken({
@@ -2978,6 +3000,7 @@ async function signIn({
   });
   const authenticated = authenticatedAs.get(state);
   if (
+    !state.getRenewServiceAccountScopes() &&
     identity &&
     authenticated?.identity === identity &&
     hasFreshCredentials(state) &&
@@ -3100,7 +3123,14 @@ async function signIn({
       // asked for one), so this silently returns undefined and falls
       // through to the credential-priority chain below exactly as before
       // when no cached session exists either.
-      if (forceLoginAsUser) {
+      // Nor does it stand in for the service account whose scopes are to be
+      // renewed: that account has to sign in (see setRenewServiceAccountScopes).
+      // Only an account that the state holds itself counts, as of a profile.
+      if (
+        forceLoginAsUser ||
+        (state.getRenewServiceAccountScopes() &&
+          state.getState().serviceAccountId)
+      ) {
         return undefined;
       }
       // Before the profile is loaded the type is usually unknown, and a hit
