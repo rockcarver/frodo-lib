@@ -3345,7 +3345,7 @@ releases missed):
   `journey.session-not-gated`, `journey.gate-outcome-reaches-success` or
   `journey.session-not-gated-no-subject` of the security scan
   (`frodo.security`, experimental) listed one manual plan at level 1. It now
-  lists up to three guarded plans: level 1 (inner tree only), level 2 (no
+  lists up to three assisted plans: level 1 (inner tree only), level 2 (no
   session) and level 3, the hard stop (disable). A finding of the first two
   checks on a journey that no journey calls has no level 1, so a call that asks
   for level 1, the default, is answered `refused` with the levels that it has.
@@ -3490,6 +3490,31 @@ releases missed):
   the new policy digest. What the new checks find is new to it: the access
   rules finding is critical, so a scan that fails from high risk fails until the
   baseline holds it or the rule is narrowed.
+
+- **A mitigation is `assisted` or `manual`, and a check of your own needs two
+  opt-ins for every mitigation that is not `manual`.** This changes the
+  security scan (`frodo.security`, experimental), and no old name is kept as an
+  alias. The strategy `guarded` is now `assisted`, in the check files, the
+  types (`SecurityMitigationStrategy`) and the results; the strategy
+  `automatic` is removed. A mitigation of a check of a customer layer that is
+  not `manual` needs `allowMitigations: true` on the layer **and** the option
+  `allowCustomMitigations: true` on the call. Before, only `automatic` needed
+  them. Without both, the check still finds and its mitigation is a manual
+  plan, with `degraded.customMitigationDisabled` (before
+  `customAutomaticDisabled`). The bundled checks need neither, and the library
+  still writes nothing for a check of a customer layer. What to change:
+  - in a layer or check file of your own, write `assisted` for `guarded` and
+    for `automatic`. A check with an old word is not loaded, and the reason
+    names the new one;
+  - add `"allowMitigations": true` to a layer whose checks have an assisted
+    mitigation; `allowAutomatic` allows nothing and is listed in
+    `catalogue.problems`. A check file that holds a single check cannot say
+    it: put the check in a layer. `checks.validate` reports a layer that has
+    such a mitigation without it;
+  - pass `allowCustomMitigations` where you want the plans with their writes.
+    A call with `allowCustomAutomatic` is refused.
+
+  The catalogue version is `2026-12-29`.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability

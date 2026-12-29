@@ -72,7 +72,32 @@ const RISKS: SecurityRisk[] = [
   'info',
 ];
 const DEPLOYMENTS = ['cloud', 'forgeops', 'classic'];
-const STRATEGIES = ['automatic', 'guarded', 'manual'];
+const STRATEGIES = ['assisted', 'manual'];
+/** What is said of a strategy of an earlier version: it names the one to write, and the check is not loaded. */
+const FORMER_STRATEGIES = new Map<unknown, string>([
+  ['guarded', 'the strategy "guarded" is now "assisted"'],
+  [
+    'automatic',
+    'the strategy "automatic" was removed, the strategies are "assisted" and "manual"',
+  ],
+]);
+/** The options of a run that have another name now, each with the name to use. */
+const FORMER_OPTIONS = [['allowCustomAutomatic', 'allowCustomMitigations']];
+
+/**
+ * Refuse an option of a run by the name that an earlier version gave it, so
+ * that the caller learns the new one. An old name is never read for anything
+ * else, so it switches nothing on.
+ *
+ * @internal
+ * @param options - The options of a call, as data.
+ * @throws FrodoError if the options hold an old name with a value.
+ */
+export function assertSecurityOptionNames(options: unknown): void {
+  for (const [former, name] of FORMER_OPTIONS)
+    if (securityOwnMember(options, former) !== undefined)
+      throw new FrodoError(`The option ${former} is now ${name}`);
+}
 const PRECONDITIONS = ['confirm', 'references', 'traffic'];
 /** Longest text of a predicate value, a parameter default or a script step. */
 const SECURITY_SCRIPT_TEXT_MAX_LENGTH = 1000;
@@ -115,7 +140,8 @@ export function derivedSecurityMinimum(check: SecurityCheck): {
 }
 
 export interface ValidateSecurityCheckOptions {
-  custom?: { allowAutomatic: boolean } | false;
+  /** For a check of a customer layer: whether the layer allows mitigations that are not `manual`. */
+  custom?: { allowMitigations: boolean } | false;
   namespace?: string;
   policy?: Record<string, unknown>;
 }
@@ -367,14 +393,15 @@ export function validateSecurityCheck(
       scope = entries.length === 1 ? '' : `${label}: `;
       declaredParams = (securityOwnMember(mitigation, 'params') ??
         {}) as object;
-      if (!STRATEGIES.includes(mitigation.strategy))
+      const strategy = securityOwnMember(mitigation, 'strategy');
+      const former = FORMER_STRATEGIES.get(strategy);
+      if (former) atPlace(`${label}.strategy: ${former}`);
+      else if (!STRATEGIES.includes(strategy as string))
         atPlace(`${label}.strategy must be one of ${STRATEGIES}`);
-      if (
-        custom &&
-        mitigation.strategy === 'automatic' &&
-        !custom.allowAutomatic
-      )
-        at('custom automatic mitigations require allowAutomatic on the layer');
+      if (custom && strategy !== 'manual' && !custom.allowMitigations)
+        at(
+          'custom mitigations that are not manual require allowMitigations on the layer'
+        );
       if (!mitigation.summary) atPlace(`${label}.summary is required`);
       if (
         !mitigation.manual?.console &&
@@ -382,10 +409,10 @@ export function validateSecurityCheck(
         !mitigation.manual?.docs?.length
       )
         atPlace(`${label}.manual needs a console path, REST call, or docs`);
-      if (mitigation.strategy !== 'manual' && !(mitigation.script ?? []).length)
-        at('automatic and guarded mitigations need a script');
+      if (strategy !== 'manual' && !(mitigation.script ?? []).length)
+        at('assisted mitigations need a script');
       if (
-        mitigation.strategy !== 'manual' &&
+        strategy !== 'manual' &&
         !(check.tests ?? []).some((test) => test.expect === 'finding')
       )
         at('scriptable mitigations need a finding test');
@@ -530,7 +557,12 @@ export interface LoadSecurityCatalogueOptions {
   policy?: Record<string, unknown>;
   versions?: SecurityVersions;
   mode?: 'runtime' | 'author';
-  allowCustomAutomatic?: boolean;
+  /**
+   * Allow the mitigations of checks of customer layers that are not `manual`,
+   * for this run. The layer must allow them too (`allowMitigations`); without
+   * both, their findings keep a manual plan. The bundled checks need neither.
+   */
+  allowCustomMitigations?: boolean;
   /**
    * The profile in force: the id of a bundled profile or a profile document;
    * `nist` when left out. A profile that cannot be used refuses the load.
@@ -750,14 +782,11 @@ function namespacesOfLayers(entries: PlainLayer[]): Set<string> {
 export function loadSecurityCatalogue(
   options: LoadSecurityCatalogueOptions = {}
 ): SecurityLoadedCatalogue {
-  const {
-    layers = [],
-    policy,
-    versions: suppliedVersions,
-    mode = 'runtime',
-    allowCustomAutomatic = false,
-  } = options;
-  // read as own members: a prototype names no profile and no day
+  assertSecurityOptionNames(options);
+  const { layers = [], policy, versions: suppliedVersions } = options;
+  // read as own members: a prototype names no mode, opt-in, profile or day
+  const mode =
+    securityOwnMember(options, 'mode') === 'author' ? 'author' : 'runtime';
   const profileInput = securityOwnMember(options, 'profile');
   const asOf = securityOwnMember(options, 'asOf') as string | undefined;
   const now = securityOwnMember(options, 'now') as Date | undefined;
@@ -781,7 +810,10 @@ export function loadSecurityCatalogue(
   const disabled: SecurityDisabledCheck[] = [];
   const overridden: SecurityOverriddenCheck[] = [];
   let checks: SecurityCheck[] = [];
-  const allowAutomatic = allowCustomAutomatic || mode === 'author';
+  // a validation simulates every mitigation, and writes nothing
+  const runAllows =
+    securityOwnMember(options, 'allowCustomMitigations') === true ||
+    mode === 'author';
   // Every id any earlier layer declared, loaded or not and disabled or not: a
   // later layer can never define it again.
   const definedIds = new Set<string>();
@@ -814,7 +846,14 @@ export function loadSecurityCatalogue(
     const custom =
       index === 0
         ? false
-        : { allowAutomatic: document.allowAutomatic === true };
+        : {
+            allowMitigations:
+              securityOwnMember(document, 'allowMitigations') === true,
+          };
+    if (custom && securityHasOwn(document, 'allowAutomatic'))
+      problems.push(
+        `${layerName}: the member allowAutomatic is now allowMitigations`
+      );
     const origin = custom ? 'custom' : 'frodo';
     const namespace = document.namespace;
     if (custom && !namespace) {
@@ -854,7 +893,12 @@ export function loadSecurityCatalogue(
       }
       try {
         const found = validateSecurityCheck(original, {
-          custom,
+          // At run time a layer that allows no mitigation makes no check
+          // invalid: the mitigations become manual below, so that the check
+          // still finds. A validation reports it.
+          custom: custom && {
+            allowMitigations: custom.allowMitigations || mode === 'runtime',
+          },
           namespace,
           policy,
         });
@@ -925,23 +969,20 @@ export function loadSecurityCatalogue(
               }
             : {}),
         };
-        // an entry whose requirements are not met, or that is an automatic
-        // mitigation of a customer layer that may not have one, becomes a
-        // manual entry: the others keep what they are
+        // an entry whose requirements are not met, or that is not manual in a
+        // check of a customer layer that the layer and the run did not both
+        // allow, becomes a manual entry: the others keep what they are
         const mitigation = entries.map((entry): SecurityMitigationEntry => {
           const mitigationUnmet = unmetRequirement(entry.requires, versions);
-          const automaticDisabled =
-            Boolean(custom) &&
-            entry.strategy === 'automatic' &&
-            !allowAutomatic;
-          if (
-            !(mitigationUnmet || automaticDisabled) ||
-            entry.strategy === 'manual'
-          )
-            return entry;
+          const manual = securityOwnMember(entry, 'strategy') === 'manual';
+          const customDisabled =
+            custom !== false && !(custom.allowMitigations && runAllows);
+          if (manual || !(mitigationUnmet || customDisabled)) return entry;
           const reasons: string[] = [];
-          if (automaticDisabled)
-            reasons.push('custom automatic mitigation is disabled');
+          if (customDisabled)
+            reasons.push(
+              'custom mitigation is disabled: it needs allowMitigations on the layer and allowCustomMitigations on the run'
+            );
           if (mitigationUnmet)
             reasons.push(`the mitigation ${mitigationUnmet.reason}`);
           reasons.push('findings retain a manual plan');
@@ -963,7 +1004,7 @@ export function loadSecurityCatalogue(
             script: [],
             degraded: {
               was: entry.strategy,
-              customAutomaticDisabled: automaticDisabled,
+              customMitigationDisabled: customDisabled,
               ...(mitigationUnmet
                 ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
                 : {}),

@@ -226,7 +226,7 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'Remove the grant.',
           manual: { console: 'Clients' },
           reversible: true,
@@ -250,7 +250,7 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
-      allowAutomatic: true,
+      allowMitigations: true,
       checks: [grantCheck()],
     },
   ];
@@ -276,14 +276,14 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
     const readSource = jest.fn(() => plainClients());
     const findings = await scan(['xx.grant'], readSource, {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     const [plan] = await planMitigation({
       state,
       findings,
       versions,
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
       readSource,
     });
     expect(plan.status).toBe('ready');
@@ -296,7 +296,7 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       jest.fn(() => cyclicClients()),
       {
         layers,
-        allowCustomAutomatic: true,
+        allowCustomMitigations: true,
       }
     );
     expect(scanned).toHaveLength(1);
@@ -305,7 +305,7 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       findings: scanned,
       versions,
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
       readSource: jest.fn(() => cyclicClients()),
     }).then(
       (plans) => plans,

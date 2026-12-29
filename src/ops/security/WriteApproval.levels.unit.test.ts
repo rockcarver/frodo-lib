@@ -92,7 +92,7 @@ describe('the digest that an approval is bound to', () => {
       ...(level === undefined ? {} : { level }),
       report: {
         level: level ?? 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'Fix it.',
         params: {},
         steps: [],

@@ -101,7 +101,7 @@ const readyPlan = (
     writes,
     report: {
       level: 1,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Fix it.',
       params: {},
       steps: [],
@@ -664,7 +664,7 @@ describe('the digest on the plans of the library', () => {
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
-      allowAutomatic: true,
+      allowMitigations: true,
       checks: [
         {
           id: 'xx.cookie',
@@ -687,7 +687,7 @@ describe('the digest on the plans of the library', () => {
           mitigation: [
             {
               level: 1,
-              strategy: 'guarded',
+              strategy: 'assisted',
               summary: 'Set the flag.',
               manual: { console: 'Settings' },
               reversible: true,
@@ -715,11 +715,14 @@ describe('the digest on the plans of the library', () => {
       const readSource = readerOf(tree());
       const findings = await scan(['xx.cookie'], readSource, {
         layers,
-        allowCustomAutomatic: true,
+        allowCustomMitigations: true,
       });
       expect(findings).toHaveLength(1);
       return (
-        await plan(findings, readSource, { layers, allowCustomAutomatic: true })
+        await plan(findings, readSource, {
+          layers,
+          allowCustomMitigations: true,
+        })
       )[0];
     };
 

@@ -26,7 +26,7 @@ export const levelsOf = (
   [
     {
       level: 1,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Remove the grants that are not allowed.',
       manual: { console: 'Clients' },
       reversible: true,
@@ -43,7 +43,7 @@ export const levelsOf = (
     },
     {
       level: 2,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Give the client only the safe grant.',
       manual: { console: 'Clients' },
       reversible: true,
@@ -54,7 +54,7 @@ export const levelsOf = (
     {
       level: 3,
       hardStop: true,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Give the client no grant at all.',
       manual: { console: 'Clients' },
       reversible: true,
@@ -108,6 +108,7 @@ export const layerOf = (
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
+  allowMitigations: true,
   checks: checks as SecurityCheck[],
   ...extra,
 });

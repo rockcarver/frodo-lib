@@ -40,7 +40,7 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Remove the implicit grant from the client's Grant Types. Applications that still use it must move to the authorization code grant with PKCE first.",
       "preconditions": [
         {

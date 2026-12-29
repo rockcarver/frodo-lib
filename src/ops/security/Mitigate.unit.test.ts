@@ -78,6 +78,7 @@ const scan = async (
       versions,
       checks,
       readSource,
+      allowCustomMitigations: true,
       ...extra,
     })
   ).findings;
@@ -86,7 +87,14 @@ const plan = (
   readSource: ScanSecurityOptions['readSource'],
   extra: PlanSecurityMitigationOptions = {}
 ): Promise<SecurityWritePlan[]> =>
-  planMitigation({ state, findings, versions, readSource, ...extra });
+  planMitigation({
+    state,
+    findings,
+    versions,
+    readSource,
+    allowCustomMitigations: true,
+    ...extra,
+  });
 
 const client = (id: string, grantTypes: unknown, extra = {}) => ({
   _id: id,
@@ -128,7 +136,7 @@ const grantCheck = (
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'Remove the grant.',
         manual: { console: 'Clients' },
         reversible: true,
@@ -153,7 +161,7 @@ const layerOf = (
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
-  allowAutomatic: true,
+  allowMitigations: true,
   checks: [check, ...more],
 });
 
@@ -408,7 +416,7 @@ describe('the writes are raw and the report is printable', () => {
         mitigation: [
           {
             level: 1,
-            strategy: 'guarded',
+            strategy: 'assisted',
             summary: 'Set the grant.',
             manual: { console: 'Clients' },
             reversible: true,
@@ -823,26 +831,30 @@ describe('a plan is as fresh as the read it comes from', () => {
   });
 
   it('plans a customer mitigation that is not allowed to run as manual, and as ready when it is allowed', async () => {
-    const check = grantCheck(undefined, {
-      mitigation: [{ ...grantCheck().mitigation[0], strategy: 'automatic' }],
-    });
+    const check = grantCheck();
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
     const layers = [layerOf(check)];
-    const findings = await scan(['xx.grant'], readSource, { layers });
+    const findings = await scan(['xx.grant'], readSource, {
+      layers,
+      allowCustomMitigations: false,
+    });
     expect(findings).toHaveLength(1);
-    const [degraded] = await plan(findings, readSource, { layers });
+    const [degraded] = await plan(findings, readSource, {
+      layers,
+      allowCustomMitigations: false,
+    });
     expect(degraded).toMatchObject({ status: 'manual', writes: [] });
     expect(degraded.report?.degraded).toMatchObject({
-      was: 'automatic',
-      customAutomaticDisabled: true,
+      was: 'assisted',
+      customMitigationDisabled: true,
     });
     const allowed = await scan(['xx.grant'], readSource, {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     const [ready] = await plan(allowed, readSource, {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     expect(ready.status).toBe('ready');
     expect(ready.report?.warning).toContain('Custom mitigation');
@@ -1083,7 +1095,7 @@ describe('data that the writes do not fit', () => {
     const findings = await scan(
       ['xx.provider', 'authn.lockout-disabled'],
       readerOf(answers),
-      { layers, allowCustomAutomatic: true }
+      { layers, allowCustomMitigations: true }
     );
     expect(findings.map((finding) => finding.check).sort()).toEqual([
       'authn.lockout-disabled',
@@ -1091,7 +1103,7 @@ describe('data that the writes do not fit', () => {
     ]);
     const results = await plan(findings, readerOf(answers), {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     const byCheck = (check: string) =>
       results[findings.findIndex((finding) => finding.check === check)];
@@ -1137,12 +1149,12 @@ describe('data that the writes do not fit', () => {
     const readSource = readerOf({ 'oauth2-provider': () => answer });
     const findings = await scan(['xx.provider'], readSource, {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     expect(findings).toHaveLength(1);
     const [result] = await plan(findings, readSource, {
       layers,
-      allowCustomAutomatic: true,
+      allowCustomMitigations: true,
     });
     expect(result).toMatchObject({ status: 'refused', writes: [] });
     expect(result.simulation).toEqual(noCopy);

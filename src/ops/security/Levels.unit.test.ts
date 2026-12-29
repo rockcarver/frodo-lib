@@ -40,7 +40,7 @@ const entry = (
 ): SecurityMitigationEntry =>
   ({
     level,
-    strategy: 'guarded',
+    strategy: 'assisted',
     summary: `Level ${String(level)}.`,
     manual: { console: 'Settings' },
     reversible: true,
@@ -499,7 +499,7 @@ describe('the plans of a finding, and the levels that they list', () => {
     over: Partial<SecurityMitigationPlan> = {}
   ): SecurityMitigationPlan => ({
     level,
-    strategy: 'guarded',
+    strategy: 'assisted',
     summary: `Level ${level}.`,
     params: {},
     steps: [],
@@ -534,7 +534,7 @@ describe('the plans of a finding, and the levels that they list', () => {
         securityPlanAtLevel([plan(1), plan(2)], 'hard-stop')
       ).toBeUndefined();
       expect(securityLevelsOf([plan(1)])).toEqual([
-        { level: 1, strategy: 'guarded' },
+        { level: 1, strategy: 'assisted' },
       ]);
     } finally {
       delete polluted.hardStop;
@@ -543,8 +543,8 @@ describe('the plans of a finding, and the levels that they list', () => {
 
   it('lists the level, whether it is the hard stop, and the strategy, and no value', () => {
     expect(securityLevelsOf(plans)).toEqual([
-      { level: 1, strategy: 'guarded' },
-      { level: 2, hardStop: true, strategy: 'guarded' },
+      { level: 1, strategy: 'assisted' },
+      { level: 2, hardStop: true, strategy: 'assisted' },
       { level: 4, strategy: 'manual' },
     ]);
     for (const listed of securityLevelsOf(plans))

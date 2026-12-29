@@ -102,9 +102,9 @@ describe('the journey checks that offer levels', () => {
       if ((WITH_LEVELS as readonly string[]).includes(check.id)) {
         expect(entries.map((entry) => entry.level)).toEqual([1, 2, 3]);
         expect(entries.map((entry) => entry.strategy)).toEqual([
-          'guarded',
-          'guarded',
-          'guarded',
+          'assisted',
+          'assisted',
+          'assisted',
         ]);
       } else {
         expect(entries.map((entry) => [entry.level, entry.strategy])).toEqual([

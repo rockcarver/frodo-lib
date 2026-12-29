@@ -884,7 +884,7 @@ describe('a polluted Object.prototype', () => {
     ['versions', 5],
     ['policy', { session: { maxIdleMinutes: 'x' } }],
     ['policy', 5],
-    ['allowCustomAutomatic', true],
+    ['allowCustomMitigations', true],
   ] as [string, unknown][])(
     'does not read the option %s of the preparation from the prototype: a revert has none',
     async (name, value) => {

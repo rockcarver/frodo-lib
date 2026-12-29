@@ -284,7 +284,7 @@ describe('a source or a check that cannot be evaluated', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 's',
           manual: { console: 'x' },
           reversible: true,
@@ -313,10 +313,12 @@ describe('a source or a check that cannot be evaluated', () => {
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
+      allowMitigations: true,
       checks: [check],
     };
     const result = await scan({
       layers: [layer],
+      allowCustomMitigations: true,
       checks: ['xx.pw', 'password.no-dictionary'],
       readSource: () => ({ type: 'p', validator: 'oops' }),
     });
@@ -1122,7 +1124,7 @@ describe('failOn and a failing check on a source with several elements', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'remove the admin scope',
           manual: { console: 'Applications' },
           reversible: true,
@@ -1149,6 +1151,7 @@ describe('failOn and a failing check on a source with several elements', () => {
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
+      allowMitigations: true,
       checks: [check],
     };
     const clients = (second: unknown) => [
@@ -1157,6 +1160,7 @@ describe('failOn and a failing check on a source with several elements', () => {
     ];
     const good = await scan({
       layers: [layer],
+      allowCustomMitigations: true,
       checks: ['xx.scopes'],
       readSource: () => clients(['admin']),
     });
@@ -1166,6 +1170,7 @@ describe('failOn and a failing check on a source with several elements', () => {
     ]);
     const bad = await scan({
       layers: [layer],
+      allowCustomMitigations: true,
       checks: ['xx.scopes', 'oauth2.client.implicit-grant'],
       readSource: () => clients('admin'),
     });
@@ -1280,7 +1285,7 @@ describe('the user info of a URL never reaches a scan result', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'remove the unsafe addresses',
           manual: { console: 'Applications' },
           reversible: true,
@@ -1325,9 +1330,11 @@ describe('the user info of a URL never reaches a scan result', () => {
           schema: 1,
           catalogue: 'cust',
           namespace: 'xx',
+          allowMitigations: true,
           checks: [removeCheck('^https')],
         },
       ],
+      allowCustomMitigations: true,
       checks: ['xx.remove'],
       readSource: () => clients,
     });
@@ -1361,7 +1368,7 @@ describe('a regular expression is run on the first characters of a value whereve
       mitigation: [
         {
           level: 1,
-          strategy: script.length ? 'guarded' : 'manual',
+          strategy: script.length ? 'assisted' : 'manual',
           summary: 'cut',
           manual: { console: 'Applications' },
           reversible: script.length > 0,
@@ -1382,8 +1389,15 @@ describe('a regular expression is run on the first characters of a value whereve
   const run = (custom: SecurityCheck, scopes: string[]) =>
     scan({
       layers: [
-        { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [custom] },
+        {
+          schema: 1,
+          catalogue: 'cust',
+          namespace: 'xx',
+          allowMitigations: true,
+          checks: [custom],
+        },
       ],
+      allowCustomMitigations: true,
       checks: ['xx.cut'],
       strictCatalogue: true,
       readSource: () => [{ _id: 'c1', coreOAuth2ClientConfig: { scopes } }],

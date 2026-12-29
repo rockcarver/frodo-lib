@@ -62,7 +62,7 @@ const level = (
 ): SecurityMitigationEntry =>
   ({
     level: number,
-    strategy: 'guarded',
+    strategy: 'assisted',
     summary: `Level ${number} writes ${path}.`,
     manual: { console: 'Journeys' },
     reversible: true,
@@ -104,7 +104,12 @@ const journeyCheck = {
 } as unknown as SecurityCheck;
 
 const layers = [layerOf([journeyCheck])];
-const loaded = loadSecurityCatalogue({ layers, policy, versions });
+const loaded = loadSecurityCatalogue({
+  layers,
+  policy,
+  versions,
+  allowCustomMitigations: true,
+});
 
 const journeyHolder = (journeyId: string) => ({
   source: 'journey',
@@ -130,6 +135,7 @@ const findingsOf = async (records: unknown[]): Promise<SecurityFinding[]> =>
       checks: [journeyCheck.id],
       readSource: readerOf(records) as never,
       layers,
+      allowCustomMitigations: true,
     })
   ).findings;
 
@@ -406,6 +412,7 @@ describe('through the facade, with the reader of the library', () => {
       versions,
       readSource: readerOf(RECORDS) as never,
       layers,
+      allowCustomMitigations: true,
       level: levelAsked,
       realm: 'alpha',
     });
@@ -580,6 +587,7 @@ describe('apply of a change to a journey that the data of the plan is', () => {
     layers: [layerOf([propertyCheck])],
     policy,
     versions,
+    allowCustomMitigations: true,
   });
   const asLibrary = {
     ...oneLoaded,
@@ -601,6 +609,7 @@ describe('apply of a change to a journey that the data of the plan is', () => {
         checks: [propertyCheck.id],
         readSource: read as never,
         layers: [layerOf([propertyCheck])],
+        allowCustomMitigations: true,
       })
     ).findings;
     const [planned] = await resolveSecurityWritePlansDetailed({

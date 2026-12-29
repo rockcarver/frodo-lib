@@ -77,6 +77,7 @@ const scan = async (
       checks: [check.id],
       readSource: readerOf(data) as never,
       layers: [layerOf([check])],
+      allowCustomMitigations: true,
     })
   ).findings;
 
@@ -92,6 +93,7 @@ const plan = (
     versions,
     readSource: readerOf(data) as never,
     layers: [layerOf([check])],
+    allowCustomMitigations: true,
     ...extra,
   });
 
@@ -117,9 +119,9 @@ describe('a finding of a check with three levels', () => {
     ]);
     expect(Object.hasOwn(listed[0], 'hardStop')).toBe(false);
     expect(listed.map((item) => item.strategy)).toEqual([
-      'guarded',
-      'guarded',
-      'guarded',
+      'assisted',
+      'assisted',
+      'assisted',
     ]);
   });
 
@@ -155,9 +157,9 @@ describe('a finding of a check with three levels', () => {
     const [finding] = await scan(check, BOTH);
     const [found] = await plan(check, [finding], BOTH);
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'guarded' },
-      { level: 2, strategy: 'guarded' },
-      { level: 3, hardStop: true, strategy: 'guarded' },
+      { level: 1, strategy: 'assisted' },
+      { level: 2, strategy: 'assisted' },
+      { level: 3, hardStop: true, strategy: 'assisted' },
     ]);
     expect(Object.hasOwn((found.levels as object[])[0], 'hardStop')).toBe(
       false
@@ -218,9 +220,9 @@ describe('a finding of a check with three levels', () => {
     });
     expect(found.reason).toBe('This check has no mitigation at this level');
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'guarded' },
-      { level: 2, strategy: 'guarded' },
-      { level: 3, hardStop: true, strategy: 'guarded' },
+      { level: 1, strategy: 'assisted' },
+      { level: 2, strategy: 'assisted' },
+      { level: 3, hardStop: true, strategy: 'assisted' },
     ]);
     expect(found.writesDigest).toBeUndefined();
     expect(found.report).toBeUndefined();
@@ -290,9 +292,9 @@ describe('the hard stop is asked for by its word and never by its number', () =>
       'This level is the hard stop: ask for it with the word hard-stop'
     );
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'guarded' },
-      { level: 2, hardStop: true, strategy: 'guarded' },
-      { level: 3, strategy: 'guarded' },
+      { level: 1, strategy: 'assisted' },
+      { level: 2, hardStop: true, strategy: 'assisted' },
+      { level: 3, strategy: 'assisted' },
     ]);
     expect(found.writesDigest).toBeUndefined();
     expect(found.report).toBeUndefined();
@@ -448,6 +450,7 @@ describe('the level that a call asks for', () => {
         versions,
         readSource: readerOf(BOTH) as never,
         layers: [layerOf([check])],
+        allowCustomMitigations: true,
       });
       expect(found.status).toBe('ready');
       expect(Object.hasOwn(found, 'level')).toBe(true);
@@ -463,9 +466,9 @@ describe('the level that a call asks for', () => {
         const [found] = await plan(check, [finding], BOTH, { level: 2 });
         expect(Object.getOwnPropertyDescriptor(found, 'level')?.value).toBe(2);
         expect(found.levels).toEqual([
-          { level: 1, strategy: 'guarded' },
-          { level: 2, strategy: 'guarded' },
-          { level: 3, hardStop: true, strategy: 'guarded' },
+          { level: 1, strategy: 'assisted' },
+          { level: 2, strategy: 'assisted' },
+          { level: 3, hardStop: true, strategy: 'assisted' },
         ]);
         const report = found.report as object;
         expect(Object.hasOwn(report, 'hardStop')).toBe(false);
@@ -729,6 +732,7 @@ describe('the simulation of a level', () => {
       layers: [layerOf([raw])],
       policy: policyJson as Record<string, unknown>,
       versions,
+      allowCustomMitigations: true,
     }).checks.find((check) => check.id === 'xx.grant') as SecurityCheck;
     return simulateSecurityMitigation({
       check: own,

@@ -94,7 +94,7 @@ const customCheck = (): SecurityCheck =>
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'remove the scope',
         manual: { console: 'Applications' },
         reversible: true,
@@ -124,6 +124,7 @@ const customLayer = (): SecurityCatalogueDocument => ({
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
+  allowMitigations: true,
   checks: [customCheck()],
 });
 

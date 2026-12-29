@@ -2,7 +2,13 @@ export type SecurityDeployment = 'cloud' | 'forgeops' | 'classic';
 export type SecurityOrigin = 'frodo' | 'custom';
 export type SecurityRisk =
   'critical' | 'high' | 'medium' | 'low' | 'review' | 'info';
-export type SecurityMitigationStrategy = 'automatic' | 'guarded' | 'manual';
+/**
+ * How a mitigation is carried out: `assisted` is a mitigation that has a
+ * script, so that its writes can be worked out for the person who approves
+ * them, and `manual` is one that the person makes by hand. A check of a
+ * customer layer keeps `assisted` only when its layer and the run allow it.
+ */
+export type SecurityMitigationStrategy = 'assisted' | 'manual';
 export type SecurityPreconditionKind = 'confirm' | 'references' | 'traffic';
 export type SecuritySourceName =
   | 'authn-settings'
@@ -194,7 +200,8 @@ export interface SecurityMitigation {
   manual?: SecurityManualMitigation;
   degraded?: {
     was: SecurityMitigationStrategy;
-    customAutomaticDisabled?: boolean;
+    /** True when the check is of a customer layer and the layer or the run did not allow its mitigation. */
+    customMitigationDisabled?: boolean;
     need?: string;
     have?: string;
   };
@@ -210,7 +217,7 @@ export interface SecurityMitigation {
 export interface SecurityMitigationEntry extends SecurityMitigation {
   /** The level of this entry, a whole number from 1 to 5. The levels of a check rise from entry to entry, and no two are the same. */
   level: number;
-  /** True on the entry that is the hard stop of the check, at most one, and never on an `automatic` entry. It need not be the highest level. */
+  /** True on the entry that is the hard stop of the check, at most one. It need not be the highest level. */
   hardStop?: boolean;
 }
 
@@ -382,7 +389,12 @@ export interface SecurityCatalogueDocument {
   schema: number;
   catalogue: string;
   namespace?: string;
-  allowAutomatic?: boolean;
+  /**
+   * True when the checks of this layer may hold mitigations that are not
+   * `manual`. The run must allow them too (`allowCustomMitigations`); without
+   * both, their findings keep a manual plan.
+   */
+  allowMitigations?: boolean;
   checks: SecurityCheck[];
   disable?: string[];
   override?: Record<string, { risk?: SecurityRisk }>;

@@ -80,7 +80,7 @@ describe('the list of writes', () => {
         (item) => item.id === row.check
       );
       expect(check).toBeDefined();
-      expect(check?.mitigation[0].strategy).toBe('guarded');
+      expect(check?.mitigation[0].strategy).toBe('assisted');
       expect(check?.mitigation[0].reversible).toBe(true);
       expect(check?.origin ?? 'frodo').toBe('frodo');
       expect(SAFE_SECURITY_PATHS[check!.read].has(row.path)).toBe(true);
