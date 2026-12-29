@@ -1,11 +1,12 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/AuthenticateOps.ts
   - src/shared/State.ts
+seal: sha256-g1:3d616e079415c84c56f2ffa47e6a65c0b0e617b2c032fd0a26f93098be291eb7
 ---
 
 # A caller that cannot be asked keeps the ladder of credentials from a user login
@@ -18,7 +19,7 @@ Without a chosen sign-in, a call that needs more rights may go on to another cre
 
 - **The caller says whether a user login may be reached that way.** It is allowed unless the caller turns it off on the state.
 - **Turned off, the ladder never goes on to a user name and password login,** whatever the credential in use and also after a token refresh. The other credentials of the ladder stay.
-- **The refusal says so:** the call fails with its own error, which also says that a held user name and password were not used.
+- **A refusal says so:** where the library refuses a call before it sends it, the error also says that a held user name and password were not used. A call that the server itself refuses fails with the server's answer alone.
 - **A login that is made with a user name and password from the start is not affected,** and neither is a sign-in that was chosen.
 - The library decides from the state alone. It reads no environment variable and no terminal for it: a caller knows whether someone can answer.
 

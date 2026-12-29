@@ -1,12 +1,13 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/ops/security/**
 issues:
   - rockcarver/frodo-lib#1327
+seal: sha256-g1:39b10427b55f3d922cb8fa1d8b789180f96d3ff61fd25d360cae92935a216866
 ---
 
 # A security write may change another object than the one its plan was made from, when the writer finds that one object by what the plan read and proves the change on it
