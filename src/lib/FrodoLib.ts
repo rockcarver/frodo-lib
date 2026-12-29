@@ -111,6 +111,9 @@ import OAuth2CIMDProfileOps, {
 import OAuth2ClientOps, { OAuth2Client } from '../ops/OAuth2ClientOps';
 import OAuth2OidcOps, { OAuth2Oidc } from '../ops/OAuth2OidcOps';
 import OAuth2ProviderOps, { OAuth2Provider } from '../ops/OAuth2ProviderOps';
+import OAuth2SoftwarePublisherOps, {
+  OAuth2SoftwarePublisher,
+} from '../ops/OAuth2SoftwarePublisherOps';
 import OAuth2TrustedJwtIssuerOps, {
   OAuth2TrustedJwtIssuer,
 } from '../ops/OAuth2TrustedJwtIssuerOps';
@@ -265,6 +268,7 @@ export type Frodo = {
     external: Idp;
     provider: OAuth2Provider;
     issuer: OAuth2TrustedJwtIssuer;
+    publisher: OAuth2SoftwarePublisher;
   };
 
   rawConfig: RawConfig;
@@ -621,6 +625,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
       external: IdpOps(state),
       provider: OAuth2ProviderOps(state),
       issuer: OAuth2TrustedJwtIssuerOps(state),
+      publisher: OAuth2SoftwarePublisherOps(state),
     },
 
     rawConfig: RawConfigOps(state),

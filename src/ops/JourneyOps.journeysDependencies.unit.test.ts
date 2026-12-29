@@ -2915,7 +2915,7 @@ describe('the files of the journeys, with a selection and dependencies, as the m
   });
 });
 
-describe('the documentation says that the pull and the push of the journeys are experimental', () => {
+describe('the documentation of the pull and the push of the journeys names no experimental state', () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(join(here, 'JourneyOps.ts'), 'utf8');
   /** The documentation comment that stands directly in front of a declaration. */
@@ -2938,29 +2938,15 @@ describe('the documentation says that the pull and the push of the journeys are 
     'export async function mergeJourneys(options: {',
     '  pullJourneys(\n    realm?: string,',
     '  pushJourneys(\n    reader: FileSetReader,',
-  ])('carries the tag in the comment in front of %j', (declaration) => {
-    expect(docOf(declaration)).toContain('@experimental');
-  });
-
-  it.each([
-    '  pullJourneys(\n    realm?: string,',
-    '  pushJourneys(\n    reader: FileSetReader,',
   ])(
-    'says why in one sentence, and names no command and no option: %j',
+    'has no tag and no word of it in the comment in front of %j',
     (declaration) => {
-      const doc = docOf(declaration);
-      const [, tag] = /@experimental ([^\n]*)/.exec(doc) ?? [];
-
-      expect(tag).toBe(
-        'The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.'
-      );
-      expect(tag).not.toMatch(/(^|[\s'"`(])--?[a-z][\w-]*/);
-      expect(tag).not.toMatch(/config-manager|frodo |verbose/i);
+      expect(docOf(declaration)).not.toMatch(/experimental/i);
     }
   );
 
-  it('is on the pull, the push and the merge of the journeys and on nothing else of the module', () => {
-    expect(source.match(/@experimental/g)).toHaveLength(5);
+  it('has no tag anywhere in the module', () => {
+    expect(source.match(/@experimental/g)).toBeNull();
   });
 });
 

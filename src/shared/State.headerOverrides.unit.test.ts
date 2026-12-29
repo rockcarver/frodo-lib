@@ -330,7 +330,7 @@ describe('Header override maps of a state', () => {
       }
     });
 
-    test('18: loading a profile with the variables set keeps the merge result', async () => {
+    test('18: loading a profile with the variables set does not copy their values into the state', async () => {
       await saveProfile();
       process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES = JSON.stringify({
         'X-Profile-Auth': 'made-up-env-wins',
@@ -346,10 +346,9 @@ describe('Header override maps of a state', () => {
         'X-Env-Auth': 'made-up-env-auth',
       });
       delete process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES;
-      // the load stored the profile merged over the values of the variable
+      // the load stored what the profile holds, so that a save stores no value of the variable
       expect(target.getAuthenticationHeaderOverrides()).toEqual({
         'X-Profile-Auth': 'made-up-profile-auth',
-        'X-Env-Auth': 'made-up-env-auth',
       });
       expect(
         profileState({ host: otherHost }).getAuthenticationHeaderOverrides()

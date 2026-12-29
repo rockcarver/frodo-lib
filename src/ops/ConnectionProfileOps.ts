@@ -3,7 +3,7 @@ import path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { IdObjectSkeletonInterface } from '../api/ApiTypes';
 import Constants from '../shared/Constants';
-import { CredentialType, State } from '../shared/State';
+import { CredentialType, HostSetting, State } from '../shared/State';
 import { debugMessage, printMessage } from '../utils/Console';
 import DataProtection, { secureMasterKeyFile } from '../utils/DataProtection';
 import {
@@ -14,9 +14,14 @@ import {
 } from '../utils/ExportImportUtils';
 import { withFileLockSync } from '../utils/FileLockUtils';
 import { getFrodoHome } from '../utils/FrodoUtils';
-import { mergeDeep, stringify } from '../utils/JsonUtils';
+import {
+  headerOverridesSetOn,
+  type HeaderOverridesKind,
+} from '../utils/HeaderOverridesUtils';
+import { stringify } from '../utils/JsonUtils';
 import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import { settingOfHost } from '../utils/StateValuesUtils';
 import { readServiceAccountScopes } from './cloud/EnvServiceAccountScopesOps';
 import {
   createServiceAccount,
@@ -90,12 +95,20 @@ export type ConnectionProfile = {
    * overrides are stored encrypted with the master key. The names of the
    * headers are encrypted with their values. Saving a profile that holds the
    * plain header overrides an older version wrote replaces them with the
-   * encrypted ones. Whether a Cloud environment has Identity Governance is saved
-   * only when it was found out; else the profile keeps what it holds.
+   * encrypted ones. Header overrides are saved from what was set on the state,
+   * by a caller or from the saved profile, and never from what an environment
+   * variable gives. A map that is empty keeps what the profile holds;
+   * `removeHeaderOverrides` removes it. Whether a Cloud
+   * environment has Identity Governance is saved only when it was found out;
+   * else the profile keeps what it holds.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
+   * @param {SaveConnectionProfileOptions} options Optional. The maps of header overrides to remove from the profile.
    * @returns {Promise<boolean>} true if the operation succeeded, false otherwise
    */
-  saveConnectionProfile(host: string): Promise<boolean>;
+  saveConnectionProfile(
+    host: string,
+    options?: SaveConnectionProfileOptions
+  ): Promise<boolean>;
   /**
    * Set an alias for an existing connection profile
    * @param {string} host host url, unique substring, or alias of existing connection profile
@@ -192,8 +205,11 @@ export default (state: State): ConnectionProfile => {
     async loadConnectionProfile(): Promise<boolean> {
       return loadConnectionProfile({ state });
     },
-    async saveConnectionProfile(host: string): Promise<boolean> {
-      return saveConnectionProfile({ host, state });
+    async saveConnectionProfile(
+      host: string,
+      options?: SaveConnectionProfileOptions
+    ): Promise<boolean> {
+      return saveConnectionProfile({ host, ...options, state });
     },
     setConnectionProfileAlias(host: string, alias: string): void {
       setConnectionProfileAlias({ host, alias, state });
@@ -453,7 +469,18 @@ async function encryptUnlessUnchanged(
   return dataProtection.encrypt(value);
 }
 
-type HeaderOverridesKind = 'authentication' | 'configuration';
+/** What to do besides saving what the state holds, see `saveConnectionProfile`. */
+export type SaveConnectionProfileOptions = {
+  /**
+   * The maps of header overrides to remove from the profile: it then holds none of them, whatever the state holds.
+   */
+  removeHeaderOverrides?: HeaderOverridesKind[];
+  /**
+   * Nobody asked for this save, as with the one after a sign-in: it writes only what the state holds itself, never a
+   * value that only an environment variable gives. The profile keeps what it has in those places.
+   */
+  automatic?: boolean;
+};
 
 const headerOverridesFields = {
   authentication: {
@@ -953,8 +980,22 @@ export async function loadConnectionProfileByHost({
 }): Promise<boolean> {
   const conn = await getConnectionProfileByHost({ host, state });
   state.setHost(conn.tenant);
-  state.setIdmHost(state.getIdmHost() || conn.idmHost);
-  state.setAllowInsecureConnection(conn.allowInsecureConnection);
+  // What the profile says about how to reach its host and how to sign in to it is marked as of that host (the `true`):
+  // another host does not get it, and the next profile that is loaded takes its place. What a caller set stays.
+  // An environment variable goes ahead of the profile too, but its value is not copied into the state: a save would
+  // take it for one that the caller set.
+  const ownOrProfile = (
+    name: 'idmHost' | 'adminClientId' | 'adminClientRedirectUri',
+    variable: string,
+    ofProfile: string
+  ) =>
+    settingOfHost(state.getState(), name, conn.tenant) ||
+    (process.env[variable] ? undefined : ofProfile);
+  state.setIdmHost(
+    ownOrProfile('idmHost', 'FRODO_IDM_HOST', conn.idmHost),
+    true
+  );
+  state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
   // a type that a caller set, or that is known for this host, stays
   if (!state.getDeploymentType()) {
     state.setDeploymentType(conn.deploymentType, true);
@@ -968,51 +1009,53 @@ export async function loadConnectionProfileByHost({
   ) {
     state.setIsIGA(true);
   }
-  state.setAdminClientId(state.getAdminClientId() || conn.adminClientId);
+  state.setAdminClientId(
+    ownOrProfile('adminClientId', 'FRODO_LOGIN_CLIENT_ID', conn.adminClientId),
+    true
+  );
   state.setAdminClientRedirectUri(
-    state.getAdminClientRedirectUri() || conn.adminClientRedirectUri
+    ownOrProfile(
+      'adminClientRedirectUri',
+      'FRODO_LOGIN_REDIRECT_URI',
+      conn.adminClientRedirectUri
+    ),
+    true
   );
   state.setUsername(conn.username);
   state.setPassword(conn.password);
   state.setLogApiKey(conn.logApiKey);
   state.setLogApiSecret(conn.logApiSecret);
   if (conn.authenticationService && !state.getAuthenticationService()) {
-    state.setAuthenticationService(conn.authenticationService);
+    state.setAuthenticationService(conn.authenticationService, true);
   }
-  if (conn.authenticationHeaderOverrides) {
-    state.setAuthenticationHeaderOverrides(
-      mergeDeep(
-        state.getAuthenticationHeaderOverrides(),
-        conn.authenticationHeaderOverrides
-      )
-    );
-  }
-  if (conn.configurationHeaderOverrides) {
-    state.setConfigurationHeaderOverrides(
-      mergeDeep(
-        state.getConfigurationHeaderOverrides(),
-        conn.configurationHeaderOverrides
-      )
-    );
-  }
+  // the headers of a profile are of its host: they take the place of those of a
+  // profile that was loaded before, and are not sent to any other host
+  state.setAuthenticationHeaderOverrides(
+    conn.authenticationHeaderOverrides ?? {},
+    true
+  );
+  state.setConfigurationHeaderOverrides(
+    conn.configurationHeaderOverrides ?? {},
+    true
+  );
   state.setServiceAccountId(conn.svcacctId);
   state.setServiceAccountJwk(conn.svcacctJwk);
   state.setServiceAccountScope(conn.svcacctScope);
   state.setAmsterPrivateKey(conn.amsterPrivateKey);
   if (conn.authMode) {
-    state.setAuthMode(conn.authMode);
+    state.setAuthMode(conn.authMode, true);
   }
   if (conn.browserLoginClientId) {
-    state.setBrowserLoginClientId(conn.browserLoginClientId);
+    state.setBrowserLoginClientId(conn.browserLoginClientId, true);
   }
   if (conn.browserLoginScope) {
-    state.setBrowserLoginScope(conn.browserLoginScope);
+    state.setBrowserLoginScope(conn.browserLoginScope, true);
   }
   if (conn.preferredDeviceFlow !== undefined) {
-    state.setPreferredDeviceFlow(conn.preferredDeviceFlow);
+    state.setPreferredDeviceFlow(conn.preferredDeviceFlow, true);
   }
   if (conn.defaultCredential) {
-    state.setPreferredCredential(conn.defaultCredential);
+    state.setPreferredCredential(conn.defaultCredential, true);
   }
   return true;
 }
@@ -1038,8 +1081,10 @@ export async function loadConnectionProfile({
  */
 export async function saveConnectionProfile({
   host,
+  removeHeaderOverrides = [],
+  automatic = false,
   state,
-}: {
+}: SaveConnectionProfileOptions & {
   host: string;
   state: State;
 }): Promise<boolean> {
@@ -1101,8 +1146,45 @@ export async function saveConnectionProfile({
       });
     }
 
+    // A save that nobody asked for writes only what the state holds itself. The getters give what an environment
+    // variable gives where the state holds nothing, and what was set for one run would then be in the profile for
+    // every later one.
+    const held = state.getState();
+    const heldSetting = <K extends HostSetting>(name: K) =>
+      settingOfHost(held, name, state.getHost());
+    const idmHost = automatic ? heldSetting('idmHost') : state.getIdmHost();
+    const adminClientId = automatic
+      ? heldSetting('adminClientId')
+      : state.getAdminClientId();
+    const adminClientRedirectUri = automatic
+      ? heldSetting('adminClientRedirectUri')
+      : state.getAdminClientRedirectUri();
+    const authenticationService = automatic
+      ? heldSetting('authenticationService')
+      : state.getAuthenticationService();
+    const username = automatic ? held.username : state.getUsername();
+    const password = automatic ? held.password : state.getPassword();
+    const logApiKey = automatic ? held.logApiKey : state.getLogApiKey();
+    const logApiSecret = automatic
+      ? held.logApiSecret
+      : state.getLogApiSecret();
+    const amsterPrivateKey = automatic
+      ? held.amsterPrivateKey
+      : state.getAmsterPrivateKey();
+    // the ID and the key of a service account belong together: if only a variable gives one of them, neither is written
+    const accountOfVariable =
+      automatic &&
+      ((!held.serviceAccountId && !!process.env.FRODO_SA_ID) ||
+        (!held.serviceAccountJwk && !!process.env.FRODO_SA_JWK));
+    const serviceAccountId = accountOfVariable
+      ? undefined
+      : state.getServiceAccountId();
+    const serviceAccountJwk = accountOfVariable
+      ? undefined
+      : state.getServiceAccountJwk();
+
     // idm host
-    if (state.getIdmHost()) profile.idmHost = state.getIdmHost();
+    if (idmHost) profile.idmHost = idmHost;
 
     // alias
     if (state.getAlias()) {
@@ -1132,17 +1214,17 @@ export async function saveConnectionProfile({
     // is IGA: only what was found out. A status that is not known would be saved as false and never be found out again
     if (
       state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
-      state.getIsIGA() !== undefined
+      state.getIsIGA() !== undefined &&
+      !(automatic && ['true', 'false'].includes(process.env.FRODO_IGA))
     )
       profile.isIGA = state.getIsIGA();
 
     // admin client id
-    if (state.getAdminClientId())
-      profile.adminClientId = state.getAdminClientId();
+    if (adminClientId) profile.adminClientId = adminClientId;
 
     // admin client redirect uri
-    if (state.getAdminClientRedirectUri())
-      profile.adminClientRedirectUri = state.getAdminClientRedirectUri();
+    if (adminClientRedirectUri)
+      profile.adminClientRedirectUri = adminClientRedirectUri;
 
     // browser login — none of these are secrets, so no encoding needed.
     // A browser login never sets a password, so a browser-login profile
@@ -1160,7 +1242,12 @@ export async function saveConnectionProfile({
     // id/scope are now gated on the *explicit*, persisted preferredCredential
     // instead, matching how defaultCredential below has always behaved.
     if (state.getPreferredCredential() === 'browser') {
-      if (state.getBrowserLoginClientId())
+      // a login without a client ID of its own takes the one of the variable as the client ID of the browser login
+      const clientIdOfVariable =
+        automatic &&
+        state.getBrowserLoginClientId() === process.env.FRODO_LOGIN_CLIENT_ID &&
+        adminClientId !== process.env.FRODO_LOGIN_CLIENT_ID;
+      if (state.getBrowserLoginClientId() && !clientIdOfVariable)
         profile.browserLoginClientId = state.getBrowserLoginClientId();
       if (state.getBrowserLoginScope())
         profile.browserLoginScope = state.getBrowserLoginScope();
@@ -1177,46 +1264,45 @@ export async function saveConnectionProfile({
       profile.defaultCredential = state.getPreferredCredential();
 
     // user account
-    if (state.getUsername()) profile.username = state.getUsername();
-    if (state.getPassword())
+    if (username) profile.username = username;
+    if (password)
       profile.encodedPassword = await encryptUnlessUnchanged(
         dataProtection,
         profile.encodedPassword,
-        state.getPassword()
+        password
       );
 
     // log API
-    if (state.getLogApiKey()) profile.logApiKey = state.getLogApiKey();
-    if (state.getLogApiSecret())
+    if (logApiKey) profile.logApiKey = logApiKey;
+    if (logApiSecret)
       profile.encodedLogApiSecret = await encryptUnlessUnchanged(
         dataProtection,
         profile.encodedLogApiSecret,
-        state.getLogApiSecret()
+        logApiSecret
       );
 
     // service account
-    if (state.getServiceAccountId()) {
-      profile.svcacctId = state.getServiceAccountId();
+    if (serviceAccountId) {
+      profile.svcacctId = serviceAccountId;
       if (state.getBearerToken()) {
         profile.svcacctName = (
-          await getServiceAccount({
-            serviceAccountId: state.getServiceAccountId(),
-            state,
-          })
+          await getServiceAccount({ serviceAccountId, state })
         ).name;
       }
     }
-    if (state.getServiceAccountJwk()) {
+    if (serviceAccountJwk) {
       profile.encodedSvcacctJwk = await encryptUnlessUnchanged(
         dataProtection,
         profile.encodedSvcacctJwk,
-        state.getServiceAccountJwk()
+        serviceAccountJwk
       );
     }
     if (
       state.getUseBearerTokenForAmApis() &&
       state.getBearerTokenMeta() &&
-      state.getBearerTokenMeta().scope !== profile.svcacctScope
+      state.getBearerTokenMeta().scope !== profile.svcacctScope &&
+      // the scopes of an account that is not saved say nothing about the one of the profile
+      (!accountOfVariable || state.getServiceAccountId() === profile.svcacctId)
     ) {
       profile.svcacctScope = state.getBearerTokenMeta().scope;
     }
@@ -1232,68 +1318,46 @@ export async function saveConnectionProfile({
     }
 
     // Amster account
-    if (state.getAmsterPrivateKey()) {
+    if (amsterPrivateKey) {
       profile.encodedAmsterPrivateKey = await encryptUnlessUnchanged(
         dataProtection,
         profile.encodedAmsterPrivateKey,
-        state.getAmsterPrivateKey()
+        amsterPrivateKey
       );
     }
 
     // advanced settings
-    if (state.getAuthenticationService()) {
-      profile.authenticationService = state.getAuthenticationService();
+    if (authenticationService) {
+      profile.authenticationService = authenticationService;
       debugMessage({
         message:
-          'Advanced setting: Authentication Service: ' +
-          state.getAuthenticationService(),
+          'Advanced setting: Authentication Service: ' + authenticationService,
         state,
       });
     }
     // The values of the header overrides are secrets: stored encrypted (see
-    // SecureConnectionProfileInterface). Only the names are ever logged.
-    const authenticationHeaderOverrides =
-      state.getAuthenticationHeaderOverrides();
-    if (
-      authenticationHeaderOverrides &&
-      Object.entries(authenticationHeaderOverrides).length
-    ) {
-      debugMessage({
-        message: 'Advanced setting: Authentication Header Overrides: ',
-        state,
-      });
-      debugMessage({
-        message: Object.keys(authenticationHeaderOverrides).join(', '),
-        state,
-      });
+    // SecureConnectionProfileInterface). Only the names are ever logged. Only
+    // what was set on the state is saved, never what an environment variable
+    // gives, see headerOverridesSetOn.
+    for (const [kind, label] of [
+      ['authentication', 'Authentication'],
+      ['configuration', 'Configuration'],
+    ] as const) {
+      if (removeHeaderOverrides.includes(kind)) {
+        delete profile[headerOverridesFields[kind].encoded];
+        delete profile[headerOverridesFields[kind].plain];
+        continue;
+      }
+      const overrides = headerOverridesSetOn(state, kind);
+      if (Object.keys(overrides).length) {
+        debugMessage({
+          message: `Advanced setting: ${label} Header Overrides: `,
+          state,
+        });
+        debugMessage({ message: Object.keys(overrides).join(', '), state });
+      }
+      await encodeHeaderOverrides(profile, kind, overrides, dataProtection);
     }
-    await encodeHeaderOverrides(
-      profile,
-      'authentication',
-      authenticationHeaderOverrides,
-      dataProtection
-    );
-    const configurationHeaderOverrides =
-      state.getConfigurationHeaderOverrides();
-    if (
-      configurationHeaderOverrides &&
-      Object.entries(configurationHeaderOverrides).length
-    ) {
-      debugMessage({
-        message: 'Advanced setting: Configuration Header Overrides: ',
-        state,
-      });
-      debugMessage({
-        message: Object.keys(configurationHeaderOverrides).join(', '),
-        state,
-      });
-    }
-    await encodeHeaderOverrides(
-      profile,
-      'configuration',
-      configurationHeaderOverrides,
-      dataProtection
-    );
 
     // remove the helper key 'tenant'
     delete profile.tenant;

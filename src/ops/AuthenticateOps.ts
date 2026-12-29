@@ -18,7 +18,6 @@ import { State } from '../shared/State';
 import { theme } from '../utils/ColorTheme';
 import { debugMessage, printMessage, verboseMessage } from '../utils/Console';
 import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
-import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
 import { enforcePqcRequirement } from '../utils/PqcUtils';
@@ -2589,12 +2588,13 @@ async function runAutoRefresh(
  * Save the connection profile that was just used to log in. The login does not
  * wait for it and does not fail with it, so a save that fails (the file is
  * locked by another process for too long, or cannot be parsed) is reported in
- * the debug output and never becomes an unhandled rejection.
+ * the debug output and never becomes an unhandled rejection. Nobody asked for
+ * this save, so it writes nothing that only an environment variable gives.
  * @param {State} state library state
  */
 function saveConnectionProfileInBackground(state: State): void {
   Promise.resolve(
-    saveConnectionProfile({ host: state.getHost(), state })
+    saveConnectionProfile({ host: state.getHost(), automatic: true, state })
   ).catch((error) => {
     debugMessage({
       message: `AuthenticateOps: connection profile not saved: ${error}`,
@@ -2886,6 +2886,26 @@ function withAccessProfile(tokens: Tokens, state: State): Tokens {
 }
 
 /**
+ * Direct Configuration Control exists in PingOne Advanced Identity Cloud only:
+ * a login to another deployment is refused while the state says that the caller
+ * works inside a session (`state.setDirectConfigurationControl(true)`).
+ * @param {State} state State object
+ * @throws {FrodoError} If the state says so and the deployment is not Cloud
+ */
+function assertDirectConfigurationControlDeployment(state: State): void {
+  const deploymentType = state.getDeploymentType();
+  if (
+    state.getDirectConfigurationControl() &&
+    deploymentType &&
+    deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY
+  ) {
+    throw new FrodoError(
+      `Direct Configuration Control exists in PingOne Advanced Identity Cloud only, and ${removeUserInfo(state.getHost())} is a ${deploymentType} deployment.`
+    );
+  }
+}
+
+/**
  * Get tokens
  * @param {boolean} forceLoginAsUser true to force login as user even if a service account or Amster account is available (default: false)
  * @param {boolean} autoRefresh true to automatically refresh tokens before they expire (default: true)
@@ -2894,7 +2914,16 @@ function withAccessProfile(tokens: Tokens, state: State): Tokens {
  * @param {State} state library state
  * @returns {Promise<Tokens>} object containing the tokens
  */
-export async function getTokens({
+export async function getTokens(
+  params: Parameters<typeof signIn>[0]
+): Promise<Tokens> {
+  const tokens = await signIn(params);
+  assertDirectConfigurationControlDeployment(params.state);
+  return tokens;
+}
+
+/** Sign in with what the state and the caller give: the work of `getTokens()`. */
+async function signIn({
   forceLoginAsUser = process.env.FRODO_FORCE_LOGIN_AS_USER ? true : false,
   credentialOverride,
   autoRefresh = true,
@@ -3232,7 +3261,7 @@ export async function getTokens({
     if (!isValidUrl(state.getHost())) {
       const conn = await getConnectionProfile({ state });
       state.setHost(conn.tenant);
-      state.setAllowInsecureConnection(conn.allowInsecureConnection);
+      state.setAllowInsecureConnection(conn.allowInsecureConnection, true);
       if (state.getDeploymentType() !== conn.deploymentType) {
         state.setDeploymentType(conn.deploymentType, true);
       }
@@ -3346,7 +3375,7 @@ export async function getTokens({
       state.getAmsterPrivateKey()
     ) {
       if (!state.getAuthenticationService()) {
-        state.setAuthenticationService(Constants.DEFAULT_AMSTER_SERVICE);
+        state.setAuthenticationService(Constants.DEFAULT_AMSTER_SERVICE, true);
       }
       if (!state.getUsername()) {
         state.setUsername(Constants.DEFAULT_CLASSIC_USERNAME);
@@ -3866,6 +3895,7 @@ async function applyAccessToken({
       `Cannot apply an externally-issued access token: no deployment type is configured on this instance.`
     );
   }
+  assertDirectConfigurationControlDeployment(state);
   try {
     // Remember that this token was issued elsewhere (a copy: the caller's
     // object is not changed), so the access profile can say so.
@@ -4035,19 +4065,14 @@ async function adoptSavedBrowserLoginTarget({
     saved.allowInsecureConnection !== undefined &&
     !state.getAllowInsecureConnection()
   ) {
-    state.setAllowInsecureConnection(saved.allowInsecureConnection);
+    state.setAllowInsecureConnection(saved.allowInsecureConnection, true);
   }
   // The header values are secrets, stored encrypted: decrypted here, and only
-  // when the profile has any.
-  const overrides = await decryptSavedAuthenticationHeaderOverrides({
-    saved,
-    state,
-  });
-  if (Object.keys(overrides).length > 0) {
-    state.setAuthenticationHeaderOverrides(
-      mergeDeep(state.getAuthenticationHeaderOverrides(), overrides)
-    );
-  }
+  // when the profile has any. They are of the host of the profile alone.
+  state.setAuthenticationHeaderOverrides(
+    await decryptSavedAuthenticationHeaderOverrides({ saved, state }),
+    true
+  );
   if (!state.getDeploymentType() && saved.deploymentType) {
     state.setDeploymentType(saved.deploymentType, true);
   }
@@ -4230,7 +4255,16 @@ async function tryReuseCachedBrowserSession({
  * @param {State} state library state
  * @returns {Promise<Tokens>} object containing the tokens
  */
-export async function getTokensInteractive({
+export async function getTokensInteractive(
+  params: BrowserLoginOptions & { state: State }
+): Promise<Tokens> {
+  const tokens = await signInWithBrowser(params);
+  assertDirectConfigurationControlDeployment(params.state);
+  return tokens;
+}
+
+/** A browser login: the work of `getTokensInteractive()`. */
+async function signInWithBrowser({
   deploymentType,
   useDeviceFlow = false,
   loginClientId,
@@ -4363,14 +4397,14 @@ export async function getTokensInteractive({
           requestedScope: scope,
           adaptations,
         };
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never for the cloud auto-literal, and never a
         // redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         // Opportunistic: capture whatever the token response actually
@@ -4454,13 +4488,13 @@ export async function getTokensInteractive({
               timeoutMs,
               state,
             });
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never a redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         state.setRefreshToken(token.refresh_token);
@@ -4511,13 +4545,13 @@ export async function getTokensInteractive({
               timeoutMs,
               state,
             });
-        state.setAuthMode('interactive');
-        state.setBrowserLoginClientId(clientId);
-        state.setBrowserLoginScope(scope);
+        state.setAuthMode('interactive', true);
+        state.setBrowserLoginClientId(clientId, true);
+        state.setBrowserLoginScope(scope, true);
         // Only ever persisted when the caller actually supplied one this
         // invocation — never a redundant rewrite of an already-stored value.
         if (loginRedirectUri) {
-          state.setAdminClientRedirectUri(loginRedirectUri);
+          state.setAdminClientRedirectUri(loginRedirectUri, true);
         }
         state.setNeedsReauthentication(false);
         state.setRefreshToken(token.refresh_token);
