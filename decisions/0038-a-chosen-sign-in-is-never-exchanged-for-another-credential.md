@@ -14,7 +14,7 @@ issues:
   - rockcarver/frodo-cli#1765
 supersedes:
   - 0018
-seal: sha256-g1:becd767afb9d523ce822bda87572f70edeb66e8f818a51b295dcf2fa9e1c6b19
+seal: sha256-g1:ae6686c1976bf8310e8ce1eb5e2fba871c6e23586df8db347811255bbe31dadb
 ---
 
 # Access checks share one set of rules, and a chosen sign-in is never exchanged
@@ -32,7 +32,7 @@ An interactive login on Cloud reaches less than a service account, so the librar
 - **The defaults are measured for the built-in client only.** An explicit scope always wins, and a client the customer registered keeps what it always got.
 - **Messages state facts and name no interface of a caller;** a caller recognises a condition by its error code.
 - **A sign-in is chosen** when the caller forces a user login, overrides the credential or asks for the browser, or when the connection profile states a preference.
-- **A chosen sign-in is the only one.** No other credential takes its place: not because the environment holds one, not for a call that needs more rights and not when a token is refreshed. Such a call fails with its own error; where the library refuses the call before it sends it, the error also says that a held credential was not used. A credential that the caller puts into the state comes before the preference of the profile.
+- **A chosen sign-in is not exchanged.** No other credential takes its place for a call that needs more rights or when a token is refreshed, and a service account of the environment does not take the place of the preference of the profile. Such a call fails with its own error; where the library refuses the call before it sends it, the error also says that a held credential was not used. A credential that the caller puts into the state comes before the preference of the profile.
 - **Without a choice** the library may go on to a held credential with more scope, after a pre-flight refusal too, and says so when it does.
 
 ## Consequences
