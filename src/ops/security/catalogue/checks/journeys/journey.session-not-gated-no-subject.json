@@ -37,7 +37,7 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Set the journey to inner tree only, so that it is used as a part of the journeys that call it. The lasting fix is a gate before Success, after verifying what the journey is for.",
       "preconditions": [
         {
@@ -61,7 +61,7 @@
     },
     {
       "level": 2,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Set the journey to no session, so that it creates no session when it ends in success. The lasting fix is a gate before Success, after verifying what the journey is for.",
       "preconditions": [
         {
@@ -86,7 +86,7 @@
     {
       "level": 3,
       "hardStop": true,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Disable the journey, as a hard stop. The lasting fix is a gate before Success, after verifying what the journey is for.",
       "preconditions": [
         {

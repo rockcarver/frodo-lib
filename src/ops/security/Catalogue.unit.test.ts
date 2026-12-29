@@ -56,7 +56,7 @@ const clientCheck = (over: Partial<SecurityCheck> = {}): SecurityCheck =>
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'remove the scope',
         manual: { console: 'Applications' },
         reversible: true,
@@ -105,7 +105,7 @@ const passwordCheck = (
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'add it',
         manual: { console: 'Security' },
         reversible: true,

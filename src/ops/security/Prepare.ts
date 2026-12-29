@@ -207,7 +207,7 @@ export function copyOfSecurityLayers(
 export function prepareSecurity(
   options: Pick<
     ScanSecurityOptions,
-    'realm' | 'policy' | 'layers' | 'versions' | 'allowCustomAutomatic'
+    'realm' | 'policy' | 'layers' | 'versions'
   > & {
     profile?: SecurityProfileInput;
     asOf?: string;
@@ -222,7 +222,6 @@ export function prepareSecurity(
     policy: policyOverride,
     layers = [],
     versions,
-    allowCustomAutomatic = false,
     state,
   } = options;
   // read as own members: a prototype names no profile, no day and no clock
@@ -251,7 +250,6 @@ export function prepareSecurity(
     layers: layersCopy,
     policy,
     versions: runtimeVersions,
-    allowCustomAutomatic,
     profile: profileData,
     asOf,
     now: today,

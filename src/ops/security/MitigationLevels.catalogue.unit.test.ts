@@ -64,7 +64,7 @@ const mine = (result: { checks: SecurityCheck[] }): SecurityCheck =>
   result.checks.find((check) => check.id === 'xx.grant') as SecurityCheck;
 const problemsOf = (check: SecurityCheck, extra: object = {}) =>
   validateSecurityCheck(check, {
-    custom: { allowAutomatic: false },
+    custom: true,
     namespace: 'xx',
     ...extra,
   });
@@ -184,9 +184,7 @@ describe('a check that lists one level', () => {
       problemsOf(
         checkOf({ mitigation: oneLevel({ strategy: 'maybe' }) as never })
       )
-    ).toEqual([
-      'xx.grant: mitigation.strategy must be one of automatic,guarded,manual',
-    ]);
+    ).toEqual(['xx.grant: mitigation.strategy must be one of assisted,manual']);
   });
 
   it('keeps the message of a condition of a type that the library does not know', () => {
@@ -408,17 +406,6 @@ describe('the rules of the levels of a check', () => {
       ]);
     });
 
-    it('is refused on an automatic level', () => {
-      const entries = levelsOf({ '3': { strategy: 'automatic' } });
-      expect(
-        problemsOf(checkOf({ mitigation: entries }), {
-          custom: { allowAutomatic: true },
-        })
-      ).toEqual([
-        'xx.grant: mitigation[2].hardStop cannot be on an automatic mitigation',
-      ]);
-    });
-
     it('is not taken from a prototype', () => {
       const polluted = Object.prototype as unknown as Record<string, unknown>;
       polluted.hardStop = 'yes';
@@ -511,7 +498,7 @@ describe('the rules of the levels of a check', () => {
       });
       entries[2].reversible = 'yes' as never;
       expect(problemsFor(entries)).toEqual([
-        'xx.grant: mitigation[1].strategy must be one of automatic,guarded,manual',
+        'xx.grant: mitigation[1].strategy must be one of assisted,manual',
         'xx.grant: mitigation[1].manual needs a console path, REST call, or docs',
         'xx.grant: mitigation[2].reversible must be true or false',
       ]);
@@ -531,14 +518,30 @@ describe('the rules of the levels of a check', () => {
     it('ask a script of every level that is not done by hand', () => {
       const entries = levelsOf({ '2': { script: [] } });
       expect(problemsFor(entries)).toEqual([
-        'xx.grant: mitigation[1]: automatic and guarded mitigations need a script',
+        'xx.grant: mitigation[1]: assisted mitigations need a script',
       ]);
     });
 
-    it('ask a customer layer for the declaration of every automatic level', () => {
-      const entries = levelsOf({ '2': { strategy: 'automatic' } });
+    it.each([
+      ['guarded', 'the strategy "guarded" is now "assisted"'],
+      [
+        'automatic',
+        'the strategy "automatic" was removed, the strategies are "assisted" and "manual"',
+      ],
+    ])('name the strategy to write for %s', (former, sentence) => {
+      const entries = levelsOf({ '2': { strategy: former as never } });
       expect(problemsFor(entries)).toEqual([
-        'xx.grant: mitigation[1]: custom automatic mitigations require allowAutomatic on the layer',
+        `xx.grant: mitigation[1].strategy: ${sentence}`,
+      ]);
+      // at run time the check is not loaded
+      const loaded = runtime(layerOf([checkOf({ mitigation: entries })]));
+      expect(mine(loaded)).toBeUndefined();
+      expect(loaded.notLoaded).toEqual([
+        expect.objectContaining({
+          id: 'xx.grant',
+          scope: 'check',
+          reason: `invalid definition: xx.grant: mitigation[1].strategy: ${sentence}`,
+        }),
       ]);
     });
 
@@ -635,7 +638,7 @@ describe('the requirements of each level when a catalogue is loaded', () => {
       level: 2,
       strategy: 'manual',
       script: [],
-      degraded: { was: 'guarded', need: 'frodo-cli >= 9.0.0' },
+      degraded: { was: 'assisted', need: 'frodo-cli >= 9.0.0' },
     });
     expect(loaded.notLoaded).toEqual([
       expect.objectContaining({
@@ -671,40 +674,11 @@ describe('the requirements of each level when a catalogue is loaded', () => {
     );
   });
 
-  it('make an automatic level of a customer layer a manual one unless the layer says it may, and not the other levels', () => {
-    const entries = levelsOf({ '2': { strategy: 'automatic' } });
-    entries[2].hardStop = undefined;
-    delete entries[2].hardStop;
-    const loaded = loadSecurityCatalogue({
-      layers: [
-        layerOf([checkOf({ mitigation: entries })], { allowAutomatic: true }),
-      ],
-      policy,
-      versions,
-    });
-    expect(loaded.notLoaded).toEqual([
-      expect.objectContaining({
-        reason:
-          'level 2: custom automatic mitigation is disabled; findings retain a manual plan',
-      }),
-    ]);
-    const [, two] = securityMitigationEntriesOf(mine(loaded));
-    expect(two).toMatchObject({
-      strategy: 'manual',
-      degraded: { was: 'automatic', customAutomaticDisabled: true },
-    });
-    const allowed = loadSecurityCatalogue({
-      layers: [
-        layerOf([checkOf({ mitigation: entries })], { allowAutomatic: true }),
-      ],
-      policy,
-      versions,
-      allowCustomAutomatic: true,
-    });
-    expect(allowed.notLoaded).toEqual([]);
-    expect(securityMitigationEntriesOf(mine(allowed))[1].strategy).toBe(
-      'automatic'
-    );
+  it('keep every level of a customer layer that meets its requirements', () => {
+    const entries = levelsOf();
+    const loaded = runtime(layerOf([checkOf({ mitigation: entries })]));
+    expect(loaded.notLoaded).toEqual([]);
+    expect(mine(loaded).mitigation).toEqual(entries);
   });
 
   it('do not change a level that is done by hand already', () => {

@@ -1,30 +1,30 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.27",
+  "version": "2026.12.29",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
   "checks": 40,
   "files": {
-    "catalogue.json": "6f7da344e5d3dca529b1ce8c14e71d5f1d66c578aab50d0538d574b0a42bf5ce",
-    "checks/authn-settings/authn.lockout-disabled.json": "81474e011d12c8bddf0e250c7cc12a2f06cef04e0511c038f4af031b4fc46cbe",
-    "checks/authn-settings/authn.tree-cookie-not-httponly.json": "ad136f04a93a8653147c13e7577a7b4d0a59a4afd1e657cf6927640dd38a91bf",
+    "catalogue.json": "6a13716993c3de651a9633817699f9630e10d4e24ed8ed70cda15b202f483816",
+    "checks/authn-settings/authn.lockout-disabled.json": "1f871431918e4715236538cbc0968e29b0c11e9fa94160bb236aa3f40351f0d5",
+    "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
-    "checks/session-service/session.idle-timeout-long.json": "ade01240792b8745a636b04fab17aa91153188419986a77ea8b6cdce6879c8c9",
-    "checks/session-service/session.max-time-long.json": "c02515b78b01e610140b693818345694c26a1652011de008b9a3ed906c7121ea",
-    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "1448019459bd33e7285d821919734788231623c2393d1b4839775db50a0ef22e",
+    "checks/session-service/session.idle-timeout-long.json": "f7cdbcf57c70cec06387782308f68f7c5021803e727ce4a0a6c62e770a8e4c15",
+    "checks/session-service/session.max-time-long.json": "dc21a0137921f9c3c981a20762e5a6faa864be72fd54f809415bfbe9f5c38136",
+    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "8472401e3301126a424e4f477f4c1065d6c951507e4cc54b97fde0a04e861e21",
     "checks/oauth2-clients/oauth2.client.idtoken-not-encrypted.json": "479b9e57197b67ab3c42d969a08d10fd0ab6cb8337381fecd04aae6fced24db7",
     "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "b66b496b4f22062dd87734c2240f468266c601d00e2dd9dbe771664fecaab642",
-    "checks/oauth2-clients/oauth2.client.implicit-grant.json": "c15a9823ce111c44d2401c1e567e0e82992855eba63f1982da02f7a1bbf93466",
-    "checks/oauth2-clients/oauth2.client.password-grant.json": "5ba54853b85c8236fed5e268a145dc6ba9abbb1ffa836b767ac765ce79f712b7",
-    "checks/password-policy/password.min-length.json": "84f40a205b92a73a6deb2fc8927848d02f5d4af7c65608542f815f241aaf30aa",
-    "checks/password-policy/password.no-repeated-characters.json": "f491fe0a80cfe6d121d5e5e94cb0a983462eeaf8e49b749b067537222c3e9e56",
-    "checks/password-policy/password.no-dictionary.json": "24f235e63c44483f5737b6de6b0d464a407f26a39fad3299d8283707f56d9b5d",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "3e1e7ca48685614cab62c364b20cb2b92b3e9273413e4d523963e4525a4194cb",
-    "checks/journeys/journey.session-not-gated.json": "4644e0e1e19d75911356715a13025d9698eafe21975ac94e331a04f344ce6a53",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "46dedb88d9233393710dd98243b5b4f70944346ee0e935406225c09a40d6bb82",
+    "checks/oauth2-clients/oauth2.client.implicit-grant.json": "a532cfba7cf097fd02af8655dd649d0016af13a4b844a152a5ded40c5c452430",
+    "checks/oauth2-clients/oauth2.client.password-grant.json": "28d497261c9f299899f0d2ef48392bf0332861eb5dc8f19775d2cfa1fb15d08a",
+    "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
+    "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
+    "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e84d82d7a95a4cb9cdbe919fd7f3fb768dca2f828231f6c6d4bc52d3e08a499",
+    "checks/journeys/journey.session-not-gated.json": "9d0afe24d3ee5650e3466232ca41c80de6df3cde3e122f105385c1a26691bc56",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "42bc82560886aeb187f58c90ecb3b1a4a4b78ea8f9509e69936521e0d22cec5a",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -83,6 +83,11 @@
     {
       "version": "2026.12.27",
       "note": "the levels inner tree only and the hard stop of three journey checks can be applied on a Cloud tenant, and their texts say what was seen there (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2026.12.29",
+      "note": "the mitigation strategy guarded is named assisted (40 checks)",
       "checks": 40
     }
   ]

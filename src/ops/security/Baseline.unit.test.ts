@@ -32,7 +32,7 @@ const finding = (
   mitigation: [
     {
       level: 1,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Enable lockout',
       params: {},
       steps: [],

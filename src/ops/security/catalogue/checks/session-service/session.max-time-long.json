@@ -36,7 +36,7 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Reduce the Maximum Session Time of the realm's Session service to the policy value.",
       "preconditions": [
         {

@@ -157,7 +157,6 @@ describe('every finding of every golden case is found by its id', () => {
               },
             ]
           : [],
-        allowCustomAutomatic: true,
       };
       const full = await security.scan({
         ...options,

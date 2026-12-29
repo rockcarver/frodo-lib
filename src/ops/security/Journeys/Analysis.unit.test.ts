@@ -2412,7 +2412,7 @@ describe('the principle that every uncertainty adds findings', () => {
         // every outcome leads to Success
         through('open', () => SUCCESS),
         // only the pass outcomes lead to Success
-        through('guarded', (o) => (pass.includes(o) ? SUCCESS : FAILURE)),
+        through('assisted', (o) => (pass.includes(o) ? SUCCESS : FAILURE)),
         // only the condition outcomes lead to Success
         through('condition', (o) =>
           condition.includes(o) ? SUCCESS : FAILURE

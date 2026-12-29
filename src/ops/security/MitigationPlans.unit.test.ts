@@ -157,8 +157,7 @@ const implicitGrantFixture = (implicitGrant.tests ?? []).find(
 const richCheck = (origin?: 'custom'): SecurityCheck => {
   const check = structuredClone(lockout);
   check.mitigation[0].degraded = {
-    was: 'guarded',
-    customAutomaticDisabled: false,
+    was: 'assisted',
     need: '9.9.9',
     have: '1.0.0',
   };

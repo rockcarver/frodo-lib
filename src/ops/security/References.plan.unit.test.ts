@@ -62,7 +62,7 @@ const level = (
 ): SecurityMitigationEntry =>
   ({
     level: number,
-    strategy: 'guarded',
+    strategy: 'assisted',
     summary: `Level ${number} writes ${path}.`,
     manual: { console: 'Journeys' },
     reversible: true,

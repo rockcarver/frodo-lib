@@ -28,6 +28,7 @@ import {
   safeSecurityPathProblem,
   securityHasOwn,
   securityOwnMember,
+  securityOwnText,
   securityPathProblem,
   securityRegexProblem,
 } from './Safety';
@@ -72,7 +73,15 @@ const RISKS: SecurityRisk[] = [
   'info',
 ];
 const DEPLOYMENTS = ['cloud', 'forgeops', 'classic'];
-const STRATEGIES = ['automatic', 'guarded', 'manual'];
+const STRATEGIES = ['assisted', 'manual'];
+/** What is said of a strategy of an earlier version: it names the one to write, and the check is not loaded. */
+const FORMER_STRATEGIES = new Map<unknown, string>([
+  ['guarded', 'the strategy "guarded" is now "assisted"'],
+  [
+    'automatic',
+    'the strategy "automatic" was removed, the strategies are "assisted" and "manual"',
+  ],
+]);
 const PRECONDITIONS = ['confirm', 'references', 'traffic'];
 /** Longest text of a predicate value, a parameter default or a script step. */
 const SECURITY_SCRIPT_TEXT_MAX_LENGTH = 1000;
@@ -115,10 +124,19 @@ export function derivedSecurityMinimum(check: SecurityCheck): {
 }
 
 export interface ValidateSecurityCheckOptions {
-  custom?: { allowAutomatic: boolean } | false;
+  /** True for a check of a customer layer. */
+  custom?: boolean;
   namespace?: string;
   policy?: Record<string, unknown>;
 }
+
+/**
+ * The id of a check as a problem names it: the text that the check holds, or
+ * that it has none. A value of another type is never written out: it can read
+ * as the id of another check, and writing it out can throw.
+ */
+const securityCheckIdText = (check: unknown): string =>
+  securityOwnText(check, 'id') ?? '(no id)';
 
 /** Validate one catalogue definition and return every discovered problem. */
 export function validateSecurityCheck(
@@ -129,19 +147,31 @@ export function validateSecurityCheck(
   // what a problem of an entry of a list of several says first, so that a person can tell which entry it is about
   let scope = '';
   const at = (message: string): void => {
-    problems.push(`${check?.id ?? '(no id)'}: ${scope}${message}`);
+    problems.push(`${securityCheckIdText(check)}: ${scope}${message}`);
   };
   // a problem that names its own place, never given the scope
   const atPlace = (message: string): void => {
-    problems.push(`${check?.id ?? '(no id)'}: ${message}`);
+    problems.push(`${securityCheckIdText(check)}: ${message}`);
   };
   if (!check || typeof check !== 'object') return ['check is not an object'];
-  if (!ID.test(check.id ?? '')) at('id must use the lower-case area.name form');
-  if (custom && namespace && !String(check.id).startsWith(`${namespace}.`))
+  // What says what a check is, or what a finding of it is about, is a text that
+  // the check holds itself. A test of a form takes any value by its text, so
+  // that a list of one id would pass as that id: the type is asked first.
+  const id = securityOwnMember(check, 'id');
+  if (id !== undefined && typeof id !== 'string') at('id must be a text');
+  else if (typeof id !== 'string' || !ID.test(id))
+    at('id must use the lower-case area.name form');
+  if (
+    custom &&
+    namespace &&
+    typeof id === 'string' &&
+    !id.startsWith(`${namespace}.`)
+  )
     at(`custom check ids must start with "${namespace}."`);
-  if (!/^[A-Z][A-Z0-9]{2}$/.test(check.family ?? ''))
+  const family = securityOwnMember(check, 'family');
+  if (typeof family !== 'string' || !/^[A-Z][A-Z0-9]{2}$/.test(family))
     at('family must contain three upper-case letters or digits');
-  else if (custom && !check.family.startsWith('X'))
+  else if (custom && !family.startsWith('X'))
     at('custom families must start with X');
   if (!check.title) at('title is required');
   if (!custom && !check.name?.trim()) at('name is required');
@@ -163,8 +193,14 @@ export function validateSecurityCheck(
     )
   )
     at(`applies.deployments must be a non-empty subset of ${DEPLOYMENTS}`);
-  if (!check.subject?.type || !check.subject.id)
-    at('subject needs type and id');
+  const subject = securityOwnMember(check, 'subject');
+  const subjectParts = [
+    securityOwnMember(subject, 'type'),
+    securityOwnMember(subject, 'id'),
+  ];
+  if (subjectParts.some((part) => !part)) at('subject needs type and id');
+  else if (subjectParts.some((part) => typeof part !== 'string'))
+    at('subject type and id must be text');
   if (!Array.isArray(check.evidence) || !check.evidence.length)
     at('evidence needs at least one allow-listed property');
   else
@@ -367,14 +403,11 @@ export function validateSecurityCheck(
       scope = entries.length === 1 ? '' : `${label}: `;
       declaredParams = (securityOwnMember(mitigation, 'params') ??
         {}) as object;
-      if (!STRATEGIES.includes(mitigation.strategy))
+      const strategy = securityOwnMember(mitigation, 'strategy');
+      const former = FORMER_STRATEGIES.get(strategy);
+      if (former) atPlace(`${label}.strategy: ${former}`);
+      else if (!STRATEGIES.includes(strategy as string))
         atPlace(`${label}.strategy must be one of ${STRATEGIES}`);
-      if (
-        custom &&
-        mitigation.strategy === 'automatic' &&
-        !custom.allowAutomatic
-      )
-        at('custom automatic mitigations require allowAutomatic on the layer');
       if (!mitigation.summary) atPlace(`${label}.summary is required`);
       if (
         !mitigation.manual?.console &&
@@ -382,10 +415,10 @@ export function validateSecurityCheck(
         !mitigation.manual?.docs?.length
       )
         atPlace(`${label}.manual needs a console path, REST call, or docs`);
-      if (mitigation.strategy !== 'manual' && !(mitigation.script ?? []).length)
-        at('automatic and guarded mitigations need a script');
+      if (strategy !== 'manual' && !(mitigation.script ?? []).length)
+        at('assisted mitigations need a script');
       if (
-        mitigation.strategy !== 'manual' &&
+        strategy !== 'manual' &&
         !(check.tests ?? []).some((test) => test.expect === 'finding')
       )
         at('scriptable mitigations need a finding test');
@@ -536,7 +569,6 @@ export interface LoadSecurityCatalogueOptions {
   policy?: Record<string, unknown>;
   versions?: SecurityVersions;
   mode?: 'runtime' | 'author';
-  allowCustomAutomatic?: boolean;
   /**
    * The profile in force: the id of a bundled profile or a profile document;
    * `nist` when left out. A profile that cannot be used refuses the load.
@@ -633,7 +665,8 @@ function normalizeSecurityCatalogue(
     Object.hasOwn(input, 'evaluate') &&
     Object.hasOwn(input, 'mitigation')
   ) {
-    const id = String((input as SecurityCheck).id);
+    // an id that is no text names no layer: the check is refused for it
+    const id = securityCheckIdText(input);
     return {
       schema: 1,
       catalogue: `custom:${id}`,
@@ -761,7 +794,6 @@ export function loadSecurityCatalogue(
     policy,
     versions: suppliedVersions,
     mode = 'runtime',
-    allowCustomAutomatic = false,
   } = options;
   // read as own members: a prototype names no profile and no day
   const profileInput = securityOwnMember(options, 'profile');
@@ -787,7 +819,6 @@ export function loadSecurityCatalogue(
   const disabled: SecurityDisabledCheck[] = [];
   const overridden: SecurityOverriddenCheck[] = [];
   let checks: SecurityCheck[] = [];
-  const allowAutomatic = allowCustomAutomatic || mode === 'author';
   // Every id any earlier layer declared, loaded or not and disabled or not: a
   // later layer can never define it again.
   const definedIds = new Set<string>();
@@ -817,29 +848,32 @@ export function loadSecurityCatalogue(
       problems.push(`${layerName}: checks must be an array`);
       continue;
     }
-    const custom =
-      index === 0
-        ? false
-        : { allowAutomatic: document.allowAutomatic === true };
+    const custom = index !== 0;
     const origin = custom ? 'custom' : 'frodo';
-    const namespace = document.namespace;
+    const namespace = securityOwnMember(document, 'namespace') as
+      string | undefined;
     if (custom && !namespace) {
       problems.push(
         `${layerName}: customer layers need a namespace for check ids`
       );
       continue;
     }
-    if (custom && bundledNamespaces.has(String(namespace))) {
+    if (custom && typeof namespace !== 'string') {
+      problems.push(`${layerName}: the namespace of a layer must be a text`);
+      continue;
+    }
+    if (custom && bundledNamespaces.has(namespace as string)) {
       problems.push(
-        `${layerName}: the namespace "${String(namespace)}" belongs to the bundled catalogue; choose a namespace of your own`
+        `${layerName}: the namespace "${namespace}" belongs to the bundled catalogue; choose a namespace of your own`
       );
       continue;
     }
     const sha256 = createHash('sha256')
       .update(JSON.stringify(document))
       .digest('hex');
+    // the ids that the checks hold themselves; only a text is an id
     const declaredIds = document.checks.map((candidate) =>
-      candidate && typeof candidate === 'object' ? candidate.id : undefined
+      securityOwnMember(candidate, 'id')
     );
     const idCounts = new Map<string, number>();
     for (const id of declaredIds)
@@ -864,8 +898,9 @@ export function loadSecurityCatalogue(
           namespace,
           policy,
         });
-        if (definedIds.has(original.id) || (idCounts.get(original.id) ?? 0) > 1)
-          found.push(`${original.id}: already defined by an earlier check`);
+        const id = securityCheckIdText(original);
+        if (definedIds.has(id) || (idCounts.get(id) ?? 0) > 1)
+          found.push(`${id}: already defined by an earlier check`);
         const capabilities = securityCapabilitiesOf(original);
         const unsupported = [...capabilities.check, ...capabilities.mitigation]
           .filter(
@@ -880,7 +915,7 @@ export function loadSecurityCatalogue(
             problems.push(`${layerName}: ${problem}`);
         if (unsupported.length) {
           notLoaded.push({
-            id: original.id,
+            id,
             scope: 'check',
             layer: layerName,
             reason: `uses unsupported ${[...new Set(unsupported)].join(', ')}`,
@@ -890,7 +925,7 @@ export function loadSecurityCatalogue(
         if (found.length) {
           if (mode === 'runtime')
             notLoaded.push({
-              id: original.id,
+              id,
               scope: 'check',
               layer: layerName,
               reason: `invalid definition: ${found[0]}${found.length > 1 ? ` (+${found.length - 1} more)` : ''}`,
@@ -931,26 +966,11 @@ export function loadSecurityCatalogue(
               }
             : {}),
         };
-        // an entry whose requirements are not met, or that is an automatic
-        // mitigation of a customer layer that may not have one, becomes a
-        // manual entry: the others keep what they are
+        // an entry whose requirements are not met becomes a manual entry: the
+        // others keep what they are
         const mitigation = entries.map((entry): SecurityMitigationEntry => {
-          const mitigationUnmet = unmetRequirement(entry.requires, versions);
-          const automaticDisabled =
-            Boolean(custom) &&
-            entry.strategy === 'automatic' &&
-            !allowAutomatic;
-          if (
-            !(mitigationUnmet || automaticDisabled) ||
-            entry.strategy === 'manual'
-          )
-            return entry;
-          const reasons: string[] = [];
-          if (automaticDisabled)
-            reasons.push('custom automatic mitigation is disabled');
-          if (mitigationUnmet)
-            reasons.push(`the mitigation ${mitigationUnmet.reason}`);
-          reasons.push('findings retain a manual plan');
+          const unmet = unmetRequirement(entry.requires, versions);
+          if (!unmet || entry.strategy === 'manual') return entry;
           notLoaded.push({
             id: original.id,
             scope: 'mitigation',
@@ -958,10 +978,9 @@ export function loadSecurityCatalogue(
             // an entry of a list of several says which level it is
             reason:
               (entries.length > 1 ? `level ${entry.level}: ` : '') +
-              reasons.join('; '),
-            ...(mitigationUnmet
-              ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
-              : {}),
+              `the mitigation ${unmet.reason}; findings retain a manual plan`,
+            need: unmet.need,
+            have: unmet.have,
           });
           return {
             ...entry,
@@ -969,10 +988,8 @@ export function loadSecurityCatalogue(
             script: [],
             degraded: {
               was: entry.strategy,
-              customAutomaticDisabled: automaticDisabled,
-              ...(mitigationUnmet
-                ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
-                : {}),
+              need: unmet.need,
+              have: unmet.have,
             },
           };
         });
@@ -987,10 +1004,12 @@ export function loadSecurityCatalogue(
       } catch (error) {
         const reason = `malformed definition: ${failureText(error)}`;
         if (mode === 'author')
-          problems.push(`${layerName}: ${original.id ?? '(no id)'}: ${reason}`);
+          problems.push(
+            `${layerName}: ${securityCheckIdText(original)}: ${reason}`
+          );
         else
           notLoaded.push({
-            id: original.id ?? '(no id)',
+            id: securityCheckIdText(original),
             scope: 'check',
             layer: layerName,
             reason,
@@ -1008,7 +1027,11 @@ export function loadSecurityCatalogue(
         ? document.disable
         : [];
       for (const id of disableIds) {
-        if (!definedIds.has(id))
+        if (typeof id !== 'string')
+          problems.push(
+            `${layerName}: disable must list the ids of checks as text`
+          );
+        else if (!definedIds.has(id))
           problems.push(`${layerName}: disable names unknown check ${id}`);
         else if (!disabled.some((entry) => entry.id === id))
           disabled.push({ id, layer: layerName });

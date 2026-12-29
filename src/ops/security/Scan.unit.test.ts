@@ -284,7 +284,7 @@ describe('a source or a check that cannot be evaluated', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 's',
           manual: { console: 'x' },
           reversible: true,
@@ -1122,7 +1122,7 @@ describe('failOn and a failing check on a source with several elements', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'remove the admin scope',
           manual: { console: 'Applications' },
           reversible: true,
@@ -1280,7 +1280,7 @@ describe('the user info of a URL never reaches a scan result', () => {
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'remove the unsafe addresses',
           manual: { console: 'Applications' },
           reversible: true,
@@ -1361,7 +1361,7 @@ describe('a regular expression is run on the first characters of a value whereve
       mitigation: [
         {
           level: 1,
-          strategy: script.length ? 'guarded' : 'manual',
+          strategy: script.length ? 'assisted' : 'manual',
           summary: 'cut',
           manual: { console: 'Applications' },
           reversible: script.length > 0,

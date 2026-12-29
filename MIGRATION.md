@@ -3345,7 +3345,7 @@ releases missed):
   `journey.session-not-gated`, `journey.gate-outcome-reaches-success` or
   `journey.session-not-gated-no-subject` of the security scan
   (`frodo.security`, experimental) listed one manual plan at level 1. It now
-  lists up to three guarded plans: level 1 (inner tree only), level 2 (no
+  lists up to three assisted plans: level 1 (inner tree only), level 2 (no
   session) and level 3, the hard stop (disable). A finding of the first two
   checks on a journey that no journey calls has no level 1, so a call that asks
   for level 1, the default, is answered `refused` with the levels that it has.
@@ -3490,6 +3490,30 @@ releases missed):
   the new policy digest. What the new checks find is new to it: the access
   rules finding is critical, so a scan that fails from high risk fails until the
   baseline holds it or the rule is narrowed.
+
+- **A mitigation is `assisted` or `manual`.** This changes the security scan
+  (`frodo.security`, experimental), and no old name is kept as an alias. The
+  strategy `guarded` is now `assisted`, in the check files, the types
+  (`SecurityMitigationStrategy`) and the results, and the strategy `automatic`
+  is removed. A check of your own with an old word is not loaded, and the
+  reason names the new one: write `assisted` for both.
+
+  There is no opt-in for the mitigations of your own checks any more. The
+  option `allowCustomAutomatic` of a call and the member `allowAutomatic` of a
+  layer are ignored, whatever their value, and `degraded.customAutomaticDisabled`
+  is gone. An assisted mitigation of your own check is planned as that of a
+  bundled check is, with a warning; the library still writes nothing for such a
+  check. A TypeScript caller that names the removed option or member gets a type
+  error: take it out.
+
+  The catalogue version is `2026-12-29`.
+
+- **The members of a security layer that say what a check is are texts.** The
+  id and the family of a check, the type and the id of its subject, the
+  namespace of a layer and the entries of `disable` were taken by their text,
+  so that `"id": ["acme.x"]` passed as `acme.x`. A value that is not a text is
+  refused now: the check, or for a namespace the layer, is not loaded, and
+  `checks.validate` says which member it is. Write each as a text.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability

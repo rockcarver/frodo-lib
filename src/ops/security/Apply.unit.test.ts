@@ -334,8 +334,8 @@ describe('the level that is applied', () => {
       status: 'refused',
       reason: 'This level is the hard stop: ask for it with the word hard-stop',
       levels: [
-        { level: 1, strategy: 'guarded' },
-        { level: 2, hardStop: true, strategy: 'guarded' },
+        { level: 1, strategy: 'assisted' },
+        { level: 2, hardStop: true, strategy: 'assisted' },
       ],
     });
     expect(writer.write).not.toHaveBeenCalled();

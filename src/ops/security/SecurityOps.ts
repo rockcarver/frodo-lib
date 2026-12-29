@@ -86,7 +86,7 @@ import { createSecuritySourceReader } from './Sources';
 export type SecurityChecks = {
   /**
    * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`. The policy of the call holds only the values that differ: they are merged on the defaults and then on the profile, as for a scan, and a key that is not a key of the policy, or a value of the wrong type, is refused.
-   * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day, runtime versions (the running library version when left out; `lib` is required when versions are given)
    * @returns {SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, problems, the evaluation day and the profiles
    * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile or the policy cannot be used or the as-of day is not today or later
    */
@@ -141,7 +141,7 @@ export type SecurityMitigations = {
    * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. A plan is made for one level of the finding: the level of the `level` option, which is level 1 when it is left out and never another, so that nothing is chosen for the caller. A finding that has no plan at that level is refused with a fixed text, and the plan lists the `levels` that the finding has, with no value in them: the level, whether it is the hard stop, and the strategy. The plan of a hard stop always holds a sentence of the library, among its confirmations, that says that it blocks further use of the flaw from now on, ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened; the digest of the plan covers the confirmations and, from level 2 on, the level, so an approval of one level never applies another. A plan that would write a journey also reads everything that names the journey, as `frodo.authn.journey.findJourneyReferences` does (also when the data of the finding comes from a `readSource` of the caller), and says it among its confirmations: for each type of holder the count and the first names (at most 20 names in all), and what the library cannot see. When that read fails the plan is `unreadable` and nothing can be written; a change that something that names the journey forbids is `refused`. The plan of a change for a ForgeOps or Classic connection also says, as a confirmation, that the deployment does not report whether it accepts direct changes; nothing is asked of the environment to say it. The digest of a plan covers all of these, every holder included, so that a holder that appears after the person looked voids the approval. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
-   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, the level, realm, policy, profile, layers, runtime versions, the custom-automatic setting and the source reader
+   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, the level, realm, policy, profile, layers, runtime versions and the source reader
    * @returns {Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings
    * @throws {FrodoError} if an entry of the findings is not a finding (it needs a text `id`, `check` and `realm`), if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (a level that is not a whole number from 1 to 5 or the text `hard-stop`, an invalid policy value, unusable versions)
    */
@@ -191,7 +191,7 @@ export type Security = {
    * EXPERIMENTAL: find the finding that an id names, without a scan. A finding id is searched, not decoded: the family in it names the checks it can be, the realm is given or one of the realms of the deployment, and the subjects of a check are made from the realm or are the elements of one list (the journeys, the OAuth 2.0 clients) that is read once; the pairs of a check and a subject whose digest starts like the id are the candidates. Only the sources of the checks of the candidates are read. The journeys source is read for the candidates and the journeys they evaluate, so that it reads the pages and the inner evaluators of every journey (the callers of a journey are found in them) and the gates of the journeys of that closure, or of every journey when the read is widened (a cycle of two journeys or more, a chain longer than the analysis follows), so that it reads no more than a scan. It does not read all nodes of the realm with one request, as a scan does, which takes most of the time of a scan of a large realm: it reads the nodes that it needs one by one or in lists by type (the pages, the inner evaluators and the nodes that are not named at the first version of their type), with the same result, and reads all nodes with one request after all when it cannot be sure of that (a widened read, more nodes than the limit of reads, a node that journeys name under two types, a read that fails, a node that is found neither way); the OAuth 2.0 clients are listed whole, as a scan lists them, and the clients the id can name are evaluated. The checks are then evaluated by the engine of the scan over what was read, so a finding is the one that a full scan makes, with the id, fingerprint, risk, evidence and mitigation that the scan gives it (a longer id when another finding shares the short one), and its status is the one that the identity of the finding has in the baseline that was given. The result says that it is scoped and never makes a baseline or a record resolved: a run over some subjects says nothing about the others. An id that names nothing is `not-found` after the lists were read, and never leads to a scan. A baseline record is no evidence: a finding whose subject is gone is not found. The id and the realm are refused before anything is read when they cannot be an id or a realm, with a fixed sentence that holds nothing of what was typed; an empty `realm` is refused, because for a scan it means the default realm. `located.typed` repeats the first 40 characters of the typed id, quoted and escaped, as data, also when the id is refused, so that a secret that was pasted in the place of an id by mistake is repeated in them and the result is handled as the text that was typed is. A `timeoutMs` gives up on a list that is not done by then and makes the result incomplete; the library's own list of the clients then stops asking for pages at the next client, and a lister of your own that never calls the `keep` of its request is not stopped. The result says the profile in force, the evaluation day and whether it was previewed with `asOf`. Options that cannot be read, and layers that are not a list, make the call throw a `FrodoError`, as a scan does, while a `readRealms` or a lister that throws, rejects or is a hostile object only makes the result incomplete. `findingIds` of `scan` stays a filter of the findings of a scan and does not narrow what it reads.
    * @experimental
    * @param {string} id A finding id as a scan prints it, `SEC-<family>-<8 to 64 upper case hex digits>`
-   * @param {SecurityFindOptions} options Profile, as-of day, realm, baseline, policy, layers, versions, custom-automatic setting, failure threshold, date, source reader, listers, realms and time limit
+   * @param {SecurityFindOptions} options Profile, as-of day, realm, baseline, policy, layers, versions, failure threshold, date, source reader, listers, realms and time limit
    * @returns {Promise<SecurityFindResult>} a promise resolving to the status, the findings with their baseline status, the scope and the coverage of the search, and what was located
    * @throws {FrodoError} if an option is not usable (an unknown or invalid profile, an as-of day before today, an unknown risk in failOn, a baseline that is not usable, an invalid policy, unusable versions or layers); an id or a realm that cannot be searched is a refused result, not an error
    */
@@ -243,7 +243,6 @@ export interface ScanSecurityOptions {
   /** The lowest risk that fails a scan; one of the six risks, default `high`. */
   failOn?: SecurityRisk;
   strictCatalogue?: boolean;
-  allowCustomAutomatic?: boolean;
   pruneBaseline?: boolean;
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
@@ -271,7 +270,6 @@ export interface PlanSecurityMitigationOptions {
   layers?: SecurityCatalogueInput[];
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
-  allowCustomAutomatic?: boolean;
   readSource?: SecuritySourceReader;
   /**
    * The level to plan, for every finding of the call: a whole number from 1 to 5, or the text `hard-stop`, which is the level
@@ -428,7 +426,6 @@ export async function scanSecurity({
   baseline = null,
   failOn = 'high',
   strictCatalogue = false,
-  allowCustomAutomatic = false,
   pruneBaseline = false,
   versions,
   now = new Date(),
@@ -462,7 +459,6 @@ export async function scanSecurity({
     policy: policyOverride,
     layers: layersCopy,
     versions,
-    allowCustomAutomatic,
     profile,
     asOf,
     now,
@@ -741,7 +737,6 @@ export async function planMitigation({
   policy: policyOverride,
   layers,
   versions,
-  allowCustomAutomatic,
   readSource,
   level,
   profile,
@@ -759,7 +754,6 @@ export async function planMitigation({
     policy: policyOverride,
     layers,
     versions,
-    allowCustomAutomatic,
     profile,
     state,
   });
@@ -945,7 +939,6 @@ interface WriteCallOptions {
   profile: SecurityProfileInput | undefined;
   layers: SecurityCatalogueInput[] | undefined;
   versions: SecurityVersions | undefined;
-  allowCustomAutomatic: boolean | undefined;
   state: State;
 }
 
@@ -962,7 +955,6 @@ function prepareWriteCall({
   profile,
   layers,
   versions,
-  allowCustomAutomatic,
   state,
 }: WriteCallOptions) {
   try {
@@ -978,7 +970,6 @@ function prepareWriteCall({
       profile,
       layers,
       versions,
-      allowCustomAutomatic,
       quiet: true,
       state,
     });
@@ -1001,7 +992,6 @@ export async function applyMitigation(
     policy: policyOverride,
     layers,
     versions,
-    allowCustomAutomatic,
     level,
     profile,
     state,
@@ -1071,7 +1061,6 @@ export async function applyMitigation(
       profile: profileAsked,
       layers: layersAsked,
       versions: versionsAsked,
-      allowCustomAutomatic,
       state,
     });
   try {
@@ -1131,7 +1120,6 @@ export async function revertMitigation(
       profile: undefined,
       layers: undefined,
       versions: undefined,
-      allowCustomAutomatic: undefined,
       state,
     }
   );
