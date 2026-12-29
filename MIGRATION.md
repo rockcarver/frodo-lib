@@ -3516,6 +3516,13 @@ releases missed):
 
   The catalogue version is `2026-12-29`.
 
+- **The members of a security layer that say what a check is are texts.** The
+  id and the family of a check, the type and the id of its subject, the
+  namespace of a layer and the entries of `disable` were taken by their text,
+  so that `"id": ["acme.x"]` passed as `acme.x`. A value that is not a text is
+  refused now: the check, or for a namespace the layer, is not loaded, and
+  `checks.validate` says which member it is. Write each as a text.
+
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
   catalog, and it is now called a capability in every tool name, argument,
