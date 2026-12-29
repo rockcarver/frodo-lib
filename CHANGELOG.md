@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-105] - 2026-12-29
+
+### Added
+- Introduced new mitigation strategies named `assisted` and `manual`. The previous strategies `guarded` and `automatic` are no longer available. This change affects types, bundled check files, results, tests, and documentation. The catalogue version is updated to `2026-12-29` (#1537).
+
+### Fixed
+- Corrected the merging of partial security policies to ensure consistent behavior across different paths. Previously, policies with only differing values were misread as complete policies, causing incorrect status reports for checks (#1535).
+
 ## [v5.0.0-104] - 2026-12-28
 
 ### Added
@@ -3647,6 +3655,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-105]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-104...v5.0.0-105
 [v5.0.0-104]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-103...v5.0.0-104
 [v5.0.0-103]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-102...v5.0.0-103
 [v5.0.0-102]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-101...v5.0.0-102
