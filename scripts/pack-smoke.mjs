@@ -342,6 +342,18 @@ function checkTarball(ctx) {
   ) {
     problems.push('dist/index.d.cts is not a copy of dist/index.d.mts');
   }
+  // A program with axios of its own gets 'axios-retry' on its request config
+  // from this block. tsdown.config.mts takes it past the declaration bundler.
+  if (
+    fs.existsSync(mts) &&
+    !/^declare module 'axios' \{\s+interface AxiosRequestConfig \{\s+'axios-retry'\?:/m.test(
+      fs.readFileSync(mts, 'utf8')
+    )
+  ) {
+    problems.push(
+      "dist/index.d.mts lost the 'axios-retry' augmentation of 'axios'"
+    );
+  }
   // TypeScript before 5.6 cannot parse a string-named export: the key lives in the JavaScript only
   for (const file of [mts, cts]) {
     if (
