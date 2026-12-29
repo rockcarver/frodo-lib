@@ -554,6 +554,12 @@ export function validateSecurityCheck(
 
 export interface LoadSecurityCatalogueOptions {
   layers?: SecurityCatalogueInput[];
+  /**
+   * The values of the policy that differ, for example the `password`,
+   * `session` or `crypto` section with the settings to change. A call merges
+   * them on the defaults and then the profile, and refuses a key that is not a
+   * key of the policy.
+   */
   policy?: Record<string, unknown>;
   versions?: SecurityVersions;
   mode?: 'runtime' | 'author';
