@@ -160,6 +160,15 @@ or `postinstall` script or the tarball holds a `scripts/` folder.
 `npm run build`; nothing else needs it. The `Build` job of the pipeline runs
 `npm ci`, so the patch is in place there.
 
+**The axios-retry augmentation** (plugin `keep-axios-retry-augmentation` in
+`tsdown.config.mts`): axios-retry's declarations add `'axios-retry'` to the
+request config of axios with a `declare module 'axios'` block, and
+rolldown-plugin-dts 0.31.3 and later fails the build on it, because axios is
+bundled into our declarations. The block still counts for a program that has
+axios itself, so it is published as before: the plugin gives it a name that
+resolves to nothing before the declaration bundler reads it, and names it
+`axios` again in the output. `npm run test:packed` fails when the block is gone.
+
 ### 2.4 The one ES module build and how `require` loads it
 
 tsup's `dist/index.mjs` threw `Dynamic require of "util" is not supported`

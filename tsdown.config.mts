@@ -33,10 +33,41 @@ const devDeps = [
   'typescript',
 ];
 
+// The declarations of axios-retry add 'axios-retry' to the request config of
+// 'axios' with a `declare module 'axios'` block. axios is bundled into our
+// declarations, and rolldown-plugin-dts 0.31.3 and later refuses such a block.
+// The block still counts for a program that has axios itself, so it is hidden
+// from the plugin under a name that resolves to nothing and put back.
+const HIDDEN = 'virtual:axios';
+const keepAxiosRetryAugmentation = {
+  name: 'keep-axios-retry-augmentation',
+  transform: {
+    order: 'pre' as const,
+    handler: (code: string, id: string) =>
+      /[\\/]axios-retry[\\/].*\.d\.ts$/.test(id)
+        ? {
+            code: code.replaceAll(
+              "declare module 'axios'",
+              `declare module '${HIDDEN}'`
+            ),
+            map: null,
+          }
+        : null,
+  },
+  renderChunk: {
+    order: 'post' as const,
+    handler: (code: string) =>
+      code.includes(HIDDEN)
+        ? { code: code.replaceAll(HIDDEN, 'axios'), map: null }
+        : null,
+  },
+};
+
 const baseConfig = {
   entry: ['src/index.ts'],
   target: 'es2022',
   dts: { resolver: "oxc" },
+  plugins: [keepAxiosRetryAugmentation],
   sourcemap: true,
   clean: true,
   platform: 'node',
