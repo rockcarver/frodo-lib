@@ -102,6 +102,9 @@ const AVAILABLE_SCOPES = {
   FeatureFullScope: 'fr:idc:feature:*', //                                  All features APIs
   FeatureReadScope: 'fr:idc:feature:read', //                               Read features
 
+  GatewayFullScope: 'fr:idc:gateway:*', //                                  All gateway configuration APIs
+  GatewayReadScope: 'fr:idc:gateway:read', //                               Read gateway configuration
+
   AdminFederationFullScope: 'fr:idc:federation:*', //                       Create, modify, and delete Admin Federation configuration
   AdminFederationReadScope: 'fr:idc:federation:read', //                    Read Admin Federation configuration
 
