@@ -149,23 +149,14 @@ describe('every finding of every golden case is found by its id', () => {
         layers: custom
           ? [
               {
-                schema: 1,
-                catalogue: 'probe',
-                namespace: check.id.split('.')[0],
-                allowMitigations: true,
-                checks: [
-                  {
-                    ...check,
-                    // a scriptable mitigation of a customer layer needs a finding test
-                    tests: [
-                      { name: 'a finding', data, expect: 'finding' as const },
-                    ],
-                  },
+                ...check,
+                // a scriptable mitigation of a customer layer needs a finding test
+                tests: [
+                  { name: 'a finding', data, expect: 'finding' as const },
                 ],
               },
             ]
           : [],
-        allowCustomMitigations: true,
       };
       const full = await security.scan({
         ...options,

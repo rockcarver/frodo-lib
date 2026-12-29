@@ -108,7 +108,6 @@ export const layerOf = (
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
-  allowMitigations: true,
   checks: checks as SecurityCheck[],
   ...extra,
 });

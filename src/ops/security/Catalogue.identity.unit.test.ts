@@ -35,13 +35,7 @@ const check = (over: Record<string, unknown> = {}): SecurityCheck =>
 const load = (
   layers: SecurityCatalogueInput[],
   mode: 'runtime' | 'author' = 'runtime'
-) =>
-  loadSecurityCatalogue({
-    layers,
-    versions,
-    mode,
-    allowCustomMitigations: true,
-  });
+) => loadSecurityCatalogue({ layers, versions, mode });
 const customIds = (result: { checks: SecurityCheck[] }) =>
   result.checks.filter((item) => item.origin === 'custom').map((c) => c.id);
 

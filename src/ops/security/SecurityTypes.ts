@@ -5,8 +5,7 @@ export type SecurityRisk =
 /**
  * How a mitigation is carried out: `assisted` is a mitigation that has a
  * script, so that its writes can be worked out for the person who approves
- * them, and `manual` is one that the person makes by hand. A check of a
- * customer layer keeps `assisted` only when its layer and the run allow it.
+ * them, and `manual` is one that the person makes by hand.
  */
 export type SecurityMitigationStrategy = 'assisted' | 'manual';
 export type SecurityPreconditionKind = 'confirm' | 'references' | 'traffic';
@@ -200,8 +199,6 @@ export interface SecurityMitigation {
   manual?: SecurityManualMitigation;
   degraded?: {
     was: SecurityMitigationStrategy;
-    /** True when the check is of a customer layer and the layer or the run did not allow its mitigation. */
-    customMitigationDisabled?: boolean;
     need?: string;
     have?: string;
   };
@@ -389,12 +386,6 @@ export interface SecurityCatalogueDocument {
   schema: number;
   catalogue: string;
   namespace?: string;
-  /**
-   * True when the checks of this layer may hold mitigations that are not
-   * `manual`. The run must allow them too (`allowCustomMitigations`); without
-   * both, their findings keep a manual plan.
-   */
-  allowMitigations?: boolean;
   checks: SecurityCheck[];
   disable?: string[];
   override?: Record<string, { risk?: SecurityRisk }>;

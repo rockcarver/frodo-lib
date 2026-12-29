@@ -72,7 +72,6 @@ const FORBIDDEN = [
   'asOf',
   'versions',
   'mode',
-  'allowCustomMitigations',
   'allowCustomAutomatic',
   'baseline',
   'now',

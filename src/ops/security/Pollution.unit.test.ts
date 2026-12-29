@@ -177,12 +177,6 @@ const NAMES = [
   'checks',
   'catalogue',
   'namespace',
-  'allowMitigations',
-  'allowCustomMitigations',
-  // the former names, and the mode of a load, which assumes the opt-in of a run
-  'allowAutomatic',
-  'allowCustomAutomatic',
-  'mode',
 ];
 
 describe('a polluted Object.prototype changes no answer of the catalogue, the evaluator or the plan', () => {
@@ -303,7 +297,6 @@ describe('what the evaluator and the loader read of a definition that lacks a me
             schema: 1,
             catalogue: 'xx-layer',
             namespace: 'xx',
-            allowMitigations: true,
             checks: [customCheck()],
           },
         ],

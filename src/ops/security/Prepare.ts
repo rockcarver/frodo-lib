@@ -207,7 +207,7 @@ export function copyOfSecurityLayers(
 export function prepareSecurity(
   options: Pick<
     ScanSecurityOptions,
-    'realm' | 'policy' | 'layers' | 'versions' | 'allowCustomMitigations'
+    'realm' | 'policy' | 'layers' | 'versions'
   > & {
     profile?: SecurityProfileInput;
     asOf?: string;
@@ -224,9 +224,7 @@ export function prepareSecurity(
     versions,
     state,
   } = options;
-  // read as own members: a prototype names no opt-in, profile, day or clock
-  const allowCustomMitigations =
-    securityOwnMember(options, 'allowCustomMitigations') === true;
+  // read as own members: a prototype names no profile, no day and no clock
   const profile = securityOwnMember(options, 'profile');
   const asOf = securityOwnMember(options, 'asOf') as string | undefined;
   const now = securityOwnMember(options, 'now') as Date | undefined;
@@ -252,7 +250,6 @@ export function prepareSecurity(
     layers: layersCopy,
     policy,
     versions: runtimeVersions,
-    allowCustomMitigations,
     profile: profileData,
     asOf,
     now: today,

@@ -90,8 +90,6 @@ export interface SecurityFindOptions {
   layers?: SecurityCatalogueInput[];
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
-  /** Whether the mitigations of customer layers that are not `manual` are allowed, as for a scan; when it is false (left out), the finding lists a manual plan in their place. */
-  allowCustomMitigations?: boolean;
   /** The lowest risk that makes a finding fail, as for a scan. `high` when left out. */
   failOn?: SecurityRisk;
   /** What today is, the current time when left out: for tests and replays, as for a scan; `asOf` previews a later day. */
@@ -309,7 +307,6 @@ export async function findSecurityFinding(
     policy: policyOverride,
     layers = [],
     versions,
-    allowCustomMitigations = false,
     failOn = 'high',
     now = new Date(),
     readSource,
@@ -330,7 +327,6 @@ export async function findSecurityFinding(
     policy: policyOverride,
     layers,
     versions,
-    allowCustomMitigations,
     profile,
     asOf,
     now,

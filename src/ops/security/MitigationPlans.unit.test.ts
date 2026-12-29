@@ -158,7 +158,6 @@ const richCheck = (origin?: 'custom'): SecurityCheck => {
   const check = structuredClone(lockout);
   check.mitigation[0].degraded = {
     was: 'assisted',
-    customMitigationDisabled: false,
     need: '9.9.9',
     have: '1.0.0',
   };

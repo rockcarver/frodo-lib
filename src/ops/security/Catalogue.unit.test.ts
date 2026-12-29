@@ -131,18 +131,12 @@ const layer = (
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
-  allowMitigations: true,
   checks,
   ...extra,
 });
 
 const runtime = (document: SecurityCatalogueDocument) =>
-  loadSecurityCatalogue({
-    layers: [document],
-    policy,
-    versions,
-    allowCustomMitigations: true,
-  });
+  loadSecurityCatalogue({ layers: [document], policy, versions });
 const author = (document: SecurityCatalogueDocument) =>
   loadSecurityCatalogue({
     layers: [document],
@@ -856,7 +850,6 @@ describe('customer layers cannot silently weaken the catalogue', () => {
       layers: [first, second],
       policy,
       versions,
-      allowCustomMitigations: true,
     });
     expect(loadedIds(result).filter((id) => id === 'xx.probe')).toEqual([]);
     expect(result.notLoaded).toEqual([
@@ -876,7 +869,6 @@ describe('customer layers cannot silently weaken the catalogue', () => {
       ],
       policy,
       versions,
-      allowCustomMitigations: true,
     });
     expect(loadedIds(result).filter((id) => id === 'xx.probe')).toHaveLength(1);
     expect(result.notLoaded[0]).toMatchObject({ layer: 'second' });
@@ -1262,7 +1254,6 @@ describe('runtime versions', () => {
       layers: [layer([check])],
       policy,
       versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
-      allowCustomMitigations: true,
     });
     const loaded = result.checks.find((entry) => entry.id === 'xx.probe');
     expect(securityMitigationEntriesOf(loaded)[0].strategy).toBe('manual');

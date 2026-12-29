@@ -3491,28 +3491,20 @@ releases missed):
   rules finding is critical, so a scan that fails from high risk fails until the
   baseline holds it or the rule is narrowed.
 
-- **A mitigation is `assisted` or `manual`, and a check of your own needs two
-  opt-ins for every mitigation that is not `manual`.** This changes the
-  security scan (`frodo.security`, experimental), and no old name is kept as an
-  alias. The strategy `guarded` is now `assisted`, in the check files, the
-  types (`SecurityMitigationStrategy`) and the results; the strategy
-  `automatic` is removed. A mitigation of a check of a customer layer that is
-  not `manual` needs `allowMitigations: true` on the layer **and** the option
-  `allowCustomMitigations: true` on the call. Before, only `automatic` needed
-  them. Without both, the check still finds and its mitigation is a manual
-  plan, with `degraded.customMitigationDisabled` (before
-  `customAutomaticDisabled`). The bundled checks need neither, and the library
-  still writes nothing for a check of a customer layer. What to change:
-  - in a layer or check file of your own, write `assisted` for `guarded` and
-    for `automatic`. A check with an old word is not loaded, and the reason
-    names the new one;
-  - add `"allowMitigations": true` to a layer whose checks have an assisted
-    mitigation; `allowAutomatic` allows nothing and is listed in
-    `catalogue.problems`. A check file that holds a single check cannot say
-    it: put the check in a layer. `checks.validate` reports a layer that has
-    such a mitigation without it;
-  - pass `allowCustomMitigations` where you want the plans with their writes.
-    A call with `allowCustomAutomatic` is refused.
+- **A mitigation is `assisted` or `manual`.** This changes the security scan
+  (`frodo.security`, experimental), and no old name is kept as an alias. The
+  strategy `guarded` is now `assisted`, in the check files, the types
+  (`SecurityMitigationStrategy`) and the results, and the strategy `automatic`
+  is removed. A check of your own with an old word is not loaded, and the
+  reason names the new one: write `assisted` for both.
+
+  There is no opt-in for the mitigations of your own checks any more. The
+  option `allowCustomAutomatic` of a call and the member `allowAutomatic` of a
+  layer are ignored, whatever their value, and `degraded.customAutomaticDisabled`
+  is gone. An assisted mitigation of your own check is planned as that of a
+  bundled check is, with a warning; the library still writes nothing for such a
+  check. A TypeScript caller that names the removed option or member gets a type
+  error: take it out.
 
   The catalogue version is `2026-12-29`.
 

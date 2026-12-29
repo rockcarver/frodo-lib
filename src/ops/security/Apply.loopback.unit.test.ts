@@ -587,7 +587,6 @@ describe('what is refused with no request that writes', () => {
       const layers = [customCookieLayer()];
       const setup = await ready('xx.cookie', {
         layers,
-        allowCustomMitigations: true,
       });
       expect(setup.plan.status).toBe('ready');
       const [result] = await setup.apply();
@@ -603,7 +602,6 @@ describe('what is refused with no request that writes', () => {
       const layers = [customCookieLayer()];
       const setup = await ready('xx.cookie', {
         layers,
-        allowCustomMitigations: true,
       });
       const [result] = await setup.frodo.security.mitigate.apply(
         [setup.finding],
@@ -1507,7 +1505,6 @@ describe('a polluted Object.prototype: the answers of the library', () => {
     ['versions', 5],
     ['policy', { session: { maxIdleMinutes: 'x' } }],
     ['policy', 5],
-    ['allowCustomMitigations', true],
   ] as [string, unknown][])(
     'does not read the option %s of the preparation from the prototype when the call has none',
     async (name, value) => {
@@ -1969,7 +1966,6 @@ function customCookieLayer(): SecurityCatalogueDocument {
     schema: 1,
     catalogue: 'cust',
     namespace: 'xx',
-    allowMitigations: true,
     checks: [check],
   };
 }
@@ -2011,7 +2007,6 @@ describe('hostile input to apply', () => {
       policy: {},
       layers: [],
       realm: 'alpha',
-      allowCustomMitigations: false,
     } as Record<string, unknown>,
   });
 
@@ -2039,7 +2034,6 @@ describe('hostile input to apply', () => {
         'policy',
         'layers',
         ['realm', 'text'],
-        ['allowCustomMitigations', 'json'],
       ],
     },
     { path: ['options', 'approvals'], kind: 'list' },
@@ -2122,12 +2116,8 @@ describe('hostile input to apply', () => {
       'a getter of data that is copied is read once, and the copy is used',
     ],
     [
-      /^options: (journal|layers|params|policy|versions|realm|allowCustomMitigations) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
+      /^options: (journal|layers|params|policy|versions|realm) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
       'an option that the options do not have themselves is an option that was not given',
-    ],
-    [
-      /^options: allowCustomMitigations (?!as a getter that throws)/,
-      'a flag that only a check of a customer layer reads, and no such check is ever written',
     ],
     [
       /^options: (journal|versions) that is null$|^options\.(journal|versions): null as the object$/,

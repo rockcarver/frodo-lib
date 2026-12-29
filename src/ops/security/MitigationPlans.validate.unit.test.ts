@@ -124,7 +124,6 @@ const customLayer = (): SecurityCatalogueDocument => ({
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
-  allowMitigations: true,
   checks: [customCheck()],
 });
 

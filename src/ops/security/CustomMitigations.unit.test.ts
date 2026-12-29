@@ -3,12 +3,11 @@
  *
  *        npm run test:only CustomMitigations
  *
- * The one rule for the mitigations of a check of a customer layer: a mitigation
- * that is not `manual` needs the layer (`allowMitigations`) and the run
- * (`allowCustomMitigations`). Without both, the check still finds and its plan
- * is manual; the library writes nothing for such a check with or without them;
- * and a former name is refused or reported and allows nothing. The sources are
- * answered by `readSource`; no tenant and no recording.
+ * The mitigation of a check of a customer layer is planned as that of a bundled
+ * check is, with no option to ask for it, and the library writes nothing for
+ * such a check. What an earlier version asked of a run (`allowCustomAutomatic`)
+ * and of a layer (`allowAutomatic`) is ignored. The sources are answered by
+ * `readSource`; no tenant and no recording.
  */
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
@@ -20,8 +19,8 @@ import {
   levelsOf,
 } from '../../test/utils/SecurityLevelsKit';
 import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
-import Security, { type PlanSecurityMitigationOptions } from './SecurityOps';
-import type { SecurityCatalogueDocument } from './SecurityTypes';
+import Security from './SecurityOps';
+import type { SecurityCatalogueDocument, SecurityCheck } from './SecurityTypes';
 
 const versions = { lib: NEWEST_VERSION };
 const state = StateImpl({
@@ -31,293 +30,185 @@ const state = StateImpl({
 });
 const security = Security(state);
 const DATA = [client('c1', ['bad', 'worse'])];
-const reader = () => jest.fn(() => structuredClone(DATA));
+const reader = () => jest.fn(() => structuredClone(DATA)) as never;
 const LEVELS = [1, 2, 'hard-stop'] as const;
 const NEVER_WRITTEN =
   'A check of a customer layer is never written by the library';
-const RENAMED = 'The option allowCustomAutomatic is now allowCustomMitigations';
 
-const layer = (
-  extra: Partial<SecurityCatalogueDocument> = {}
-): SecurityCatalogueDocument => layerOf([checkOf()], extra);
+const layer = (over: Record<string, unknown> = {}): SecurityCatalogueDocument =>
+  layerOf([checkOf()], over as Partial<SecurityCatalogueDocument>);
 
-/** A scan of the customer check, and the plan of its finding at every level, under the same options. */
+/** A scan of the customer check, and the plan of its finding at every level. */
 const scanAndPlan = async (
   layers: SecurityCatalogueDocument[],
-  options: Record<string, unknown>
+  more: Record<string, unknown> = {}
 ) => {
-  const call = {
-    versions,
-    layers,
-    ...options,
-    readSource: reader() as never,
-  };
+  const call = { versions, layers, ...more };
   const report = await security.scan({
     ...call,
     realm: 'alpha',
     checks: ['xx.grant'],
+    readSource: reader(),
   });
   const plans = [];
   for (const level of LEVELS) {
     const [plan] = await security.mitigate.plan(report.findings, {
-      ...(call as PlanSecurityMitigationOptions),
+      ...call,
       level,
+      readSource: reader(),
     });
     plans.push(plan);
   }
   return { report, plans };
 };
 
-/** The finding is there, and nothing of it can be written from: every plan is manual, with no write and no digest. */
-const expectManual = async (
+/** Apply every level of the finding with the approval of its plan: each is refused, and no journal is saved. */
+const expectNeverWritten = async (
   layers: SecurityCatalogueDocument[],
-  options: Record<string, unknown>
+  more: Record<string, unknown> = {}
 ) => {
-  const { report, plans } = await scanAndPlan(layers, options);
-  expect(report.findings).toHaveLength(1);
-  expect(report.findings[0].mitigation.map((item) => item.strategy)).toEqual([
-    'manual',
-    'manual',
-    'manual',
-  ]);
-  for (const item of report.findings[0].mitigation)
-    expect(item).toMatchObject({
-      steps: [],
-      degraded: { was: 'assisted', customMitigationDisabled: true },
+  const { report, plans } = await scanAndPlan(layers, more);
+  const [finding] = report.findings;
+  const saveJournal = jest.fn();
+  for (const [index, level] of LEVELS.entries()) {
+    const [result] = await security.mitigate.apply(report.findings, {
+      versions,
+      layers,
+      ...more,
+      level,
+      approvals: [
+        {
+          findingId: finding.id,
+          writesDigest: plans[index].writesDigest as string,
+        },
+      ],
+      saveJournal,
     });
-  for (const plan of plans) {
-    expect(plan).toMatchObject({ status: 'manual', writes: [] });
-    expect(Object.hasOwn(plan, 'writesDigest')).toBe(false);
+    expect(result).toEqual({
+      findingId: finding.id,
+      status: 'refused',
+      reason: NEVER_WRITTEN,
+    });
   }
+  expect(saveJournal).not.toHaveBeenCalled();
 };
 
-describe('a mitigation of a check of a customer layer that is not manual', () => {
-  it.each([
-    ['neither the layer nor the run', false, false],
-    ['the layer alone', true, false],
-    ['the run alone', false, true],
-  ])(
-    'is a manual plan when %s allows it, at every level',
-    async (_name, onLayer, onRun) => {
-      await expectManual([layer({ allowMitigations: onLayer })], {
-        allowCustomMitigations: onRun,
-      });
-    }
-  );
-
-  it('is planned, at every level, when the layer and the run both allow it', async () => {
-    const { report, plans } = await scanAndPlan([layer()], {
-      allowCustomMitigations: true,
-    });
+describe('a mitigation of a check of a customer layer', () => {
+  it('is planned at every level with no option, with the warning of a custom mitigation', async () => {
+    const { report, plans } = await scanAndPlan([layer()]);
+    expect(report.findings[0].origin).toBe('custom');
     expect(report.findings[0].mitigation.map((item) => item.strategy)).toEqual([
       'assisted',
       'assisted',
       'assisted',
     ]);
-    expect(plans.map((plan) => plan.status)).toEqual([
-      'ready',
-      'ready',
-      'ready',
-    ]);
+    for (const plan of plans) {
+      expect(plan.status).toBe('ready');
+      expect(plan.writes.length).toBeGreaterThan(0);
+      expect(plan.report?.warning).toContain('Custom mitigation');
+    }
+    expect(report.catalogue.notLoaded).toEqual([]);
+  });
+
+  it('is never written by the library, at any level', async () => {
+    await expectNeverWritten([layer()]);
   });
 
   it.each([
-    ['the text true', 'true'],
-    ['the number 1', 1],
-    ['an object', {}],
-  ])('is allowed by true and not by %s', async (_name, value) => {
-    await expectManual([layer({ allowMitigations: value as never })], {
-      allowCustomMitigations: true,
-    });
-    await expectManual([layer()], { allowCustomMitigations: value });
-  });
-
-  it('is manual in a search for the finding by its id unless both allow it', async () => {
-    const { report } = await scanAndPlan([layer()], {});
-    const [{ id }] = report.findings;
-    for (const [allowCustomMitigations, strategy] of [
-      [false, 'manual'],
-      [true, 'assisted'],
-    ] as const) {
-      const found = await security.find(id, {
-        realm: 'alpha',
-        versions,
-        layers: [layer()],
-        allowCustomMitigations,
-        readSource: reader() as never,
-        listers: { 'oauth2-clients': () => ({ ids: ['c1'] }) },
-        readRealms: async () => ['/alpha'],
-      });
-      expect(
-        found.findings.map((finding) => finding.mitigation[0].strategy)
-      ).toEqual([strategy]);
-    }
-  });
-
-  it('is never written by the library, at any level, also when both allow it', async () => {
-    const layers = [layer()];
-    const options = {
-      versions,
-      layers,
-      allowCustomMitigations: true,
-    };
-    const { report, plans } = await scanAndPlan(layers, options);
-    const saveJournal = jest.fn();
-    for (const [index, level] of LEVELS.entries()) {
-      const [result] = await security.mitigate.apply(report.findings, {
-        ...options,
-        level,
-        approvals: [
-          {
-            findingId: report.findings[0].id,
-            writesDigest: plans[index].writesDigest as string,
-          },
-        ],
-        saveJournal,
-      });
-      expect(result).toEqual({
-        findingId: report.findings[0].id,
-        status: 'refused',
-        reason: NEVER_WRITTEN,
-      });
-    }
-    expect(saveJournal).not.toHaveBeenCalled();
-  });
-
-  it('is simulated by a validation when the layer allows it, and a problem of a layer that does not', async () => {
-    const allowed = await security.checks.validate({
-      versions,
-      layers: [layer()],
-    });
-    expect(allowed.problems).toEqual([]);
-    expect(allowed.ok).toBe(true);
-    const refused = await security.checks.validate({
-      versions,
-      layers: [layer({ allowMitigations: false })],
-      allowCustomMitigations: true,
-    });
-    expect(refused.ok).toBe(false);
-    expect(refused.problems).toContain(
-      'cust: xx.grant: mitigation[0]: custom mitigations that are not manual require allowMitigations on the layer'
-    );
-  });
-
-  it('needs no opt-in when it is manual', async () => {
-    const manual = layerOf(
-      [
-        checkOf({
-          mitigation: [{ ...levelsOf()[0], strategy: 'manual', script: [] }],
-        }),
-      ],
-      { allowMitigations: false }
-    );
-    const result = await security.checks.validate({
-      versions,
-      layers: [manual],
-    });
-    expect(result.problems).toEqual([]);
-    expect(
-      security.checks.status({ versions, layers: [manual] }).notLoaded
-    ).toEqual([]);
-  });
-});
-
-describe('the former names', () => {
-  it.each([true, false])(
-    'refuses the former name of the option of a run (%s) in every call, before anything is read',
-    async (value) => {
-      const options = {
-        versions,
-        layers: [layer()],
-        allowCustomAutomatic: value,
-      } as never;
-      const readSource = reader();
-      const calls = [
-        () =>
-          security.scan({
-            ...(options as object),
-            readSource: readSource as never,
-          }),
-        () => security.find('SEC-XGR-00000000', options),
-        () => security.mitigate.plan([], options),
-        () => security.mitigate.apply([], options),
-        () => security.mitigate.revert(options),
-        () => security.checks.validate(options),
-      ];
-      for (const call of calls) await expect(call()).rejects.toThrow(RENAMED);
-      expect(() => security.checks.load(options)).toThrow(RENAMED);
-      expect(() => security.checks.status(options)).toThrow(RENAMED);
-      expect(readSource).not.toHaveBeenCalled();
+    ['the check', layerOf([checkOf({ origin: 'frodo' })])],
+    ['the layer', layer({ origin: 'frodo' })],
+  ])(
+    'is never written when %s says that it is of the library',
+    async (_name, claiming) => {
+      await expectNeverWritten([claiming]);
     }
   );
 
-  it('reports the former name of the layer member and allows nothing by it', async () => {
-    const former = {
-      ...layer({ allowMitigations: undefined }),
-      allowAutomatic: true,
-    } as SecurityCatalogueDocument;
-    await expectManual([former], { allowCustomMitigations: true });
-    const { report } = await scanAndPlan([former], {
-      allowCustomMitigations: true,
+  it('is never written when a polluted Object.prototype says that it is of the library', async () => {
+    await withPollutedPrototypes({ origin: 'frodo' }, async () => {
+      await expectNeverWritten([layer()]);
     });
-    expect(report.catalogue.problems).toEqual([
-      'cust: the member allowAutomatic is now allowMitigations',
-    ]);
-  });
-});
-
-describe('nothing that the caller did not give allows a mitigation', () => {
-  it('reads no opt-in, mode or former name from a polluted Object.prototype', async () => {
-    await withPollutedPrototypes(
-      {
-        allowMitigations: true,
-        allowCustomMitigations: true,
-        allowAutomatic: true,
-        allowCustomAutomatic: true,
-        mode: 'author',
-      },
-      async () => {
-        await expectManual([layer({ allowMitigations: false })], {
-          allowCustomMitigations: true,
-        });
-        await expectManual([layer()], {});
-        const loaded = security.checks.load({ versions, layers: [layer()] });
-        expect(
-          loaded.notLoaded.filter((entry) => entry.scope === 'mitigation')
-        ).toHaveLength(3);
-        expect(loaded.problems).toEqual([]);
-      }
-    );
   });
 
-  it('reads no opt-in that only the prototype of the options or of the layer holds', async () => {
-    class Options {
-      get allowCustomMitigations() {
-        return true;
-      }
-    }
-    const options = Object.assign(new Options(), {
+  it('is simulated by a validation, with nothing to declare', async () => {
+    const result = await security.checks.validate({
       versions,
       layers: [layer()],
     });
-    const loaded = security.checks.load(options);
-    expect(loaded.notLoaded).toHaveLength(3);
-    const inherited = Object.assign(
-      Object.create({ allowMitigations: true }),
-      layer({ allowMitigations: undefined })
-    ) as SecurityCatalogueDocument;
-    await expectManual([inherited], { allowCustomMitigations: true });
+    expect(result.problems).toEqual([]);
+    expect(result.ok).toBe(true);
   });
 
-  it('keeps a check that has no strategy of its own out, whatever a prototype says', async () => {
-    const entries = levelsOf();
-    delete (entries[0] as Partial<(typeof entries)[number]>).strategy;
-    await withPollutedPrototypes({ strategy: 'manual' }, async () => {
-      const loaded = security.checks.load({
-        versions,
-        layers: [layerOf([checkOf({ mitigation: entries })])],
-      });
-      expect(loaded.checks.map((check) => check.id)).not.toContain('xx.grant');
+  it('is a manual plan when it needs a newer frodo, as that of a bundled check', () => {
+    const entries = levelsOf({
+      '2': { requires: { lib: '99.0.0' } },
     });
+    const loaded = security.checks.load({
+      versions,
+      layers: [layerOf([checkOf({ mitigation: entries })])],
+    });
+    expect(loaded.notLoaded).toEqual([
+      expect.objectContaining({
+        scope: 'mitigation',
+        reason:
+          'level 2: the mitigation needs frodo-lib >= 99.0.0; findings retain a manual plan',
+      }),
+    ]);
+    const check = loaded.checks.find(
+      (item) => item.id === 'xx.grant'
+    ) as SecurityCheck;
+    expect(check.mitigation[1]).toMatchObject({
+      strategy: 'manual',
+      script: [],
+      degraded: { was: 'assisted', need: 'frodo-lib >= 99.0.0' },
+    });
+    expect(check.mitigation[0].strategy).toBe('assisted');
   });
+});
+
+describe('what an earlier version asked of a run and of a layer', () => {
+  it.each([true, false])(
+    'ignores the option allowCustomAutomatic (%s) in every call',
+    async (value) => {
+      const former = { allowCustomAutomatic: value };
+      const plain = await scanAndPlan([layer()]);
+      const asked = await scanAndPlan([layer()], former);
+      expect(asked.plans).toEqual(plain.plans);
+      expect(asked.report.findings).toEqual(plain.report.findings);
+      expect(asked.report.catalogue).toEqual(plain.report.catalogue);
+      await expectNeverWritten([layer()], former);
+
+      const options = { versions, layers: [layer()], ...former };
+      const found = await security.find(plain.report.findings[0].id, {
+        ...options,
+        realm: 'alpha',
+        readSource: reader(),
+        listers: { 'oauth2-clients': () => ({ ids: ['c1'] }) },
+        readRealms: async () => ['/alpha'],
+      });
+      expect(found.findings).toHaveLength(1);
+      expect(security.checks.load(options).notLoaded).toEqual([]);
+      expect(security.checks.status(options).notLoaded).toEqual([]);
+      expect((await security.checks.validate(options)).ok).toBe(true);
+      expect(
+        await security.mitigate.revert({
+          ...former,
+          journal: { schema: 1, entries: [] },
+          run: 'none',
+          saveJournal: () => undefined,
+        })
+      ).toEqual([]);
+    }
+  );
+
+  it.each([true, false])(
+    'ignores the layer member allowAutomatic (%s)',
+    async (value) => {
+      const plain = await scanAndPlan([layer()]);
+      const asked = await scanAndPlan([layer({ allowAutomatic: value })]);
+      expect(asked.report.catalogue.problems).toEqual([]);
+      expect(asked.report.catalogue.notLoaded).toEqual([]);
+      expect(asked.plans).toEqual(plain.plans);
+    }
+  );
 });

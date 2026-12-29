@@ -664,7 +664,6 @@ describe('the digest on the plans of the library', () => {
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
-      allowMitigations: true,
       checks: [
         {
           id: 'xx.cookie',
@@ -715,15 +714,9 @@ describe('the digest on the plans of the library', () => {
       const readSource = readerOf(tree());
       const findings = await scan(['xx.cookie'], readSource, {
         layers,
-        allowCustomMitigations: true,
       });
       expect(findings).toHaveLength(1);
-      return (
-        await plan(findings, readSource, {
-          layers,
-          allowCustomMitigations: true,
-        })
-      )[0];
+      return (await plan(findings, readSource, { layers }))[0];
     };
 
     it('has the digest when the writes make the finding go away', async () => {

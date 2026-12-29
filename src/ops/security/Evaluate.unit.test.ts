@@ -95,11 +95,10 @@ describe('catalogue layers', () => {
   const base = loaded.checks.find(
     (check) => check.id === 'session.idle-timeout-long'
   ) as SecurityCheck;
-  const makeCustom = (allowMitigations = true): SecurityCatalogueDocument => ({
+  const makeCustom = (): SecurityCatalogueDocument => ({
     schema: 1,
     catalogue: 'unit-custom',
     namespace: 'acme',
-    allowMitigations,
     disable: ['authn.demo-key-alias'],
     override: { 'session.max-time-long': { risk: 'high' } },
     checks: [
@@ -146,7 +145,7 @@ describe('catalogue layers', () => {
     expect(findings[0].mitigation[0].warning).toContain('Custom mitigation');
   });
 
-  it('assembles a standalone customer check into its own layer, which allows no mitigation', () => {
+  it('assembles a standalone customer check into its own layer', () => {
     const check = structuredClone(makeCustom().checks[0]);
     const result = loadSecurityCatalogue({
       layers: [check],
@@ -154,73 +153,45 @@ describe('catalogue layers', () => {
       versions: { lib: NEWEST_VERSION },
       mode: 'author',
     });
-    // a validation asks for a layer that allows the mitigation
-    expect(result.problems).toEqual([
-      'custom:acme.session-idle: acme.session-idle: custom mitigations that are not manual require allowMitigations on the layer',
-    ]);
-    // at run time the check still finds, with a manual plan
-    const atRunTime = loadSecurityCatalogue({
-      layers: [check],
-      policy,
-      versions: { lib: NEWEST_VERSION },
-      allowCustomMitigations: true,
-    });
-    expect(atRunTime.problems).toEqual([]);
-    const loadedCustom = atRunTime.checks.find(
+    expect(result.problems).toEqual([]);
+    const loadedCustom = result.checks.find(
       (entry) => entry.id === 'acme.session-idle'
     );
     expect(loadedCustom).toMatchObject({
       id: 'acme.session-idle',
       family: 'XSE',
       origin: 'custom',
-      mitigation: [{ strategy: 'manual', degraded: { was: 'assisted' } }],
     });
-    expect(atRunTime.layers[1]).toMatchObject({
+    expect(result.layers[1]).toMatchObject({
       name: 'custom:acme.session-idle',
       checks: 1,
       origin: 'custom',
     });
   });
 
-  it('degrades custom mitigations until the layer and the run both allow them', async () => {
-    const layer = makeCustom();
-    const disabled = loadSecurityCatalogue({
-      layers: [layer],
-      policy,
-      versions: { lib: NEWEST_VERSION },
-    });
-    const disabledCheck = disabled.checks.find(
-      (check) => check.id === 'acme.session-idle'
-    ) as SecurityCheck;
-    expect(securityMitigationEntriesOf(disabledCheck)[0].strategy).toBe(
-      'manual'
-    );
-    expect(securityMitigationEntriesOf(disabledCheck)[0].degraded?.was).toBe(
-      'assisted'
-    );
-    const disabledRun = await runSecurityChecks({
-      checks: [disabledCheck],
-      policy,
-      readSource: () => ({ maxIdleTime: 30 }),
-    });
-    expect(disabledRun.findings[0].origin).toBe('custom');
-    expect(disabledRun.findings[0].mitigation[0].warning).toBeDefined();
-    expect(disabledRun.findings[0].mitigation[0].strategy).toBe('manual');
-
-    const enabled = loadSecurityCatalogue({
-      layers: [layer],
-      policy,
-      versions: { lib: NEWEST_VERSION },
-      allowCustomMitigations: true,
-    });
-    expect(
-      securityMitigationEntriesOf(
-        enabled.checks.find((check) => check.id === 'acme.session-idle')
-      )[0].strategy
-    ).toBe('assisted');
+  it('keeps the assisted mitigation of a check of a customer layer, as of a bundled one', async () => {
+    for (const layer of [makeCustom(), makeCustom().checks[0]]) {
+      const result = loadSecurityCatalogue({
+        layers: [layer],
+        policy,
+        versions: { lib: NEWEST_VERSION },
+      });
+      expect(result.notLoaded).toEqual([]);
+      const custom = result.checks.find(
+        (check) => check.id === 'acme.session-idle'
+      ) as SecurityCheck;
+      const { findings } = await runSecurityChecks({
+        checks: [custom],
+        policy,
+        readSource: () => ({ maxIdleTime: 30 }),
+      });
+      expect(findings[0].mitigation[0].strategy).toBe('assisted');
+      expect(findings[0].mitigation[0].steps).not.toHaveLength(0);
+      expect(findings[0].mitigation[0].warning).toContain('Custom mitigation');
+    }
   });
 
-  it('needs no opt-in for the bundled checks', () => {
+  it('knows the strategies assisted and manual, in every bundled check', () => {
     const bundled = loadSecurityCatalogue({
       policy,
       versions: { lib: NEWEST_VERSION },
@@ -230,50 +201,6 @@ describe('catalogue layers', () => {
       securityMitigationEntriesOf(check).map((entry) => entry.strategy)
     );
     expect(new Set(strategies)).toEqual(new Set(['assisted', 'manual']));
-  });
-
-  it('rejects custom mitigations without the layer declaration when a catalogue is validated', () => {
-    const result = loadSecurityCatalogue({
-      layers: [makeCustom(false)],
-      policy,
-      versions: { lib: NEWEST_VERSION },
-      mode: 'author',
-    });
-    expect(result.problems.join('\n')).toContain(
-      'custom mitigations that are not manual require allowMitigations'
-    );
-  });
-
-  it('reports the former name of the layer member, which allows nothing', () => {
-    const layer = {
-      ...makeCustom(false),
-      allowAutomatic: true,
-    } as SecurityCatalogueDocument;
-    const loaded = loadSecurityCatalogue({
-      layers: [layer],
-      policy,
-      versions: { lib: NEWEST_VERSION },
-      allowCustomMitigations: true,
-    });
-    expect(loaded.problems).toEqual([
-      'unit-custom: the member allowAutomatic is now allowMitigations',
-    ]);
-    expect(
-      securityMitigationEntriesOf(
-        loaded.checks.find((check) => check.id === 'acme.session-idle')
-      )[0].strategy
-    ).toBe('manual');
-  });
-
-  it('refuses the former name of the option of a run', () => {
-    expect(() =>
-      loadSecurityCatalogue({
-        layers: [makeCustom()],
-        policy,
-        versions: { lib: NEWEST_VERSION },
-        allowCustomAutomatic: true,
-      } as never)
-    ).toThrow('The option allowCustomAutomatic is now allowCustomMitigations');
   });
 
   it('gates checks and mitigations by library version', () => {
@@ -681,13 +608,7 @@ describe('the values a mitigation plan would write are bounded', () => {
   ) => {
     const result = loadSecurityCatalogue({
       layers: [
-        {
-          schema: 1,
-          catalogue: 'cust',
-          namespace: 'xx',
-          allowMitigations: true,
-          checks: [check],
-        },
+        { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [check] },
       ],
       policy,
       versions,
@@ -1129,13 +1050,7 @@ describe('the values a mitigation plan would write are bounded', () => {
       const check = idCheck();
       const result = loadSecurityCatalogue({
         layers: [
-          {
-            schema: 1,
-            catalogue: 'cust',
-            namespace: 'xx',
-            allowMitigations: true,
-            checks: [check],
-          },
+          { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [check] },
         ],
         policy,
         versions,

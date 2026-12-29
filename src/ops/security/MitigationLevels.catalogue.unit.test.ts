@@ -51,7 +51,6 @@ const runtime = (document: SecurityCatalogueDocument, cli?: string) =>
     layers: [document],
     policy,
     versions: cli ? { lib: NEWEST_VERSION, cli } : versions,
-    allowCustomMitigations: true,
   });
 const author = (document: SecurityCatalogueDocument) =>
   loadSecurityCatalogue({
@@ -65,7 +64,7 @@ const mine = (result: { checks: SecurityCheck[] }): SecurityCheck =>
   result.checks.find((check) => check.id === 'xx.grant') as SecurityCheck;
 const problemsOf = (check: SecurityCheck, extra: object = {}) =>
   validateSecurityCheck(check, {
-    custom: { allowMitigations: true },
+    custom: true,
     namespace: 'xx',
     ...extra,
   });
@@ -523,20 +522,6 @@ describe('the rules of the levels of a check', () => {
       ]);
     });
 
-    it('ask a customer layer for the declaration of every level that is not manual', () => {
-      const entries = levelsOf({ '2': { strategy: 'manual', script: [] } });
-      expect(
-        problemsOf(checkOf({ mitigation: entries }), {
-          custom: { allowMitigations: false },
-        })
-      ).toEqual(
-        [0, 2].map(
-          (index) =>
-            `xx.grant: mitigation[${index}]: custom mitigations that are not manual require allowMitigations on the layer`
-        )
-      );
-    });
-
     it.each([
       ['guarded', 'the strategy "guarded" is now "assisted"'],
       [
@@ -548,13 +533,8 @@ describe('the rules of the levels of a check', () => {
       expect(problemsFor(entries)).toEqual([
         `xx.grant: mitigation[1].strategy: ${sentence}`,
       ]);
-      // at run time the check is not loaded, whatever the layer and the run allow
-      const loaded = loadSecurityCatalogue({
-        layers: [layerOf([checkOf({ mitigation: entries })])],
-        policy,
-        versions,
-        allowCustomMitigations: true,
-      });
+      // at run time the check is not loaded
+      const loaded = runtime(layerOf([checkOf({ mitigation: entries })]));
       expect(mine(loaded)).toBeUndefined();
       expect(loaded.notLoaded).toEqual([
         expect.objectContaining({
@@ -694,55 +674,11 @@ describe('the requirements of each level when a catalogue is loaded', () => {
     );
   });
 
-  it.each([
-    ['neither the layer nor the run', false, false],
-    ['the layer alone', true, false],
-    ['the run alone', false, true],
-  ])(
-    'make every level of a customer layer that is not manual a manual one when %s allows it',
-    (_name, layerAllows, runAllows) => {
-      const entries = levelsOf({ '2': { strategy: 'manual', script: [] } });
-      const loaded = loadSecurityCatalogue({
-        layers: [
-          layerOf([checkOf({ mitigation: entries })], {
-            allowMitigations: layerAllows,
-          }),
-        ],
-        policy,
-        versions,
-        allowCustomMitigations: runAllows,
-      });
-      expect(loaded.problems).toEqual([]);
-      expect(loaded.notLoaded).toEqual(
-        [1, 3].map((level) =>
-          expect.objectContaining({
-            scope: 'mitigation',
-            reason: `level ${level}: custom mitigation is disabled: it needs allowMitigations on the layer and allowCustomMitigations on the run; findings retain a manual plan`,
-          })
-        )
-      );
-      const [one, two, three] = securityMitigationEntriesOf(mine(loaded));
-      for (const level of [one, three])
-        expect(level).toMatchObject({
-          strategy: 'manual',
-          script: [],
-          degraded: { was: 'assisted', customMitigationDisabled: true },
-        });
-      // a level that is manual already is as the check holds it
-      expect(two).toEqual(entries[1]);
-    }
-  );
-
-  it('keep every level of a customer layer when the layer and the run both allow them', () => {
+  it('keep every level of a customer layer that meets its requirements', () => {
     const entries = levelsOf();
-    const allowed = loadSecurityCatalogue({
-      layers: [layerOf([checkOf({ mitigation: entries })])],
-      policy,
-      versions,
-      allowCustomMitigations: true,
-    });
-    expect(allowed.notLoaded).toEqual([]);
-    expect(mine(allowed).mitigation).toEqual(entries);
+    const loaded = runtime(layerOf([checkOf({ mitigation: entries })]));
+    expect(loaded.notLoaded).toEqual([]);
+    expect(mine(loaded).mitigation).toEqual(entries);
   });
 
   it('do not change a level that is done by hand already', () => {

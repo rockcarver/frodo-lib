@@ -77,7 +77,6 @@ const scan = async (
       checks: [check.id],
       readSource: readerOf(data) as never,
       layers: [layerOf([check])],
-      allowCustomMitigations: true,
     })
   ).findings;
 
@@ -93,7 +92,6 @@ const plan = (
     versions,
     readSource: readerOf(data) as never,
     layers: [layerOf([check])],
-    allowCustomMitigations: true,
     ...extra,
   });
 
@@ -450,7 +448,6 @@ describe('the level that a call asks for', () => {
         versions,
         readSource: readerOf(BOTH) as never,
         layers: [layerOf([check])],
-        allowCustomMitigations: true,
       });
       expect(found.status).toBe('ready');
       expect(Object.hasOwn(found, 'level')).toBe(true);
@@ -732,7 +729,6 @@ describe('the simulation of a level', () => {
       layers: [layerOf([raw])],
       policy: policyJson as Record<string, unknown>,
       versions,
-      allowCustomMitigations: true,
     }).checks.find((check) => check.id === 'xx.grant') as SecurityCheck;
     return simulateSecurityMitigation({
       check: own,
