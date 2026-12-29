@@ -51,6 +51,7 @@ import {
   copyOfSecurityLayers,
   mergePolicy,
   prepareSecurity,
+  securityCallPolicy,
   securityPolicyChanges,
 } from './Prepare';
 import { resolveSecurityProfile } from './Profiles';
@@ -84,26 +85,26 @@ import { createSecuritySourceReader } from './Sources';
 
 export type SecurityChecks = {
   /**
-   * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.
+   * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`. The policy of the call holds only the values that differ: they are merged on the defaults and then on the profile, as for a scan, and a key that is not a key of the policy, or a value of the wrong type, is refused.
    * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting
    * @returns {SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, problems, the evaluation day and the profiles
-   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile cannot be used or the as-of day is not today or later
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile or the policy cannot be used or the as-of day is not today or later
    */
   load(options?: LoadSecurityCatalogueOptions): SecurityLoadedCatalogue;
   /**
-   * Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here. A profile that is given is validated too and its problems are reported; it selects nothing, so that every check is tested. The tests of a bundled check run with the shipped policy values, the ones they were written for, whatever the profile or the policy sets; the tests of a check of a customer layer run with the policy of the call.
+   * Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here. A profile that is given is validated too and its problems are reported; it selects nothing, so that every check is tested. The tests of a bundled check run with the shipped policy values, the ones they were written for, whatever the profile or the policy sets; the tests of a check of a customer layer run with the policy of the call, merged on the defaults and the profile. A key that is not a key of the policy, or a value of the wrong type, is a problem; a policy that is not an object is refused.
    * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile and version settings
    * @returns {Promise<SecurityChecksValidationResult>} a promise resolving to the problems, definitions not loaded, inline-test results, layer provenance, and disabled and overridden checks
-   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions or the policy is not an object or cannot be merged
    */
   validate(
     options?: LoadSecurityCatalogueOptions
   ): Promise<SecurityChecksValidationResult>;
   /**
-   * Describe the catalogue version, its layers, the definitions not loaded and the profile in force, without reading a tenant.
+   * Describe the catalogue version, its layers, the definitions not loaded and the profile in force, without reading a tenant. The policy is merged and checked as for `load`.
    * @param {LoadSecurityCatalogueOptions} options Layers, policy, profile, as-of day and version settings
    * @returns {SecurityCatalogueStatus} the catalogue version, layers, runtime versions, definitions not loaded, disabled and overridden checks, the evaluation day and the profile in force
-   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile cannot be used or the as-of day is not today or later
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions, the profile or the policy cannot be used or the as-of day is not today or later
    */
   status(options?: LoadSecurityCatalogueOptions): SecurityCatalogueStatus;
 };
@@ -1167,11 +1168,32 @@ export function describeSecurityFinding({
   return structuredClone(finding);
 }
 
+/**
+ * The options of a catalogue call as the loader takes them. The loader reads its
+ * policy as the whole policy, so it gets the one that a scan would have, and
+ * never the overrides of the caller alone.
+ */
+function catalogueCallOptions(
+  options: LoadSecurityCatalogueOptions
+): LoadSecurityCatalogueOptions {
+  const versions = resolveSecurityVersions(options.versions);
+  const layers = copyOfSecurityLayers(options.layers ?? []);
+  const { profileData, policy } = securityCallPolicy({
+    override: options.policy,
+    profile: securityOwnMember(options, 'profile'),
+    layers,
+    versions,
+  });
+  return { ...options, versions, layers, policy, profile: profileData };
+}
+
 /** Load bundled and custom catalogue data without filesystem access. */
-export function loadChecks(
-  options: LoadSecurityCatalogueOptions & { state: State }
-): SecurityLoadedCatalogue {
-  return loadSecurityCatalogue(options);
+export function loadChecks({
+  state,
+  ...options
+}: LoadSecurityCatalogueOptions & { state: State }): SecurityLoadedCatalogue {
+  void state;
+  return loadSecurityCatalogue(catalogueCallOptions(options));
 }
 
 /**
@@ -1328,12 +1350,12 @@ export function statusChecks({
   ...options
 }: LoadSecurityCatalogueOptions & { state: State }): SecurityCatalogueStatus {
   void state;
-  const versions = resolveSecurityVersions(options.versions);
-  const loaded = loadSecurityCatalogue({ ...options, versions });
+  const call = catalogueCallOptions(options);
+  const loaded = loadSecurityCatalogue(call);
   return {
     version: BUILTIN_SECURITY_CATALOGUE.catalogue,
     layers: loaded.layers,
-    versions,
+    versions: call.versions,
     notLoaded: loaded.notLoaded,
     disabled: loaded.disabled,
     overridden: loaded.overridden,
