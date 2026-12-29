@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ issues:
   - rockcarver/frodo-lib#1327
 supersedes:
   - 0025
+seal: sha256-g1:5df27c49cd97fdc31215a1931e6bdce16713f5ab9843d274bfeb1f1c1deb0b6e
 ---
 
 # A security mitigation is written only by an allow-listed writer, to a deployment that its row was shown on, journaled before the write and read back after it
@@ -23,7 +24,7 @@ A scan only reads, but a mitigation changes the configuration of a deployment, m
 - **A row names the types of deployment that its write was shown to work on;** a row that names none is a Cloud tenant only. A type joins a row only in a reviewed change that carries the evidence of the write, of its revert and of their reads on a deployment of that type. The row is looked at before any request, so a type that no row names gets none, and any type other than Cloud, ForgeOps and Classic is refused.
 - **Every write goes through the same steps, in this order, and any step that fails stops that write:** the environment is asked, every time, with no memory of an earlier answer: a Cloud tenant must say exactly `immutable: false` and `locked: false` (anything else, a failed request included, refuses), and a ForgeOps or Classic deployment must not answer with an `immutable` or `locked` member of its own (such an answer is a Cloud tenant connected as another type, and refuses); the plan is made again from a fresh read by the code of `plan`, never from writes that a caller passes in; the caller's approval holds the digest of the raw writes and of the confirmation messages that were shown; the journal entry is saved as `pending` before the request, and a journal that cannot be saved means no request.
 - **A person accepts what a ForgeOps or Classic deployment cannot say, once for each approval.** Its plan carries one confirmation of the library: the deployment does not report whether it accepts direct changes, and the change can be lost if its configuration is deployed again from another source. The digest binds it, and a check file can neither leave it out nor reword it. A revert asks the environment by the same rule and adds no confirmation.
-- **A write changes exactly the planned property.** The body is the object that was just read with that one property set; a secret that would travel in the clear refuses.
+- **A write changes exactly the planned property.** The body is the object that was just read with that one property set and its top-level `_rev` left out, which Access Management refuses in a body of the authentication settings; a secret that would travel in the clear refuses.
 - **After every write the object is read again and compared in every path, the top-level `_rev` excepted (the platform may change it when it stores).** A difference anywhere else, the planned property included, is `unexpected`: it is reported by path and never by value, the run stops, and nothing is restored automatically. The check is run again on the read-back, and the finding must be gone.
 - **A journal holds the changed properties and nothing else.** It never holds a whole object, and it refuses a value that the limits of a report would change (a URL with user info, a bearer credential, a value over the limits); an entry is made only from a write on the list. A revert writes the old value back only while the property still has the value that was written, only for the inverse of a row of the list, and only on a type of deployment that the row names: the journal is data that the caller hands back, so what an entry says is not enough.
 - **What happens to a write is a result, not an error.** Only a wrong argument throws.

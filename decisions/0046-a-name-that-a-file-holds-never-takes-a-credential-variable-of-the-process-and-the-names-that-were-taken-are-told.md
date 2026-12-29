@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
@@ -9,6 +9,7 @@ applies-to:
   - src/utils/ExportImportUtils.ts
   - src/ops/cloud/SecretsOps.ts
   - src/shared/State.ts
+seal: sha256-g1:33169e4bffb647a4edec18b5e00909df55af305cfc43de270ac1173e9b353b5e
 ---
 
 # A name that a file holds never takes a credential variable of the process, and the names that were taken are told
@@ -20,10 +21,10 @@ A push fills the placeholders of its files from the environment of the process w
 ## Decision
 
 - **Credential variables are never read for a name that a file holds.** This holds for a placeholder and for the variable that the value of a secret is looked up in: Frodo's own, and those of CI systems, cloud providers and package registries.
-- **The names are exact and listed in one place,** the module of secret names. A name is added when a platform or its own tools define it, so that a name that a pipeline or a configuration chooses keeps working. No prefix or ending is matched.
+- **The names are whole names, listed in one place,** the module of secret names, and are matched whatever their case. A name is added when a platform or its own tools define it, so that a name that a pipeline or a configuration chooses keeps working. No prefix or ending is matched.
 - **Only the exact name of a variable is read.** A name is judged and then read as one and the same: nothing is read unless the process has a variable of exactly that name (on Windows the case aside).
 - **What the caller gives is used.** A value that is put into the state under such a name, from a file or an option that the caller chose, fills like any other.
-- **The names that were taken are told.** The library notes on the state the name of every variable of the process whose value it took, and never the value, so that a caller shows them.
+- **The names that were taken are told.** The library notes on the state the name of every variable of the process that it took for a name that a file holds, and never the value, so that a caller shows them.
 
 ## Consequences
 

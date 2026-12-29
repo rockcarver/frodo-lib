@@ -1,11 +1,12 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 decision-makers:
   - maintainers
 applies-to:
   - src/utils/secrets/**
   - src/lib/ExportsAtFacade.ts
+seal: sha256-g1:b9b5de4a5b88e8daa1658c487c7da60659a698b72ee75bf120a3502148645685
 ---
 
 # An encrypted secret of an export is bound to its place and opens only where an export writes one
@@ -18,7 +19,7 @@ applies-to:
 
 - **An entry is bound to its place:** the kind of object (its section of the export), the id that the object stands under, and the path to the value. The object and every object on the way say which they are by the members that a write addresses them by (ids, name, type and the like); a write that takes its target from another member adds it. An entry of a list is named by what tells it apart where no other has that, not by its index.
 - **Not to the realm, the host or the rest of the file.** An export imports into other realms and environments, and a file for each object holds the same places. An object that exports hold in more than one form, such as a mapping, a connector, a managed object definition or a node, has one place in all of them. A definition on its own has a kind of its own.
-- **The function that writes the data says how it is read, never the data.** A write of a raw configuration object opens nothing, and a write of a part of a configuration entity opens only a managed object definition. A new function that takes other data than an export document says how it is read.
+- **An `import*` function says how its data is read, never the data.** A write of a raw configuration object opens nothing, and a write of a part of a configuration entity opens only a managed object definition. A new function that takes other data than an export document says how it is read. A caller that writes with another function opens the data with `frodo.utils.secrets.decryptSecrets`, which reads it by its shape.
 - **An import opens an entry only where an export writes one:** at its place, and at a member that the export rule encrypts. An entry that stands elsewhere, or was changed, refuses the whole data before anything is written. A missing or other key, or a version that is not opened, keeps the tenant's values, as core 0033 says.
 - **What is authenticated has a version.** A change to it takes a new version of the entry.
 - **One import derives keys for a bounded number of salts.**
