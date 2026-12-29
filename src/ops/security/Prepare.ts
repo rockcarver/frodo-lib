@@ -23,6 +23,7 @@ import type {
   SecurityDeployment,
   SecurityPolicyChange,
   SecurityProfileInput,
+  SecurityVersions,
 } from './SecurityTypes';
 
 /**
@@ -33,12 +34,22 @@ import type {
  * @param override - The overrides of the caller.
  * @param profilePolicy - The values of the profile in force.
  * @returns The merged policy.
- * @throws FrodoError if the overrides cannot be merged.
+ * @throws FrodoError if the overrides are not an object or cannot be merged.
  */
 export function mergePolicy(
   override: Record<string, unknown> | undefined,
   profilePolicy: Record<string, unknown> = {}
 ): Record<string, unknown> {
+  // a number or an empty list would be ignored without a word, and the positions
+  // of a list or of a text would be read as keys
+  if (
+    override !== undefined &&
+    override !== null &&
+    (typeof override !== 'object' || Array.isArray(override))
+  )
+    throw new FrodoError(
+      'Invalid security policy: the policy must be an object'
+    );
   try {
     return deepMergeSecurityPolicy(
       deepMergeSecurityPolicy(
@@ -87,6 +98,60 @@ export function securityPolicyChanges(
         )
       : [];
   });
+}
+
+/**
+ * The profile and the policy of a call: the profile in force, and the defaults
+ * of the catalogue with its values and then the overrides of the caller merged
+ * in, checked strictly. Every call that takes a policy asks here, so that none
+ * reads the overrides of its caller as the whole policy.
+ *
+ * @internal
+ * @param call - The overrides and the profile as the caller gave them, the layers (copied) and the versions; `quiet`
+ * for a call that writes, whose refusals say nothing that the caller wrote.
+ * @returns The profile as plain data, and the merged policy.
+ * @throws FrodoError if the profile or the policy cannot be used.
+ */
+export function securityCallPolicy({
+  override,
+  profile,
+  layers,
+  versions,
+  quiet = false,
+}: {
+  override: Record<string, unknown> | undefined;
+  profile: unknown;
+  layers: SecurityCatalogueInput[];
+  versions: SecurityVersions;
+  quiet?: boolean;
+}): {
+  profileData: SecurityProfileInput;
+  policy: Record<string, unknown>;
+} {
+  // the profile first: its policy values are part of the policy
+  const { checks, namespaces } = securityLayerContext(layers);
+  let profileData: SecurityProfileInput;
+  let inForce: ResolvedSecurityProfile;
+  try {
+    profileData = securityProfileData(profile) as SecurityProfileInput;
+    inForce = resolveSecurityProfile(profileData, {
+      checks,
+      namespaces,
+      versions,
+    });
+  } catch (error) {
+    if (quiet) throw new FrodoError('The profile is not usable');
+    throw error;
+  }
+  const policy = mergePolicy(override, inForce.policy);
+  const problems = securityPolicyProblems(
+    policy,
+    policyDefaultsJson as Record<string, unknown>,
+    { namespaces, nameKeys: !quiet }
+  );
+  if (problems.length)
+    throw new FrodoError(`Invalid security policy: ${problems.join('; ')}`);
+  return { profileData, policy };
 }
 
 /** The refusal of layers that are not a list of catalogue layers; it repeats nothing of what was given. */
@@ -175,31 +240,13 @@ export function prepareSecurity(
   const runtimeVersions = resolveSecurityVersions(versions);
   const today = now ?? new Date();
   const { day: evaluatedOn, preview } = securityEvaluationDay(asOf, today);
-  // the profile first: its policy values are part of the policy
-  const { checks, namespaces } = securityLayerContext(layersCopy);
-  let profileData: SecurityProfileInput;
-  let inForce: ResolvedSecurityProfile;
-  try {
-    profileData = securityProfileData(profile) as SecurityProfileInput;
-    inForce = resolveSecurityProfile(profileData, {
-      checks,
-      namespaces,
-      versions: runtimeVersions,
-    });
-  } catch (error) {
-    if (quiet) throw new FrodoError('The profile is not usable');
-    throw error;
-  }
-  const policy = mergePolicy(policyOverride, inForce.policy);
-  const policyProblems = securityPolicyProblems(
-    policy,
-    policyDefaultsJson as Record<string, unknown>,
-    { namespaces, nameKeys: !quiet }
-  );
-  if (policyProblems.length)
-    throw new FrodoError(
-      `Invalid security policy: ${policyProblems.join('; ')}`
-    );
+  const { profileData, policy } = securityCallPolicy({
+    override: policyOverride,
+    profile,
+    layers: layersCopy,
+    versions: runtimeVersions,
+    quiet,
+  });
   const loaded = loadSecurityCatalogue({
     layers: layersCopy,
     policy,

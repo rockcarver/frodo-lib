@@ -10375,7 +10375,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityChecks",
     methodName: "load",
     signature: "load(options?: LoadSecurityCatalogueOptions): SecurityLoadedCatalogue",
-    description: "Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.",
+    description: "Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates, and the profile in force (`nist` when none is named): a check that follows a schedule has the risk of the evaluation day, today or the `asOf` day, and `riskDates`, the later days on which it rises; a check that the profile does not select is named in `profile.notRun`, and one whose risk the profile puts below that of `nist` in `profile.lowered`. The bundled profiles are listed in `profiles`. A profile that cannot be used is refused. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`. The policy of the call holds only the values that differ: they are merged on the defaults and then on the profile, as for a scan, and a key that is not a key of the policy, or a value of the wrong type, is refused.",
     params: [
       { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy, profile, as-of day, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting", required: false },
     ],
@@ -10385,7 +10385,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityChecks",
     methodName: "validate",
     signature: "validate( options?: LoadSecurityCatalogueOptions ): Promise<SecurityChecksValidationResult>",
-    description: "Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here. A profile that is given is validated too and its problems are reported; it selects nothing, so that every check is tested. The tests of a bundled check run with the shipped policy values, the ones they were written for, whatever the profile or the policy sets; the tests of a check of a customer layer run with the policy of the call.",
+    description: "Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here. A profile that is given is validated too and its problems are reported; it selects nothing, so that every check is tested. The tests of a bundled check run with the shipped policy values, the ones they were written for, whatever the profile or the policy sets; the tests of a check of a customer layer run with the policy of the call, merged on the defaults and the profile. A key that is not a key of the policy, or a value of the wrong type, is a problem; a policy that is not an object is refused.",
     params: [
       { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy, profile and version settings", required: false },
     ],
@@ -10395,7 +10395,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityChecks",
     methodName: "status",
     signature: "status(options?: LoadSecurityCatalogueOptions): SecurityCatalogueStatus",
-    description: "Describe the catalogue version, its layers, the definitions not loaded and the profile in force, without reading a tenant.",
+    description: "Describe the catalogue version, its layers, the definitions not loaded and the profile in force, without reading a tenant. The policy is merged and checked as for `load`.",
     params: [
       { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy, profile, as-of day and version settings", required: false },
     ],
