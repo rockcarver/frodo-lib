@@ -52,6 +52,11 @@ function usualMode(): number {
 const SECRET_DATA: [string, object][] = [
   ['a private JWK', { kty: 'RSA', n: made, e: 'AQAB', d: made }],
   ['a symmetric JWK', { kty: 'oct', k: made }],
+  ['a post-quantum private JWK', { kty: 'AKP', pub: made, priv: made }],
+  [
+    'a post-quantum private key, written as text',
+    { signing: JSON.stringify({ kty: 'AKP', pub: made, priv: made }) },
+  ],
   [
     'a key set with a private key, written as text',
     { jwkSet: JSON.stringify({ keys: [{ kty: 'EC', d: made }] }) },
@@ -81,6 +86,8 @@ const PLAIN_DATA: [string, object][] = [
     { secret: { 'esv-made-up': { activeValue: '', activeVersion: '1' } } },
   ],
   ['a member named d that is no key', { d: made, count: 3 }],
+  ['a post-quantum public key', { kty: 'AKP', alg: 'ML-DSA-65', pub: made }],
+  ['a member named priv that is no key', { priv: made, count: 3 }],
 ];
 
 describe('a file with key material or a secret value in it', () => {

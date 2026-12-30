@@ -229,6 +229,16 @@ describe('keys', () => {
     expect(masked({ jwks: { keys: [jwk] } })).toEqual({ jwks: M });
   });
 
+  test('2b: a post-quantum private key inside a longer text hides the text, a public one stays', () => {
+    const key = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'public' };
+    const priv = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    expect(
+      masked({ note: `key: ${JSON.stringify({ ...key, priv })}` })
+    ).toEqual({ note: M });
+    const value = { note: `key: ${JSON.stringify(key)}` };
+    expect(masked(value)).toBe(value);
+  });
+
   test('3: a PEM private key is hidden in a member of any name, and in a longer text', () => {
     expect(masked({ certificate: PEM })).toEqual({ certificate: M });
     expect(masked({ source: `var k = "${PEM}";` })).toEqual({ source: M });

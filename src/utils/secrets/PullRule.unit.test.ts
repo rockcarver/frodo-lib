@@ -224,6 +224,43 @@ describe('PullRule - by the shape of a value', () => {
     expect(refusedAt({ script: `var jwk = ${text};` })).toBe('script');
   });
 
+  // the private part of a post-quantum key (`kty` `AKP`, RFC 9964) is `priv`; an ML-DSA seed is 43 characters of base64url
+  const AKP_PUBLIC = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'bWFkZS11cA' };
+  const AKP_SEED = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+  const AKP_PRIVATE = { ...AKP_PUBLIC, priv: AKP_SEED };
+
+  test.each([
+    ['one key', JSON.stringify(AKP_PRIVATE)],
+    ['one key over more lines', JSON.stringify(AKP_PRIVATE, null, 2)],
+    ['a list of keys', JSON.stringify({ keys: [AKP_PRIVATE] })],
+    [
+      'a key inside a JSON text',
+      JSON.stringify({ config: JSON.stringify(AKP_PRIVATE) }),
+    ],
+  ])(
+    'a post-quantum private key written as JSON text gets a variable as a whole, inside a text it cannot: %s',
+    (_, text) => {
+      expect(placesOf({ signing: text })).toEqual(['signing']);
+      expect(refusedAt({ script: `var jwk = ${text};` })).toBe('script');
+    }
+  );
+
+  test('a post-quantum public key, and a `priv` that is in no key, stay', () => {
+    expect(
+      placesOf({
+        signing: JSON.stringify(AKP_PUBLIC),
+        script: `var jwk = ${JSON.stringify(AKP_PUBLIC)};`,
+        settings: JSON.stringify({ priv: AKP_SEED }),
+        note: `the member "priv": "${AKP_SEED}" of a settings file`,
+        other: JSON.stringify({
+          ...AKP_PUBLIC,
+          privacy: AKP_SEED,
+          priv_url: AKP_SEED,
+        }),
+      })
+    ).toEqual([]);
+  });
+
   test('a key set with private material, or that cannot be read, gets a variable', () => {
     expect(
       placesOf({ jwkSet: JSON.stringify({ keys: [PRIVATE_JWK] }) })
