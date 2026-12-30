@@ -3,9 +3,15 @@ export type SecurityOrigin = 'frodo' | 'custom';
 export type SecurityRisk =
   'critical' | 'high' | 'medium' | 'low' | 'review' | 'info';
 /**
- * How a mitigation is carried out: `assisted` is a mitigation that has a
- * script, so that its writes can be worked out for the person who approves
- * them, and `manual` is one that the person makes by hand.
+ * How a mitigation is carried out: `assisted` is a mitigation whose change the
+ * library can make for the person who approves it, and `manual` is one that the
+ * person makes by hand. In a check file, `assisted` says that the level has a
+ * script and no more: what the library answers (a loaded catalogue, a finding,
+ * a plan) says `assisted` only when the change is on the list of writes that
+ * the library may make, on the type of the deployment when it is known, and
+ * `manual` otherwise, with the script and the manual route still there.
+ *
+ * @experimental
  */
 export type SecurityMitigationStrategy = 'assisted' | 'manual';
 export type SecurityPreconditionKind = 'confirm' | 'references' | 'traffic';
@@ -1004,6 +1010,8 @@ export interface SecurityCheckTestResult {
 
 export interface SecurityChecksValidationResult {
   problems: string[];
+  /** What the author of a check should know and is no problem: which checks of a customer layer have a script and read `manual`. */
+  notes: string[];
   notLoaded: SecurityNotLoaded[];
   testResults: SecurityCheckTestResult[];
   layers: SecurityCatalogueLayer[];

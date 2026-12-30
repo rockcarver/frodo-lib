@@ -28,6 +28,7 @@ Tests run on the sources, so they need no build, except two tests in `src/api/Ba
 
 - **Run `npm run check` and `npx tsc --noEmit` before you finish.** ESLint also rejects imports of `tinyrainbow` (colors come from `src/utils/ColorTheme.ts`).
 - **Document every method of a module's public type with TSDoc.** `npm run generate-help` turns it into `src/lib/Help.ts`, which is generated and tracked: regenerate it, commit it, never edit it by hand.
+- **Adding a security check?** A script alone does not make it `assisted`: frodo writes only what is on `ALLOWED_SECURITY_WRITES`. Read [Adding a security check](CONTRIBUTE.md#adding-a-security-check) first.
 - **Never commit credentials, keys or tokens**, including in a test fixture or a recording.
 
 ## Decisions

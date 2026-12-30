@@ -117,9 +117,9 @@ describe('a finding of a check with three levels', () => {
     ]);
     expect(Object.hasOwn(listed[0], 'hardStop')).toBe(false);
     expect(listed.map((item) => item.strategy)).toEqual([
-      'assisted',
-      'assisted',
-      'assisted',
+      'manual',
+      'manual',
+      'manual',
     ]);
   });
 
@@ -155,9 +155,9 @@ describe('a finding of a check with three levels', () => {
     const [finding] = await scan(check, BOTH);
     const [found] = await plan(check, [finding], BOTH);
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'assisted' },
-      { level: 2, strategy: 'assisted' },
-      { level: 3, hardStop: true, strategy: 'assisted' },
+      { level: 1, strategy: 'manual' },
+      { level: 2, strategy: 'manual' },
+      { level: 3, hardStop: true, strategy: 'manual' },
     ]);
     expect(Object.hasOwn((found.levels as object[])[0], 'hardStop')).toBe(
       false
@@ -218,9 +218,9 @@ describe('a finding of a check with three levels', () => {
     });
     expect(found.reason).toBe('This check has no mitigation at this level');
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'assisted' },
-      { level: 2, strategy: 'assisted' },
-      { level: 3, hardStop: true, strategy: 'assisted' },
+      { level: 1, strategy: 'manual' },
+      { level: 2, strategy: 'manual' },
+      { level: 3, hardStop: true, strategy: 'manual' },
     ]);
     expect(found.writesDigest).toBeUndefined();
     expect(found.report).toBeUndefined();
@@ -290,9 +290,9 @@ describe('the hard stop is asked for by its word and never by its number', () =>
       'This level is the hard stop: ask for it with the word hard-stop'
     );
     expect(found.levels).toEqual([
-      { level: 1, strategy: 'assisted' },
-      { level: 2, hardStop: true, strategy: 'assisted' },
-      { level: 3, strategy: 'assisted' },
+      { level: 1, strategy: 'manual' },
+      { level: 2, hardStop: true, strategy: 'manual' },
+      { level: 3, strategy: 'manual' },
     ]);
     expect(found.writesDigest).toBeUndefined();
     expect(found.report).toBeUndefined();
@@ -463,9 +463,9 @@ describe('the level that a call asks for', () => {
         const [found] = await plan(check, [finding], BOTH, { level: 2 });
         expect(Object.getOwnPropertyDescriptor(found, 'level')?.value).toBe(2);
         expect(found.levels).toEqual([
-          { level: 1, strategy: 'assisted' },
-          { level: 2, strategy: 'assisted' },
-          { level: 3, hardStop: true, strategy: 'assisted' },
+          { level: 1, strategy: 'manual' },
+          { level: 2, strategy: 'manual' },
+          { level: 3, hardStop: true, strategy: 'manual' },
         ]);
         const report = found.report as object;
         expect(Object.hasOwn(report, 'hardStop')).toBe(false);

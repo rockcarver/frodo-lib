@@ -1,9 +1,13 @@
 import { deriveState, type State } from '../../../shared/State';
+import { securityWritingSteps } from '../Levels';
 import { securityReadBackDifferences } from '../ReadBack';
 import type {
   SecurityDeployment,
+  SecurityMitigation,
+  SecurityMitigationStrategy,
   SecurityOrigin,
   SecurityResolvedWrite,
+  SecurityScriptStep,
   SecuritySourceName,
   SecuritySubject,
 } from '../SecurityTypes';
@@ -73,6 +77,17 @@ export function isSecurityElementSource(
   return Object.hasOwn(writer, 'locate');
 }
 
+/** The maker of the writer of each source that has one. */
+const WRITERS = {
+  'authn-settings': createAuthenticationSettingsWriter,
+  journeys: createJourneysWriter,
+};
+
+/** Whether a writer is written for a source. */
+const hasWriter = (
+  source: SecuritySourceName | undefined
+): source is keyof typeof WRITERS => Object.hasOwn(WRITERS, source ?? '');
+
 /**
  * The writer of a source, for one realm, or `undefined` for a source that has
  * none: a source that no writer is written for is never written, whatever a
@@ -92,18 +107,11 @@ export function createSecuritySourceWriter({
   realm: string;
   state: State;
 }): SecuritySourceWriter | SecurityElementSource | undefined {
-  switch (source) {
-    case 'authn-settings':
-      return createAuthenticationSettingsWriter({
+  return hasWriter(source)
+    ? WRITERS[source]({
         state: deriveState(state, { getRealm: () => realm }),
-      });
-    case 'journeys':
-      return createJourneysWriter({
-        state: deriveState(state, { getRealm: () => realm }),
-      });
-    default:
-      return undefined;
-  }
+      })
+    : undefined;
 }
 
 /**
@@ -178,8 +186,18 @@ const frozen = <T>(value: T): T => {
 /**
  * Every write that the library makes to a tenant for a security finding, and
  * nothing else. A write that is not a row here is refused, whatever the plan
- * says. A new row needs its own review: the check, the one path, the two
- * values. The list is frozen when the module is loaded.
+ * says. The list is frozen when the module is loaded.
+ *
+ * For the author of a check: a script alone does not make a check `assisted`.
+ * The library tells `assisted` only for what is on this list (see
+ * {@link securityStrategyOf}), and `manual` for everything else, the checks of a
+ * customer layer always. A new row is a reviewed change (decision record 0044,
+ * in `decisions/`) and needs: the check, the one path and the two values; a
+ * writer for the source of the check; its own tests, with a fake tenant that
+ * serves the requests; and, for each type of deployment that the row names, the
+ * evidence of the write, of its revert and of their reads on a deployment of
+ * that type. The labels follow the row with no other change; the tests that pin
+ * the list and the levels that are not written say so.
  *
  * @internal
  */
@@ -277,6 +295,68 @@ export function securityCheckProblem(options: {
   return rowsFor(allowed, options).some((row) => row.check === check)
     ? null
     : NOT_SHOWN;
+}
+
+/**
+ * What the library says of one level of a check: `assisted` only when the
+ * library can make the change of that level, `manual` otherwise. A check file
+ * says `assisted` for a level that has a script; whether the library writes what
+ * the script says is for the list of writes, so it is read from there: the check
+ * is one of the library with a row on the list (for the type of the deployment,
+ * when it is known), its source has a writer, every write of the script is a
+ * `set` of a path that a row of the check names, with the value of that row when
+ * the script holds the value itself, and every condition of the level is a
+ * confirmation. These are what `apply` refuses without.
+ *
+ * @internal
+ * @param options - The check as the loaded catalogue has it, the level, the type of the deployment when it is known (every row counts when it is left out or `undefined`), and `allowed`, a list other than the list of the library, for a test that needs a second row.
+ * @returns The strategy to tell.
+ */
+export function securityStrategyOf(options: {
+  check: {
+    id: string;
+    origin?: SecurityOrigin;
+    read: SecuritySourceName;
+  };
+  mitigation: SecurityMitigation;
+  deployment?: SecurityDeployment;
+  allowed?: readonly SecurityAllowedWrite[];
+}): SecurityMitigationStrategy {
+  const { check, mitigation, deployment } = options;
+  const allowed = listOf(options);
+  if (mitigation.strategy !== 'assisted' || !hasWriter(check.read))
+    return 'manual';
+  const known = deployment ? { deployment } : {};
+  if (
+    securityCheckProblem({
+      check: check.id,
+      origin: check.origin,
+      allowed,
+      ...known,
+    })
+  )
+    return 'manual';
+  const rows = rowsFor(
+    allowed.filter((row) => row.check === check.id),
+    known
+  );
+  const steps = securityWritingSteps(mitigation.script);
+  const listed = (step: SecurityScriptStep): boolean =>
+    step.op === 'set' &&
+    rows.some(
+      (row) =>
+        row.path === step.path &&
+        // a value that is a template is known only on the data of a finding
+        ((typeof step.to === 'string' && step.to.includes('${')) ||
+          sameValue(row.to, step.to))
+    );
+  return steps.length > 0 &&
+    // a `foreach` writes a list, which `apply` does not write
+    !mitigation.script.some((step) => step.op === 'foreach') &&
+    steps.every(listed) &&
+    (mitigation.preconditions ?? []).every(({ kind }) => kind === 'confirm')
+    ? 'assisted'
+    : 'manual';
 }
 
 /**

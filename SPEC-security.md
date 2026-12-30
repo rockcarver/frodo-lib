@@ -121,7 +121,16 @@ Potentially unbounded client collections use cursor paging and asynchronous iter
 
 ## 4. Mitigation definitions
 
-The strategies are `assisted` and `manual`. An `assisted` mitigation has a script, so that frodo works out its writes for the person who approves them; a `manual` one is made by hand. A check of a customer layer is planned as a bundled check is, with no option to ask for it, and its plan carries a warning. The library never writes for a check of a customer layer: its plan is for the person who makes the change. A check with the strategy `guarded` or `automatic` of an earlier version is not loaded, and the reason names the strategy to write. The run option `allowCustomAutomatic` and the layer member `allowAutomatic` of an earlier version are ignored. All reports retain `origin: custom`.
+The strategies are `assisted` and `manual`: what they say, and what a check file says with them, is in [Assisted or manual: the list of writes](#assisted-or-manual-the-list-of-writes). A check of a customer layer is planned as a bundled check is, with no option to ask for it, and its plan carries a warning. The library never writes for a check of a customer layer: its plan is for the person who makes the change. A check with the strategy `guarded` or `automatic` of an earlier version is not loaded, and the reason names the strategy to write. The run option `allowCustomAutomatic` and the layer member `allowAutomatic` of an earlier version are ignored. All reports retain `origin: custom`.
+
+### Assisted or manual: the list of writes
+
+Read this before you write a check. **A script alone does not make a check `assisted`: frodo writes only what is on its list of writes** (`ALLOWED_SECURITY_WRITES`, `src/ops/security/Writers/index.ts`).
+
+- In a check file, `strategy: assisted` says that the level has a script, so that its writes can be worked out and shown.
+- What the library answers (`checks.load`, a finding, a plan, `--json`, an MCP result) says `assisted` for a level only when `apply` can make its change: the check is one of the library with rows for what the script writes, the source of the check has a writer, every write is a `set` of a row, every condition of the level is a `confirm`, and, when the type of the deployment is known, the rows name it. Without a connection every row counts. Everything else reads `manual`, and keeps its script and its manual route.
+- A check of a customer layer always reads `manual`: the library never writes for it. `checks.validate` says so in its `notes`.
+- A new row is a reviewed change ([record 0044](decisions/0044-a-security-mitigation-is-written-only-by-an-allow-listed-writer-to-a-deployment-that-its-row-was-shown-on-journaled-before-the-write-and-read-back-after-it.md)): the check, one path, the value the property has and the value it is given; a writer for the source; tests with a fake tenant; and, for each type of deployment that the row names, evidence of the write, of its revert and of their reads on a deployment of that type.
 
 A mitigation is a list of one to five levels, and each entry of the list is one level: it has a `level` (a whole number from 1 to 5, rising from entry to entry), an optional `hardStop` (true on one entry at most; the entry that blocks further use of the flaw altogether, and not necessarily the highest level), a summary, optional minimum versions, typed bounded parameters, data-only script steps, preconditions, reversibility, and a manual route. Two levels never make the same write (the operation, the path and the value of a step, not its conditions), never have the same summary, and declare a parameter of the same name only in the same way. The requirements and the degrade to the manual route are those of each entry; the capabilities and the parameters are those of all of them. A check file that holds a single object instead of a list, as every check file did before levels, is refused with the one problem `mitigation must be a list` and nothing else is said of that check: it is not loaded when a scan runs, and `checks.validate` and the author mode of a layer report that problem. A test requires every bundled file to be a list. The levels are alternatives chosen when the plan is made, not a ladder: applying one usually makes the finding go away, and to change level the first is reverted and the other applied. A call asks for a level with the `level` option of `plan` and `apply`: a whole number from 1 to 5, or the word `hard-stop`; anything else is an error before anything is read, and a call that names none asks for level 1 and never for another. The hard stop is asked for by its word and never by its number: a number that names it is refused for that finding with the fixed text "This level is the hard stop: ask for it with the word hard-stop" (so the default level is refused too when level 1 is the hard stop). A finding that has no plan at the level that was asked for is refused with the fixed text "This check has no mitigation at this level", and `plan` and `apply` both give the `levels` that it has (the level, whether it is the hard stop and the strategy of each, and no value). The plan of every hard stop carries one sentence of the library as its first confirmation, and the digest that an approval is bound to covers the level (it is the digest of before for level 1). `checks.validate` simulates every level that has a script, and a level with a script that no test of the check applies to is a problem of the check, since it was never simulated. Interpretation resolves `${policy.x}`, `${param.x}`, and `${<foreach-name>.field}` into a flat list of writes (as long as the list a `foreach` runs over; see the limits of evidence above). That list drives plans, dry-runs, journals, and writers. It is a report: its values are cut, masked, and an object that a template would copy is replaced, so a writer of a later release must resolve every value from the live data again and must not read the printed `to`.
 
@@ -196,6 +205,8 @@ The journal is `{ "schema": 1, "entries": [...] }`, flat and append-only: one en
 ## 6. Catalogue, layers, and policy
 
 A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live as one JSON file per check under `catalogue/checks/<source>/`. `catalogue/checks/index.ts` explicitly imports every file and assembles the catalogue in memory; the packaged library still ships one bundled module and performs no runtime built-in file discovery. Structure tests require every file to be indexed and hashed in the manifest. `catalogue/guides.json` maps stable `guide` and mitigation `docs` keys to reviewed titles and full HTTPS URLs. Loading adds `documentation: [{reference, title?, url?}]` to checks and findings without changing ids or fingerprints. Resolution is entirely offline: Frodo neither fetches a guide nor opens a browser automatically. Unknown/custom keys stay visible as unresolved references and are never converted into guessed links; structure tests require a mapping for every bundled reference.
+
+A script in a layer shows the change that a person makes: frodo never writes for a check of a layer, so it always reads `manual` (see [Assisted or manual: the list of writes](#assisted-or-manual-the-list-of-writes)).
 
 Customers may supply either a standalone check JSON object or a complete layer document wherever `layers` are accepted. A standalone check forms one custom layer named `custom:<check-id>` and infers its namespace from the first id component. The CLI reads sorted `*.json` files from `<working-directory>/.frodo/security-scan/layers/`, followed by every explicit `--catalogue` file. The working directory comes from invocation or `-D`; layers are project-local, not installed with frodo or implicitly read from the user's home directory. The CLI owns filesystem I/O; the library normalizes either input form in memory.
 
@@ -274,23 +285,23 @@ frodo-cli (planned, not part of this library): new `src/cli/security/` commands,
 
 ## 10. Initial checks and the journey family
 
-The 30 built-in settings checks are:
+The 30 built-in settings checks are (the strategy is the one on a Cloud tenant; `manual, with a script` is a check whose file has a script for a change that is not on the list of writes):
 
 | Id | Risk | Strategy |
 | --- | --- | --- |
-| authn.lockout-disabled | high | assisted |
+| authn.lockout-disabled | high | manual, with a script |
 | authn.tree-cookie-not-httponly | medium | assisted |
 | authn.demo-key-alias | info | manual |
-| session.idle-timeout-long | medium | assisted |
-| session.max-time-long | low | assisted |
-| oauth2.pkce-not-enforced | medium | assisted |
+| session.idle-timeout-long | medium | manual, with a script |
+| session.max-time-long | low | manual, with a script |
+| oauth2.pkce-not-enforced | medium | manual, with a script |
 | oauth2.client.idtoken-not-encrypted | low | manual |
 | oauth2.client.insecure-redirect | medium | manual |
-| oauth2.client.implicit-grant | medium | assisted |
-| oauth2.client.password-grant | medium | assisted |
-| password.min-length | medium | assisted |
-| password.no-repeated-characters | low | assisted |
-| password.no-dictionary | low | assisted |
+| oauth2.client.implicit-grant | medium | manual, with a script |
+| oauth2.client.password-grant | medium | manual, with a script |
+| password.min-length | medium | manual, with a script |
+| password.no-repeated-characters | low | manual, with a script |
+| password.no-dictionary | low | manual, with a script |
 | oauth2.access-token-signing-quantum-vulnerable | info, `signatures` | manual |
 | oauth2.client.idtoken-signing-quantum-vulnerable | info, `signatures` | manual |
 | oauth2.client.encryption-quantum-vulnerable | info, `encryption` | manual |
@@ -311,7 +322,7 @@ The 30 built-in settings checks are:
 
 The post-quantum checks read the algorithms and the quantum-vulnerable key types from the policy (`crypto`), those of the secret mappings included, and read the algorithm of a feature only when the feature is on (a client stores a default for every one). `oauth2.jwks-rsa-key-short` compares the size of a published RSA key with `crypto.minRsaBits`, and `saml.signature-sha1` the algorithms with `crypto.xml.weak`. The certificate checks report a certificate that is `active` or `live` and has expired, or expires within 30 days; their findings have no realm. `idm.access-policy-wildcard` finds the default access rules that grant `policy/*`, `read` and `action` to `openidm-authorized` or `platform-provisioning`; it names the vendor advisory in its documentation and no advisory number in its check or records, and its finding has no realm.
 
-The 10 journey checks (family `JRN`, source `journeys`; `journey.gate-outcome-reaches-success`, `journey.session-not-gated` and `journey.session-not-gated-no-subject` are assisted, the others manual) report a journey at most once, because their conditions exclude each other (the more specific finding wins); the journey must be enabled and callable directly (not inner tree only, not transactional only, and it issues a session):
+The 10 journey checks (family `JRN`, source `journeys`; `journey.gate-outcome-reaches-success`, `journey.session-not-gated` and `journey.session-not-gated-no-subject` are assisted at level 1 and at the hard stop, the others manual) report a journey at most once, because their conditions exclude each other (the more specific finding wins); the journey must be enabled and callable directly (not inner tree only, not transactional only, and it issues a session):
 
 | Id | Risk | Reports a journey that |
 | --- | --- | --- |
