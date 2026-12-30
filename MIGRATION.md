@@ -69,10 +69,9 @@ releases missed):
   sent. Unset `FRODO_MOCK` for a run that must reach a server. A single-file
   build of a program cannot load packages that are installed beside it: it
   records or replays only if it was built where they were installed. A clone of
-  this repository records and replays as before. A clone of frodo-cli does so
-  too once frodo-cli has the three packages as its own development
-  dependencies, which it needs from the version of the library that leaves them
-  out. Nothing changes for a program that does not set `FRODO_MOCK`.
+  this repository records and replays as before, and so does a clone of
+  frodo-cli, which has the three packages as its own development dependencies.
+  Nothing changes for a program that does not set `FRODO_MOCK`.
 - **A service account that was granted only `fr:idc:feature:read` can read the
   features of the environment.** A login asks for `fr:idc:feature:*`, which the
   platform refuses such an account, and never asked for the read scope, so the
@@ -1259,9 +1258,8 @@ releases missed):
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
   `source` argument), and `readEnvFeatures`, `readEnvFeature`,
-  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`
-  (experimental: the shape of their results may change before the stable
-  release). The install and the uninstall of an environment feature answer 409
+  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`. The
+  install and the uninstall of an environment feature answer 409
   while the platform is busy or when the feature already is in the wanted state;
   the library returns that as an `outcome` (`in-progress`, `already-installed`,
   `already-uninstalled`) when the whole text is one of the documented ones (case,

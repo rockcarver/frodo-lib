@@ -862,7 +862,8 @@ export function loadSecurityCatalogue(
       problems.push(`${layerName}: the namespace of a layer must be a text`);
       continue;
     }
-    if (custom && bundledNamespaces.has(namespace as string)) {
+    // the first part decides: `authn.custom` stands under `authn`
+    if (custom && bundledNamespaces.has((namespace as string).split('.')[0])) {
       problems.push(
         `${layerName}: the namespace "${namespace}" belongs to the bundled catalogue; choose a namespace of your own`
       );

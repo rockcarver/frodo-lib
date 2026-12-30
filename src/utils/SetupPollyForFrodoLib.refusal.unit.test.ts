@@ -13,6 +13,7 @@
  * No recordings and no network: the three packages are fakes, and the transport of the
  * request is a stub adapter.
  */
+import { createServer, type AddressInfo } from 'net';
 import { jest } from '@jest/globals';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 
@@ -108,4 +109,35 @@ describe('without the record and replay packages a process that sets FRODO_MOCK 
       expect(sent).not.toHaveBeenCalled();
     }
   );
+
+  test('3: getTlsInfo, which does not use axios, is refused and connects to nothing', async () => {
+    missing = '@pollyjs/core';
+    process.env.FRODO_MOCK = '1';
+    let connections = 0;
+    const server = createServer((socket) => {
+      connections++;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    try {
+      const { frodo } = await import('../lib/FrodoLib');
+      const { port } = server.address() as AddressInfo;
+
+      const error = await frodo
+        .createInstance({ host: `https://127.0.0.1:${port}/am` })
+        .info.getTlsInfo()
+        .then(
+          () => undefined,
+          (reason) => reason
+        );
+
+      expect(error.name).toBe('FrodoError');
+      expect(error.originalErrors[0].message).toMatch(REFUSAL);
+      expect(connections).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });

@@ -47,6 +47,26 @@ const isEntry = (value: unknown) =>
   });
 
 describe('the entry of an encrypted value', () => {
+  test('a post-quantum private key written as JSON text is encrypted, its public key is not', () => {
+    const priv = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    const key = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'made-up' };
+    const data = {
+      meta,
+      service: {
+        zion: {
+          _type: { _id: 'zion' },
+          signing: JSON.stringify({ ...key, priv }),
+          verification: JSON.stringify(key),
+        },
+      },
+    };
+    const result = sealed(data);
+    isEntry(result.service.zion.signing);
+    expect(result.service.zion.verification).toBe(JSON.stringify(key));
+    expect(JSON.stringify(result)).not.toContain(priv);
+    expect(opened(result).data).toEqual(data);
+  });
+
   test('it holds its version, algorithm, key id and value, and nothing of the secret', () => {
     const data = {
       meta,

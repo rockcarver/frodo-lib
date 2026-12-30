@@ -345,9 +345,12 @@ export const FILE_PEM_PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY/;
 /** A JSON Web Key names its type ... */
 export const FILE_KEY_TYPE = /"kty\\*"\s*:/;
 
-/** ... and one that is private or symmetric has the member `d` or `k`. */
+/**
+ * ... and one that is private or symmetric has the member `d` or `k`, or `priv` when it is a post-quantum key (`kty` `AKP`,
+ * RFC 9964).
+ */
 export const FILE_PRIVATE_KEY_MEMBER =
-  /"[dk]\\*"\s*:\s*\\*"[A-Za-z0-9_+/=-]{16}/;
+  /"(?:[dk]|priv)\\*"\s*:\s*\\*"[A-Za-z0-9_+/=-]{16}/;
 
 /** A value that the platform encrypted. */
 export const FILE_ENCRYPTED_VALUE = /"\$crypto\\*"\s*:/;

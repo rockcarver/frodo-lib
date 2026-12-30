@@ -30,7 +30,7 @@ npm install --save-dev @pollyjs/core@6 @pollyjs/adapter-node-http@6 @pollyjs/per
 
 Without them, a process that sets `FRODO_MOCK` is refused: every request fails with `FRODO_MOCK is set, but record and replay is not available ...`, and nothing is sent. A single-file build of a program, such as the native `frodo` binary of a release, cannot load packages that are installed beside it.
 
-In a clone of frodo-lib nothing is to be installed: `npm ci` brings the packages as development dependencies. The same is true of a clone of frodo-cli once frodo-cli has them as its own development dependencies, which it needs from the version of the library that leaves them out.
+In a clone of frodo-lib nothing is to be installed: `npm ci` brings the packages as development dependencies. The same is true of a clone of frodo-cli, which has them as its own development dependencies.
 
 ## Quick start
 
@@ -304,6 +304,7 @@ Every `.har` file that exists but never shows up in the log is a candidate. Befo
 - **The setup runs right after the importing code's synchronous run, not at the `require` or `import` itself.** The library takes a copy of `process.argv` when it is loaded and the recording names are made from that copy, so a program may change its command line after loading the library (a command line program does) without renaming its recordings. The `FRODO_MOCK*` and `FRODO_TEST_NAME` variables are different: they are read when the setup runs. Set them before the library is loaded, as above, and leave them alone afterwards.
 - **A failing setup rejects the first request.** A setup that throws, for one because the [packages](#installing-the-packages) are not installed, rejects the first request of every axios instance with that error. It is never an unhandled rejection that ends the process, and no request goes out untouched.
 - **Record and replay prints the `ExperimentalWarning: localStorage is not available` of Node.js 26.** It comes from a package that Polly uses, and only a process that sets `FRODO_MOCK` loads it. A program that records or replays and wants a quiet stderr starts Node.js with `--no-warnings`.
+- **`frodo.info.getTlsInfo()` cannot be recorded or replayed.** It reports a real TLS handshake, and its `HEAD` request does not go through axios. It waits for the setup like every other request, so with `FRODO_MOCK` set it fails, also when it is called before the setup is done: in replay with `Recording for the following request is not found`, in record mode with `Protocol "https:" not supported`.
 - **Environment inherits into child processes.** If you spawn a tool from a test, it sees your `FRODO_MOCK*` variables. That is intended, but remember to clear or override them when a spawned process should hit the real network.
 
 ## In-process helper for Jest tests (frodo-lib's own tests)

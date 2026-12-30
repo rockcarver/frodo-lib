@@ -88,6 +88,17 @@ describe('replaceRawConfigSecrets', () => {
     variableOf(data.password);
   });
 
+  it('puts a variable in the place of a post-quantum private key that is written as a text', () => {
+    const priv = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    const key = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'made-up' };
+    const { data } = rawConfig().replaceRawConfigSecrets('openidm/config/a', {
+      signing: JSON.stringify({ ...key, priv }),
+      verification: JSON.stringify(key),
+    });
+    variableOf(data.signing);
+    expect(data.verification).toBe(JSON.stringify(key));
+  });
+
   it('refuses a configuration with a secret that no variable can stand for, and names no value', () => {
     let thrown: Error | undefined;
     try {

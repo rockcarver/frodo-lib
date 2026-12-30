@@ -256,6 +256,35 @@ describe('a policy that holds only the values that differ', () => {
     );
   });
 
+  it('refuses a revoked proxy in place of the policy with a FrodoError', async () => {
+    const { proxy: policy, revoke } = Proxy.revocable<Record<string, unknown>>(
+      {},
+      {}
+    );
+    revoke();
+    const refusal = {
+      name: 'FrodoError',
+      message: expect.stringContaining('Invalid security policy'),
+    };
+    const thrown = (call: () => unknown): unknown => {
+      try {
+        call();
+      } catch (error) {
+        return error;
+      }
+    };
+    expect(thrown(catalogue({ state, versions, policy }).load)).toMatchObject(
+      refusal
+    );
+    expect(thrown(catalogue({ state, versions, policy }).status)).toMatchObject(
+      refusal
+    );
+    await expect(scan(policy)).rejects.toMatchObject(refusal);
+    await expect(
+      validateChecks({ state, versions, policy })
+    ).rejects.toMatchObject(refusal);
+  });
+
   it('is merged on the values of the profile for a check of a layer too', () => {
     const layer = {
       schema: 1,
