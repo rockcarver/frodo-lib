@@ -221,6 +221,20 @@ export type State = {
    */
   getAllowUnresolvedEsvPlaceholders(): boolean;
   /**
+   * Allow the credentials of an upper environment of PingOne Advanced Identity Cloud to be saved while the master key
+   * that encrypts them is a file on the local disk, which is otherwise refused (`CREDENTIAL_STORAGE_REFUSED`). A save
+   * made while this is on records the acceptance in the connection profile, so later saves of that connection are not
+   * refused either. Off by default and never read from the environment or a file: the caller sets it only when the
+   * user asked for it.
+   * @param {boolean} allow true to save such credentials
+   */
+  setAllowLocalMasterKey(allow: boolean): void;
+  /**
+   * Whether the credentials of an upper environment may be saved with a local master key (see `setAllowLocalMasterKey`).
+   * @returns {boolean} true if `setAllowLocalMasterKey(true)` was called
+   */
+  getAllowLocalMasterKey(): boolean;
+  /**
    * Show the values of secrets in the results of the tools of the MCP server. While it is off, the MCP tool runtime puts
    * `<frodo:masked>` in the place of every secret of a result (a value that a member name or its place says is one, and
    * a private key), and a write that carries `<frodo:masked>` keeps the stored value of the same object or sends
@@ -947,6 +961,15 @@ export default (initialState: StateInterface): State => {
     getAllowUnresolvedEsvPlaceholders() {
       return state.allowUnresolvedEsvPlaceholders === true;
     },
+    setAllowLocalMasterKey(allow: boolean) {
+      state.allowLocalMasterKey = allow;
+    },
+    getAllowLocalMasterKey() {
+      return (
+        Object.hasOwn(state, 'allowLocalMasterKey') &&
+        state.allowLocalMasterKey === true
+      );
+    },
     setShowSecretsInToolResults(show: boolean) {
       state.showSecretsInToolResults = show;
     },
@@ -1573,6 +1596,8 @@ export interface StateInterface {
   allowUserLoginEscalation?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
+  // save the credentials of an upper environment with a local master key (off by default, never read from the environment)
+  allowLocalMasterKey?: boolean;
   // show secrets in the results of MCP tools (off by default, never read from the environment)
   showSecretsInToolResults?: boolean;
   // send the header of a Direct Configuration Control session on requests to static configuration (off by default,

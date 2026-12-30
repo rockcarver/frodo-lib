@@ -68,6 +68,8 @@ describe('what only an environment variable gives', () => {
     const state = StateImpl({ host });
     state.setConnectionProfilesPath(filename);
     state.setMasterKeyPath(keyFile);
+    // this test is not about the rule on upper environments: no host here is signed in to
+    state.setAllowLocalMasterKey(true);
     return state;
   }
 

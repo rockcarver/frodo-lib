@@ -1710,12 +1710,33 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ConnectionProfile",
     methodName: "saveConnectionProfile",
     signature: "saveConnectionProfile( host: string, options?: SaveConnectionProfileOptions ): Promise<boolean>",
-    description: "Save connection profile The password, the log API secret, the service account key, the Amster private key and the values of the authentication and configuration header overrides are stored encrypted with the master key. The names of the headers are encrypted with their values. Saving a profile that holds the plain header overrides an older version wrote replaces them with the encrypted ones. Header overrides are saved from what was set on the state, by a caller or from the saved profile, and never from what an environment variable gives. A map that is empty keeps what the profile holds; `removeHeaderOverrides` removes it. Whether a Cloud environment has Identity Governance is saved only when it was found out; else the profile keeps what it holds. The scope list of a service account that is saved is the one of the token that signed in, and that sign-in asks for the list the profile holds: for the save to pick up scopes that were granted to the account later, turn on `state.setRenewServiceAccountScopes(true)` before the sign-in.",
+    description: "Save connection profile The password, the log API secret, the service account key, the Amster private key and the values of the authentication and configuration header overrides are stored encrypted with the master key. The names of the headers are encrypted with their values. Saving a profile that holds the plain header overrides an older version wrote replaces them with the encrypted ones. Header overrides are saved from what was set on the state, by a caller or from the saved profile, and never from what an environment variable gives. A map that is empty keeps what the profile holds; `removeHeaderOverrides` removes it. Whether a Cloud environment has Identity Governance is saved only when it was found out; else the profile keeps what it holds. The scope list of a service account that is saved is the one of the token that signed in, and that sign-in asks for the list the profile holds: for the save to pick up scopes that were granted to the account later, turn on `state.setRenewServiceAccountScopes(true)` before the sign-in. A save that would add a credential of an upper environment while the master key is on the local disk is refused with `CREDENTIAL_STORAGE_REFUSED` and writes nothing (see `readCredentialStoragePolicy`); an automatic save leaves such a credential out and writes the rest.",
     params: [
       { name: "host", type: "string", description: "host url for new profiles, unique substring or alias for existing profiles", required: true },
       { name: "options", type: "SaveConnectionProfileOptions", description: "Optional. The maps of header overrides to remove from the profile.", required: false },
     ],
     returns: "{Promise<boolean>} true if the operation succeeded, false otherwise",
+  },
+  {
+    typeName: "ConnectionProfile",
+    methodName: "readCredentialStoragePolicy",
+    signature: "readCredentialStoragePolicy( host: string, options?: ReadCredentialStoragePolicyOptions ): Promise<CredentialStoragePolicy>",
+    description: "What the rule about saving credentials says for a connection, before anything is created or saved. An upper environment of PingOne Advanced Identity Cloud, any but `development` and `other` by the tier display name (else the tier) of the environment info endpoint, and one whose environment cannot be read, does not store a password, a service account key, a log API key or an Amster private key while the master key that encrypts them is a file on the local disk. The key is held elsewhere when the environment of the process gives its value and `masterkey.key` in the frodo home does not hold the same value, or when the key file lies on a Linux file system in memory (tmpfs, ramfs). ForgeOps and self-managed deployments are not affected. A connection that records an acceptance, or a state with `setAllowLocalMasterKey(true)`, is not refused. It compares what the state holds with what the saved connection holds, reads the environment info only when the answer needs it, and writes nothing.",
+    params: [
+      { name: "host", type: "string", description: "host url, unique substring, or alias", required: true },
+      { name: "options", type: "ReadCredentialStoragePolicyOptions", description: "Optional. What the caller is about to do.", required: false },
+    ],
+    returns: "{Promise<CredentialStoragePolicy>} what the rule says",
+  },
+  {
+    typeName: "ConnectionProfile",
+    methodName: "readStoredCredentialExposure",
+    signature: "readStoredCredentialExposure( host: string ): Promise<StoredCredentialExposure | undefined>",
+    description: "The credentials that a saved connection holds although the rule about saving credentials would not let them be saved now: an upper environment with the master key on the local disk. A caller can tell the user after a sign-in. Nothing is written.",
+    params: [
+      { name: "host", type: "string", description: "host url, unique substring, or alias", required: true },
+    ],
+    returns: "{Promise<StoredCredentialExposure | undefined>} the connection and what it holds; undefined when there is nothing to tell",
   },
   {
     typeName: "ConnectionProfile",
@@ -1752,7 +1773,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ConnectionProfile",
     methodName: "addNewServiceAccount",
     signature: "addNewServiceAccount(): Promise<IdObjectSkeletonInterface>",
-    description: "Create a new service account using auto-generated parameters",
+    description: "Create a new service account using auto-generated parameters. Refused with `CREDENTIAL_STORAGE_REFUSED` before anything is made in the tenant when its key could not be saved in the connection profile (see `readCredentialStoragePolicy`).",
     params: [],
     returns: "{Promise<IdObjectSkeletonInterface>} A promise resolving to a service account object",
   },
@@ -1760,7 +1781,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ConnectionProfile",
     methodName: "addAdditionalServiceAccount",
     signature: "addAdditionalServiceAccount( host: string, name: string, svcacctId: string, svcacctJwk: JwkPrivate, svcacctScope?: string ): Promise<void>",
-    description: "Add a named, independently-addressable service account to a connection profile, alongside its own single primary service account.",
+    description: "Add a named, independently-addressable service account to a connection profile, alongside its own single primary service account. Refused with `CREDENTIAL_STORAGE_REFUSED` for an upper environment while the master key is on the local disk (see `readCredentialStoragePolicy`).",
     params: [
       { name: "host", type: "string", description: "host tenant, host url, unique substring, or alias", required: true },
       { name: "name", type: "string", description: "unique name for this additional service account, within this profile", required: true },

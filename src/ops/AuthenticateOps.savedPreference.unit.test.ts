@@ -134,6 +134,8 @@ async function savedProfile(
 ): Promise<string> {
   const state = newState();
   state.setDeploymentType('cloud');
+  // this test is not about the rule on upper environments: no host here is signed in to
+  state.setAllowLocalMasterKey(true);
   state.setUsername('made-up-profile-user');
   state.setPassword('made-up-profile-password');
   if (preferred) state.setPreferredCredential(preferred);

@@ -33,6 +33,31 @@ releases missed):
 
 **Behavior changes**:
 
+- **Credentials of an upper environment are not saved next to the master key
+  that encrypts them.** On PingOne Advanced Identity Cloud, a connection profile
+  takes a password, a service account key, a log API key or an Amster private
+  key only for a `development` or `other` environment (sandbox, demo), judged by
+  `promotionTierInfo.tierDisplayName` of the environment info endpoint, else
+  `tier`, while the master key is a file on the local disk. A UAT, staging or
+  production environment, and one whose environment cannot be read (no sign-in
+  before the save, or the read fails), is refused with the error code
+  `CREDENTIAL_STORAGE_REFUSED`, before anything is written and before a service
+  account is made. A save that nobody asked for, such as the one after a
+  sign-in, leaves the new credential out and writes the rest. The key is held
+  elsewhere, and nothing is refused, when `FRODO_MASTER_KEY` gives its value and
+  `~/.frodo/masterkey.key` does not hold the same value, or when the key file
+  lies on a Linux file system in memory (tmpfs or ramfs, such as a mounted
+  secret). ForgeOps and self-managed AM are not affected; a save without a
+  sign-in whose deployment type is not known counts as Cloud.
+  What to change: give the key with `FRODO_MASTER_KEY` or a mounted file, sign
+  in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
+  when the user accepts it; the profile then records the acceptance
+  (`allowLocalMasterKey`) and later saves are not refused. Profiles saved
+  before keep working and are not changed by this; a caller can ask
+  `frodo.conn.readStoredCredentialExposure(host)` to tell their users. A profile
+  now also records the name of its environment (`tierDisplayName`), and saving a
+  Cloud profile after a sign-in reads the environment info endpoint.
+
 - **Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
   published package.** Until now the package contained Polly, so a program that
   set `FRODO_MOCK` recorded or replayed without anything more. Now it installs

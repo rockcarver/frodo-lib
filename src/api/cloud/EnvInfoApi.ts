@@ -17,6 +17,13 @@ export interface EnvInfoInterface {
   locked: boolean;
   region: string;
   tier: string;
+  // the name of the environment: a UAT reports the tier `staging`, its display name says `uat`, `uat2` and so on
+  promotionTierInfo?: {
+    tierDisplayName?: string;
+    tiers?: string[];
+    upperTierDisplayName?: string | null;
+    lowerTierDisplayName?: string | null;
+  };
   warning_message_html: string;
   message_box_title: string;
   message_box_html: string;

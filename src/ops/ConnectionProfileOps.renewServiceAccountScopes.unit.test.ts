@@ -124,6 +124,8 @@ function newRun(host: string, useTokenCache = true): State {
 async function savedProfile(host: string) {
   const state = newRun(host);
   state.setDeploymentType(Constants.CLOUD_DEPLOYMENT_TYPE_KEY);
+  // this test is not about the rule on upper environments: nothing is signed in for this first save
+  state.setAllowLocalMasterKey(true);
   state.setServiceAccountId('account-uuid');
   state.setServiceAccountJwk(jwk as never);
   await saveConnectionProfile({ host, state });

@@ -175,6 +175,53 @@ export const CONNECTION_PROFILE_SECRET_MEMBERS: readonly (readonly [
 ];
 
 /**
+ * A credential that a connection profile stores: the password of a user, the private key of a service account, a log
+ * API key with its secret, or an Amster private key.
+ */
+export type StoredCredential = 'user' | 'svcacct' | 'logApi' | 'amster';
+
+/**
+ * The credentials of a connection profile: what each is called in a message, the members that hold it (encrypted, and
+ * in the clear as an older version saved it) and the members that a save writes together with it.
+ */
+export const CONNECTION_PROFILE_CREDENTIALS: Readonly<
+  Record<
+    StoredCredential,
+    {
+      name: string;
+      holds: readonly string[];
+      plain: readonly string[];
+      writes: readonly string[];
+    }
+  >
+> = {
+  user: {
+    name: 'password',
+    holds: ['encodedPassword'],
+    plain: ['password'],
+    writes: ['username', 'encodedPassword'],
+  },
+  svcacct: {
+    name: 'service account private key',
+    holds: ['encodedSvcacctJwk'],
+    plain: ['svcacctJwk'],
+    writes: ['svcacctId', 'encodedSvcacctJwk', 'svcacctName', 'svcacctScope'],
+  },
+  logApi: {
+    name: 'log API key and secret',
+    holds: ['logApiKey', 'encodedLogApiSecret'],
+    plain: ['logApiSecret'],
+    writes: ['logApiKey', 'encodedLogApiSecret'],
+  },
+  amster: {
+    name: 'Amster private key',
+    holds: ['encodedAmsterPrivateKey'],
+    plain: ['amsterPrivateKey'],
+    writes: ['encodedAmsterPrivateKey'],
+  },
+};
+
+/**
  * The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server of the IDM
  * (`rsFilter.clientSecret` of the IDM authentication configuration). The default is the word `password`, which every
  * installation of the product has and which is not a secret of anyone, so the configuration that holds it is not a secret in

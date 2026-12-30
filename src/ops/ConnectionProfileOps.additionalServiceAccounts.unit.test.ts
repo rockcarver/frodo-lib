@@ -40,6 +40,8 @@ function freshState(host: string, connectionProfilesPath: string) {
   const state = StateImpl({ host });
   state.setConnectionProfilesPath(connectionProfilesPath);
   state.setMasterKeyPath(resolve(TMP_DIR, 'masterkey.key'));
+  // this test is not about the rule on upper environments: no host here is signed in to
+  state.setAllowLocalMasterKey(true);
   return state;
 }
 

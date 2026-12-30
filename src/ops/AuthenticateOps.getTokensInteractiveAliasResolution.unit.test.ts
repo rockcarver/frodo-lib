@@ -386,6 +386,8 @@ describe('getTokensInteractive() resolves a non-URL host before use', () => {
     saveState.setAuthenticationHeaderOverrides({ 'X-Gateway': 'ok' });
     saveState.setUsername('saved.user');
     saveState.setPassword('saved-password');
+    // this test is not about the rule on upper environments: no host here is signed in to
+    saveState.setAllowLocalMasterKey(true);
     await saveConnectionProfile({ host: insecureHost, state: saveState });
     successfulLogin();
 

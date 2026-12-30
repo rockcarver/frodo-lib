@@ -43,6 +43,8 @@ describe('Connection profile debug output', () => {
     state = StateImpl({ host });
     state.setConnectionProfilesPath(join(directory, 'connections.json'));
     state.setMasterKeyPath(join(directory, 'masterkey.key'));
+    // this test is not about the rule on upper environments: no host here is signed in to
+    state.setAllowLocalMasterKey(true);
     originalDebugHandler = state.getDebugHandler();
     debugHandler.mockClear();
     state.setDebugHandler(debugHandler);
