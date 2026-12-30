@@ -150,6 +150,10 @@ function setup(journal: SecurityJournal) {
 describe('the entries of a journal, with a list that has a second row', () => {
   const allowed = [...ALLOWED_SECURITY_WRITES, LOCKOUT_ROW];
 
+  const withoutLockout = ALLOWED_SECURITY_WRITES.filter(
+    (row) => row.check !== LOCKOUT
+  );
+
   it('reverts the entry of a row that is not the first, and only when the list has the row', async () => {
     const { options, journals } = setup(journalOf(lockoutEntry()));
     const writer = memoryWriter();
@@ -172,6 +176,7 @@ describe('the entries of a journal, with a list that has a second row', () => {
     const refused = await revertSecurityMitigations(without.options, {
       readEnvInfo: open,
       writerFor: () => other,
+      allowed: withoutLockout,
     });
     expect(refused[0]).toMatchObject({
       status: 'refused',
@@ -229,6 +234,7 @@ describe('the entries of a journal, with a list that has a second row', () => {
     const results = await revertSecurityMitigations(options, {
       readEnvInfo: open,
       writerFor: () => writer,
+      allowed: withoutLockout,
     });
     expect(results.map((result) => result.status)).toEqual([
       'refused',

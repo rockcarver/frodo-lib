@@ -684,7 +684,7 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': 'ab320c875a5a423a47b7',
+  'authn.lockout-disabled: lockout off is a finding': '6ff3fb7c6ed726ee0cbe',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     '125972fcda15f04e25e5',
@@ -696,7 +696,7 @@ const GOLDEN: Record<string, string> = {
   'session.max-time-long: 8 hours exceeds the default': '4ee030159c3576c4fa32',
   'session.max-time-long: 2 hours is clean': '881b6802f9edbdd98e60',
   'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
-    '3432ebb70944c5178e2c',
+    '94c60e47d491fa8a62e6',
   'oauth2.pkce-not-enforced: PKCE enforced': '80db95e3b9e929df5936',
   'oauth2.client.insecure-redirect: http redirect is a finding':
     '3fb1534220c1ef25f7ba',
@@ -842,9 +842,9 @@ const GOLDEN: Record<string, string> = {
   'password.min-length: a parameter on its maximum': '8a009f839f9f5608abff',
   'password.min-length: a parameter on its minimum': 'e9d44ba2f26e9a26431a',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
-    'd842d5911ce58e4fa4c4',
+    'de8f1e36eaaca9ea16ea',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
-    '4fae543f2def4edddcf0',
+    'e4e43c1948141a629484',
   'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
     '4e1d3cd7b4e11e8fb5ec',
   'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':

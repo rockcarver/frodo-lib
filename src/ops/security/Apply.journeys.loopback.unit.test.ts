@@ -171,6 +171,27 @@ describe('the list of the library', () => {
         to: true,
       },
       ...SHOWN,
+      {
+        check: 'authn.lockout-disabled',
+        path: 'accountlockout.loginFailureLockoutMode',
+        from: false,
+        to: true,
+      },
+      {
+        check: 'oauth2.pkce-not-enforced',
+        path: 'advancedOAuth2Config.codeVerifierEnforced',
+        from: 'false',
+        to: 'true',
+      },
+      ...[
+        ...['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'],
+        ...['ES256', 'ES384', 'ES512', 'EdDSA', 'EDDSA'],
+      ].map((from) => ({
+        check: 'oauth2.access-token-signing-quantum-vulnerable',
+        path: 'advancedOAuth2Config.tokenSigningAlgorithm',
+        from,
+        to: 'HS256',
+      })),
     ]);
   });
 

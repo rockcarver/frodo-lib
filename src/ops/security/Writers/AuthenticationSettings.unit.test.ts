@@ -38,11 +38,10 @@ const writerOf = () => {
 };
 
 describe('the registry of writers', () => {
-  it('has a writer for the authentication settings and for the journeys, and for no other source', () => {
+  it('has a writer for the authentication settings, the OAuth2 provider and the journeys, and for no other source', () => {
     const { frodo } = writerOf();
     const others: SecuritySourceName[] = [
       'session-service',
-      'oauth2-provider',
       'oauth2-clients',
       'password-policy',
     ];

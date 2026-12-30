@@ -9,6 +9,7 @@ import type {
 } from '../SecurityTypes';
 import { createAuthenticationSettingsWriter } from './AuthenticationSettings';
 import { createJourneysWriter } from './Journeys';
+import { createOAuth2ProviderWriter } from './OAuth2Provider';
 
 /**
  * What a writer of one source can do: read the whole object of the source,
@@ -99,6 +100,10 @@ export function createSecuritySourceWriter({
       });
     case 'journeys':
       return createJourneysWriter({
+        state: deriveState(state, { getRealm: () => realm }),
+      });
+    case 'oauth2-provider':
+      return createOAuth2ProviderWriter({
         state: deriveState(state, { getRealm: () => realm }),
       });
     default:
@@ -199,6 +204,37 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     { check, path: 'innerTreeOnly', from: false, to: true },
     { check, path: 'enabled', from: true, to: false },
   ]),
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.loginFailureLockoutMode',
+    from: false,
+    to: true,
+  },
+  {
+    check: 'oauth2.pkce-not-enforced',
+    path: 'advancedOAuth2Config.codeVerifierEnforced',
+    from: 'false',
+    to: 'true',
+  },
+  // the algorithms that the bundled policy calls quantum-vulnerable for a signature, each to HS256
+  ...[
+    'RS256',
+    'RS384',
+    'RS512',
+    'PS256',
+    'PS384',
+    'PS512',
+    'ES256',
+    'ES384',
+    'ES512',
+    'EdDSA',
+    'EDDSA',
+  ].map((from) => ({
+    check: 'oauth2.access-token-signing-quantum-vulnerable',
+    path: 'advancedOAuth2Config.tokenSigningAlgorithm',
+    from,
+    to: 'HS256',
+  })),
 ]);
 
 /**

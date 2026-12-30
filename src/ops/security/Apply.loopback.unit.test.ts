@@ -574,7 +574,20 @@ describe('what is refused with no request that writes', () => {
     it('given a check that is not on it, even though it is a check of the library and has an approval', async () => {
       const setup = await ready(LOCKOUT);
       expect(setup.plan.status).toBe('ready');
-      const [result] = await setup.apply();
+      const [result] = await applyMitigation(
+        {
+          findings: [setup.finding],
+          approvals: [setup.approval],
+          versions: KIT_VERSIONS,
+          saveJournal: setup.probe.saveJournal,
+          state: setup.frodo.state,
+        } as never,
+        {
+          allowed: ALLOWED_SECURITY_WRITES.filter(
+            (row) => row.check !== LOCKOUT
+          ),
+        }
+      );
       expect(result.status).toBe('refused');
       expect(result.reason).toBe(
         'The check is not on the list of checks that the library may write'
@@ -1175,7 +1188,24 @@ describe('the seams that only a test has', () => {
   it('are not options of the facade: a row that a caller adds does not put another check on the list', async () => {
     const calls: string[] = [];
     const setup = await ready(LOCKOUT);
-    const [result] = await setup.apply(seams(calls));
+    // a check of the library that no row names, with a row for it in the seam
+    const [result] = await setup.frodo.security.mitigate.apply(
+      [{ ...setup.finding, check: 'authn.demo-key-alias' }],
+      {
+        versions: KIT_VERSIONS,
+        approvals: [setup.approval],
+        saveJournal: setup.probe.saveJournal,
+        ...seams(calls),
+        allowed: [
+          {
+            check: 'authn.demo-key-alias',
+            path: LOCKOUT_PATH,
+            from: false,
+            to: true,
+          },
+        ],
+      } as never
+    );
     expect(result.status).toBe('refused');
     expect(putsOf()).toHaveLength(0);
     expect(calls).toEqual([]);
@@ -1374,14 +1404,23 @@ describe('a polluted Object.prototype', () => {
 
   it('does not put another check on the list: the list is the list of the library', async () => {
     const setup = await ready(LOCKOUT);
+    const unlisted = 'authn.demo-key-alias';
     const [result] = await withPollutedPrototype(
       {
         allowed: [
           ...ALLOWED_SECURITY_WRITES,
-          { check: LOCKOUT, path: LOCKOUT_PATH, from: false, to: true },
+          { check: unlisted, path: LOCKOUT_PATH, from: false, to: true },
         ],
       },
-      () => setup.apply()
+      () =>
+        setup.frodo.security.mitigate.apply(
+          [{ ...setup.finding, check: unlisted }],
+          {
+            versions: KIT_VERSIONS,
+            approvals: [setup.approval],
+            saveJournal: setup.probe.saveJournal,
+          }
+        )
     );
     expect(result.status).toBe('refused');
     expect(putsOf()).toHaveLength(0);

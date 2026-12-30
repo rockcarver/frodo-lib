@@ -47,16 +47,43 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "manual",
-      "summary": "Use server-side access tokens, or sign client-side tokens with an HMAC algorithm and check them with token introspection; a resource server that verifies signatures with the published keys needs a post-quantum algorithm when the platform offers one.",
-      "preconditions": [],
-      "reversible": false,
+      "strategy": "assisted",
+      "summary": "Set the OAuth 2.0 token signing algorithm of the realm's provider to HS256. HS256 is symmetric signing with a shared secret: a quantum computer does not break it the way it breaks RSA and elliptic curves, but it is not a post-quantum public-key algorithm, and resource servers can no longer verify tokens with the published keys.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Resource servers and gateways that verify access tokens with the realm's published keys (jwk_uri) will stop accepting them, because HMAC keys are not published. Each of them has to introspect the token at the authorization server instead, or be given the shared HMAC secret. frodo cannot see which resource servers there are."
+        },
+        {
+          "kind": "confirm",
+          "message": "The change applies to every client of the realm at once, and it can affect tokens that were already issued: tokens signed with the old algorithm may stop being accepted and new ones are HS256, so plan for clients to get new tokens or sign in again. A revert has the same effect on the tokens issued in the meantime."
+        },
+        {
+          "kind": "confirm",
+          "message": "frodo sets the algorithm only. It does not set or check the HMAC secret (secret label am.services.oauth2.stateless.signing.HMAC); a short, guessable or demo secret would let anyone forge tokens."
+        }
+      ],
+      "script": [
+        {
+          "op": "set",
+          "path": "advancedOAuth2Config.tokenSigningAlgorithm",
+          "to": "HS256"
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "advancedOAuth2Config.tokenSigningAlgorithm",
+            "op": "eq",
+            "value": "HS256"
+          }
+        }
+      ],
+      "reversible": true,
       "manual": {
         "docs": [
           "aic:client-side-tokens"
         ]
-      },
-      "script": []
+      }
     }
   ],
   "tests": [
@@ -70,7 +97,8 @@
           "tokenSigningAlgorithm": "RS256"
         }
       },
-      "expect": "finding"
+      "expect": "finding",
+      "expectTo": "HS256"
     },
     {
       "name": "the flag as text",
@@ -82,7 +110,8 @@
           "tokenSigningAlgorithm": "ES256"
         }
       },
-      "expect": "finding"
+      "expect": "finding",
+      "expectTo": "HS256"
     },
     {
       "name": "HMAC is not quantum-vulnerable",

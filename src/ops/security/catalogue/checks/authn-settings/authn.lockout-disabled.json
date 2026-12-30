@@ -48,6 +48,10 @@
         },
         {
           "kind": "confirm",
+          "message": "A revert turns lockout off again, but it does not unlock accounts that were locked in the meantime: an administrator has to reactivate each of them."
+        },
+        {
+          "kind": "confirm",
           "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
         }
       ],

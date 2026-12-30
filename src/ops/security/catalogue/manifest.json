@@ -1,20 +1,20 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.29",
+  "version": "2026.12.30",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
   "checks": 40,
   "files": {
-    "catalogue.json": "6a13716993c3de651a9633817699f9630e10d4e24ed8ed70cda15b202f483816",
-    "checks/authn-settings/authn.lockout-disabled.json": "1f871431918e4715236538cbc0968e29b0c11e9fa94160bb236aa3f40351f0d5",
+    "catalogue.json": "0f4932bf111e98573562adf5c1b888ce8f95d987c13166b1f2afd63cfe5463bf",
+    "checks/authn-settings/authn.lockout-disabled.json": "3453fc5127f31e646f11ba89aebabba6708f8f7bb7c26bfd473cc6e924fae1df",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
     "checks/session-service/session.idle-timeout-long.json": "f7cdbcf57c70cec06387782308f68f7c5021803e727ce4a0a6c62e770a8e4c15",
     "checks/session-service/session.max-time-long.json": "dc21a0137921f9c3c981a20762e5a6faa864be72fd54f809415bfbe9f5c38136",
-    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "8472401e3301126a424e4f477f4c1065d6c951507e4cc54b97fde0a04e861e21",
+    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "3b71a24e2f46132fa8beab628de565be166512ea0e4383ba1bf599de1a3fa656",
     "checks/oauth2-clients/oauth2.client.idtoken-not-encrypted.json": "479b9e57197b67ab3c42d969a08d10fd0ab6cb8337381fecd04aae6fced24db7",
     "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "b66b496b4f22062dd87734c2240f468266c601d00e2dd9dbe771664fecaab642",
     "checks/oauth2-clients/oauth2.client.implicit-grant.json": "a532cfba7cf097fd02af8655dd649d0016af13a4b844a152a5ded40c5c452430",
@@ -34,7 +34,7 @@
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "policy.defaults.json": "6d6636c5321bca3c0abac39c6262d3908ad0d800c8d06fc556c097e8d8984767",
     "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
-    "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "ea9b361695127902cf161f0f16500f7145ca34c7a4d6765425e427e3805ede1c",
+    "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "1783612c71e7382f3dddddb9e952b4c7910b1a7e966b9f6cbc5cc43492c52ed2",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
     "checks/oauth2-clients/oauth2.client.encryption-rsa1-5.json": "8cc4c2418c3d5410246e9ef6c8e19ccc390b9d175b889f5ccd1e91572bca33b0",
@@ -88,6 +88,11 @@
     {
       "version": "2026.12.29",
       "note": "the mitigation strategy guarded is named assisted (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2026.12.30",
+      "note": "account lockout, PKCE enforcement and HS256 access token signing can be applied on a Cloud tenant (40 checks)",
       "checks": 40
     }
   ]
