@@ -12,6 +12,7 @@ import { maskSecretText } from '.';
 import { FrodoError } from '../../ops/FrodoError';
 import { securityReadHash } from '../../ops/security/ReadHash';
 import StateImpl from '../../shared/State';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import { debugMessage } from '../Console';
 import { describeError, describeErrorText } from '../ErrorSerializationUtils';
 import { filterRecording } from '../PollyUtils';
@@ -23,6 +24,7 @@ import {
   maskRequestUrl,
 } from '../RequestOutputUtils';
 import { redactByShape, redactCredentials } from '../SensitiveDataUtils';
+import { replaceKeyMembersInText } from './KeySets';
 
 const SECRET = 'madeupsecretvalue4f9a2c71';
 // put together here, so that no source holds the shape of a session value or of a key
@@ -180,6 +182,155 @@ describe.each([
     redactRecordedSecrets(recorded);
 
     expect(JSON.stringify(recorded)).not.toContain(value);
+  });
+});
+
+// the `k` of a symmetric key and the other primes (`oth`) of an RSA key are read beside the type of their key, and every
+// private member also where the quotes are those of a JSON text that stands in a string
+describe('the private members of a key that stands in a text', () => {
+  const made = (start: string) => start.repeat(16).slice(0, 43);
+  const [KEY, PRIME, EXPONENT, COEFFICIENT] = ['Kkk', 'Rrr', 'Ddd', 'Ttt'].map(
+    made
+  );
+  const SHORT = KEY.slice(0, 22);
+
+  const KEYS: [string, object, string[]][] = [
+    ['an RSA key', { kty: 'RSA', n: 'kept', d: KEY }, [KEY]],
+    ['a symmetric key', { kty: 'oct', k: KEY }, [KEY]],
+    [
+      'a symmetric key of 128 bits, its type written last',
+      { k: SHORT, alg: 'A128GCM', kty: 'oct' },
+      [SHORT],
+    ],
+    [
+      'a set with a symmetric key',
+      { keys: [{ kty: 'oct', kid: 'a', k: KEY }] },
+      [KEY],
+    ],
+    [
+      'an RSA key with more than two primes',
+      {
+        kty: 'RSA',
+        n: 'kept',
+        oth: [{ r: PRIME, d: EXPONENT, t: COEFFICIENT }],
+      },
+      [PRIME, EXPONENT, COEFFICIENT],
+    ],
+  ];
+
+  const SPELLINGS: [string, (key: object) => string][] = [
+    ['as it is', (key) => `the key ${JSON.stringify(key)} was refused`],
+    ['over more lines', (key) => `the key ${JSON.stringify(key, null, 2)}`],
+    [
+      'inside a string',
+      (key) => `body: ${JSON.stringify(JSON.stringify(key))}`,
+    ],
+    [
+      'inside a string of a string',
+      (key) => `body: ${JSON.stringify(JSON.stringify(JSON.stringify(key)))}`,
+    ],
+  ];
+
+  const recorded = (text: string): string => {
+    const entry: any = {
+      request: {
+        method: 'POST',
+        url: 'https://h/am/x',
+        headers: [],
+        postData: { mimeType: 'text/plain', text },
+      },
+      response: {
+        status: 200,
+        headers: [],
+        content: { mimeType: 'text/plain', text },
+      },
+    };
+    redactRecordedSecrets(entry);
+    expect(entry.request.postData.text).toBe(entry.response.content.text);
+    return entry.response.content.text;
+  };
+
+  const RULES: [string, (text: string) => string][] = [
+    ['by shape', redactByShape],
+    ['as the text of an error', redactCredentials],
+    ['in a recorded body', recorded],
+    [
+      'in the body of a curl line',
+      (text) => String(maskRequestBody(text).data),
+    ],
+  ];
+
+  test.each(
+    KEYS.flatMap(([key, value, secrets]) =>
+      SPELLINGS.map(
+        ([spelling, write]) => [key, spelling, write(value), secrets] as const
+      )
+    )
+  )('%s is hidden, %s', (_key, _spelling, text, secrets) => {
+    for (const [, rule] of RULES) {
+      const written = rule(text);
+      for (const secret of secrets) expect(written).not.toContain(secret);
+      expect(written).toContain('<redacted>');
+    }
+  });
+
+  test.each([
+    ['a `k` that is in no key', `the body {"k":"${KEY}","t":"x"}`],
+    [
+      'a `k` of another object than the symmetric key',
+      `{"kty":"oct","alg":"HS256"} and {"k":"${KEY}"}`,
+    ],
+    ['a `k` of a key of another type', `the key {"kty":"EC","k":"${KEY}"}`],
+    [
+      'a `k` beside a type that only starts like it',
+      `the body {"kty":"octopus","k":"${KEY}"}`,
+    ],
+    [
+      'a short `k` beside the type of a symmetric key',
+      'the "k":"name" member of a key of "kty":"oct"',
+    ],
+    [
+      'other primes where no RSA key is named',
+      `the body {"oth":[{"r":"${PRIME}","t":"${COEFFICIENT}"}]}`,
+    ],
+    [
+      '`r` and `t` of an RSA key outside its other primes',
+      `the key {"kty":"RSA","oth":[],"r":"${PRIME}","t":"${COEFFICIENT}"}`,
+    ],
+    ['a public key', `the key {"kty":"RSA","n":"${KEY}","e":"AQAB"}`],
+    [
+      'a public key inside a string',
+      `body: "{\\"kty\\":\\"EC\\",\\"x\\":\\"${KEY}\\"}"`,
+    ],
+  ])('a text is handed on as it is: %s', (_what, text) => {
+    for (const [, rule] of RULES) expect(rule(text)).toBe(text);
+  });
+
+  test.each([
+    [
+      'braces behind the type of a symmetric key',
+      (n: number) => `"kty":"oct"${'{"'.repeat(n / 2)}`,
+    ],
+    [
+      'backslashes behind a member name',
+      (n: number) => `{"kty":"oct","k${'\\'.repeat(n)}`,
+    ],
+    [
+      'lists of other primes that never end',
+      (n: number) => `"kty":"RSA"${'"oth":['.repeat(n / 7)}`,
+    ],
+    ['a long key', (n: number) => `{"kty":"oct","k":"${'a'.repeat(n)}`],
+    [
+      'a long private member',
+      (n: number) => `{"kty":"RSA","d":"${'a'.repeat(n)}`,
+    ],
+  ])('the time grows with the length of the text: %s', (_what, make) => {
+    const text = make(4 << 20);
+    const milliseconds = leastCpuMilliseconds(
+      () => replaceKeyMembersInText(text, '<redacted>'),
+      1500
+    );
+    expect(milliseconds).toBeLessThan(1500);
   });
 });
 

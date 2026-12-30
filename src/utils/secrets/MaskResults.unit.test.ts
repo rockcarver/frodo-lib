@@ -251,6 +251,17 @@ describe('keys', () => {
     ).toEqual({ script: M });
   });
 
+  test('4a: a JSON Web Key in base64 is hidden whole, a public one stays', () => {
+    const made = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    const inBase64 = (key: object) =>
+      Buffer.from(JSON.stringify(key)).toString('base64');
+    expect(masked({ value: inBase64({ kty: 'oct', k: made }) })).toEqual({
+      value: M,
+    });
+    const value = { value: inBase64({ kty: 'RSA', n: made, e: 'AQAB' }) };
+    expect(masked(value)).toBe(value);
+  });
+
   test('5: a text that only names the begin line holds no key', () => {
     const value = {
       source: "s.replace('-----BEGIN PRIVATE KEY-----', '')",

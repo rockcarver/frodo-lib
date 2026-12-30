@@ -261,6 +261,46 @@ describe('PullRule - by the shape of a value', () => {
     ).toEqual([]);
   });
 
+  // a JSON Web Key in base64 as a whole value is the key that it is
+  const inBase64 = (value: unknown) =>
+    Buffer.from(
+      typeof value === 'string' ? value : JSON.stringify(value)
+    ).toString('base64');
+  const RSA_PRIVATE = { ...PRIVATE_JWK, d: AKP_SEED };
+
+  test.each([
+    ['an RSA key', RSA_PRIVATE],
+    ['a symmetric key', { kty: 'oct', k: AKP_SEED }],
+    ['a post-quantum key', AKP_PRIVATE],
+    ['a key set', { keys: [RSA_PRIVATE] }],
+  ])('%s in base64 as the whole value gets a variable', (_, key) => {
+    const encoded = inBase64(key);
+    expect(placesOf({ signing: encoded })).toEqual(['signing']);
+    // wrapped into lines, as a tool writes base64
+    expect(placesOf({ signing: encoded.replace(/.{64}/g, '$&\n') })).toEqual([
+      'signing',
+    ]);
+  });
+
+  test('a script in base64 that holds a private key cannot be replaced', () => {
+    expect(
+      refusedAt({
+        source: inBase64(`var jwk = ${JSON.stringify(RSA_PRIVATE)};`),
+      })
+    ).toBe('source');
+  });
+
+  test('base64 of a public key, of other JSON and of a text stays', () => {
+    expect(
+      placesOf({
+        verification: inBase64({ ...AKP_PUBLIC, pub: AKP_SEED }),
+        settings: inBase64({ d: AKP_SEED, k: AKP_SEED }),
+        description: inBase64({ kty: 'oct', name: 'a key without material' }),
+        help: inBase64('the type of a key is "kty", its private part "d"'),
+      })
+    ).toEqual([]);
+  });
+
   test('a key set with private material, or that cannot be read, gets a variable', () => {
     expect(
       placesOf({ jwkSet: JSON.stringify({ keys: [PRIVATE_JWK] }) })

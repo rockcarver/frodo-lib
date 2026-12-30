@@ -5,7 +5,18 @@
  */
 import { normalizeName } from './SecretNames';
 import { KEY_SET_FIELD_NAMES, KEY_SET_FIELDS } from './SecretPlaces';
-import { WHOLE_REFERENCE } from './SecretShapes';
+import {
+  BETWEEN_BRACES,
+  FILE_KEY_TYPE,
+  FILE_PRIVATE_KEY_MEMBER,
+  JWK_MEMBER_IN_TEXT,
+  OCT_KEY_TYPE_IN_TEXT,
+  OTHER_PRIME_MEMBER_IN_TEXT,
+  OTHER_PRIMES_IN_TEXT,
+  RSA_KEY_TYPE_IN_TEXT,
+  SYMMETRIC_MEMBER_IN_TEXT,
+  WHOLE_REFERENCE,
+} from './SecretShapes';
 
 /**
  * The members of a JWK that only a private or a symmetric key has: those of RFC 7517, 7518 and 8037, and `priv`, the
@@ -22,6 +33,53 @@ export const SECRET_JWK_MEMBERS = [
   'k',
   'priv',
 ];
+
+/**
+ * Whether a text holds a JSON Web Key with private or symmetric material: it names the type of a key and has such a member.
+ * @param {string} text the text
+ * @returns {boolean} true if it does
+ */
+export const holdsPrivateJwkText = (text: string): boolean =>
+  FILE_KEY_TYPE.test(text) && FILE_PRIVATE_KEY_MEMBER.test(text);
+
+/**
+ * A text with the private members of the JSON Web Keys that it holds replaced, for what a person or a log reads: the members
+ * that are private by their name (`d`, `p`, `q`, `dp`, `dq`, `qi`, `priv`); the `k` of a symmetric key that stands between the
+ * same braces as its type (`"kty":"oct"`); and, in a text that names an RSA key, the members of its other primes (`oth`). The
+ * quotes may have backslashes before them. Any other `k` stays. Every step is linear in the length of the text.
+ * @param {string} text the text
+ * @param {string} placeholder what is written in the place of a value
+ * @param {(value: string) => void} onSecret Optional. Told every value that is replaced
+ * @returns {string} the text with these values replaced
+ */
+export function replaceKeyMembersInText(
+  text: string,
+  placeholder: string,
+  onSecret: (value: string) => void = () => {}
+): string {
+  const replace = (part: string, member: RegExp) =>
+    part.replace(member, (match, start: string) => {
+      onSecret(match.slice(start.length));
+      return `${start}${placeholder}`;
+    });
+  let written = replace(text, JWK_MEMBER_IN_TEXT);
+  // asked of the whole text first, so that a text that names no such key costs one look
+  if (OCT_KEY_TYPE_IN_TEXT.test(written)) {
+    written = written.replace(BETWEEN_BRACES, (part) =>
+      OCT_KEY_TYPE_IN_TEXT.test(part)
+        ? replace(part, SYMMETRIC_MEMBER_IN_TEXT)
+        : part
+    );
+  }
+  if (RSA_KEY_TYPE_IN_TEXT.test(written)) {
+    written = written.replace(
+      OTHER_PRIMES_IN_TEXT,
+      (_match, start: string, list: string) =>
+        `${start}${replace(list, OTHER_PRIME_MEMBER_IN_TEXT)}`
+    );
+  }
+  return written;
+}
 
 /**
  * The bounds of what is read of a `jwkSet`. A key set is a few keys of a few members: what is deeper, longer or larger is not

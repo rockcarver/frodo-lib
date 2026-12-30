@@ -15,7 +15,11 @@ import {
 } from '../SensitiveDataUtils';
 import { frodoSecretState } from './FrodoSecret';
 import { readJsonContainer, writeJsonLike } from './JsonText';
-import { holdsSecretKeySet, SECRET_JWK_MEMBERS } from './KeySets';
+import {
+  holdsPrivateJwkText,
+  holdsSecretKeySet,
+  SECRET_JWK_MEMBERS,
+} from './KeySets';
 import { isSecretMemberName } from './ReplaceSecrets';
 import { isResultSecretName, isSettingSecretHeader } from './SecretNames';
 import {
@@ -31,8 +35,6 @@ import {
 } from './SecretPlaces';
 import {
   BASE64_TEXT,
-  FILE_KEY_TYPE,
-  FILE_PRIVATE_KEY_MEMBER,
   PRESENCE_MARKER,
   REFERENCE_USER_INFO,
   SCHEME_AND_REFERENCE,
@@ -73,13 +75,16 @@ function hide(run: Run): string {
   return MASKED_VALUE;
 }
 
-/** Whether a text is a private key: a PEM block, also in base64, as the source of a script is read. */
+/** Whether a text is a private key: a PEM block, also in base64, as the source of a script is read, or a JWK in base64. */
 function isPrivateKeyText(text: string): boolean {
   if (text.includes('PRIVATE KEY')) return holdsPemPrivateKey(text);
-  // a PEM block has at least this many characters in base64
+  // a PEM block or a key has at least this many characters in base64
   if (text.length < 64 || !BASE64_TEXT.test(text)) return false;
   const decoded = Buffer.from(text, 'base64').toString('latin1');
-  return decoded.includes('PRIVATE KEY') && holdsPemPrivateKey(decoded);
+  return (
+    (decoded.includes('PRIVATE KEY') && holdsPemPrivateKey(decoded)) ||
+    holdsPrivateJwkText(decoded)
+  );
 }
 
 /** Whether a text that stands where a secret is holds none. */
@@ -108,9 +113,7 @@ function maskText(text: string, place: Place, run: Run): string {
     return masked === json ? text : writeJsonLike(masked, text);
   }
   if (isPrivateKeyText(text) || isAddressWithUserInfo(text)) return hide(run);
-  if (FILE_KEY_TYPE.test(text) && FILE_PRIVATE_KEY_MEMBER.test(text)) {
-    return hide(run);
-  }
+  if (holdsPrivateJwkText(text)) return hide(run);
   return text;
 }
 

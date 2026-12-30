@@ -99,6 +99,19 @@ describe('replaceRawConfigSecrets', () => {
     expect(data.verification).toBe(JSON.stringify(key));
   });
 
+  it('puts a variable in the place of a private key in base64, and keeps a public one', () => {
+    const d = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    const inBase64 = (key: object) =>
+      Buffer.from(JSON.stringify(key)).toString('base64');
+    const verification = inBase64({ kty: 'RSA', n: d, e: 'AQAB' });
+    const { data } = rawConfig().replaceRawConfigSecrets('openidm/config/a', {
+      signing: inBase64({ kty: 'RSA', n: 'made-up', d }),
+      verification,
+    });
+    variableOf(data.signing);
+    expect(data.verification).toBe(verification);
+  });
+
   it('refuses a configuration with a secret that no variable can stand for, and names no value', () => {
     let thrown: Error | undefined;
     try {

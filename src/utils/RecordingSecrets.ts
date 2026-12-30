@@ -15,7 +15,7 @@
  * (`frodo.utils.secrets.maskRecordingSecrets`).
  */
 import zlib from 'zlib';
-import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
+import { replaceKeyMembersInText, SECRET_JWK_MEMBERS } from './secrets/KeySets';
 import {
   CODE_PARAMETER,
   CREDENTIAL_HEADERS,
@@ -35,7 +35,6 @@ import {
   AUTHORIZATION_PLACEHOLDER,
   BEARER_IN_TEXT,
   EMPTY_PEM_KEY,
-  JWK_MEMBER_IN_TEXT,
   PARAMETER,
   PASSWORD_CALLBACK_TYPE,
   PEM_BEGIN,
@@ -129,13 +128,12 @@ function redactPemKeys(text: string): string {
 }
 
 function redactKeys(text: string): string {
-  return redactPemKeys(text)
-    .replace(PEM_IN_BASE64, (encoded) =>
-      Buffer.from(encoded, 'base64').toString('latin1').includes('PRIVATE KEY')
-        ? BASE64_REDACTED
-        : encoded
-    )
-    .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`);
+  const pem = redactPemKeys(text).replace(PEM_IN_BASE64, (encoded) =>
+    Buffer.from(encoded, 'base64').toString('latin1').includes('PRIVATE KEY')
+      ? BASE64_REDACTED
+      : encoded
+  );
+  return replaceKeyMembersInText(pem, REDACTED);
 }
 
 function decoded(part: string): any {

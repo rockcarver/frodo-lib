@@ -280,9 +280,30 @@ export const PEM_IN_BASE64 =
 export const EMPTY_PEM_KEY =
   /^\s*-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^A-Za-z0-9+/]*-----END [A-Z ]{0,30}PRIVATE KEY-----\s*$/;
 
-// a private member of a JSON web key in a text, `priv` of a post-quantum key (`kty` `AKP`) included
+// The private members of a JSON web key in a text (`replaceKeyMembersInText` of `KeySets.ts`). The quotes may be those of a
+// JSON text that stands in a string, with backslashes before them.
+
+// a member that is private by its name, `priv` of a post-quantum key (`kty` `AKP`) included
 export const JWK_MEMBER_IN_TEXT =
-  /(["'](?:d|p|q|dp|dq|qi|priv)["'][ \t]*:[ \t]*["'])[A-Za-z0-9_-]{40,}/g;
+  /(["'](?:d|p|q|dp|dq|qi|priv)\\*["'][ \t]*:[ \t]*\\*["'])[A-Za-z0-9_-]{40}[A-Za-z0-9_-]*/g;
+
+// `k` and `oth` are names of other things too: they are read only beside the type of the key that they belong to
+export const OCT_KEY_TYPE_IN_TEXT =
+  /["']kty\\*["'][ \t]*:[ \t]*\\*["']oct\\*["']/;
+export const RSA_KEY_TYPE_IN_TEXT =
+  /["']kty\\*["'][ \t]*:[ \t]*\\*["']RSA\\*["']/;
+
+// what stands between two braces, such as the members of one key
+export const BETWEEN_BRACES = /[^{}]+/g;
+
+// the key of a symmetric key
+export const SYMMETRIC_MEMBER_IN_TEXT =
+  /(["']k\\*["'][ \t]*:[ \t]*\\*["'])[A-Za-z0-9_+/=-]{16}[A-Za-z0-9_+/=-]*/g;
+
+// the list of the other primes of an RSA key, up to its end, and a member of one of them: the prime, exponent and coefficient
+export const OTHER_PRIMES_IN_TEXT = /(["']oth\\*["'][ \t]*:[ \t]*\[)([^\]]*)/g;
+export const OTHER_PRIME_MEMBER_IN_TEXT =
+  /(["'][rdt]\\*["'][ \t]*:[ \t]*\\*["'])[A-Za-z0-9_+/=-]{16}[A-Za-z0-9_+/=-]*/g;
 
 // What the recorder writes in a body before the rules above read it (`utils/PollyUtils.ts`).
 
