@@ -6,7 +6,7 @@
 import { normalizeName } from './SecretNames';
 import { KEY_SET_FIELD_NAMES, KEY_SET_FIELDS } from './SecretPlaces';
 import {
-  BETWEEN_BRACES,
+  BRACE_IN_TEXT,
   FILE_KEY_TYPE,
   FILE_PRIVATE_KEY_MEMBER,
   JWK_MEMBER_IN_TEXT,
@@ -65,11 +65,14 @@ export function replaceKeyMembersInText(
   let written = replace(text, JWK_MEMBER_IN_TEXT);
   // asked of the whole text first, so that a text that names no such key costs one look
   if (OCT_KEY_TYPE_IN_TEXT.test(written)) {
-    written = written.replace(BETWEEN_BRACES, (part) =>
-      OCT_KEY_TYPE_IN_TEXT.test(part)
-        ? replace(part, SYMMETRIC_MEMBER_IN_TEXT)
-        : part
-    );
+    written = written
+      .split(BRACE_IN_TEXT)
+      .map((part) =>
+        OCT_KEY_TYPE_IN_TEXT.test(part)
+          ? replace(part, SYMMETRIC_MEMBER_IN_TEXT)
+          : part
+      )
+      .join('');
   }
   if (RSA_KEY_TYPE_IN_TEXT.test(written)) {
     written = written.replace(

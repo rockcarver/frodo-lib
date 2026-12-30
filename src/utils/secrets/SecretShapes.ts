@@ -293,8 +293,9 @@ export const OCT_KEY_TYPE_IN_TEXT =
 export const RSA_KEY_TYPE_IN_TEXT =
   /["']kty\\*["'][ \t]*:[ \t]*\\*["']RSA\\*["']/;
 
-// what stands between two braces, such as the members of one key
-export const BETWEEN_BRACES = /[^{}]+/g;
+// a brace, kept as a part of its own when a text is split at it: between two braces stand the members of one key. A split at
+// one character has no run to read: `[^{}]+` over some megabytes ran the engine out of stack (Node.js 26 on Linux)
+export const BRACE_IN_TEXT = /([{}])/;
 
 // the key of a symmetric key
 export const SYMMETRIC_MEMBER_IN_TEXT =

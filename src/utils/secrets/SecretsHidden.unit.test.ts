@@ -324,6 +324,22 @@ describe('the private members of a key that stands in a text', () => {
       'a long private member',
       (n: number) => `{"kty":"RSA","d":"${'a'.repeat(n)}`,
     ],
+    [
+      'backslashes behind a private member name',
+      (n: number) => `{"d${'\\'.repeat(n)}`,
+    ],
+    [
+      'backslashes behind the name of the type',
+      (n: number) => `{"kty${'\\'.repeat(n)}`,
+    ],
+    [
+      'blanks behind a private member name',
+      (n: number) => `{"d"${' '.repeat(n)}`,
+    ],
+    [
+      'a long part of a symmetric key',
+      (n: number) => `{"kty":"oct"${' '.repeat(n)}}`,
+    ],
   ])('the time grows with the length of the text: %s', (_what, make) => {
     const text = make(4 << 20);
     const milliseconds = leastCpuMilliseconds(
