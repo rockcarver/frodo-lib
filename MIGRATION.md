@@ -33,6 +33,40 @@ releases missed):
 
 **Behavior changes**:
 
+- **Credentials of an upper environment are not saved next to the master key
+  that encrypts them.** On PingOne Advanced Identity Cloud, a connection profile
+  takes a password, a service account key, a log API key or an Amster private
+  key only for a `development` or `other` environment (sandbox, demo), judged by
+  `promotionTierInfo.tierDisplayName` of the environment info endpoint, else
+  `tier`, while the master key is a file on the local disk. A UAT, staging or
+  production environment, and one whose environment cannot be read (the read
+  fails, or there is no sign-in before the save and the profile holds no name of
+  its environment yet), is refused with the error code
+  `CREDENTIAL_STORAGE_REFUSED`, before anything is written and before a service
+  account is made. A save that nobody asked for, such as the one after a
+  sign-in, leaves the new credential out and writes the rest. The key is held
+  elsewhere, and nothing is refused, when `FRODO_MASTER_KEY` gives its value, or
+  when the key file in use lies on a Linux file system in memory (tmpfs or
+  ramfs, such as a mounted secret), and in both cases no copy of the key is on
+  the disk: not in `~/.frodo/masterkey.key`, and not in a file that
+  `FRODO_MASTER_KEY_PATH` names on a disk. ForgeOps and self-managed AM are not
+  affected; a save without a sign-in whose deployment type is not known counts as
+  Cloud. Another deployment type does not lift the rule by itself: a profile that
+  is a Cloud one stays one, and after a sign-in only a host that answers
+  `/environment/info` with 404 is taken as not Cloud. So adding a credential for
+  a ForgeOps or self-managed host after a sign-in now asks that path; a host that
+  answers it with a refusal, an error or a page is treated as an upper
+  environment.
+  What to change: give the key with `FRODO_MASTER_KEY` or a mounted file and
+  remove its copies from the disk, sign in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
+  when the user accepts it; the profile then records the acceptance
+  (`allowLocalMasterKey`) and later saves are not refused. Profiles saved
+  before keep working with what they hold, and take no new credential (a new log
+  API key or service account included); a caller can ask
+  `frodo.conn.readStoredCredentialExposure(host)` to tell their users. A profile
+  now also records the name of its environment (`tierDisplayName`), and saving a
+  Cloud profile after a sign-in reads the environment info endpoint.
+
 - **Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
   published package.** Until now the package contained Polly, so a program that
   set `FRODO_MOCK` recorded or replayed without anything more. Now it installs

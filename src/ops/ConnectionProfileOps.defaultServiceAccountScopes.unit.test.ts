@@ -99,6 +99,8 @@ function sessionState(host: string) {
   const state = StateImpl({});
   state.setHost(host);
   state.setDeploymentType(Constants.CLOUD_DEPLOYMENT_TYPE_KEY);
+  // this test is not about the rule on upper environments: the tenant here has no environment info
+  state.setAllowLocalMasterKey(true);
   state.setUsername('someone');
   state.setBearerTokenMeta({
     access_token: 'a-token',

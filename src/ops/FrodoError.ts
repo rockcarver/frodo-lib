@@ -15,6 +15,7 @@ import {
   readAnswerPrintably,
 } from '../utils/RequestOutputUtils';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import type { CredentialStoragePolicy } from './internal/CredentialStorage';
 
 /**
  * The error conditions that carry a stable identity (see `FrodoError.code`).
@@ -190,6 +191,14 @@ export const FRODO_ERROR_CODES = [
    * Cloud accepts RS256 and ES256, and did not accept ML-DSA in December 2026.
    */
   'SIGNING_ALGORITHM_NOT_ACCEPTED',
+  /**
+   * A password, a service account key, a log API key or an Amster private key of an upper environment of PingOne
+   * Advanced Identity Cloud (any but `development` and `other`, or one that cannot be read) was to be saved on this
+   * computer while the master key that encrypts it is a file on the local disk. Raised before anything is written, and
+   * before a service account is made. The error keeps what the rule answered as `credentialStorage`. It is not raised
+   * when the connection records that its user accepted the local master key, or `state.setAllowLocalMasterKey(true)`.
+   */
+  'CREDENTIAL_STORAGE_REFUSED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
@@ -221,6 +230,12 @@ export class FrodoError extends Error {
    * error that wraps this one.
    */
   rateLimit?: LogApiRateLimit;
+  /**
+   * What the rule about saving credentials answered, on the error that refuses a save (code
+   * `CREDENTIAL_STORAGE_REFUSED`). Declared, not initialised: an error that does not set it has no such property. Like
+   * `code`, it is not copied by an error that wraps this one.
+   */
+  declare credentialStorage?: CredentialStoragePolicy;
   /**
    * The `x-forgerock-transactionid` header of the response of the request that failed, on the errors of operations
    * that set it explicitly (for example enabling the AI agent feature), where the platform's own log is the only way to

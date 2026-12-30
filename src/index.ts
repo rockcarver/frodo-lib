@@ -248,7 +248,14 @@ export type {
   FullRealmExportInterface,
 } from './ops/ConfigOps';
 
-export type { ConnectionProfileInterface } from './ops/ConnectionProfileOps';
+export type {
+  ConnectionProfileInterface,
+  CredentialStoragePolicy,
+  MasterKeyLocation,
+  ReadCredentialStoragePolicyOptions,
+  StoredCredential,
+  StoredCredentialExposure,
+} from './ops/ConnectionProfileOps';
 
 export type {
   ConnectorReference,

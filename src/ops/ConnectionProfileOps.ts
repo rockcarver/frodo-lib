@@ -19,7 +19,10 @@ import {
   type HeaderOverridesKind,
 } from '../utils/HeaderOverridesUtils';
 import { stringify } from '../utils/JsonUtils';
-import { CONNECTION_PROFILE_SECRET_MEMBERS } from '../utils/secrets/SecretPlaces';
+import {
+  CONNECTION_PROFILE_CREDENTIALS,
+  CONNECTION_PROFILE_SECRET_MEMBERS,
+} from '../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { settingOfHost } from '../utils/StateValuesUtils';
 import { readServiceAccountScopes } from './cloud/EnvServiceAccountScopesOps';
@@ -30,11 +33,36 @@ import {
 } from './cloud/ServiceAccountOps';
 import { FrodoError } from './FrodoError';
 import {
+  askEnvironment,
+  evaluateCredentialStorage,
+  isUpperEnvironment,
+  ownMember,
+  readMasterKeyLocation,
+  type CredentialStoragePolicy,
+  type StoredCredential,
+  type StoredCredentialExposure,
+} from './internal/CredentialStorage';
+import {
   createJwkRsa,
   createJwks,
   getJwkRsaPublic,
   JwkPrivate,
 } from './JoseOps';
+
+export type {
+  CredentialStoragePolicy,
+  MasterKeyLocation,
+  StoredCredential,
+  StoredCredentialExposure,
+} from './internal/CredentialStorage';
+
+/** What a caller of `readCredentialStoragePolicy` is about to do. */
+export type ReadCredentialStoragePolicyOptions = {
+  /** Credentials that the caller is about to create and save, such as the key of a new service account. */
+  adding?: StoredCredential[];
+  /** The caller would record an acceptance of a local master key: answer `restricted` even with nothing to save. */
+  accepting?: boolean;
+};
 
 export type ConnectionProfile = {
   /**
@@ -105,6 +133,11 @@ export type ConnectionProfile = {
    * for the list the profile holds: for the save to pick up scopes that were
    * granted to the account later, turn on
    * `state.setRenewServiceAccountScopes(true)` before the sign-in.
+   *
+   * A save that would add a credential of an upper environment while the master
+   * key is on the local disk is refused with `CREDENTIAL_STORAGE_REFUSED` and
+   * writes nothing (see `readCredentialStoragePolicy`); an automatic save
+   * leaves such a credential out and writes the rest.
    * @param {string} host host url for new profiles, unique substring or alias for existing profiles
    * @param {SaveConnectionProfileOptions} options Optional. The maps of header overrides to remove from the profile.
    * @returns {Promise<boolean>} true if the operation succeeded, false otherwise
@@ -113,6 +146,45 @@ export type ConnectionProfile = {
     host: string,
     options?: SaveConnectionProfileOptions
   ): Promise<boolean>;
+  /**
+   * What the rule about saving credentials says for a connection, before anything is created or saved.
+   *
+   * An upper environment of PingOne Advanced Identity Cloud, any but
+   * `development` and `other` by the tier display name (else the tier) of the
+   * environment info endpoint, and one whose environment cannot be read, does
+   * not store a password, a service account key, a log API key or an Amster
+   * private key while the master key that encrypts them is a file on the local
+   * disk. The key is held elsewhere when the environment of the process gives
+   * its value, or when the key file in use lies on a Linux file system in memory
+   * (tmpfs, ramfs), and in both cases no copy of it is on the disk. ForgeOps and
+   * self-managed deployments are not affected. A declared deployment type does
+   * not lift the rule: a saved connection that is a Cloud one stays one, and
+   * after a sign-in only a host whose environment info endpoint answers 404 is
+   * taken as declared; a refusal or any other failure leaves the environment
+   * unknown. A connection that records
+   * an acceptance, or a state with `setAllowLocalMasterKey(true)`, is not
+   * refused.
+   * It compares what the state holds with what the saved connection holds, reads
+   * the environment info only when the answer needs it, and writes nothing.
+   * @param {string} host host url, unique substring, or alias
+   * @param {ReadCredentialStoragePolicyOptions} options Optional. What the caller is about to do.
+   * @returns {Promise<CredentialStoragePolicy>} what the rule says
+   */
+  readCredentialStoragePolicy(
+    host: string,
+    options?: ReadCredentialStoragePolicyOptions
+  ): Promise<CredentialStoragePolicy>;
+  /**
+   * The credentials that a saved connection holds although the rule about saving
+   * credentials would not let them be saved now: an upper environment with the
+   * master key on the local disk. A caller can tell the user after a sign-in.
+   * Nothing is written.
+   * @param {string} host host url, unique substring, or alias
+   * @returns {Promise<StoredCredentialExposure | undefined>} the connection and what it holds; undefined when there is nothing to tell
+   */
+  readStoredCredentialExposure(
+    host: string
+  ): Promise<StoredCredentialExposure | undefined>;
   /**
    * Set an alias for an existing connection profile
    * @param {string} host host url, unique substring, or alias of existing connection profile
@@ -130,13 +202,18 @@ export type ConnectionProfile = {
    */
   deleteConnectionProfile(host: string): void;
   /**
-   * Create a new service account using auto-generated parameters
+   * Create a new service account using auto-generated parameters. Refused with
+   * `CREDENTIAL_STORAGE_REFUSED` before anything is made in the tenant when its
+   * key could not be saved in the connection profile (see
+   * `readCredentialStoragePolicy`).
    * @returns {Promise<IdObjectSkeletonInterface>} A promise resolving to a service account object
    */
   addNewServiceAccount(): Promise<IdObjectSkeletonInterface>;
   /**
    * Add a named, independently-addressable service account to a connection
-   * profile, alongside its own single primary service account.
+   * profile, alongside its own single primary service account. Refused with
+   * `CREDENTIAL_STORAGE_REFUSED` for an upper environment while the master key
+   * is on the local disk (see `readCredentialStoragePolicy`).
    * @param {string} host host tenant, host url, unique substring, or alias
    * @param {string} name unique name for this additional service account, within this profile
    * @param {string} svcacctId service account uuid
@@ -214,6 +291,17 @@ export default (state: State): ConnectionProfile => {
       options?: SaveConnectionProfileOptions
     ): Promise<boolean> {
       return saveConnectionProfile({ host, ...options, state });
+    },
+    async readCredentialStoragePolicy(
+      host: string,
+      options?: ReadCredentialStoragePolicyOptions
+    ): Promise<CredentialStoragePolicy> {
+      return readCredentialStoragePolicy({ ...options, host, state });
+    },
+    async readStoredCredentialExposure(
+      host: string
+    ): Promise<StoredCredentialExposure | undefined> {
+      return readStoredCredentialExposure({ host, state });
     },
     setConnectionProfileAlias(host: string, alias: string): void {
       setConnectionProfileAlias({ host, alias, state });
@@ -319,6 +407,12 @@ export interface SecureConnectionProfileInterface {
   // are managed directly rather than mirroring the primary service
   // account's state-derived save/load path.
   additionalServiceAccounts?: SecureAdditionalServiceAccountInterface[];
+  // the name of a Cloud environment (its tier display name, else its tier) as it
+  // was last read: not a secret
+  tierDisplayName?: string;
+  // the user accepted that the credentials of an upper environment are saved
+  // while the master key that encrypts them is on the local disk
+  allowLocalMasterKey?: boolean;
 }
 
 /**
@@ -1078,6 +1172,223 @@ export async function loadConnectionProfile({
   return loadConnectionProfileByHost({ host: state.getHost(), state });
 }
 
+/** Every credential that a connection profile can store. */
+const storedCredentials = Object.keys(
+  CONNECTION_PROFILE_CREDENTIALS
+) as StoredCredential[];
+
+/** The credentials that the profile to be written holds and the saved one did not: new ones and changed ones. */
+function addedCredentials(
+  before: SecureConnectionProfileInterface,
+  after: SecureConnectionProfileInterface
+): StoredCredential[] {
+  // a secret that did not change keeps its encrypted text, see encryptUnlessUnchanged
+  return storedCredentials.filter((credential) =>
+    CONNECTION_PROFILE_CREDENTIALS[credential].holds.some(
+      (member) => after[member] && after[member] !== before[member]
+    )
+  );
+}
+
+/** Put back into the profile to be written what the saved one holds of some credentials. */
+function withholdCredentials(
+  profile: SecureConnectionProfileInterface,
+  before: SecureConnectionProfileInterface,
+  withheld: StoredCredential[]
+): void {
+  for (const credential of withheld) {
+    for (const member of CONNECTION_PROFILE_CREDENTIALS[credential].writes) {
+      if (ownMember(before, member) === undefined) delete profile[member];
+      else
+        (profile as unknown as Record<string, unknown>)[member] =
+          before[member];
+    }
+  }
+}
+
+/** The refusal to save credentials, see `readCredentialStoragePolicy`. */
+function credentialStorageRefusal(
+  tenant: string,
+  policy: CredentialStoragePolicy
+): FrodoError {
+  const list = policy.credentials.map(
+    (credential) => CONNECTION_PROFILE_CREDENTIALS[credential].name
+  );
+  const what = [list.slice(0, -1).join(', the '), list.at(-1)]
+    .filter(Boolean)
+    .join(' and the ');
+  const several = list.length > 1;
+  const environment = policy.environment
+    ? `the environment is '${policy.environment}', an upper environment`
+    : 'the environment could not be determined, so it is treated as an upper environment';
+  const error = new FrodoError(
+    `The ${what} of ${removeUserInfo(tenant)} ${several ? 'are' : 'is'} not saved: ${environment}, and the master key that would encrypt ${several ? 'them' : 'it'} is a file on the local disk of this computer. Nothing was written.`,
+    null,
+    'CREDENTIAL_STORAGE_REFUSED'
+  );
+  error.credentialStorage = policy;
+  return error;
+}
+
+/** The deployment type that a saved connection holds. */
+function savedDeploymentType(
+  profile: SecureConnectionProfileInterface | undefined
+): string | undefined {
+  return ownMember(profile, 'deploymentType') as string | undefined;
+}
+
+/** The one saved connection that a host names, read without decrypting anything; undefined when there is none. */
+function findSavedProfile(
+  host: string,
+  state: State
+): SecureConnectionProfileInterface | undefined {
+  if (!host) return undefined;
+  try {
+    const filename = getConnectionProfilesPath({ state });
+    if (!fs.statSync(filename, { throwIfNoEntry: false })) return undefined;
+    const profiles: ConnectionsFileInterface = JSON.parse(
+      fs.readFileSync(filename, 'utf8')
+    );
+    // the host itself wins over the others that hold it as a part
+    if (ownMember(profiles, host)) return { ...profiles[host], tenant: host };
+    const found = findConnectionProfiles({
+      connectionProfiles: profiles,
+      host,
+      state,
+    });
+    return found.length === 1 ? found[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The credentials that the state holds and the saved connection does not: what a save of the state would add. */
+async function unsavedCredentials(
+  saved: SecureConnectionProfileInterface | undefined,
+  state: State
+): Promise<StoredCredential[]> {
+  const dataProtection = new DataProtection({
+    pathToMasterKey: state.getMasterKeyPath(),
+    state,
+  });
+  const differs = async (encoded: string | undefined, value: unknown) => {
+    if (!value) return false;
+    if (!encoded) return true;
+    try {
+      return !isDeepStrictEqual(await dataProtection.decrypt(encoded), value);
+    } catch {
+      return true;
+    }
+  };
+  const logApiKey = state.getLogApiKey();
+  const unsaved: Record<StoredCredential, boolean> = {
+    user: await differs(saved?.encodedPassword, state.getPassword()),
+    svcacct: await differs(
+      saved?.encodedSvcacctJwk,
+      state.getServiceAccountJwk()
+    ),
+    logApi:
+      (!!logApiKey && logApiKey !== saved?.logApiKey) ||
+      (await differs(saved?.encodedLogApiSecret, state.getLogApiSecret())),
+    amster: await differs(
+      saved?.encodedAmsterPrivateKey,
+      state.getAmsterPrivateKey()
+    ),
+  };
+  return storedCredentials.filter((credential) => unsaved[credential]);
+}
+
+/**
+ * What the rule about saving credentials says for a connection, before anything
+ * is created or saved. See `ConnectionProfile.readCredentialStoragePolicy`.
+ * @param {object} params parameters
+ * @param {string} params.host host url, unique substring, or alias
+ * @param {StoredCredential[]} params.adding credentials that the caller is about to create and save
+ * @param {boolean} params.accepting answer `restricted` also with nothing to save
+ * @param {State} params.state library state
+ * @returns {Promise<CredentialStoragePolicy>} what the rule says
+ */
+export async function readCredentialStoragePolicy({
+  host,
+  adding = [],
+  accepting = false,
+  state,
+}: ReadCredentialStoragePolicyOptions & {
+  host: string;
+  state: State;
+}): Promise<CredentialStoragePolicy> {
+  const saved = findSavedProfile(host, state);
+  return evaluateCredentialStorage({
+    state,
+    tenant: saved?.tenant ?? host,
+    signedInHost: state.getHost(),
+    profile: saved,
+    deploymentType: state.getDeploymentType() || savedDeploymentType(saved),
+    credentials: [
+      ...new Set([...(await unsavedCredentials(saved, state)), ...adding]),
+    ],
+    accepting,
+  });
+}
+
+/**
+ * The credentials that a saved connection holds for an upper environment while
+ * the master key is on the local disk. See
+ * `ConnectionProfile.readStoredCredentialExposure`.
+ * @param {object} params parameters
+ * @param {string} params.host host url, unique substring, or alias
+ * @param {State} params.state library state
+ * @returns {Promise<StoredCredentialExposure | undefined>} undefined when there is nothing to tell
+ */
+export async function readStoredCredentialExposure({
+  host,
+  state,
+}: {
+  host: string;
+  state: State;
+}): Promise<StoredCredentialExposure | undefined> {
+  const saved = findSavedProfile(host, state);
+  if (!saved) return undefined;
+  const deploymentType =
+    state.getDeploymentType() || savedDeploymentType(saved);
+  // a connection that an earlier save knew as a Cloud one stays one, whatever type is declared now
+  if (
+    deploymentType &&
+    deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    savedDeploymentType(saved) !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    !ownMember(saved, 'tierDisplayName')
+  ) {
+    return undefined;
+  }
+  const credentials = storedCredentials.filter((credential) => {
+    const { holds, plain } = CONNECTION_PROFILE_CREDENTIALS[credential];
+    return (
+      [...holds, ...plain].some((member) => ownMember(saved, member)) ||
+      // the accounts beside the own one of the profile have keys too
+      (credential === 'svcacct' && !!saved.additionalServiceAccounts?.length)
+    );
+  });
+  if (!credentials.length || readMasterKeyLocation(state) !== 'local-disk') {
+    return undefined;
+  }
+  // the stored name first: a sign-in asks the tenant only for a connection that was saved before it was stored
+  const environment =
+    (ownMember(saved, 'tierDisplayName') as string) ||
+    (
+      await askEnvironment({
+        state,
+        signedInHost: state.getHost(),
+        tenant: saved.tenant,
+      })
+    )?.name;
+  if (!isUpperEnvironment(environment)) return undefined;
+  return {
+    tenant: removeUserInfo(saved.tenant),
+    credentials,
+    ...(environment && { environment }),
+  };
+}
+
 /**
  * Save connection profile
  * @param {string} host host url for new profiles, unique substring or alias for existing profiles
@@ -1108,6 +1419,8 @@ export async function saveConnectionProfile({
     });
     let profiles: ConnectionsFileInterface = {};
     let profile: SecureConnectionProfileInterface = { tenant: '' };
+    // the host of the session, before it is replaced by the tenant of the profile
+    const signedInHost = state.getHost();
     if (fs.statSync(filename, { throwIfNoEntry: false })) {
       const data = fs.readFileSync(filename, 'utf8');
       profiles = JSON.parse(data);
@@ -1149,6 +1462,9 @@ export async function saveConnectionProfile({
         state,
       });
     }
+
+    // what the profile holds now, to tell which credentials this save adds
+    const before = { ...profile };
 
     // A save that nobody asked for writes only what the state holds itself. The getters give what an environment
     // variable gives where the state holds nothing, and what was set for one run would then be in the profile for
@@ -1363,6 +1679,33 @@ export async function saveConnectionProfile({
       await encodeHeaderOverrides(profile, kind, overrides, dataProtection);
     }
 
+    // The rule about saving credentials, before anything is written. A save that nobody asked for leaves out what it
+    // may not add and writes the rest.
+    const added = addedCredentials(before, profile);
+    const verdict = await evaluateCredentialStorage({
+      state,
+      tenant: state.getHost(),
+      signedInHost,
+      profile: before,
+      deploymentType: state.getDeploymentType() || savedDeploymentType(profile),
+      credentials: added,
+      refresh: !automatic,
+    });
+    if (verdict.environment) profile.tierDisplayName = verdict.environment;
+    if (verdict.restricted && !verdict.accepted) {
+      if (state.getAllowLocalMasterKey()) {
+        profile.allowLocalMasterKey = true;
+      } else if (added.length) {
+        if (!automatic)
+          throw credentialStorageRefusal(state.getHost(), verdict);
+        withholdCredentials(profile, before, added);
+        debugMessage({
+          message: `ConnectionProfileOps.saveConnectionProfile: not adding ${added.join(', ')} to an upper environment while the master key is on the local disk`,
+          state,
+        });
+      }
+    }
+
     // remove the helper key 'tenant'
     delete profile.tenant;
 
@@ -1406,6 +1749,8 @@ export async function saveConnectionProfile({
     });
     return true;
   } catch (error) {
+    // a refusal says itself what it is
+    if (error.code === 'CREDENTIAL_STORAGE_REFUSED') throw error;
     throw new FrodoError(`Error saving connection profile`, error);
   }
 }
@@ -1582,6 +1927,15 @@ export async function addNewServiceAccount({
       message: `ConnectionProfileOps.addNewServiceAccount: start`,
       state,
     });
+    // refused before anything is made in the tenant: the key of the account could not be saved
+    const verdict = await readCredentialStoragePolicy({
+      host: state.getHost(),
+      adding: ['svcacct'],
+      state,
+    });
+    if (verdict.refused) {
+      throw credentialStorageRefusal(state.getHost(), verdict);
+    }
     const name = `frodo-${state.getUsername()}-${new Date().toISOString()}`;
     debugMessage({
       message: `ConnectionProfileOps.addNewServiceAccount: name=${name}...`,
@@ -1618,6 +1972,7 @@ export async function addNewServiceAccount({
     });
     return sa;
   } catch (error) {
+    if (error.code === 'CREDENTIAL_STORAGE_REFUSED') throw error;
     throw new FrodoError(`Error creating new service account`, error);
   }
 }
@@ -1716,6 +2071,19 @@ export async function addAdditionalServiceAccount({
     pathToMasterKey: state.getMasterKeyPath(),
     state,
   });
+  const before = loadSingleProfileForHost({ host, state });
+  const profile = before.connectionsData[before.tenant];
+  const verdict = await evaluateCredentialStorage({
+    state,
+    tenant: before.tenant,
+    signedInHost: state.getHost(),
+    profile,
+    deploymentType: state.getDeploymentType() || savedDeploymentType(profile),
+    credentials: ['svcacct'],
+  });
+  if (verdict.refused) {
+    throw credentialStorageRefusal(before.tenant, verdict);
+  }
   // encrypt before the file is locked: the lock is never held while waiting
   const encodedSvcacctJwk = await dataProtection.encrypt(svcacctJwk);
   let tenant: string | undefined;
@@ -1736,6 +2104,12 @@ export async function addAdditionalServiceAccount({
         svcacctScope: svcacctScope ?? null,
       });
       connectionsData[tenant].additionalServiceAccounts = existing;
+      if (verdict.environment) {
+        connectionsData[tenant].tierDisplayName = verdict.environment;
+      }
+      if (verdict.restricted && state.getAllowLocalMasterKey()) {
+        connectionsData[tenant].allowLocalMasterKey = true;
+      }
     },
   });
   debugMessage({

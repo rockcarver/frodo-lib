@@ -231,6 +231,8 @@ describe('ConnectionProfileOps', () => {
 
       state.setHost(host);
       state.setDeploymentType(Constants.CLOUD_DEPLOYMENT_TYPE_KEY);
+      // this test is not about the rule on upper environments: no host here is signed in to
+      state.setAllowLocalMasterKey(true);
       state.setIsIGA(true);
       state.setUsername(user);
       state.setPassword(password);
