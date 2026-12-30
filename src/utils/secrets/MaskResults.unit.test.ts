@@ -262,6 +262,18 @@ describe('keys', () => {
     expect(masked(value)).toBe(value);
   });
 
+  test('4b: blanks and line ends around a key in base64 do not keep it from being hidden', () => {
+    const jwk = Buffer.from(
+      JSON.stringify({ kty: 'oct', k: 'madeUpPrivateSeed'.repeat(3) })
+    ).toString('base64');
+    const pem = Buffer.from(PEM).toString('base64');
+    for (const encoded of [jwk, pem]) {
+      for (const value of [`${encoded}\n`, ` ${encoded}`, `\t${encoded}\r\n`]) {
+        expect(masked({ value })).toEqual({ value: M });
+      }
+    }
+  });
+
   test('5: a text that only names the begin line holds no key', () => {
     const value = {
       source: "s.replace('-----BEGIN PRIVATE KEY-----', '')",

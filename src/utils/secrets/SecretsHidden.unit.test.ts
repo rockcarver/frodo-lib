@@ -208,6 +208,16 @@ describe('the private members of a key that stands in a text', () => {
       [KEY],
     ],
     [
+      'a set of two symmetric keys, each behind its type',
+      {
+        keys: [
+          { kty: 'oct', k: KEY },
+          { kty: 'oct', k: PRIME },
+        ],
+      },
+      [KEY, PRIME],
+    ],
+    [
       'an RSA key with more than two primes',
       {
         kty: 'RSA',
@@ -312,6 +322,10 @@ describe('the private members of a key that stands in a text', () => {
       (n: number) => `"kty":"oct"${'{"'.repeat(n / 2)}`,
     ],
     [
+      'types of a symmetric key with closing braces only',
+      (n: number) => '"kty":"oct"}'.repeat(n / 12),
+    ],
+    [
       'backslashes behind a member name',
       (n: number) => `{"kty":"oct","k${'\\'.repeat(n)}`,
     ],
@@ -348,6 +362,17 @@ describe('the private members of a key that stands in a text', () => {
     );
     expect(milliseconds).toBeLessThan(1500);
   });
+
+  // more braces than a list can have parts: to split the text at them ends the process, which no catch stops
+  test('a text of very many braces beside a symmetric key is read', () => {
+    const braces = '{'.repeat(60 << 20);
+    const written = replaceKeyMembersInText(
+      `{"kty":"oct","k":"${KEY}"}${braces}`,
+      '<redacted>'
+    );
+    // as a yes or no: a text of this size is not to be printed by a failure
+    expect(written === `{"kty":"oct","k":"<redacted>"}${braces}`).toBe(true);
+  }, 60000);
 });
 
 describe('curl output hides what debug output hides', () => {

@@ -289,13 +289,12 @@ export const JWK_MEMBER_IN_TEXT =
 
 // `k` and `oth` are names of other things too: they are read only beside the type of the key that they belong to
 export const OCT_KEY_TYPE_IN_TEXT =
-  /["']kty\\*["'][ \t]*:[ \t]*\\*["']oct\\*["']/;
+  /["']kty\\*["'][ \t]*:[ \t]*\\*["']oct\\*["']/g;
 export const RSA_KEY_TYPE_IN_TEXT =
   /["']kty\\*["'][ \t]*:[ \t]*\\*["']RSA\\*["']/;
 
-// a brace, kept as a part of its own when a text is split at it: between two braces stand the members of one key. A split at
-// one character has no run to read: `[^{}]+` over some megabytes ran the engine out of stack (Node.js 26 on Linux)
-export const BRACE_IN_TEXT = /([{}])/;
+// a brace: between two braces stand the members of one key
+export const BRACE_IN_TEXT = /[{}]/g;
 
 // the key of a symmetric key
 export const SYMMETRIC_MEMBER_IN_TEXT =

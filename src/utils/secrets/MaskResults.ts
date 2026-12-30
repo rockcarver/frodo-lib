@@ -79,8 +79,10 @@ function hide(run: Run): string {
 function isPrivateKeyText(text: string): boolean {
   if (text.includes('PRIVATE KEY')) return holdsPemPrivateKey(text);
   // a PEM block or a key has at least this many characters in base64
-  if (text.length < 64 || !BASE64_TEXT.test(text)) return false;
-  const decoded = Buffer.from(text, 'base64').toString('latin1');
+  // blanks and line ends around it are not part of it, as a pull reads it
+  const whole = text.trim();
+  if (whole.length < 64 || !BASE64_TEXT.test(whole)) return false;
+  const decoded = Buffer.from(whole, 'base64').toString('latin1');
   return (
     (decoded.includes('PRIVATE KEY') && holdsPemPrivateKey(decoded)) ||
     holdsPrivateJwkText(decoded)
