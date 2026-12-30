@@ -19,7 +19,8 @@ import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 /**
  * Where the master key that encrypts saved credentials is: in the environment
  * variable `FRODO_MASTER_KEY`, in a key file on a file system that lives in
- * memory, or on the local disk. Only the last one is not held elsewhere.
+ * memory, or on the local disk, which also holds it when the key that comes from
+ * one of the other two has a copy there. Only the last one is not held elsewhere.
  */
 export type MasterKeyLocation =
   'environment' | 'memory-file-system' | 'local-disk';
@@ -125,42 +126,81 @@ function isOnMemoryFileSystem(file: string): boolean {
     while (!fs.existsSync(target) && path.dirname(target) !== target) {
       target = path.dirname(target);
     }
-    // a 32-bit system reads the number of ramfs as a negative one
-    const type = Number(fs.statfsSync(target).type) >>> 0;
+    // exact, and the low 32 bits: a 32-bit system reads the number of ramfs as a negative one
+    const type = Number(
+      BigInt.asUintN(32, BigInt(fs.statfsSync(target, { bigint: true }).type))
+    );
     return type === TMPFS_MAGIC || type === RAMFS_MAGIC;
   } catch {
     return false;
   }
 }
 
+/** The key that a file holds, without the blanks around it: undefined when there is no file, null when it cannot be read. */
+function keyOfFile(file: string): string | null | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? undefined
+      : null;
+  }
+}
+
+/** Whether two paths lead to one file, also through links. */
+function isSameFile(one: string, other: string): boolean {
+  try {
+    return fs.realpathSync(one) === fs.realpathSync(other);
+  } catch {
+    return path.resolve(one) === path.resolve(other);
+  }
+}
+
+/**
+ * Whether the disk of this computer holds a copy of a key that is taken from
+ * elsewhere. The `masterkey.key` of the frodo home counts wherever it lies, a
+ * file that `FRODO_MASTER_KEY_PATH` or the state names when it is not in memory.
+ * A file that cannot be read may hold the key.
+ * @param {State} state library state
+ * @param {string} key the key
+ * @param {string} inUse the file that the key is read from, which is no copy
+ * @returns {boolean} true when there is a copy
+ */
+function isCopiedToDisk(state: State, key: string, inUse?: string): boolean {
+  const named = [
+    process.env[Constants.FRODO_MASTER_KEY_PATH_KEY],
+    state.getMasterKeyPath(),
+  ].filter((file) => file && !isOnMemoryFileSystem(file));
+  return [path.join(getFrodoHome(), 'masterkey.key'), ...named].some((file) => {
+    if (inUse && isSameFile(file, inUse)) return false;
+    const held = keyOfFile(file);
+    return held === null || held === key.trim();
+  });
+}
+
 /**
  * Where the master key that encrypts saved credentials is. It is held elsewhere
- * only when `FRODO_MASTER_KEY` gives its value and the `masterkey.key` in the
- * frodo home does not hold the same value, or when the key file in use lies on a
- * file system that lives in memory. Every other key is on the local disk, also
- * one that `FRODO_MASTER_KEY_PATH` names on a disk.
+ * only when `FRODO_MASTER_KEY` gives its value or the key file in use lies on a
+ * file system that lives in memory, and in both cases no copy of the key is on
+ * the disk: not in the `masterkey.key` of the frodo home, and not in a file that
+ * `FRODO_MASTER_KEY_PATH` or the state names. Every other key is on the local
+ * disk.
  * @param {State} state library state
  * @returns {MasterKeyLocation} where the key is
  */
 export function readMasterKeyLocation(state: State): MasterKeyLocation {
   const value = process.env[Constants.FRODO_MASTER_KEY_KEY];
-  if (!value) {
-    return isOnMemoryFileSystem(masterKeyFile(state.getMasterKeyPath()))
-      ? 'memory-file-system'
-      : 'local-disk';
+  if (value) {
+    return isCopiedToDisk(state, value) ? 'local-disk' : 'environment';
   }
-  try {
-    const copy = fs.readFileSync(
-      path.join(getFrodoHome(), 'masterkey.key'),
-      'utf8'
-    );
-    return copy.trim() === value.trim() ? 'local-disk' : 'environment';
-  } catch (error) {
-    // a file that is not there holds nothing; one that cannot be read may hold the key
-    return (error as NodeJS.ErrnoException).code === 'ENOENT'
-      ? 'environment'
-      : 'local-disk';
-  }
+  const inUse = masterKeyFile(state.getMasterKeyPath());
+  if (!isOnMemoryFileSystem(inUse)) return 'local-disk';
+  const key = keyOfFile(inUse);
+  // a file that is not there yet is made in memory, with a key that no file holds
+  if (key === undefined) return 'memory-file-system';
+  return key === null || isCopiedToDisk(state, key, inUse)
+    ? 'local-disk'
+    : 'memory-file-system';
 }
 
 /** The origin of a URL, undefined for anything that is not one (an alias). */
@@ -258,9 +298,6 @@ export async function evaluateCredentialStorage({
   accepting?: boolean;
   refresh?: boolean;
 }): Promise<CredentialStoragePolicy> {
-  // only Cloud has these environments; a type that is not known may be Cloud
-  const cloud =
-    !deploymentType || deploymentType === Constants.CLOUD_DEPLOYMENT_TYPE_KEY;
   const masterKey = readMasterKeyLocation(state);
   const local = masterKey === 'local-disk';
   const accepted = ownMember(profile, 'allowLocalMasterKey') === true;
@@ -268,12 +305,23 @@ export async function evaluateCredentialStorage({
   const matters =
     local && !accepted && (credentials.length > 0 || accepting || override);
   const stored = ownMember(profile, 'tierDisplayName');
-  const environment = cloud
-    ? ((matters || refresh
-        ? await readEnvironmentName({ state, signedInHost, tenant })
-        : undefined) ??
-      (typeof stored === 'string' && stored ? stored : undefined))
-    : undefined;
+  const storedName = typeof stored === 'string' && stored ? stored : undefined;
+  // only Cloud has these environments; a type that is not known may be Cloud, and so is a connection that an earlier
+  // save knew as one
+  const taken =
+    !deploymentType ||
+    deploymentType === Constants.CLOUD_DEPLOYMENT_TYPE_KEY ||
+    ownMember(profile, 'deploymentType') ===
+      Constants.CLOUD_DEPLOYMENT_TYPE_KEY ||
+    !!storedName;
+  // a type that a caller declares does not lift the rule for a host that answers as a Cloud environment: ask also
+  // one that is said to be of another type, when the answer matters
+  const read =
+    matters || (refresh && taken)
+      ? await readEnvironmentName({ state, signedInHost, tenant })
+      : undefined;
+  const cloud = taken || read !== undefined;
+  const environment = cloud ? (read ?? storedName) : undefined;
   const restricted = cloud && local && isUpperEnvironment(environment);
   return {
     tenant: removeUserInfo(tenant),

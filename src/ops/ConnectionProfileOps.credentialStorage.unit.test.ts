@@ -147,13 +147,13 @@ const profiles = () =>
   fs.existsSync(filename) ? JSON.parse(fs.readFileSync(filename, 'utf8')) : {};
 const profile = () => profiles()[host];
 
-/** A profile as it was saved before the rule: written while the key was held elsewhere. */
+/** A profile as it was saved before the rule: with what it holds, and no acceptance and no name of its environment. */
 async function legacyProfile(state = withPassword()): Promise<void> {
-  process.env.FRODO_MASTER_KEY = 'test-only-master-key';
+  state.setAllowLocalMasterKey(true);
   await saveConnectionProfile({ host, state });
-  delete process.env.FRODO_MASTER_KEY;
   const saved = profiles();
   delete saved[host].tierDisplayName;
+  delete saved[host].allowLocalMasterKey;
   fs.writeFileSync(filename, JSON.stringify(saved));
   requests.length = 0;
 }
@@ -266,7 +266,86 @@ describe('where the master key is', () => {
     const state = newState();
     state.setMasterKeyPath(join(home, 'mounted', 'key'));
     expect(readMasterKeyLocation(state)).toBe('memory-file-system');
-    expect(fs.statfsSync).toHaveBeenCalledWith(home);
+    expect(fs.statfsSync).toHaveBeenCalledWith(home, { bigint: true });
+  });
+
+  /** A folder that lives in memory, as a mounted secret does, on a computer whose other folders are on a disk. */
+  const mounted = () => {
+    const folder = join(home, 'mounted');
+    fs.mkdirSync(folder, { recursive: true });
+    setPlatform('linux');
+    jest.spyOn(fs, 'statfsSync').mockImplementation(
+      (file) =>
+        ({
+          type: String(file).startsWith(folder) ? 0x01021994n : 0xef53n,
+        }) as any
+    );
+    return folder;
+  };
+
+  /** A state whose key file is the mounted one. */
+  const mountedKey = (folder: string, key = 'made-up-key') => {
+    const file = join(folder, 'masterkey.key');
+    fs.writeFileSync(file, key);
+    const state = newState();
+    state.setMasterKeyPath(file);
+    return state;
+  };
+
+  test('is on the local disk for a mounted key that the frodo home holds a copy of', () => {
+    const state = mountedKey(mounted());
+    fs.writeFileSync(homeKey(), 'made-up-key\n');
+    expect(readMasterKeyLocation(state)).toBe('local-disk');
+    fs.writeFileSync(homeKey(), 'another-made-up-key');
+    expect(readMasterKeyLocation(state)).toBe('memory-file-system');
+  });
+
+  test('is elsewhere when the frodo home only links to the mounted key', () => {
+    const folder = mounted();
+    const state = mountedKey(folder);
+    fs.symlinkSync(join(folder, 'masterkey.key'), homeKey());
+    expect(readMasterKeyLocation(state)).toBe('memory-file-system');
+  });
+
+  test('is on the local disk for a mounted key when the copy of the frodo home cannot be read', () => {
+    const state = mountedKey(mounted());
+    fs.mkdirSync(homeKey(), { recursive: true });
+    try {
+      expect(readMasterKeyLocation(state)).toBe('local-disk');
+    } finally {
+      fs.rmdirSync(homeKey());
+    }
+  });
+
+  test('is on the local disk when the file of FRODO_MASTER_KEY_PATH on a disk holds the value of FRODO_MASTER_KEY', () => {
+    process.env.FRODO_MASTER_KEY = 'made-up-key';
+    process.env.FRODO_MASTER_KEY_PATH = keyFile;
+    const state = newState();
+    state.setMasterKeyPath(undefined);
+    fs.writeFileSync(keyFile, 'made-up-key\n');
+    expect(readMasterKeyLocation(state)).toBe('local-disk');
+    fs.writeFileSync(keyFile, 'another-made-up-key');
+    expect(readMasterKeyLocation(state)).toBe('environment');
+  });
+
+  test('is elsewhere for FRODO_MASTER_KEY with the same value in a mounted file', () => {
+    const file = join(mounted(), 'masterkey.key');
+    fs.writeFileSync(file, 'made-up-key');
+    process.env.FRODO_MASTER_KEY = 'made-up-key';
+    process.env.FRODO_MASTER_KEY_PATH = file;
+    const state = newState();
+    state.setMasterKeyPath(undefined);
+    expect(readMasterKeyLocation(state)).toBe('environment');
+  });
+
+  test('keeps an upper environment from saving next to the copy of a mounted key', async () => {
+    const state = mountedKey(mounted());
+    state.setUsername('neo');
+    state.setPassword('made-up-password');
+    fs.writeFileSync(homeKey(), 'made-up-key');
+    const error: any = await refusalOf(saveConnectionProfile({ host, state }));
+    expect(error.code).toBe('CREDENTIAL_STORAGE_REFUSED');
+    expect(profiles()).toEqual({});
   });
 
   test('is on the local disk when the file system cannot be asked', () => {
@@ -376,17 +455,50 @@ describe('a save of a new connection', () => {
   });
 
   test.each(['classic', 'forgeops'])(
-    'is not affected for a %s deployment, which is asked nothing',
+    'is not affected for a %s deployment, which has no environment info',
     async (deploymentType) => {
+      infoStatus = 404;
       await saveConnectionProfile({
         host,
         state: withPassword({ deploymentType }),
       });
       expect(profile().encodedPassword).toBeDefined();
       expect(profile().tierDisplayName).toBeUndefined();
-      expect(requests).toEqual([]);
     }
   );
+
+  test.each(['classic', 'forgeops'])(
+    'is not lifted by the declared type %s for a host that answers as a Cloud environment',
+    async (deploymentType) => {
+      const error: any = await refusalOf(
+        saveConnectionProfile({
+          host,
+          state: withPassword({ deploymentType }),
+        })
+      );
+      expect(error.code).toBe('CREDENTIAL_STORAGE_REFUSED');
+      expect(error.credentialStorage.environment).toBe('uat2');
+      expect(profiles()).toEqual({});
+    }
+  );
+
+  test('keeps the declared type of a Cloud development tenant and its name', async () => {
+    info = tier('development');
+    await saveConnectionProfile({
+      host,
+      state: withPassword({ deploymentType: 'classic' }),
+    });
+    expect(profile()).toMatchObject({ tierDisplayName: 'development' });
+  });
+
+  test('takes the declared type without a sign-in for a connection that was never a Cloud one', async () => {
+    await saveConnectionProfile({
+      host,
+      state: withPassword({ signedIn: false, deploymentType: 'classic' }),
+    });
+    expect(profile().encodedPassword).toBeDefined();
+    expect(requests).toEqual([]);
+  });
 
   test('stores the password while the key is held elsewhere, with the environment', async () => {
     process.env.FRODO_MASTER_KEY = 'made-up-key';
@@ -506,6 +618,50 @@ describe('a connection that was saved before', () => {
     ]) {
       expect(profile()).not.toHaveProperty(member);
     }
+  });
+
+  test('stays a Cloud one, whatever type is declared without a sign-in', async () => {
+    await legacyProfile();
+    const before = fs.readFileSync(filename, 'utf8');
+    const state = withPassword(
+      { signedIn: false, deploymentType: 'classic' },
+      'made-up-new-password'
+    );
+    const error: any = await refusalOf(saveConnectionProfile({ host, state }));
+    expect(error.code).toBe('CREDENTIAL_STORAGE_REFUSED');
+    expect(fs.readFileSync(filename, 'utf8')).toBe(before);
+    await expect(
+      readStoredCredentialExposure({
+        host,
+        state: newState({ deploymentType: 'classic' }),
+      })
+    ).resolves.toMatchObject({ credentials: ['user'] });
+  });
+
+  test('stays a Cloud one by the name it holds, after another type was saved into it', async () => {
+    await legacyProfile();
+    const saved = profiles();
+    Object.assign(saved[host], {
+      deploymentType: 'classic',
+      tierDisplayName: 'uat2',
+    });
+    fs.writeFileSync(filename, JSON.stringify(saved));
+    const error: any = await refusalOf(
+      saveConnectionProfile({
+        host,
+        state: withPassword(
+          { signedIn: false, deploymentType: 'classic' },
+          'made-up-new-password'
+        ),
+      })
+    );
+    expect(error.code).toBe('CREDENTIAL_STORAGE_REFUSED');
+    await expect(
+      readStoredCredentialExposure({
+        host,
+        state: newState({ deploymentType: 'classic' }),
+      })
+    ).resolves.toMatchObject({ environment: 'uat2' });
   });
 
   test('is asked nothing by an automatic save that adds nothing', async () => {
@@ -658,23 +814,31 @@ describe('what a saved connection holds for an upper environment', () => {
     ).resolves.toMatchObject({ credentials: ['user'] });
   });
 
-  test('is nothing for a lower environment, for a key held elsewhere, and for another deployment', async () => {
+  test('is nothing for a lower environment and for a key held elsewhere', async () => {
     await legacyProfile();
     process.env.FRODO_MASTER_KEY = 'made-up-key';
     await expect(
       readStoredCredentialExposure({ host, state: newState() })
     ).resolves.toBeUndefined();
     delete process.env.FRODO_MASTER_KEY;
+    info = tier('other');
+    await expect(
+      readStoredCredentialExposure({ host, state: newState() })
+    ).resolves.toBeUndefined();
+  });
+
+  test('is nothing for a connection of another deployment, which is asked nothing', async () => {
+    await saveConnectionProfile({
+      host,
+      state: withPassword({ signedIn: false, deploymentType: 'classic' }),
+    });
     await expect(
       readStoredCredentialExposure({
         host,
         state: newState({ deploymentType: 'classic' }),
       })
     ).resolves.toBeUndefined();
-    info = tier('other');
-    await expect(
-      readStoredCredentialExposure({ host, state: newState() })
-    ).resolves.toBeUndefined();
+    expect(requests).toEqual([]);
   });
 
   test('is nothing for a connection without a credential', async () => {

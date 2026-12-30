@@ -155,10 +155,13 @@ export type ConnectionProfile = {
    * not store a password, a service account key, a log API key or an Amster
    * private key while the master key that encrypts them is a file on the local
    * disk. The key is held elsewhere when the environment of the process gives
-   * its value and `masterkey.key` in the frodo home does not hold the same
-   * value, or when the key file lies on a Linux file system in memory (tmpfs,
-   * ramfs). ForgeOps and self-managed deployments are not affected. A connection that records an
-   * acceptance, or a state with `setAllowLocalMasterKey(true)`, is not refused.
+   * its value, or when the key file in use lies on a Linux file system in memory
+   * (tmpfs, ramfs), and in both cases no copy of it is on the disk. ForgeOps and
+   * self-managed deployments are not affected; a declared deployment type does
+   * not lift the rule for a host that answers as a Cloud environment after a
+   * sign-in, or whose saved connection is a Cloud one. A connection that records
+   * an acceptance, or a state with `setAllowLocalMasterKey(true)`, is not
+   * refused.
    * It compares what the state holds with what the saved connection holds, reads
    * the environment info only when the answer needs it, and writes nothing.
    * @param {string} host host url, unique substring, or alias
@@ -1346,8 +1349,15 @@ export async function readStoredCredentialExposure({
   if (!saved) return undefined;
   const deploymentType =
     state.getDeploymentType() || savedDeploymentType(saved);
-  if (deploymentType && deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
+  // a connection that an earlier save knew as a Cloud one stays one, whatever type is declared now
+  if (
+    deploymentType &&
+    deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    savedDeploymentType(saved) !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    !ownMember(saved, 'tierDisplayName')
+  ) {
     return undefined;
+  }
   const credentials = storedCredentials.filter((credential) => {
     const { holds, plain } = CONNECTION_PROFILE_CREDENTIALS[credential];
     return (

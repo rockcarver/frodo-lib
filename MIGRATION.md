@@ -39,21 +39,26 @@ releases missed):
   key only for a `development` or `other` environment (sandbox, demo), judged by
   `promotionTierInfo.tierDisplayName` of the environment info endpoint, else
   `tier`, while the master key is a file on the local disk. A UAT, staging or
-  production environment, and one whose environment cannot be read (no sign-in
-  before the save, or the read fails), is refused with the error code
+  production environment, and one whose environment cannot be read (the read
+  fails, or there is no sign-in before the save and the profile holds no name of
+  its environment yet), is refused with the error code
   `CREDENTIAL_STORAGE_REFUSED`, before anything is written and before a service
   account is made. A save that nobody asked for, such as the one after a
   sign-in, leaves the new credential out and writes the rest. The key is held
-  elsewhere, and nothing is refused, when `FRODO_MASTER_KEY` gives its value and
-  `~/.frodo/masterkey.key` does not hold the same value, or when the key file
-  lies on a Linux file system in memory (tmpfs or ramfs, such as a mounted
-  secret). ForgeOps and self-managed AM are not affected; a save without a
-  sign-in whose deployment type is not known counts as Cloud.
-  What to change: give the key with `FRODO_MASTER_KEY` or a mounted file, sign
-  in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
+  elsewhere, and nothing is refused, when `FRODO_MASTER_KEY` gives its value, or
+  when the key file in use lies on a Linux file system in memory (tmpfs or
+  ramfs, such as a mounted secret), and in both cases no copy of the key is on
+  the disk: not in `~/.frodo/masterkey.key`, and not in a file that
+  `FRODO_MASTER_KEY_PATH` names on a disk. ForgeOps and self-managed AM are not
+  affected; a save without a sign-in whose deployment type is not known counts as
+  Cloud, and a declared type does not lift the rule for a host that answers as a
+  Cloud environment, or whose profile is a Cloud one.
+  What to change: give the key with `FRODO_MASTER_KEY` or a mounted file and
+  remove its copies from the disk, sign in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
   when the user accepts it; the profile then records the acceptance
   (`allowLocalMasterKey`) and later saves are not refused. Profiles saved
-  before keep working and are not changed by this; a caller can ask
+  before keep working with what they hold, and take no new credential (a new log
+  API key or service account included); a caller can ask
   `frodo.conn.readStoredCredentialExposure(host)` to tell their users. A profile
   now also records the name of its environment (`tierDisplayName`), and saving a
   Cloud profile after a sign-in reads the environment info endpoint.
