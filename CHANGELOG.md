@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-106] - 2026-12-30
+
+### Added
+- Introduced default gateway scopes for service accounts, specifically `fr:idc:gateway:*`, to enhance scope management when saving connections. This ensures that service accounts have necessary permissions by default (#1540).
+
+### Fixed
+- Resolved an issue where saving a connection failed to request the default scopes of its service account, which could lead to insufficient permissions errors. The save operation now correctly asks for these default scopes again, ensuring proper access rights are maintained (#1540).
+
 ## [v5.0.0-105] - 2026-12-29
 
 ### Added
@@ -3655,6 +3663,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-106]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-105...v5.0.0-106
 [v5.0.0-105]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-104...v5.0.0-105
 [v5.0.0-104]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-103...v5.0.0-104
 [v5.0.0-103]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-102...v5.0.0-103

@@ -44,6 +44,13 @@ releases missed):
   feature scope at all and the request is refused; the outcome is then
   `not-applicable` as before. Installing and uninstalling still need
   `fr:idc:feature:*`.
+- **The gateway scopes are known scopes.** `fr:idc:gateway:*` and
+  `fr:idc:gateway:read` are in the available scopes of a service account, and
+  `fr:idc:gateway:*` is in its default scopes: a new service account gets it
+  where the tenant offers it. A login with the default list asks for it, and an
+  account that was not granted it costs one more token request for every fresh
+  token, as for any default scope that an account lacks (a cached token costs
+  none, and a connection with a saved scope list is not affected).
 - **A refused call to the features API no longer logs in with the user name and
   password of the connection.** When a session lacked a scope, the library went
   on to the next credential that it holds, a user name and password included.
