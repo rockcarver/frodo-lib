@@ -5,13 +5,12 @@
 // shared, see RECORD_REPLAY.md at the root of this repository -- and keep that
 // guide in sync when changing this file.
 import path from 'path';
-import { EXPIRY_STRATEGY, Polly } from '@pollyjs/core';
-import FSPersister from '@pollyjs/persister-fs';
-import { MODES } from '@pollyjs/utils';
-import { LogLevelDesc } from 'loglevel';
+import type { EXPIRY_STRATEGY, Polly } from '@pollyjs/core';
+import type { LogLevelDesc } from 'loglevel';
+import { FrodoError } from '../ops/FrodoError';
 import { State } from '../shared/State';
 import { debugMessage, printMessage } from './Console';
-import { FrodoNodeHttpAdapter } from './FrodoNodeHttpAdapter';
+import { createFrodoNodeHttpAdapter } from './FrodoNodeHttpAdapter';
 import {
   filterRecording,
   orderedMatchRequestsBy,
@@ -39,8 +38,11 @@ const FRODO_MOCK_HOSTS = process.env.FRODO_MOCK_HOSTS
 // The command line the recording names are made from, set by setupPollyForFrodoLib.
 let argv: string[] = process.argv;
 
+// the values of MODES of @pollyjs/utils
+const MODES = { REPLAY: 'replay', RECORD: 'record' } as const;
+
 let recordIfMissing = false;
-let mode = MODES.REPLAY;
+let mode: 'replay' | 'record' = MODES.REPLAY;
 
 const recordingsDir = process.env.FRODO_MOCK_DIR
   ? process.env.FRODO_MOCK_DIR
@@ -57,12 +59,34 @@ const expiresIn = process.env.FRODO_MOCK_EXPIRES_IN || '90d';
 const expiryStrategy = (process.env.FRODO_MOCK_EXPIRY_STRATEGY ||
   'warn') as EXPIRY_STRATEGY;
 
-if (process.env.FRODO_MOCK) {
-  Polly.register(FrodoNodeHttpAdapter);
-  Polly.register(FSPersister);
-  if (process.env.FRODO_MOCK === 'record') {
-    mode = MODES.RECORD;
-    recordIfMissing = true;
+if (process.env.FRODO_MOCK === 'record') {
+  mode = MODES.RECORD;
+  recordIfMissing = true;
+}
+
+/**
+ * Loads the record and replay packages. No build of the library contains them
+ * (they are development dependencies that the bundler leaves out, see
+ * tsdown.config.mts): a program that sets FRODO_MOCK installs them. Keep every
+ * import of them inside this function: a static one would be hoisted to the top
+ * of dist/index.mjs, and every program would need them. A load that fails
+ * rejects, so that no request goes out (see mockReady in api/BaseApi.ts).
+ */
+async function loadPollyPackages() {
+  try {
+    const core: any = await import('@pollyjs/core');
+    const persister: any = await import('@pollyjs/persister-fs');
+    const adapter: any = await import('@pollyjs/adapter-node-http');
+    return {
+      PollyClass: (core.Polly ?? core.default.Polly) as typeof Polly,
+      FSPersister: persister.default ?? persister,
+      NodeHttpAdapter: adapter.default ?? adapter,
+    };
+  } catch (error) {
+    throw new FrodoError(
+      'FRODO_MOCK is set, but record and replay is not available: this build does not contain the packages @pollyjs/core, @pollyjs/adapter-node-http and @pollyjs/persister-fs, and they cannot be loaded. No request was sent. Install version 6 of the three packages in the program that loads this library, or unset FRODO_MOCK. A single-file build of a program cannot load installed packages.',
+      error as Error
+    );
   }
 }
 
@@ -323,7 +347,7 @@ function getFrodoCommand({ state }: { state: State }) {
  * @param {string[]} [params.argv] the command line to name the recordings after, default the live `process.argv`
  * @returns {Polly} the Polly instance
  */
-export function setupPollyForFrodoLib({
+export async function setupPollyForFrodoLib({
   matchRequestsBy = orderedMatchRequestsBy(false),
   state,
   argv: loadTimeArgv,
@@ -331,9 +355,13 @@ export function setupPollyForFrodoLib({
   matchRequestsBy?: any;
   state: State;
   argv?: string[];
-}): Polly {
+}): Promise<Polly> {
+  const { PollyClass, FSPersister, NodeHttpAdapter } =
+    await loadPollyPackages();
+  PollyClass.register(createFrodoNodeHttpAdapter(NodeHttpAdapter));
+  PollyClass.register(FSPersister);
   argv = loadTimeArgv ?? process.argv;
-  const polly = new Polly('default');
+  const polly = new PollyClass('default');
 
   polly.configure({
     adapters: ['node-http'],

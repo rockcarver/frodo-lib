@@ -40,6 +40,7 @@ const EXPECTED_IDS = [
   'T10-polly-lazy-esm',
   'T11-mock-roundtrip',
   'T12-source-lines',
+  'T13-mock-refusal',
 ];
 
 interface CheckResult {
@@ -484,6 +485,56 @@ describe('the exit code of scripts/pack-smoke.mjs', () => {
       expect(r.status).toBe(1);
       expect(String(r.report.results[0].detail)).toContain(
         'index.d.mts names module.exports'
+      );
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
+
+  test(
+    'fails T9 for a bundle that imports a package statically (a program without it could not load the bundle)',
+    () => {
+      const withImport = (statement: string) =>
+        staticCheck(`${statement}\n${FAKE_BUNDLE(HARDENED_LINE)}`);
+      for (const statement of [
+        'import { Polly } from "@pollyjs/core";',
+        'import "@pollyjs/core";',
+        'export { Polly } from "@pollyjs/core";',
+      ]) {
+        const { status, report } = withImport(statement);
+        expect(status).toBe(1);
+        expect(String(report.results[0].detail)).toContain(
+          'dist/index.mjs imports @pollyjs/core statically'
+        );
+      }
+      // Node.js has its own modules, under both names, and an import() runs only when its statement does
+      const builtins = withImport(
+        'import fs from "fs";\nimport path from "node:path";\nconst load = () => import("@pollyjs/core");'
+      );
+      expect(builtins.status).toBe(0);
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
+
+  test(
+    'fails T9 for a bundle that holds record and replay',
+    () => {
+      const { status, report } = runOn(
+        fakeTarball(
+          folder,
+          FAKE_BUNDLE(HARDENED_LINE),
+          {},
+          {
+            'index.mjs.map': JSON.stringify({
+              version: 3,
+              sources: ['../node_modules/@pollyjs/core/dist/es/index.js'],
+            }),
+          }
+        ),
+        'T9-static'
+      );
+      expect(status).toBe(1);
+      expect(String(report.results[0].detail)).toContain(
+        'dist/index.mjs bundles record and replay'
       );
     },
     WHOLE_RUN_TIMEOUT_MS

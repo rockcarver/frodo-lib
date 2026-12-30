@@ -35,11 +35,11 @@ exports.leakedEnv = () =>
 // ------------------------------------------------------------------------------------------------------------------
 // T10: record and replay (Polly) is loaded only by a process that sets FRODO_MOCK.
 //
-// The probes measure what RAN, not what the bundle contains: V8 precise coverage (function granularity, call counts)
-// says how often the module wrapper of @pollyjs/core ran in a process that loaded the package and made one login
-// round trip. A variable name of the bundler or a Node.js warning would be a weaker witness (the names change with
-// the bundler, the warning exists on one Node.js version only). The control is a process with FRODO_MOCK=1: it must
-// run the wrapper, so that the probe cannot pass because it looks at the wrong function.
+// The packed package holds none of the packages of Polly (T9); a program that records or replays installs them, and
+// scripts/pack-smoke.mjs puts them into the consumer folder for these checks. The probes measure what was LOADED: the
+// packages of @pollyjs with a file in require.cache (they are CommonJS, so an import() of them shows there too) in a
+// process that loaded the package and made one login round trip. The control is a process with FRODO_MOCK=1: it must
+// have loaded them, so that the probe cannot pass because it looks in the wrong place.
 //
 // A second witness is another package of Polly: graceful-fs, which its file persister loads, replaces fs.close and
 // fs.closeSync in the process the moment it is evaluated. A process without FRODO_MOCK must leave both alone, the
@@ -49,67 +49,43 @@ exports.leakedEnv = () =>
 // nothing they do not use (a Node.js built without the inspector would otherwise fail every probe).
 // ------------------------------------------------------------------------------------------------------------------
 
-/** A string that only @pollyjs/core contains: the error of a request that no recording answers. */
-const POLLY_CORE_MARKER = 'Recording for the following request is not found';
+/** The packages that the library imports for record and replay. */
+const POLLY_IMPORTS = ['adapter-node-http', 'core', 'persister-fs'];
 
-const post = (session, method, params = {}) =>
-  new Promise((resolve, reject) =>
-    session.post(method, params, (err, result) =>
-      err ? reject(err) : resolve(result)
-    )
+/** Every file of a package of @pollyjs that this process has loaded. */
+exports.loadedPollyFiles = () =>
+  Object.keys(require.cache).filter((file) =>
+    /[\\/]@pollyjs[\\/]/.test(file)
   );
 
-/**
- * How many times the module wrapper of @pollyjs/core ran since the coverage was started. The ranges that contain the
- * marker, the largest first: the script itself, then the wrapper that holds the whole module.
- */
-async function pollyCoreRuns(session, file) {
-  const fs = require('node:fs');
-  const { fileURLToPath } = require('node:url');
-  const text = fs.readFileSync(file, 'utf8');
-  const first = text.indexOf(POLLY_CORE_MARKER);
-  if (first < 0 || text.indexOf(POLLY_CORE_MARKER, first + 1) >= 0) {
-    throw new Error(
-      'the bundle does not hold the marker of @pollyjs/core exactly once'
-    );
-  }
-  const { result } = await post(session, 'Profiler.takePreciseCoverage');
-  const script = result.find(
-    (s) => s.url.startsWith('file:') && fileURLToPath(s.url) === file
-  );
-  if (!script) throw new Error(`no coverage was reported for ${file}`);
-  const ranges = script.functions
-    .map((f) => f.ranges[0])
-    .filter((r) => r.startOffset <= first && first < r.endOffset)
-    .sort(
-      (a, b) => b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
-    );
-  if (ranges.length < 2) {
-    throw new Error(
-      `no function other than the script holds the marker (${ranges.length} range(s))`
-    );
-  }
-  return ranges[1].count;
-}
+/** The names of the packages of @pollyjs that this process has loaded. */
+const loadedPolly = () =>
+  [
+    ...new Set(
+      exports
+        .loadedPollyFiles()
+        .map((file) => /[\\/]@pollyjs[\\/]([^\\/]+)/.exec(file)[1])
+    ),
+  ].sort();
+
+/** The message of an error and of every error it wraps (a FrodoError lists them in originalErrors). */
+exports.messagesOf = function messagesOf(error, depth = 0) {
+  if (!error || depth > 4) return [];
+  return [
+    String(error.message ?? error),
+    ...(error.originalErrors ?? []).flatMap((e) => messagesOf(e, depth + 1)),
+    ...messagesOf(error.cause, depth + 1),
+  ];
+};
 
 /**
  * The measuring side of T10, run in a child: load the package with `load` (a require or an import), make one login
- * round trip against a fake AM and print one `MEASURE {json}` line. Coverage is started before the load, so the
- * count covers everything that ran from the load on.
+ * round trip against a fake AM and print one `MEASURE {json}` line.
  */
-exports.measurePollyCore = async (load) => {
+exports.measurePolly = async (load) => {
   const fs = require('node:fs');
-  const inspector = require('node:inspector');
   const { start } = require('../fakeAm.cjs');
-  const file = fs.realpathSync(require.resolve(exports.PKG));
   const closeBefore = [fs.close, fs.closeSync];
-  const session = new inspector.Session();
-  session.connect();
-  await post(session, 'Profiler.enable');
-  await post(session, 'Profiler.startPreciseCoverage', {
-    callCount: true,
-    detailed: false,
-  });
   const { frodo } = await load();
   const fake = await start();
   const out = {};
@@ -132,8 +108,7 @@ exports.measurePollyCore = async (load) => {
   out.requests = fake.log.length;
   out.fsClosePatched =
     fs.close !== closeBefore[0] || fs.closeSync !== closeBefore[1];
-  out.pollyCoreRuns = await pollyCoreRuns(session, file);
-  session.disconnect();
+  out.polly = loadedPolly();
   console.log('MEASURE ' + JSON.stringify(out));
 };
 
@@ -147,10 +122,11 @@ function envWithout(extra = {}) {
 }
 
 /**
- * The judging side of T10: run `probeFile measure` twice. Without FRODO_MOCK the module wrapper of @pollyjs/core must
- * not have run, fs.close and fs.closeSync must be the ones of Node.js and the login must work; with FRODO_MOCK=1 (the
- * control, an empty recordings folder of its own) the wrapper must have run and both functions must be replaced. Where the control prints the localStorage warning of Node.js 26 (it comes from a package of Polly),
- * the run without FRODO_MOCK must not print it.
+ * The judging side of T10: run `probeFile measure` twice. Without FRODO_MOCK no package of @pollyjs must be loaded,
+ * fs.close and fs.closeSync must be the ones of Node.js and the login must work; with FRODO_MOCK=1 (the control, an
+ * empty recordings folder of its own) the packages that the library imports must be loaded and both functions must be
+ * replaced. Where the control prints the localStorage warning of Node.js 26 (it comes from a package of Polly), the
+ * run without FRODO_MOCK must not print it.
  */
 exports.checkPollyLoadedLazily = (probeFile) => {
   const { spawnSync } = require('node:child_process');
@@ -186,15 +162,15 @@ exports.checkPollyLoadedLazily = (probeFile) => {
     const controlWarned = warning.test(control.stderr);
     const ok =
       plain.login === true &&
-      plain.pollyCoreRuns === 0 &&
-      control.pollyCoreRuns >= 1 &&
+      plain.polly.length === 0 &&
+      POLLY_IMPORTS.every((name) => control.polly.includes(name)) &&
       plain.fsClosePatched === false &&
       control.fsClosePatched === true &&
       !(controlWarned && warned);
     return {
       ok,
-      pollyCoreRuns: plain.pollyCoreRuns,
-      controlPollyCoreRuns: control.pollyCoreRuns,
+      polly: plain.polly,
+      controlPolly: control.polly,
       fsClosePatched: plain.fsClosePatched,
       controlFsClosePatched: control.fsClosePatched,
       login: plain.login,
