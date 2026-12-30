@@ -88,6 +88,17 @@ if (process.env.FRODO_MOCK) {
   mockReady.catch(() => {});
 }
 
+/**
+ * For a request that does not go through `createAxiosInstance`: resolves when
+ * record and replay is set up, at once without FRODO_MOCK, and rejects with the
+ * refusal when it cannot be.
+ *
+ * @internal
+ */
+export async function whenMockReady(): Promise<void> {
+  await mockReady;
+}
+
 // all agents
 const timeout = 30000;
 

@@ -1,3 +1,4 @@
+import { whenMockReady } from '../api/BaseApi';
 import { EnvInfoInterface, getEnvInfo } from '../api/cloud/EnvInfoApi';
 import { getServerVersionInfo } from '../api/ServerInfoApi';
 import Constants from '../shared/Constants';
@@ -104,6 +105,8 @@ async function getAuthenticatedSubject(state: State): Promise<string> {
  */
 export async function getTlsInfo(state: State): Promise<TlsInfo | null> {
   try {
+    // its HEAD request goes past axios, which waits for this by itself
+    await whenMockReady();
     return await readTlsInfo({ state });
   } catch (error) {
     throw new FrodoError(`Error getting TLS info`, error);

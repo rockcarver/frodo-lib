@@ -1234,9 +1234,8 @@ releases missed):
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
   `source` argument), and `readEnvFeatures`, `readEnvFeature`,
-  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`
-  (experimental: the shape of their results may change before the stable
-  release). The install and the uninstall of an environment feature answer 409
+  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`. The
+  install and the uninstall of an environment feature answer 409
   while the platform is busy or when the feature already is in the wanted state;
   the library returns that as an `outcome` (`in-progress`, `already-installed`,
   `already-uninstalled`) when the whole text is one of the documented ones (case,

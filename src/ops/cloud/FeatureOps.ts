@@ -96,7 +96,6 @@ export type Feature = {
    * error). The other source is read in every case, so a login that cannot read the cloud features gets the IDM rows.
    * A source that was not read adds no rows: it is never an empty list, and when no source could be read at all the call
    * throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept.
-   * @experimental
    * @returns {Promise<FeatureList>} a promise that resolves to the rows and the outcome of each source
    */
   readFeatures(): Promise<FeatureList>;
@@ -105,7 +104,6 @@ export type Feature = {
    * sources: an id that is in no readable source is an error that says which source could not be read, an id that is in
    * both sources (none is today) is an error that asks for the source, and an id that one source lists twice is an
    * error that says so.
-   * @experimental
    * @param {string} featureId feature id; an IDM id can hold slashes, a cloud id is one name. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources
    * @returns {Promise<FeatureRow>} a promise that resolves to the row
@@ -124,7 +122,6 @@ export type Feature = {
    * not start it); the signal is checked again after the id was looked up and before the install is sent. Only a cloud
    * feature waits; an IDM install makes one request and returns, and once that request is sent nothing stops it. With
    * `source` the call sends no request to find the source.
-   * @experimental
    * @param {string} featureId feature id; an IDM id can hold slashes, a cloud id is one name. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources
    * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds) and `signal`, for a cloud feature
@@ -142,7 +139,6 @@ export type Feature = {
    * any HTTP 2xx answer that does not say `success` false is `accepted`, and only `wait` proves the new status; the
    * platform uses one 409 text while an install and while an uninstall runs, so `in-progress` can mean the other
    * action, and the `status` of the result shows it).
-   * @experimental
    * @param {string} featureId feature id. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources (`idm` is always refused)
    * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds) and `signal`
