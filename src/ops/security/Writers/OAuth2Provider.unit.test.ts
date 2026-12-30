@@ -119,7 +119,7 @@ describe.each([
     expect(result.status).toBe('applied');
     expect(sinceMark(tenant, mark)).toEqual(
       check === SIGNING
-        ? ['info', 'get', 'get', 'get', 'put', 'get']
+        ? ['info', 'get', 'get', 'get', 'get', 'put', 'get']
         : ['info', 'get', 'put', 'get']
     );
     const [put] = tenant.requests.filter((request) => request.method === 'PUT');
@@ -128,7 +128,7 @@ describe.each([
     expect(put.body).toEqual(expected);
     expect(value()).toBe(to);
     expect(probe.calls[0].journal.entries[0].status).toBe('pending');
-    expect(probe.calls[0].requests).toBe(mark + (check === SIGNING ? 4 : 2));
+    expect(probe.calls[0].requests).toBe(mark + (check === SIGNING ? 5 : 2));
   });
 
   it('puts the old value back by a revert', async () => {
@@ -158,7 +158,13 @@ describe.each([
 describe('the HMAC secret that HS256 needs', () => {
   const LABEL = 'am.services.oauth2.stateless.signing.HMAC';
   const MAPPING = `/am/json/realms/root/realms/alpha/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/${LABEL}`;
-  const VERSIONS = '/environment/secrets/esv-own-hmac/versions';
+  const SECRET = '/environment/secrets/esv-own-hmac';
+  const VERSIONS = `${SECRET}/versions`;
+  const secret = (members: object) => ({
+    encoding: 'base64hmac',
+    useInPlaceholders: false,
+    ...members,
+  });
 
   async function applied() {
     const frodo = tenant.frodo();
@@ -184,28 +190,45 @@ describe('the HMAC secret that HS256 needs', () => {
       'GET /environment/info',
       `GET ${PATH}`,
       `GET ${MAPPING}`,
+      `GET ${SECRET}`,
       `GET ${VERSIONS}`,
       `PUT ${PATH}`,
       `GET ${PATH}`,
     ]);
-    expect(probe.calls[0].requests).toBe(mark + 4);
+    expect(probe.calls[0].requests).toBe(mark + 5);
   });
 
-  it.each<[string, (secret: SecurityLoopback['secret']) => void]>([
-    ['there is no mapping', (s) => (s.mapping = 404)],
-    ['the mapping cannot be read', (s) => (s.mapping = 500)],
-    ['the mapping is refused', (s) => (s.mapping = 403)],
+  type Change = (secret: SecurityLoopback['secret']) => void;
+  const NONE = 'the realm has no ESV secret of its own';
+  const KIND = 'does not have the encoding base64hmac';
+  const UNREAD = 'it could not be read whether';
+
+  it.each<[string, string, Change]>([
+    ['there is no mapping', NONE, (s) => (s.mapping = 404)],
+    ['the mapping fails', `(HTTP 500`, (s) => (s.mapping = 500)],
+    [
+      'the mapping is refused',
+      'scope fr:idc:esv:read',
+      (s) => (s.mapping = 403),
+    ],
     [
       'the mapping is of another label',
+      UNREAD,
       (s) => (s.mapping = { secretId: 'x', aliases: ['esv-own-hmac'] }),
     ],
-    ['the mapping has no aliases', (s) => (s.mapping = { secretId: LABEL })],
+    [
+      'the mapping has no aliases',
+      UNREAD,
+      (s) => (s.mapping = { secretId: LABEL }),
+    ],
     [
       'the mapping has an empty list of aliases',
+      NONE,
       (s) => (s.mapping = { secretId: LABEL, aliases: [] }),
     ],
     [
       'the active alias is the demo key',
+      NONE,
       (s) =>
         (s.mapping = {
           secretId: LABEL,
@@ -214,27 +237,55 @@ describe('the HMAC secret that HS256 needs', () => {
     ],
     [
       'the alias is no name of a secret',
+      NONE,
       (s) => (s.mapping = { secretId: LABEL, aliases: ['esv-a/../b'] }),
     ],
-    ['the secret does not exist', (s) => (s.versions = {})],
-    ['the versions cannot be read', (s) => (s.versions['esv-own-hmac'] = 500)],
-    ['the versions are not a list', (s) => (s.versions['esv-own-hmac'] = {})],
+    ['the secret does not exist', NONE, (s) => (s.secrets = {})],
+    ['the secret is refused', UNREAD, (s) => (s.secrets['esv-own-hmac'] = 403)],
+    [
+      'the description of the secret is odd',
+      UNREAD,
+      (s) => (s.secrets['esv-own-hmac'] = {}),
+    ],
+    [
+      'the secret is generic',
+      KIND,
+      (s) => (s.secrets['esv-own-hmac'] = secret({ encoding: 'generic' })),
+    ],
+    [
+      'the secret may be used in placeholders',
+      KIND,
+      (s) => (s.secrets['esv-own-hmac'] = secret({ useInPlaceholders: true })),
+    ],
+    [
+      'the versions cannot be read',
+      UNREAD,
+      (s) => (s.versions['esv-own-hmac'] = 500),
+    ],
+    [
+      'the versions are not a list',
+      UNREAD,
+      (s) => (s.versions['esv-own-hmac'] = {}),
+    ],
     [
       'no version is enabled',
+      NONE,
       (s) =>
         (s.versions['esv-own-hmac'] = [{ version: '1', status: 'DISABLED' }]),
     ],
   ])(
     'refuses when %s: nothing is written or journaled',
-    async (_what, change) => {
+    async (_what, told, change) => {
       change(tenant.secret);
       const { result, probe, prepared } = await applied();
       expect(result.status).toBe('refused');
       expect(result.reason).toMatch(/^Nothing was changed: /);
       expect(result.reason).toContain('publicly known demo key');
-      expect(result.reason).toContain('frodo esv secret create');
-      expect(result.reason).toContain(
-        `frodo secretstore mapping create -i ESV -s ${LABEL}`
+      expect(result.reason).toContain(told);
+      // the library names no command, and advises a new secret only when it read that there is none
+      expect(result.reason).not.toContain('frodo');
+      expect(result.reason?.includes('Create such a secret')).toBe(
+        told === NONE
       );
       expect(tenant.count('PUT', '')).toBe(0);
       expect(probe.calls).toEqual([]);

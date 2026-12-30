@@ -846,9 +846,9 @@ const GOLDEN: Record<string, string> = {
   'password.min-length: a parameter on its maximum': '125ed2c205e6cbb703e4',
   'password.min-length: a parameter on its minimum': 'fad534a3f3f31a865fb8',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
-    'be290450e02e99daee58',
+    '24756c150fc34be6f82d',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
-    'dee964cc1302c86ab59b',
+    '0c36511d3013c0e71c85',
   'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
     '4e1d3cd7b4e11e8fb5ec',
   'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':
