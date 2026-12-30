@@ -139,14 +139,22 @@ const HMAC_LABEL = 'am.services.oauth2.stateless.signing.HMAC';
 /** What the realm has for the HMAC secret of its tokens: a mapping of the label to one ESV secret with an enabled version. */
 export const hmacSecret = (): SecurityLoopbackSecret => ({
   mapping: { _id: HMAC_LABEL, secretId: HMAC_LABEL, aliases: ['esv-own-hmac'] },
+  secrets: {
+    'esv-own-hmac': {
+      _id: 'esv-own-hmac',
+      encoding: 'base64hmac',
+      useInPlaceholders: false,
+    },
+  },
   versions: {
     'esv-own-hmac': [{ version: '1', status: 'ENABLED' }],
   },
 });
 
-/** The mapping of the HMAC label and the versions of the ESV secrets, each as it is answered; a number is a status that refuses the read. */
+/** The mapping of the HMAC label, and the description and the versions of the ESV secrets, each as it is answered; a number is a status that refuses the read. */
 export type SecurityLoopbackSecret = {
   mapping: unknown;
+  secrets: Record<string, unknown>;
   versions: Record<string, unknown>;
 };
 
@@ -154,6 +162,7 @@ const MAPPING_PATH = new RegExp(
   `^/am/json/realms/root/realms/[^/]+/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/${HMAC_LABEL.replaceAll('.', '\\.')}$`
 );
 const VERSIONS_PATH = /^\/environment\/secrets\/([^/]+)\/versions$/;
+const SECRET_PATH = /^\/environment\/secrets\/([^/]+)$/;
 
 const PROVIDER_PATH =
   /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/services\/oauth-oidc$/;
@@ -219,10 +228,16 @@ export async function startSecurityLoopback(
         return;
       }
       const versioned = VERSIONS_PATH.exec(path);
-      if (request.method === 'GET' && (versioned || MAPPING_PATH.test(path))) {
+      const described = SECRET_PATH.exec(path);
+      if (
+        request.method === 'GET' &&
+        (versioned || described || MAPPING_PATH.test(path))
+      ) {
         const answer = versioned
           ? tenant.secret.versions[versioned[1]]
-          : tenant.secret.mapping;
+          : described
+            ? tenant.secret.secrets[described[1]]
+            : tenant.secret.mapping;
         if (typeof answer === 'number' || answer === undefined) {
           const status = typeof answer === 'number' ? answer : 404;
           json(response, status, { code: status, message: 'No' });

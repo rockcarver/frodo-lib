@@ -846,13 +846,13 @@ const GOLDEN: Record<string, string> = {
   'password.min-length: a parameter on its maximum': '125ed2c205e6cbb703e4',
   'password.min-length: a parameter on its minimum': 'fad534a3f3f31a865fb8',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
-    '7bf6c042baa0920e8cd2',
+    'cf790135bfe9425c9b39',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
-    '1a880005d73db8ddec86',
+    'f538bca23bb1fe30f653',
   'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
     '4e1d3cd7b4e11e8fb5ec',
   'oauth2.access-token-signing-quantum-vulnerable: server-side tokens, but a client overrides to client-side tokens':
-    '4bb7a99e07d8508534d7',
+    '142bef4235eba63dd33e',
   'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':
     '4e1d3cd7b4e11e8fb5ec',
   'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with RS256':

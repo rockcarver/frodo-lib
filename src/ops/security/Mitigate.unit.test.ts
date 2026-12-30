@@ -1725,6 +1725,7 @@ describe('what a plan can reach', () => {
         'putTree',
         'isNotFoundError',
         'readJourneys',
+        'readSecret',
         'readSecretStoreMapping',
         'readVersionsOfSecret',
         'refuseSharedSecretInTheClear',

@@ -1,10 +1,11 @@
 import type { OAuth2ProviderSkeleton } from '../../../api/OAuth2ProviderApi';
 import type { State } from '../../../shared/State';
-import { readVersionsOfSecret } from '../../cloud/SecretsOps';
+import { readSecret, readVersionsOfSecret } from '../../cloud/SecretsOps';
 import { FrodoError, isNotFoundError } from '../../FrodoError';
 import { updateOAuth2Provider } from '../../OAuth2ProviderOps';
 import { readSecretStoreMapping } from '../../SecretStoreOps';
 import { securityOwnMember } from '../Safety';
+import { securityReadCause } from '../Sources/Cause';
 import { readProviderSecuritySource } from '../Sources/OAuth2Provider';
 import {
   readStoredProviderSecuritySource,
@@ -22,21 +23,29 @@ const ESV_STORE_TYPE = 'GoogleSecretManagerSecretStoreProvider';
 /** A name of an ESV secret; nothing else is put into the address of a request. */
 const ESV_SECRET_NAME = /^esv-[A-Za-z0-9_-]{1,200}$/;
 
-const HOW = `Create a secret of your own and map it to the label in this realm, then try again: \
-'frodo esv secret create -i esv-oauth2-token-signing --encoding base64hmac -f <file with a random key in base64> <host>' and \
-'frodo secretstore mapping create -i ${ESV_STORE} -s ${HMAC_LABEL} -a esv-oauth2-token-signing <host> <realm>'.`;
 const DANGER =
   'without it AM may sign HS256 access tokens with its publicly known demo key, which would let anyone forge them';
-const NO_OWN_SECRET = `Nothing was changed: the realm has no ESV secret of its own, with an enabled version, mapped to the secret label ${HMAC_LABEL}, and ${DANGER}. ${HOW}`;
-const NOT_CHECKED = `Nothing was changed: it could not be checked that the realm has a secret of its own mapped to the secret label ${HMAC_LABEL}, and ${DANGER}. ${HOW}`;
+const NEEDED = `an ESV secret of its own, with the encoding base64hmac, not used in placeholders and with an enabled version, mapped to the secret label ${HMAC_LABEL}`;
+const NO_OWN_SECRET = `Nothing was changed: the realm has no ${NEEDED.slice(3)}, and ${DANGER}. Create such a secret, holding a long random key, map it to the label in this realm, and try again.`;
+const WRONG_KIND = `Nothing was changed: the ESV secret mapped to the secret label ${HMAC_LABEL} does not have the encoding base64hmac, or it may be used in placeholders. The label needs ${NEEDED}: with another secret it is not known what AM signs with, which could be its publicly known demo key.`;
+
+/** The refusal of a read that failed or answered something else than asked: whether the secret is there is not known. */
+const notRead = (failure?: unknown): string => {
+  const cause = failure === undefined ? '' : securityReadCause(failure);
+  const allow = cause.includes('HTTP 403')
+    ? ' The account must be allowed to read the secret mappings of the realm and ESV secrets (scope fr:idc:esv:read).'
+    : '';
+  return `Nothing was changed: it could not be read whether the realm has a secret of its own mapped to the secret label ${HMAC_LABEL}${cause}, and ${DANGER}.${allow} Try again when it can be read.`;
+};
 
 /**
  * Why the realm may not be switched to HS256, or `undefined` when it may: the
- * label of the HMAC secret is mapped in the ESV secret store of the realm, and
- * the active alias (the first one) names an ESV secret that has an enabled
- * version. Only the mapping and the list of versions are read, never a value,
- * and nothing is created or changed. A read that fails, or an answer that is
- * not what it should be, refuses.
+ * label of the HMAC secret is mapped in the ESV secret store of the realm, the
+ * active alias (the first one) names an ESV secret with the encoding
+ * `base64hmac` that is not used in placeholders, and that secret has an enabled
+ * version. Only the mapping, the description of the secret and the list of its
+ * versions are read, never a value, and nothing is created or changed. A read
+ * that fails, or an answer that is not what it should be, refuses.
  */
 async function hmacSecretProblem(state: State): Promise<string | undefined> {
   try {
@@ -52,15 +61,21 @@ async function hmacSecretProblem(state: State): Promise<string | undefined> {
       securityOwnMember(mapping, 'secretId') !== HMAC_LABEL ||
       !Array.isArray(aliases)
     )
-      return NOT_CHECKED;
+      return notRead();
     const active = securityOwnMember(aliases, '0');
     if (typeof active !== 'string' || !ESV_SECRET_NAME.test(active))
       return NO_OWN_SECRET;
+    const secret: unknown = await readSecret({ secretId: active, state });
+    const encoding = securityOwnMember(secret, 'encoding');
+    const inPlaceholders = securityOwnMember(secret, 'useInPlaceholders');
+    if (typeof encoding !== 'string' || typeof inPlaceholders !== 'boolean')
+      return notRead();
+    if (encoding !== 'base64hmac' || inPlaceholders) return WRONG_KIND;
     const versions: unknown = await readVersionsOfSecret({
       secretId: active,
       state,
     });
-    if (!Array.isArray(versions)) return NOT_CHECKED;
+    if (!Array.isArray(versions)) return notRead();
     return versions.some(
       (version) => securityOwnMember(version, 'status') === 'ENABLED'
     )
@@ -68,7 +83,7 @@ async function hmacSecretProblem(state: State): Promise<string | undefined> {
       : NO_OWN_SECRET;
   } catch (error) {
     // no mapping, or no secret of that name
-    return isNotFoundError(error) ? NO_OWN_SECRET : NOT_CHECKED;
+    return isNotFoundError(error) ? NO_OWN_SECRET : notRead(error);
   }
 }
 
