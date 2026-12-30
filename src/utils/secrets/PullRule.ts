@@ -9,7 +9,12 @@
 import { MODIFIED_PROPERTY_KEYS } from '../ExportFileFormatUtils';
 import { isSensitiveHeaderName } from '../SensitiveDataUtils';
 import { frodoSecretState } from './FrodoSecret';
-import { holdsSecretKeySet, keySetState, SECRET_JWK_MEMBERS } from './KeySets';
+import {
+  holdsPrivateJwkText,
+  holdsSecretKeySet,
+  keySetState,
+  SECRET_JWK_MEMBERS,
+} from './KeySets';
 import { headerPairName } from './MaskResults';
 import {
   checksumOf,
@@ -37,8 +42,6 @@ import {
 } from './SecretPlaces';
 import {
   BEFORE_THE_KEY,
-  FILE_KEY_TYPE,
-  FILE_PRIVATE_KEY_MEMBER,
   KEY_CONTENT,
   NAMES_AN_ESV,
   OWN_PLACEHOLDER,
@@ -99,7 +102,7 @@ function isJsonContainer(text: string): boolean {
   }
 }
 
-/** What a text is by its shape: a private key (PEM, as it is or in base64, or JWK), or an address with a password. */
+/** What a text is by its shape: a private key (PEM or JWK, as it is or in base64), or an address with a password. */
 function shapeOf(text: string): Shape {
   const whole = text.trim();
   const keyFile = (pem: string): Shape => ({
@@ -112,19 +115,21 @@ function shapeOf(text: string): Shape {
   for (const [encoded] of text.matchAll(PEM_IN_BASE64)) {
     encodings.push(encoded);
   }
+  const jwk = (json: string): Shape => ({
+    kind: isJsonContainer(json) ? 'whole' : 'inside',
+    what: 'a private key',
+  });
   for (const encoded of encodings) {
     const decoded = Buffer.from(encoded, 'base64').toString('latin1');
-    if (!holdsPrivateKey(decoded)) continue;
-    return encoded === whole
-      ? keyFile(decoded)
-      : { kind: 'inside', what: 'a private key' };
+    if (holdsPrivateKey(decoded)) {
+      return encoded === whole
+        ? keyFile(decoded)
+        : { kind: 'inside', what: 'a private key' };
+    }
+    // a JSON Web Key in base64 is read where it is the whole value
+    if (encoded === whole && holdsPrivateJwkText(decoded)) return jwk(decoded);
   }
-  if (FILE_KEY_TYPE.test(text) && FILE_PRIVATE_KEY_MEMBER.test(text)) {
-    return {
-      kind: isJsonContainer(text) ? 'whole' : 'inside',
-      what: 'a private key',
-    };
-  }
+  if (holdsPrivateJwkText(text)) return jwk(text);
   for (const [, , password] of text.matchAll(URL_PASSWORD)) {
     if (!WHOLE_REFERENCE.test(password.replace(/^\\/, ''))) {
       return {

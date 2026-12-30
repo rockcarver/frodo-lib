@@ -47,6 +47,28 @@ const isEntry = (value: unknown) =>
   });
 
 describe('the entry of an encrypted value', () => {
+  test('a private key in base64 as a whole value is encrypted, a public key in base64 is not', () => {
+    const d = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
+    const inBase64 = (key: object) =>
+      Buffer.from(JSON.stringify(key)).toString('base64');
+    const data = {
+      meta,
+      service: {
+        zion: {
+          _type: { _id: 'zion' },
+          signing: inBase64({ kty: 'RSA', n: 'made-up', d }),
+          verification: inBase64({ kty: 'RSA', n: d, e: 'AQAB' }),
+        },
+      },
+    };
+    const result = sealed(data);
+    isEntry(result.service.zion.signing);
+    expect(result.service.zion.verification).toBe(
+      data.service.zion.verification
+    );
+    expect(opened(result).data).toEqual(data);
+  });
+
   test('a post-quantum private key written as JSON text is encrypted, its public key is not', () => {
     const priv = 'madeUpPrivateSeed'.repeat(3).slice(0, 43);
     const key = { kty: 'AKP', alg: 'ML-DSA-65', pub: 'made-up' };

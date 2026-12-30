@@ -9,7 +9,7 @@
  * server, are credentials that a name alone does not say (see
  * `holdsSecretKeySet` and `hideByPlace`).
  */
-import { holdsSecretKeySet } from './secrets/KeySets';
+import { holdsSecretKeySet, replaceKeyMembersInText } from './secrets/KeySets';
 import {
   AUTHORIZATION_HEADERS,
   COOKIE_HEADERS,
@@ -31,7 +31,6 @@ import {
   ENCODED_PARAMETER,
   ENCODED_VALUE_END,
   FLAG_VALUE,
-  JWK_MEMBER_IN_TEXT,
   KEY_CONTENT,
   LATER_PARAMETER,
   MIN_TOKEN_HEADER_LENGTH,
@@ -951,20 +950,18 @@ export function redactByShape(
   onSecret: (value: string) => void = () => {}
 ): string {
   // a parameter is replaced by its name before anything inside it is replaced by its shape
-  const shaped = redactEncodedParameters(
+  const sessions = redactEncodedParameters(
     redactPrivateKeys(text, onSecret),
     isSecretParameterName,
     onSecret
-  )
-    .replace(SESSION_VALUE, (value) => {
-      onSecret(value);
-      return REDACTED;
-    })
-    .replace(JWK_MEMBER_IN_TEXT, (match, start: string) => {
-      onSecret(match.slice(start.length));
-      return `${start}${REDACTED}`;
-    })
-    .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value, onSecret));
+  ).replace(SESSION_VALUE, (value) => {
+    onSecret(value);
+    return REDACTED;
+  });
+  const shaped = replaceKeyMembersInText(sessions, REDACTED, onSecret).replace(
+    PEM_IN_BASE64,
+    (value) => replacePemInBase64(value, onSecret)
+  );
   return redactJsonWebTokens(
     redactUrlPasswords(
       shaped.replace(BASIC_VALUE, (match, scheme: string, encoded: string) => {
@@ -1027,9 +1024,7 @@ function redactAll(text: string): string {
     scrubUrls(text.replace(PRIVATE_KEY, REDACTED))
   );
   const redacted = redactJsonWebTokens(
-    read
-      .replace(SESSION_VALUE, REDACTED)
-      .replace(JWK_MEMBER_IN_TEXT, `$1${REDACTED}`)
+    replaceKeyMembersInText(read.replace(SESSION_VALUE, REDACTED), REDACTED)
       .replace(PEM_IN_BASE64, (value) => replacePemInBase64(value))
       .replace(BEARER_VALUE, `$1 ${REDACTED}`)
       .replace(BASIC_VALUE, replaceBasicValue)
