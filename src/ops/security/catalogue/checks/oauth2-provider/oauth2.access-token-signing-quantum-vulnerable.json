@@ -48,11 +48,11 @@
     {
       "level": 1,
       "strategy": "assisted",
-      "summary": "Set the OAuth 2.0 token signing algorithm of the realm's provider to HS256. HS256 is symmetric signing with a shared secret: a quantum computer does not break it the way it breaks RSA and elliptic curves, but it is not a post-quantum public-key algorithm, and resource servers can no longer verify tokens with the published keys.",
+      "summary": "Set the OAuth 2.0 token signing algorithm of the realm's provider to HS256. HS256 is symmetric signing with a shared secret: a quantum computer does not break it the way it breaks RSA and elliptic curves, but it is not a post-quantum public-key algorithm, and resource servers can no longer verify tokens with the published keys. frodo makes this change only when the realm has an ESV secret of its own, with an enabled version, mapped to the secret label am.services.oauth2.stateless.signing.HMAC: without it AM may sign with its publicly known demo key.",
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "Resource servers and gateways that verify access tokens with the realm's published keys (jwk_uri) will stop accepting them, because HMAC keys are not published. Each of them has to introspect the token at the authorization server instead, or be given the shared HMAC secret. frodo cannot see which resource servers there are."
+          "message": "Resource servers and gateways that verify access tokens with the realm's published keys (jwk_uri) will stop accepting them, because HMAC keys are not published. Each of them has to introspect the token at the authorization server instead, or be given the secret mapped to am.services.oauth2.stateless.signing.HMAC. frodo cannot see which resource servers there are."
         },
         {
           "kind": "confirm",
@@ -60,7 +60,7 @@
         },
         {
           "kind": "confirm",
-          "message": "frodo sets the algorithm only. It does not set or check the HMAC secret (secret label am.services.oauth2.stateless.signing.HMAC); a short, guessable or demo secret would let anyone forge tokens."
+          "message": "The realm needs an ESV secret of its own mapped to the secret label am.services.oauth2.stateless.signing.HMAC before this change: frodo checks the mapping and refuses without it, because AM may otherwise sign with its publicly known demo key. Everything else that is signed with the secret of this label is affected by that secret too. frodo does not create, change or read the secret; make sure it is long and random."
         }
       ],
       "script": [

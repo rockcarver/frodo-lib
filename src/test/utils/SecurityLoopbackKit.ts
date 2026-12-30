@@ -57,6 +57,8 @@ export type SecurityLoopback = {
   requests: LoopbackRequest[];
   /** the settings that the tenant holds now, by realm: a test may change them between two requests */
   held: Record<string, Record<string, unknown>>;
+  /** the HMAC secret of every realm */
+  secret: SecurityLoopbackSecret;
   /** the OAuth2 provider of each realm */
   providers: Record<string, Record<string, any>>;
   /** the answer to the environment information, changed by a test */
@@ -128,6 +130,27 @@ export const oauth2Provider = (): Record<string, unknown> => ({
   pluginsConfig: {},
 });
 
+const HMAC_LABEL = 'am.services.oauth2.stateless.signing.HMAC';
+
+/** What the realm has for the HMAC secret of its tokens: a mapping of the label to one ESV secret with an enabled version. */
+export const hmacSecret = (): SecurityLoopbackSecret => ({
+  mapping: { _id: HMAC_LABEL, secretId: HMAC_LABEL, aliases: ['esv-own-hmac'] },
+  versions: {
+    'esv-own-hmac': [{ version: '1', status: 'ENABLED' }],
+  },
+});
+
+/** The mapping of the HMAC label and the versions of the ESV secrets, each as it is answered; a number is a status that refuses the read. */
+export type SecurityLoopbackSecret = {
+  mapping: unknown;
+  versions: Record<string, unknown>;
+};
+
+const MAPPING_PATH = new RegExp(
+  `^/am/json/realms/root/realms/[^/]+/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/${HMAC_LABEL.replaceAll('.', '\\.')}$`
+);
+const VERSIONS_PATH = /^\/environment\/secrets\/([^/]+)\/versions$/;
+
 const PROVIDER_PATH =
   /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/services\/oauth-oidc$/;
 
@@ -143,6 +166,7 @@ export async function startSecurityLoopback(
     held: structuredClone(
       options.settings ?? { alpha: authenticationSettings() }
     ),
+    secret: hmacSecret(),
     providers: { alpha: oauth2Provider() } as SecurityLoopback['providers'],
     info: options.info ?? ({ answer: OPEN_ENVIRONMENT } as LoopbackInfo),
     writes: [] as (LoopbackWrite | undefined)[],
@@ -177,6 +201,17 @@ export async function startSecurityLoopback(
         } else if ('status' in info)
           json(response, info.status, info.body ?? {});
         else json(response, 200, info.answer);
+        return;
+      }
+      const versioned = VERSIONS_PATH.exec(path);
+      if (request.method === 'GET' && (versioned || MAPPING_PATH.test(path))) {
+        const answer = versioned
+          ? tenant.secret.versions[versioned[1]]
+          : tenant.secret.mapping;
+        if (typeof answer === 'number' || answer === undefined) {
+          const status = typeof answer === 'number' ? answer : 404;
+          json(response, status, { code: status, message: 'No' });
+        } else json(response, 200, answer);
         return;
       }
       const provided = PROVIDER_PATH.exec(path);
@@ -257,7 +292,7 @@ export async function startSecurityLoopback(
     instance.state.setBearerTokenMeta({
       access_token: 'MARKER-A-0001',
       token_type: 'Bearer',
-      scope: 'fr:am:* fr:idm:*',
+      scope: 'fr:am:* fr:idm:* fr:idc:esv:*',
       expires_in: 3600,
       expires: Date.now() + 3600 * 1000,
     } as never);

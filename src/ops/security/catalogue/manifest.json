@@ -34,7 +34,7 @@
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "policy.defaults.json": "6d6636c5321bca3c0abac39c6262d3908ad0d800c8d06fc556c097e8d8984767",
     "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
-    "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "1783612c71e7382f3dddddb9e952b4c7910b1a7e966b9f6cbc5cc43492c52ed2",
+    "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "5eaa625320f6656c722021605f1ca0eaaee6d740d605e1377ae37aa57cab2f9e",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
     "checks/oauth2-clients/oauth2.client.encryption-rsa1-5.json": "8cc4c2418c3d5410246e9ef6c8e19ccc390b9d175b889f5ccd1e91572bca33b0",

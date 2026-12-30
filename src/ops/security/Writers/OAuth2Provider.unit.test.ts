@@ -117,14 +117,18 @@ describe.each([
     const { prepared, probe, mark, before, result } = await applied();
     expect(prepared.plan.status).toBe('ready');
     expect(result.status).toBe('applied');
-    expect(sinceMark(tenant, mark)).toEqual(['info', 'get', 'put', 'get']);
+    expect(sinceMark(tenant, mark)).toEqual(
+      check === SIGNING
+        ? ['info', 'get', 'get', 'get', 'put', 'get']
+        : ['info', 'get', 'put', 'get']
+    );
     const [put] = tenant.requests.filter((request) => request.method === 'PUT');
     const { _rev, ...expected } = changed(before) as Record<string, unknown>;
     expect(_rev).toBeDefined();
     expect(put.body).toEqual(expected);
     expect(value()).toBe(to);
     expect(probe.calls[0].journal.entries[0].status).toBe('pending');
-    expect(probe.calls[0].requests).toBe(mark + 2);
+    expect(probe.calls[0].requests).toBe(mark + (check === SIGNING ? 4 : 2));
   });
 
   it('puts the old value back by a revert', async () => {
@@ -148,6 +152,108 @@ describe.each([
     tenant.writes.push({ stored: (body) => ({ ...body, added: 1 }) });
     const { result } = await applied();
     expect(result.status).toBe('unexpected');
+  });
+});
+
+describe('the HMAC secret that HS256 needs', () => {
+  const LABEL = 'am.services.oauth2.stateless.signing.HMAC';
+  const MAPPING = `/am/json/realms/root/realms/alpha/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/${LABEL}`;
+  const VERSIONS = '/environment/secrets/esv-own-hmac/versions';
+
+  async function applied() {
+    const frodo = tenant.frodo();
+    const prepared = await prepareFinding(frodo, SIGNING);
+    const probe = journalProbe(tenant);
+    const mark = tenant.requests.length;
+    const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+      approvals: [prepared.approval],
+      versions: KIT_VERSIONS,
+      saveJournal: probe.saveJournal,
+    });
+    return { frodo, prepared, probe, mark, result };
+  }
+
+  it('is read, mapping and versions and never a value, after the other reads and before the journal and the write', async () => {
+    const { result, mark, probe } = await applied();
+    expect(result.status).toBe('applied');
+    expect(
+      tenant.requests
+        .slice(mark)
+        .map((request) => `${request.method} ${request.path}`)
+    ).toEqual([
+      'GET /environment/info',
+      `GET ${PATH}`,
+      `GET ${MAPPING}`,
+      `GET ${VERSIONS}`,
+      `PUT ${PATH}`,
+      `GET ${PATH}`,
+    ]);
+    expect(probe.calls[0].requests).toBe(mark + 4);
+  });
+
+  it.each<[string, (secret: SecurityLoopback['secret']) => void]>([
+    ['there is no mapping', (s) => (s.mapping = 404)],
+    ['the mapping cannot be read', (s) => (s.mapping = 500)],
+    ['the mapping is refused', (s) => (s.mapping = 403)],
+    [
+      'the mapping is of another label',
+      (s) => (s.mapping = { secretId: 'x', aliases: ['esv-own-hmac'] }),
+    ],
+    ['the mapping has no aliases', (s) => (s.mapping = { secretId: LABEL })],
+    [
+      'the mapping has an empty list of aliases',
+      (s) => (s.mapping = { secretId: LABEL, aliases: [] }),
+    ],
+    [
+      'the active alias is the demo key',
+      (s) =>
+        (s.mapping = {
+          secretId: LABEL,
+          aliases: ['hmacsigningtest', 'esv-own-hmac'],
+        }),
+    ],
+    [
+      'the alias is no name of a secret',
+      (s) => (s.mapping = { secretId: LABEL, aliases: ['esv-a/../b'] }),
+    ],
+    ['the secret does not exist', (s) => (s.versions = {})],
+    ['the versions cannot be read', (s) => (s.versions['esv-own-hmac'] = 500)],
+    ['the versions are not a list', (s) => (s.versions['esv-own-hmac'] = {})],
+    [
+      'no version is enabled',
+      (s) =>
+        (s.versions['esv-own-hmac'] = [{ version: '1', status: 'DISABLED' }]),
+    ],
+  ])(
+    'refuses when %s: nothing is written or journaled',
+    async (_what, change) => {
+      change(tenant.secret);
+      const { result, probe, prepared } = await applied();
+      expect(result.status).toBe('refused');
+      expect(result.reason).toMatch(/^Nothing was changed: /);
+      expect(result.reason).toContain('publicly known demo key');
+      expect(result.reason).toContain('frodo esv secret create');
+      expect(result.reason).toContain(
+        `frodo secretstore mapping create -i ESV -s ${LABEL}`
+      );
+      expect(tenant.count('PUT', '')).toBe(0);
+      expect(probe.calls).toEqual([]);
+      // the requirement is told before the approval
+      expect(JSON.stringify(prepared.plan)).toContain(LABEL);
+    }
+  );
+
+  it('is not asked for by a revert, which goes back to the algorithm before', async () => {
+    const { frodo, probe } = await applied();
+    tenant.secret.mapping = 404;
+    const journal = probe.calls.at(-1)!.journal;
+    const [reverted] = await frodo.security.mitigate.revert({
+      journal,
+      run: journal.entries[0].run,
+      realm: 'alpha',
+      saveJournal: () => undefined,
+    });
+    expect(reverted.status).toBe('reverted');
   });
 });
 
