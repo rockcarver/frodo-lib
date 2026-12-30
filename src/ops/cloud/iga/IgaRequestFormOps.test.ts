@@ -45,7 +45,9 @@
 import { state } from '../../../index';
 import * as TestData from '../../../test/setup/IgaRequestFormSetup';
 import * as RequestTypeTestData from '../../../test/setup/IgaRequestTypeSetup';
+import { stageRequestForm } from '../../../test/setup/SharedSetup';
 import { snapshotResultCallback } from '../../../test/utils/TestUtils';
+import { cloneDeep } from '../../../utils/JsonUtils';
 import * as IgaRequestFormOps from './IgaRequestFormOps';
 
 describe('IgaRequestFormOps', () => {
@@ -228,6 +230,27 @@ describe('IgaRequestFormOps', () => {
         });
         expect(response).toMatchSnapshot();
       });
+
+      test(`2: Do not update request form if no changes`, async () => {
+        state.setForceUpdate(false);
+        let response = await IgaRequestFormOps.updateRequestForm({
+          formId: TestData.requestForm1.id,
+          formData: TestData.requestForm1,
+          state,
+        });
+        expect(response).toBeNull();
+        response = await IgaRequestFormOps.updateRequestForm({
+          formId: TestData.requestForm1.id,
+          formData: {
+            ...TestData.requestForm1,
+            description: 'test new description',
+          },
+          state,
+        });
+        expect(response).not.toBeNull();
+        expect(response.description).toBe('test new description');
+        expect(response).toMatchSnapshot();
+      });
     });
 
     describe('importRequestForms()', () => {
@@ -297,6 +320,80 @@ describe('IgaRequestFormOps', () => {
           state,
         });
         expect(response).toMatchSnapshot();
+      });
+
+      test('5: Import all changed forms', async () => {
+        state.setForceUpdate(false);
+        await stageRequestForm(TestData.requestForm2);
+        await stageRequestForm(TestData.requestForm3);
+        let response = await IgaRequestFormOps.importRequestForms({
+          importData,
+          options: {
+            deps: false,
+          },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        // Should have two newly created ones, but form4 already exists with no changes
+        expect(response.length).toBe(2);
+        const form2 = response.find(
+          (t) => t.name === TestData.requestForm2.name
+        );
+        expect(form2).toBeTruthy();
+        const form3 = response.find(
+          (t) => t.name === TestData.requestForm3.name
+        );
+        expect(form3).toBeTruthy();
+        expect(response).toMatchSnapshot();
+        // Setup import so that only form3 is updated in the next import
+        const updatedImportData = cloneDeep(importData);
+        updatedImportData.requestForm[TestData.requestForm2.id].id = form2.id;
+        updatedImportData.requestForm[TestData.requestForm3.id].id = form3.id;
+        updatedImportData.requestForm[TestData.requestForm3.id].description =
+          'test new description';
+        response = await IgaRequestFormOps.importRequestForms({
+          importData: updatedImportData,
+          options: {
+            deps: false,
+          },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        // Only 1 change for the new description that was added
+        expect(response.length).toBe(1);
+        expect(response[0].name).toBe(TestData.requestForm3.name);
+        expect(response[0].description).toBe('test new description');
+        expect(response).toMatchSnapshot();
+      });
+
+      test('6: Import the same file again without a second form', async () => {
+        await stageRequestForm(TestData.requestForm2);
+        const data = {
+          requestForm: {
+            [TestData.requestForm2.id]: TestData.requestForm2,
+          },
+        };
+        const [first] = await IgaRequestFormOps.importRequestForms({
+          importData: data,
+          options: {
+            deps: false,
+          },
+          state,
+        });
+        const [second] = await IgaRequestFormOps.importRequestForms({
+          importData: data,
+          options: {
+            deps: false,
+          },
+          state,
+        });
+        expect(second.id).toBe(first.id);
+        // fails when the tenant holds more than one form of the name
+        const named = await IgaRequestFormOps.readRequestFormByName({
+          formName: TestData.requestForm2.name,
+          state,
+        });
+        expect(named.id).toBe(first.id);
       });
     });
 

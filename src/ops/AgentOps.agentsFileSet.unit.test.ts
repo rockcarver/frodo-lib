@@ -74,6 +74,7 @@ describe('the descriptor', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -552,7 +553,7 @@ describe('the push', () => {
       ['notice', 'alpha/zion'],
     ]);
     expect(result.findings[2].message).toContain(
-      'the variable ZION_JWKSET is also the variable of another object of this realm'
+      'the variable APP_ALPHA_ZION_JWKSET is also the variable of another object of this realm'
     );
     expect(JSON.stringify(result)).not.toContain('canary-private-part-4711');
   });

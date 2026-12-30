@@ -24,6 +24,8 @@ jest.unstable_mockModule('../api/NodeApi', () => ({
   getNode: jest.fn(),
   getNodes: jest.fn(),
   getNodesByType: jest.fn(),
+  getNodesByTypeUnversioned: jest.fn(),
+  getNodeUnversioned: jest.fn(),
   getNodeTypes: jest.fn(),
   getNodeType: jest.fn(),
   putCustomNode: jest.fn(),

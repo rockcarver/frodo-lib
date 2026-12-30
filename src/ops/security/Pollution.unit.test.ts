@@ -177,7 +177,6 @@ const NAMES = [
   'checks',
   'catalogue',
   'namespace',
-  'allowAutomatic',
 ];
 
 describe('a polluted Object.prototype changes no answer of the catalogue, the evaluator or the plan', () => {
@@ -265,7 +264,7 @@ describe('what the evaluator and the loader read of a definition that lacks a me
       mitigation: [
         {
           level: 1,
-          strategy: 'guarded',
+          strategy: 'assisted',
           summary: 'remove the scope',
           manual: { console: 'Applications' },
           reversible: true,

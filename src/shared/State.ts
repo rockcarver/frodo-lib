@@ -5,11 +5,10 @@ import {
   isNetworkOrIdempotentRequestError,
 } from 'axios-retry';
 import { RetryStrategy } from '../api/BaseApi';
-import { FeatureInterface } from '../api/cloud/FeatureApi';
 import { UserSessionMetaType } from '../ops/AuthenticateOps';
 import { CallerTrustTierResolver } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
-import { JwkRsa } from '../ops/JoseOps';
+import { JwkPrivate } from '../ops/JoseOps';
 import { AccessTokenMetaType } from '../ops/OAuth2OidcOps';
 import Constants from '../shared/Constants';
 import { dedupeAsync } from '../utils/AsyncUtils';
@@ -19,8 +18,18 @@ import {
   ProgressIndicatorType,
 } from '../utils/Console';
 import { convertPrivateKeyToPem } from '../utils/CryptoUtils';
-import { answerBodyOf } from '../utils/ErrorSerializationUtils';
+import {
+  heldHeaderOverrides,
+  type HeaderOverridesOfProfile,
+} from '../utils/HeaderOverridesUtils';
 import { cloneDeep, mergeDeep } from '../utils/JsonUtils';
+import { printableAnswerOf } from '../utils/RequestOutputUtils';
+import { settingOfHost } from '../utils/StateValuesUtils';
+import {
+  applyPqcTlsDefaults,
+  isPqcRequired,
+  setPqcRequired,
+} from './PqcPolicy';
 import { getPackageVersion } from './Version';
 
 /**
@@ -103,8 +112,12 @@ export type State = {
   /**
    * Set the IDM host base URL
    * @param host Identity Management base URL, e.g.: https://cdk.iam.example.com/openidm. To use a connection profile, just specify a unique substring or alias.
+   * @param {boolean} ofHost true for a value that counts for the host that the state names now only, as one of its saved
+   * connection profile or one that a login found: another host does not get it, and the next profile that is loaded
+   * takes its place. A value that a caller sets (false, the default) counts for every host and replaces one of a host.
+   * The other setters that take `ofHost` do the same
    */
-  setIdmHost(host: string): void;
+  setIdmHost(host: string, ofHost?: boolean): void;
   /**
    * Get the IDM host base URL
    * @returns the IDM host base URL
@@ -122,18 +135,56 @@ export type State = {
     useRealmPrefixOnManagedObjects: boolean
   ): void;
   getUseRealmPrefixOnManagedObjects(): boolean;
-  setDeploymentType(type: string): void;
+  /**
+   * @param {string} type the deployment type
+   * @param {boolean} found Optional. true for a type that was detected or taken from a connection profile: it is the type of the
+   * host that the state has, and another host does not have it. A type that a caller sets holds on every host. Default: false
+   */
+  setDeploymentType(type: string, found?: boolean): void;
   getDeploymentType(): string;
   setIsIGA(isIGA: boolean): void;
   getIsIGA(): boolean | undefined;
   setIsPingFed(isPingFed: boolean): void;
   getIsPingFed(): boolean | undefined;
-  setAdminClientId(type: string): void;
+  setAdminClientId(type: string, ofHost?: boolean): void;
   getAdminClientId(): string;
-  setAdminClientRedirectUri(type: string): void;
+  setAdminClientRedirectUri(type: string, ofHost?: boolean): void;
   getAdminClientRedirectUri(): string;
-  setAllowInsecureConnection(allowInsecureConnection: boolean): void;
+  setAllowInsecureConnection(
+    allowInsecureConnection: boolean,
+    ofHost?: boolean
+  ): void;
   getAllowInsecureConnection(): boolean;
+  /**
+   * Require post-quantum TLS, or stop requiring it. While it is required a connection offers TLS 1.3 and the hybrid
+   * key exchange group X25519MLKEM768 and nothing else. Refused are a connection that allows an insecure certificate,
+   * `NODE_TLS_REJECT_UNAUTHORIZED=0`, a plain HTTP request to another computer or through a proxy, and a runtime
+   * without the group (it takes Node.js 22.20, 24.5 or 26): the request fails and nothing is sent. The codes of the
+   * errors are `PQC_HANDSHAKE_FAILED`, `PQC_INSECURE_REFUSED`, `PQC_PLAIN_HTTP_REFUSED` and
+   * `PQC_RUNTIME_UNSUPPORTED`.
+   *
+   * It is a requirement of the process, not of one instance: every request of the library is held to it, from any
+   * instance, also one that was made before, and through a proxy. It is also applied to the TLS defaults of Node.js
+   * (`tls.DEFAULT_ECDH_CURVE` and `tls.DEFAULT_MIN_VERSION`), which holds every new connection of the thread that the
+   * library does not make, such as `fetch`. That does not reach a connection that was opened before and is kept open
+   * (`fetch` and `https.globalAgent` use such a connection again), a worker thread or a child process: set it before
+   * the first connection, and hold another process with `FRODO_REQUIRE_PQC` where it loads the library, else with an
+   * `OPENSSL_CONF` file.
+   *
+   * An `http:` proxy can still be used: the traffic to the tenant stays inside TLS, but the user name and password of
+   * the proxy itself go to the proxy unencrypted. An `https:` proxy keeps them encrypted.
+   *
+   * Off by default. The environment variable `FRODO_REQUIRE_PQC` requires it too, and `setRequirePqc(false)` does not
+   * override the variable. It is about the key exchange only: the certificates of servers and the signatures of tokens
+   * are not changed.
+   * @param {boolean} requirePqc true to require post-quantum TLS
+   */
+  setRequirePqc(requirePqc: boolean): void;
+  /**
+   * Whether post-quantum TLS is required (see `setRequirePqc`).
+   * @returns {boolean} true if `setRequirePqc(true)` was called or `FRODO_REQUIRE_PQC` requires it
+   */
+  getRequirePqc(): boolean;
   /**
    * Turn air-gapped mode on or off. While it is on, the library makes no
    * request to a host that the caller did not name: the tenant the state is
@@ -170,11 +221,60 @@ export type State = {
    */
   getAllowUnresolvedEsvPlaceholders(): boolean;
   /**
+   * Show the values of secrets in the results of the tools of the MCP server. While it is off, the MCP tool runtime puts
+   * `<frodo:masked>` in the place of every secret of a result (a value that a member name or its place says is one, and
+   * a private key), and a write that carries `<frodo:masked>` keeps the stored value of the same object or sends
+   * nothing. A stored value is kept only at the same destination: a write that keeps one and changes or adds a host, a
+   * URL, a port or the like sends nothing. It changes what the MCP tool runtime answers and nothing else of the library. Off by default and not
+   * persisted: the state does not read it from the environment, a connection profile or a file, and no tool of the MCP
+   * server can set it, so the person who starts the server decides.
+   * @param {boolean} show true to show secrets in the results of MCP tools
+   */
+  setShowSecretsInToolResults(show: boolean): void;
+  /**
+   * Whether the results of the MCP tools show secrets (see `setShowSecretsInToolResults`).
+   * @returns {boolean} true if `setShowSecretsInToolResults(true)` was called
+   */
+  getShowSecretsInToolResults(): boolean;
+  /**
+   * Say that the caller works inside an open Direct Configuration Control session of PingOne Advanced Identity Cloud:
+   * every request to static configuration then carries the header `X-Configuration-Type: mutable`, reads as well as
+   * writes, so that it reads and changes the configuration of the session. A request without the header reaches what
+   * the environment serves, which a session changes only when it is applied: a read with this on shows the session's
+   * copy, not what users of the environment see. Static configuration is AM global
+   * configuration, the scripts and the realm configuration of the realms, custom node types, and IDM configuration and
+   * schema, without what is dynamic in them: agents and OAuth2 clients, SAML providers and circles of trust. No other
+   * request carries the header (the environment API with its ESVs, managed objects, internal roles, policies,
+   * governance and the like).
+   *
+   * Nothing detects a session and nothing turns this on by itself, because a write with the header takes effect in
+   * whatever session the tenant has open. Without an open session the platform refuses a write that carries the
+   * header. A login (`getTokens()`, `getTokensInteractive()`, `applyAccessToken()`) to a deployment that is not Cloud
+   * fails while this is on, and no header is sent there.
+   *
+   * The headers of `setConfigurationHeaderOverrides` are sent as before, and a value that they give for this header
+   * stays. Off by default, not persisted and never read from the environment.
+   * @param {boolean} enabled true to send the header
+   */
+  setDirectConfigurationControl(enabled: boolean): void;
+  /**
+   * Whether the caller works inside a Direct Configuration Control session (see `setDirectConfigurationControl`).
+   * @returns {boolean} true if `setDirectConfigurationControl(true)` was called
+   */
+  getDirectConfigurationControl(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
    * variable of that name in the environment of the process. A name that has no value in either still fails with the
-   * error that names the placeholder. An empty value counts as a value.
+   * error that names the placeholder. An empty value counts as a value. One of Frodo's own credential variables (the
+   * service account key, the passwords, the master key, the log API key and secret and the like, see the migration
+   * guide) is never read from the environment, whatever the switch says; a value that the state holds under such a name
+   * is used like any other.
+   *
+   * A credential variable of a CI system, a cloud provider or a package registry (`GITHUB_TOKEN`, `CI_JOB_TOKEN`,
+   * `AWS_SECRET_ACCESS_KEY`, `AZURE_CLIENT_SECRET`, `NPM_TOKEN` and the like, see the migration guide) is never read
+   * either. The names that were taken from the environment are noted (see `getNamesTakenFromProcessEnvironment`).
    *
    * Off by default and not persisted: the state does not read the switch from the environment, a connection profile or a
    * file, so the caller decides every time. It is off because a file that names `${SOME_VARIABLE}` would otherwise copy a
@@ -194,30 +294,102 @@ export type State = {
    * @returns {boolean} true if `setUseProcessEnvironmentForPlaceholders(true)` was called
    */
   getUseProcessEnvironmentForPlaceholders(): boolean;
+  /**
+   * Note that the value of a variable of the environment of the process was taken into something that the library reads or
+   * sends. The library notes the names itself; only the name is kept, never the value.
+   * @param {string} name the name of the variable
+   */
+  noteNameTakenFromProcessEnvironment(name: string): void;
+  /**
+   * The names of the variables of the environment of the process whose values were taken: for a placeholder `${NAME}` (see
+   * `setUseProcessEnvironmentForPlaceholders`) or for the value of a secret that is looked up by its id. A caller shows
+   * them to the person who runs it, who then knows what left the environment of the process. Each name once, sorted,
+   * since the last `clearNamesTakenFromProcessEnvironment` or `reset`. Never a value.
+   * @returns {string[]} the names
+   */
+  getNamesTakenFromProcessEnvironment(): string[];
+  /**
+   * Forget the names that `getNamesTakenFromProcessEnvironment` answers, for a program that runs one operation after the
+   * other and reports each on its own.
+   */
+  clearNamesTakenFromProcessEnvironment(): void;
+  /**
+   * Say whether a call that needs more rights than the sign-in of the run has may go on to a login with the user name and
+   * password that are held. Such a login can ask for a second factor, so a caller that nobody can answer turns it off; the
+   * call then fails with its own error, which says that the held user name and password were not used. It changes nothing
+   * for the other credentials of that ladder, and nothing for a login that is made with a user name and password from the
+   * start. On by default and not persisted.
+   * @param {boolean} allow false to keep the ladder away from a user login
+   */
+  setAllowUserLoginEscalation(allow: boolean): void;
+  /**
+   * Whether a call may go on to a login with a user name and password (see `setAllowUserLoginEscalation`).
+   * @returns {boolean} false only after `setAllowUserLoginEscalation(false)`
+   */
+  getAllowUserLoginEscalation(): boolean;
   setCookieName(name: string): void;
   getCookieName(): string;
   setUserSessionTokenMeta(value: UserSessionMetaType): void;
   getCookieValue(): string;
   getUserSessionTokenMeta(): UserSessionMetaType;
-  setFeatures(features: FeatureInterface[]): void;
-  getFeatures(): FeatureInterface[];
-  setAuthenticationHeaderOverrides(overrides: Record<string, string>): void;
+  /**
+   * Set the headers that are sent with every request (see `getAuthenticationHeaderOverrides`). A call replaces what the
+   * state holds, also what a saved connection profile gave.
+   * @param {Record<string, string>} overrides the headers
+   * @param {boolean} ofProfile true for the headers of a saved connection profile: they are added to what a caller
+   * set, are of the host that the state names now, are neither sent nor saved for another host, and are replaced by
+   * those of the next profile that is loaded
+   */
+  setAuthenticationHeaderOverrides(
+    overrides: Record<string, string>,
+    ofProfile?: boolean
+  ): void;
   getAuthenticationHeaderOverrides(): Record<string, string>;
-  setAuthenticationService(service: string): void;
+  setAuthenticationService(service: string, ofHost?: boolean): void;
   getAuthenticationService(): string;
-  setConfigurationHeaderOverrides(overrides: Record<string, string>): void;
+  /**
+   * Set the headers that are sent with every configuration request. A call replaces what the state holds, also what a
+   * saved connection profile gave.
+   * @param {Record<string, string>} overrides the headers
+   * @param {boolean} ofProfile true for the headers of a saved connection profile, see
+   * `setAuthenticationHeaderOverrides`
+   */
+  setConfigurationHeaderOverrides(
+    overrides: Record<string, string>,
+    ofProfile?: boolean
+  ): void;
   getConfigurationHeaderOverrides(): Record<string, string>;
   setServiceAccountId(uuid: string): void;
   getServiceAccountId(): string;
-  setServiceAccountJwk(jwk: JwkRsa): void;
-  getServiceAccountJwk(): JwkRsa;
+  setServiceAccountJwk(jwk: JwkPrivate): void;
+  getServiceAccountJwk(): JwkPrivate;
   setServiceAccountScope(scope: string): void;
   getServiceAccountScope(): string;
+  /**
+   * Ask for the default scopes of the service account again at its next sign-in, in place of the list that the state
+   * holds (the saved list of a connection profile), and take no token of the token cache for that sign-in. For a caller
+   * that saves a connection: a scope that was granted to the account after the connection was saved is found this way,
+   * and the scopes that the account is refused are left out, as at any sign-in. The sign-in that does it stores its token
+   * in the cache in the place of the one of the old list, leaves the scope list that the platform granted on the state,
+   * and turns the setting off again, so no later sign-in and no refresh is changed. Off by default, not persisted and
+   * never read from the environment.
+   * @param {boolean} renew true for the next sign-in with a service account to ask anew
+   */
+  setRenewServiceAccountScopes(renew: boolean): void;
+  /**
+   * Whether the next sign-in with a service account asks for its default scopes anew (see
+   * `setRenewServiceAccountScopes`).
+   * @returns {boolean} true after `setRenewServiceAccountScopes(true)` until that sign-in
+   */
+  getRenewServiceAccountScopes(): boolean;
   setAmsterPrivateKey(key: string): void;
   getAmsterPrivateKey(): string;
   setUseBearerTokenForAmApis(useBearerTokenForAmApis: boolean): void;
   getUseBearerTokenForAmApis(): boolean;
-  setAuthMode(authMode: 'noninteractive' | 'interactive'): void;
+  setAuthMode(
+    authMode: 'noninteractive' | 'interactive',
+    ofHost?: boolean
+  ): void;
   getAuthMode(): 'noninteractive' | 'interactive';
   /**
    * Explicit, persisted preference for which credential type later implicit
@@ -235,7 +407,10 @@ export type State = {
    * `AuthenticateOps.ts`'s `tryBrowserLogin()`/`getTokens()` for how this is
    * consulted.
    */
-  setPreferredCredential(preferredCredential: CredentialType): void;
+  setPreferredCredential(
+    preferredCredential: CredentialType,
+    ofHost?: boolean
+  ): void;
   getPreferredCredential(): CredentialType | undefined;
   /**
    * Only meaningful when `preferredCredential === 'browser'`: whether this
@@ -245,7 +420,7 @@ export type State = {
    * preference set (falls back to whatever `--device`/the env var says for
    * that one invocation, exactly like today).
    */
-  setPreferredDeviceFlow(preferredDeviceFlow: boolean): void;
+  setPreferredDeviceFlow(preferredDeviceFlow: boolean, ofHost?: boolean): void;
   getPreferredDeviceFlow(): boolean | undefined;
   /**
    * @deprecated since v4.9.0 — use `setPreferredCredential()`/
@@ -265,9 +440,9 @@ export type State = {
     handler: RejectedCredentialHandler | undefined
   ): void;
   getRejectedCredentialHandler(): RejectedCredentialHandler | undefined;
-  setBrowserLoginClientId(clientId: string): void;
+  setBrowserLoginClientId(clientId: string, ofHost?: boolean): void;
   getBrowserLoginClientId(): string;
-  setBrowserLoginScope(scope: string): void;
+  setBrowserLoginScope(scope: string, ofHost?: boolean): void;
   getBrowserLoginScope(): string;
   setAmBearerTokenAcceptanceProbed(probed: boolean): void;
   getAmBearerTokenAcceptanceProbed(): boolean | undefined;
@@ -306,12 +481,15 @@ export type State = {
    * credential activates; called by `attachCredentialInterceptor()` when a
    * pre-flight scope check fails. Resolves `true` if a higher-tier
    * credential was found and activated (the failed request should be
-   * retried), `false` if there is nothing left to escalate to.
+   * retried), `false` if there is nothing left to escalate to. It takes the
+   * error of the failed check, so that it can say why no other credential was
+   * used.
    */
   setPrivilegeEscalationHandler(
-    handler: (() => Promise<boolean>) | undefined
+    handler: ((error?: Error) => Promise<boolean>) | undefined
   ): void;
-  getPrivilegeEscalationHandler(): (() => Promise<boolean>) | undefined;
+  getPrivilegeEscalationHandler():
+    ((error?: Error) => Promise<boolean>) | undefined;
   setPfBearerTokenMeta(token: AccessTokenMetaType): void;
   getPfBearerToken(): string;
   getPfBearerTokenMeta(): AccessTokenMetaType;
@@ -511,6 +689,41 @@ function mergeEnvironmentOverrides(
   );
 }
 
+/**
+ * The settings that a saved connection profile, or a login, can give for one host: how to reach it and how to sign in
+ * to it.
+ */
+export type HostSetting =
+  | 'idmHost'
+  | 'allowInsecureConnection'
+  | 'adminClientId'
+  | 'adminClientRedirectUri'
+  | 'authenticationService'
+  | 'authMode'
+  | 'browserLoginClientId'
+  | 'browserLoginScope'
+  | 'preferredDeviceFlow'
+  | 'defaultCredential';
+
+// the key of FRODO_AMSTER_PRIVATE_KEY as it was last converted, so that the same key is converted only once
+let convertedAmsterKey: { key: string; passphrase: string; pem: string };
+
+function amsterPrivateKeyOfVariable(): string {
+  const key = process.env.FRODO_AMSTER_PRIVATE_KEY;
+  const passphrase = process.env.FRODO_AMSTER_PASSPHRASE || undefined;
+  if (
+    convertedAmsterKey?.key !== key ||
+    convertedAmsterKey.passphrase !== passphrase
+  ) {
+    convertedAmsterKey = {
+      key,
+      passphrase,
+      pem: convertPrivateKeyToPem({ key, passphrase }),
+    };
+  }
+  return convertedAmsterKey.pem;
+}
+
 export default (initialState: StateInterface): State => {
   const state: StateInterface = {
     ...globalState,
@@ -520,6 +733,62 @@ export default (initialState: StateInterface): State => {
     // the object the caller passed in.
     env: { ...initialState?.env },
   };
+  // The requirement for post-quantum TLS is of the process, not of one state: a
+  // configuration can ask for it, and no state holds a copy that could go stale.
+  if (initialState?.requirePqc === true) setPqcRequired(true);
+  delete state.requirePqc;
+  // what one state took from the environment is not what a state made from its configuration took
+  delete state.namesTakenFromProcessEnvironment;
+
+  // What a saved profile or a login says about one host is not said about another one. The settings themselves hold
+  // the values, and `settingsOfHost` notes which of them are of a host, and what a caller had set before. A state that
+  // is made from the configuration of another one, with a value of its own for a setting, takes that value.
+  function setting<K extends HostSetting>(
+    name: K,
+    host: string
+  ): StateInterface[K] {
+    return settingOfHost(state, name, host);
+  }
+
+  // A value that a caller sets counts for every host. The note is replaced and never changed: another state can hold it.
+  function keepSetting<K extends HostSetting>(
+    name: K,
+    value: StateInterface[K],
+    host: string,
+    ofHost: boolean
+  ): void {
+    let kept = state.settingsOfHost;
+    if (!ofHost) {
+      state[name] = value;
+      if (kept) {
+        const values = { ...kept.values };
+        const before = { ...kept.before };
+        delete values[name];
+        delete before[name];
+        state.settingsOfHost = { host: kept.host, values, before };
+      }
+      return;
+    }
+    // the first setting of another host: those of the one before are taken back
+    if (kept && kept.host !== host) {
+      for (const other of Object.keys(kept.values) as HostSetting[]) {
+        if (state[other] === kept.values[other]) {
+          Object.assign(state, { [other]: kept.before[other] });
+        }
+      }
+      kept = undefined;
+    }
+    const before =
+      kept && name in kept.values
+        ? kept.before
+        : { ...kept?.before, [name]: state[name] };
+    state[name] = value;
+    state.settingsOfHost = {
+      host,
+      values: { ...kept?.values, [name]: value },
+      before,
+    };
+  }
   return {
     getState(): StateInterface {
       // Drop the auto-refresh timer: Node Timeouts are circular and make
@@ -531,16 +800,20 @@ export default (initialState: StateInterface): State => {
     },
 
     setHost(host: string) {
+      // a status of Identity Governance that no host is noted for belongs to the host that the state had, or to this first one
+      if (state.isIGA !== undefined && state.isIGAHost === undefined) {
+        state.isIGAHost = this.getHost() ?? host;
+      }
       state.host = host;
     },
     getHost() {
       return state.host || process.env.FRODO_HOST;
     },
-    setIdmHost(host: string) {
-      state.idmHost = host;
+    setIdmHost(host: string, ofHost = false) {
+      keepSetting('idmHost', host, this.getHost(), ofHost);
     },
     getIdmHost() {
-      return state.idmHost || process.env.FRODO_IDM_HOST;
+      return setting('idmHost', this.getHost()) || process.env.FRODO_IDM_HOST;
     },
 
     setAlias(alias: string) {
@@ -578,24 +851,31 @@ export default (initialState: StateInterface): State => {
       return state.useRealmPrefixOnManagedObjects || false;
     },
 
-    setDeploymentType(type: string) {
+    setDeploymentType(type: string, found = false) {
       state.deploymentType = type;
+      state.deploymentTypeHost = found ? this.getHost() : undefined;
     },
     getDeploymentType() {
-      return state.deploymentType;
+      // what was found for one host is not the type of another one
+      return state.deploymentTypeHost === undefined ||
+        state.deploymentTypeHost === this.getHost()
+        ? state.deploymentType
+        : undefined;
     },
 
     setIsIGA(isIGA: boolean) {
       state.isIGA = isIGA;
+      state.isIGAHost = this.getHost();
     },
     getIsIGA(): boolean | undefined {
       if (this.getDeploymentType() !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY)
         return false;
-      return process.env.FRODO_IGA === 'true'
-        ? true
-        : process.env.FRODO_IGA === 'false'
-          ? false
-          : state.isIGA;
+      if (process.env.FRODO_IGA === 'true') return true;
+      if (process.env.FRODO_IGA === 'false') return false;
+      // what was found out for one host says nothing about another one
+      return state.isIGAHost === undefined || state.isIGAHost === this.getHost()
+        ? state.isIGA
+        : undefined;
     },
 
     setIsPingFed(isPingFed: boolean) {
@@ -611,26 +891,49 @@ export default (initialState: StateInterface): State => {
           : state.isPingFed;
     },
 
-    setAdminClientId(clientId: string) {
-      state.adminClientId = clientId;
+    setAdminClientId(clientId: string, ofHost = false) {
+      keepSetting('adminClientId', clientId, this.getHost(), ofHost);
     },
     getAdminClientId() {
-      return state.adminClientId || process.env.FRODO_LOGIN_CLIENT_ID;
+      return (
+        setting('adminClientId', this.getHost()) ||
+        process.env.FRODO_LOGIN_CLIENT_ID
+      );
     },
-    setAdminClientRedirectUri(redirectUri: string) {
-      state.adminClientRedirectUri = redirectUri;
+    setAdminClientRedirectUri(redirectUri: string, ofHost = false) {
+      keepSetting(
+        'adminClientRedirectUri',
+        redirectUri,
+        this.getHost(),
+        ofHost
+      );
     },
     getAdminClientRedirectUri() {
       return (
-        state.adminClientRedirectUri || process.env.FRODO_LOGIN_REDIRECT_URI
+        setting('adminClientRedirectUri', this.getHost()) ||
+        process.env.FRODO_LOGIN_REDIRECT_URI
       );
     },
 
-    setAllowInsecureConnection(allowInsecureConnection: boolean) {
-      state.allowInsecureConnection = allowInsecureConnection;
+    setAllowInsecureConnection(
+      allowInsecureConnection: boolean,
+      ofHost = false
+    ) {
+      keepSetting(
+        'allowInsecureConnection',
+        allowInsecureConnection,
+        this.getHost(),
+        ofHost
+      );
     },
     getAllowInsecureConnection() {
-      return state.allowInsecureConnection;
+      return setting('allowInsecureConnection', this.getHost());
+    },
+    setRequirePqc(requirePqc: boolean) {
+      setPqcRequired(requirePqc);
+    },
+    getRequirePqc() {
+      return isPqcRequired();
     },
     setAirGapped(airGapped: boolean) {
       state.airGapped = airGapped;
@@ -644,11 +947,39 @@ export default (initialState: StateInterface): State => {
     getAllowUnresolvedEsvPlaceholders() {
       return state.allowUnresolvedEsvPlaceholders === true;
     },
+    setShowSecretsInToolResults(show: boolean) {
+      state.showSecretsInToolResults = show;
+    },
+    getShowSecretsInToolResults() {
+      return state.showSecretsInToolResults === true;
+    },
+    setDirectConfigurationControl(enabled: boolean) {
+      state.directConfigurationControl = enabled;
+    },
+    getDirectConfigurationControl() {
+      return state.directConfigurationControl === true;
+    },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
     },
     getUseProcessEnvironmentForPlaceholders() {
       return state.useProcessEnvironmentForPlaceholders === true;
+    },
+    noteNameTakenFromProcessEnvironment(name: string) {
+      state.namesTakenFromProcessEnvironment ??= new Set<string>();
+      state.namesTakenFromProcessEnvironment.add(name);
+    },
+    getNamesTakenFromProcessEnvironment() {
+      return [...(state.namesTakenFromProcessEnvironment ?? [])].sort();
+    },
+    clearNamesTakenFromProcessEnvironment() {
+      state.namesTakenFromProcessEnvironment = undefined;
+    },
+    setAllowUserLoginEscalation(allow: boolean) {
+      state.allowUserLoginEscalation = allow;
+    },
+    getAllowUserLoginEscalation() {
+      return state.allowUserLoginEscalation !== false;
     },
 
     setCookieName(name: string) {
@@ -667,37 +998,61 @@ export default (initialState: StateInterface): State => {
       return state.userSessionToken;
     },
 
-    setFeatures(features: FeatureInterface[]) {
-      state.features = features;
-    },
-    getFeatures() {
-      return state.features;
-    },
-
-    setAuthenticationHeaderOverrides(overrides: Record<string, string>) {
-      state.authenticationHeaderOverrides = overrides;
+    setAuthenticationHeaderOverrides(
+      overrides: Record<string, string>,
+      ofProfile = false
+    ) {
+      if (ofProfile) {
+        state.authenticationHeaderOverridesOfProfile = {
+          host: this.getHost(),
+          overrides,
+        };
+      } else {
+        state.authenticationHeaderOverrides = overrides;
+        state.authenticationHeaderOverridesOfProfile = undefined;
+      }
     },
     getAuthenticationHeaderOverrides() {
       return mergeEnvironmentOverrides(
-        state.authenticationHeaderOverrides,
+        heldHeaderOverrides(
+          state.authenticationHeaderOverrides,
+          state.authenticationHeaderOverridesOfProfile,
+          this.getHost()
+        ),
         process.env.FRODO_AUTHENTICATION_HEADER_OVERRIDES
       );
     },
-    setAuthenticationService(service: string) {
-      state.authenticationService = service;
+    setAuthenticationService(service: string, ofHost = false) {
+      keepSetting('authenticationService', service, this.getHost(), ofHost);
     },
     getAuthenticationService() {
       return (
-        state.authenticationService || process.env.FRODO_AUTHENTICATION_SERVICE
+        setting('authenticationService', this.getHost()) ||
+        process.env.FRODO_AUTHENTICATION_SERVICE
       );
     },
 
-    setConfigurationHeaderOverrides(overrides: Record<string, string>) {
-      state.configurationHeaderOverrides = overrides;
+    setConfigurationHeaderOverrides(
+      overrides: Record<string, string>,
+      ofProfile = false
+    ) {
+      if (ofProfile) {
+        state.configurationHeaderOverridesOfProfile = {
+          host: this.getHost(),
+          overrides,
+        };
+      } else {
+        state.configurationHeaderOverrides = overrides;
+        state.configurationHeaderOverridesOfProfile = undefined;
+      }
     },
     getConfigurationHeaderOverrides() {
       return mergeEnvironmentOverrides(
-        state.configurationHeaderOverrides,
+        heldHeaderOverrides(
+          state.configurationHeaderOverrides,
+          state.configurationHeaderOverridesOfProfile,
+          this.getHost()
+        ),
         process.env.FRODO_CONFIGURATION_HEADER_OVERRIDES
       );
     },
@@ -708,10 +1063,13 @@ export default (initialState: StateInterface): State => {
     getServiceAccountId(): string {
       return state.serviceAccountId || process.env.FRODO_SA_ID;
     },
-    setServiceAccountJwk(jwk: JwkRsa) {
-      state.serviceAccountJwk = { ...jwk };
+    setServiceAccountJwk(jwk: JwkPrivate) {
+      // no key, or an empty object, is none: a copy of it would count as a key, hide the one of the environment and be
+      // saved into a connection profile
+      state.serviceAccountJwk =
+        jwk && Object.keys(jwk).length ? { ...jwk } : undefined;
     },
-    getServiceAccountJwk(): JwkRsa {
+    getServiceAccountJwk(): JwkPrivate {
       return (
         state.serviceAccountJwk ||
         (process.env.FRODO_SA_JWK
@@ -725,18 +1083,22 @@ export default (initialState: StateInterface): State => {
     getServiceAccountScope(): string {
       return state.serviceAccountScope;
     },
+    setRenewServiceAccountScopes(renew: boolean): void {
+      state.renewServiceAccountScopes = renew;
+    },
+    getRenewServiceAccountScopes(): boolean {
+      return state.renewServiceAccountScopes === true;
+    },
 
     setAmsterPrivateKey(key: string) {
       state.amsterPrivateKey = key;
     },
     getAmsterPrivateKey(): string {
-      if (!state.amsterPrivateKey && process.env.FRODO_AMSTER_PRIVATE_KEY) {
-        state.amsterPrivateKey = convertPrivateKeyToPem({
-          key: process.env.FRODO_AMSTER_PRIVATE_KEY,
-          passphrase: process.env.FRODO_AMSTER_PASSPHRASE || undefined,
-        });
-      }
-      return state.amsterPrivateKey || undefined;
+      if (state.amsterPrivateKey) return state.amsterPrivateKey;
+      // the key of the variable is not put into the state: a save would take it for one that the caller put there
+      return process.env.FRODO_AMSTER_PRIVATE_KEY
+        ? amsterPrivateKeyOfVariable()
+        : undefined;
     },
 
     setUseBearerTokenForAmApis(useBearerTokenForAmApis: boolean) {
@@ -745,28 +1107,41 @@ export default (initialState: StateInterface): State => {
     getUseBearerTokenForAmApis() {
       return state.useBearerTokenForAmApis;
     },
-    setAuthMode(authMode: 'noninteractive' | 'interactive') {
-      state.authMode = authMode;
+    setAuthMode(authMode: 'noninteractive' | 'interactive', ofHost = false) {
+      keepSetting('authMode', authMode, this.getHost(), ofHost);
     },
     getAuthMode() {
       return (
-        state.authMode ??
+        setting('authMode', this.getHost()) ??
         (process.env.FRODO_BROWSER_LOGIN === 'true'
           ? 'interactive'
           : 'noninteractive')
       );
     },
-    setPreferredCredential(preferredCredential: CredentialType) {
-      state.defaultCredential = preferredCredential;
+    setPreferredCredential(
+      preferredCredential: CredentialType,
+      ofHost = false
+    ) {
+      keepSetting(
+        'defaultCredential',
+        preferredCredential,
+        this.getHost(),
+        ofHost
+      );
     },
     getPreferredCredential() {
-      return state.defaultCredential;
+      return setting('defaultCredential', this.getHost());
     },
-    setPreferredDeviceFlow(preferredDeviceFlow: boolean) {
-      state.preferredDeviceFlow = preferredDeviceFlow;
+    setPreferredDeviceFlow(preferredDeviceFlow: boolean, ofHost = false) {
+      keepSetting(
+        'preferredDeviceFlow',
+        preferredDeviceFlow,
+        this.getHost(),
+        ofHost
+      );
     },
     getPreferredDeviceFlow() {
-      return state.preferredDeviceFlow;
+      return setting('preferredDeviceFlow', this.getHost());
     },
     // Deprecated shims -- see the interface's own JSDoc. Share
     // `state.defaultCredential`'s storage with setPreferredCredential/
@@ -774,12 +1149,16 @@ export default (initialState: StateInterface): State => {
     // so it can never hand an old, narrower-typed caller a value outside
     // its own declared union.
     setDefaultCredential(defaultCredential: 'user' | 'svcacct' | 'amster') {
-      state.defaultCredential = defaultCredential;
+      keepSetting(
+        'defaultCredential',
+        defaultCredential,
+        this.getHost(),
+        false
+      );
     },
     getDefaultCredential() {
-      return state.defaultCredential === 'browser'
-        ? undefined
-        : state.defaultCredential;
+      const credential = this.getPreferredCredential();
+      return credential === 'browser' ? undefined : credential;
     },
     setTokenRefreshHandler(handler: TokenRefreshHandler | undefined) {
       // De-duplicated here, structurally, rather than trusting every caller
@@ -800,17 +1179,17 @@ export default (initialState: StateInterface): State => {
     getRejectedCredentialHandler() {
       return state.rejectedCredentialHandler;
     },
-    setBrowserLoginClientId(clientId: string) {
-      state.browserLoginClientId = clientId;
+    setBrowserLoginClientId(clientId: string, ofHost = false) {
+      keepSetting('browserLoginClientId', clientId, this.getHost(), ofHost);
     },
     getBrowserLoginClientId() {
-      return state.browserLoginClientId;
+      return setting('browserLoginClientId', this.getHost());
     },
-    setBrowserLoginScope(scope: string) {
-      state.browserLoginScope = scope;
+    setBrowserLoginScope(scope: string, ofHost = false) {
+      keepSetting('browserLoginScope', scope, this.getHost(), ofHost);
     },
     getBrowserLoginScope() {
-      return state.browserLoginScope;
+      return setting('browserLoginScope', this.getHost());
     },
     setAmBearerTokenAcceptanceProbed(probed: boolean) {
       state.amBearerTokenAcceptanceProbed = probed;
@@ -870,7 +1249,7 @@ export default (initialState: StateInterface): State => {
       return state.activeCredentialSource;
     },
     setPrivilegeEscalationHandler(
-      handler: (() => Promise<boolean>) | undefined
+      handler: ((error?: Error) => Promise<boolean>) | undefined
     ) {
       state.privilegeEscalationHandler = handler;
     },
@@ -1170,30 +1549,54 @@ export interface StateInterface {
   realm?: string;
   useRealmPrefixOnManagedObjects?: boolean;
   deploymentType?: string;
+  /** the host that a detected or saved `deploymentType` belongs to; none for one that a caller set */
+  deploymentTypeHost?: string;
   isIGA?: boolean;
+  /** the host that `isIGA` belongs to; a state that moved to another host does not know its status */
+  isIGAHost?: string;
   isPingFed?: boolean;
   adminClientId?: string;
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
+  // which settings a saved connection profile, or a login, gave for one host, and what was set before
+  settingsOfHost?: {
+    host: string;
+    values: Partial<Pick<StateInterface, HostSetting>>;
+    before: Partial<Pick<StateInterface, HostSetting>>;
+  };
+  // require post-quantum TLS (off by default, FRODO_REQUIRE_PQC requires it too); for the whole process, see setRequirePqc
+  requirePqc?: boolean;
   airGapped?: boolean;
+  // the names of the variables of the process whose values were taken, never a value (see getNamesTakenFromProcessEnvironment)
+  namesTakenFromProcessEnvironment?: Set<string>;
+  // false keeps a call that needs more rights from a login with a user name and password (see setAllowUserLoginEscalation)
+  allowUserLoginEscalation?: boolean;
   // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
   allowUnresolvedEsvPlaceholders?: boolean;
+  // show secrets in the results of MCP tools (off by default, never read from the environment)
+  showSecretsInToolResults?: boolean;
+  // send the header of a Direct Configuration Control session on requests to static configuration (off by default,
+  // never read from the environment)
+  directConfigurationControl?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication
   authenticationHeaderOverrides?: Record<string, string>;
+  // the headers of the saved connection profile that was loaded, of its host only
+  authenticationHeaderOverridesOfProfile?: HeaderOverridesOfProfile;
   authenticationService?: string;
   // customize configuration headers
   configurationHeaderOverrides?: Record<string, string>;
+  configurationHeaderOverridesOfProfile?: HeaderOverridesOfProfile;
   // cookie name
   cookieName?: string;
   userSessionToken?: UserSessionMetaType;
-  // feature settings
-  features?: FeatureInterface[];
   // service account settings
   serviceAccountId?: string;
-  serviceAccountJwk?: JwkRsa;
+  serviceAccountJwk?: JwkPrivate;
   serviceAccountScope?: string;
+  // see setRenewServiceAccountScopes: used up by the sign-in that renews
+  renewServiceAccountScopes?: boolean;
   // Amster settings
   amsterPrivateKey?: string;
   // browser-login settings
@@ -1206,7 +1609,7 @@ export interface StateInterface {
   defaultCredential?: CredentialType;
   preferredDeviceFlow?: boolean;
   activeCredentialSource?: CredentialType;
-  privilegeEscalationHandler?: () => Promise<boolean>;
+  privilegeEscalationHandler?: (error?: Error) => Promise<boolean>;
   tokenRefreshHandler?: TokenRefreshHandler;
   rejectedCredentialHandler?: RejectedCredentialHandler;
   amCredentialProvider?: AmCredentialProvider;
@@ -1274,6 +1677,11 @@ export interface StateInterface {
   axiosRetryConfig?: IAxiosRetryConfig;
 }
 
+// The environment requires post-quantum TLS: apply it as soon as the library is
+// loaded, so that a connection that is made before the first request of the
+// library (a `fetch` of the program) is held to it too.
+if (isPqcRequired()) applyPqcTlsDefaults(true);
+
 const globalState: StateInterface = {
   authenticationHeaderOverrides: {},
   configurationHeaderOverrides: {},
@@ -1304,9 +1712,9 @@ const globalState: StateInterface = {
       case 'AxiosError': {
         const code = error['code'];
         const status = error['response'] ? error['response'].status : null;
-        // without the values of the request that the answer repeats
+        // without the values of the request that the answer repeats and without secrets
         const answer = error['response']
-          ? (answerBodyOf(error) as Record<string, any>)
+          ? (printableAnswerOf(error) as Record<string, any>)
           : null;
         const message = answer ? answer.message : null;
         const detail = answer ? answer.detail : null;

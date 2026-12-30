@@ -462,6 +462,8 @@ describe('the push of named providers', () => {
     expect(asked.listed).toEqual([
       FOLDER('alpha', 'hosted'),
       FOLDER('alpha', 'remote'),
+      // the realm has no folder `remote`: the folder above is looked at for one that is spelled otherwise
+      'realms/alpha/realm-config/saml',
     ]);
     expect(summary(outcomes)).toEqual([['alpha/urn:zion:idp', 'written']]);
     expect(held.requests()).toHaveLength(1);

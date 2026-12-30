@@ -115,7 +115,7 @@ false` keeps the `.mjs` and `.d.mts` names that `exports` points at.
   rely on the zero-install-weight design. Confirmed as the intended
   convention when the CLI hit exactly this trap with the `@inquirer/*`
   packages (cli #772, 2026-10).
-- **Record and replay is not bundled** (core 0033): `@pollyjs/*` are
+- **Record and replay is not bundled** (core 0038): `@pollyjs/*` are
   `devDependencies` listed in `recordReplayPackages` of `tsdown.config.mts`,
   so the published package holds no recorder. Listing them is not enough:
   rolldown hoists a static import of an external package to the top of
@@ -168,6 +168,15 @@ or `postinstall` script or the tarball holds a `scripts/` folder.
 `npm ci --ignore-scripts` run `node scripts/patch-axios-types.cjs` before
 `npm run build`; nothing else needs it. The `Build` job of the pipeline runs
 `npm ci`, so the patch is in place there.
+
+**The axios-retry augmentation** (plugin `keep-axios-retry-augmentation` in
+`tsdown.config.mts`): axios-retry's declarations add `'axios-retry'` to the
+request config of axios with a `declare module 'axios'` block, and
+rolldown-plugin-dts 0.31.3 and later fails the build on it, because axios is
+bundled into our declarations. The block still counts for a program that has
+axios itself, so it is published as before: the plugin gives it a name that
+resolves to nothing before the declaration bundler reads it, and names it
+`axios` again in the output. `npm run test:packed` fails when the block is gone.
 
 ### 2.4 The one ES module build and how `require` loads it
 
@@ -362,7 +371,9 @@ directives.
 ## 6. npm package contents
 
 `files` allowlist (2026-10): `dist` (five files since 5.0.0: `index.mjs`,
-`index.d.mts`, `index.d.cts` and two maps), LICENSE, README, CHANGELOG —
+`index.d.mts`, `index.d.cts` and two maps), LICENSE, README, CHANGELOG and
+THIRD-PARTY-NOTICES.txt (name, version and licence text of every package whose
+code is in `dist/`, written by `npm run build`) —
 13 files instead of 450 when the list was made (`types/`, the deprecated
 `./types/*` deep-import tree, was added to `files` later, so the tarball holds it
 today). `scripts/patch-axios-types.cjs` was in the list as the `postinstall`
@@ -437,6 +448,10 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
   only the named tooling list merges without a person, and only when every
   lockfile version it adds is 7 days old. GitHub Actions updates are never
   auto-merged.
+- `lockfile-refresh.yml` (weekly, and by hand) moves the lockfile within the
+  declared ranges, with versions at least 7 days old, in one pull request that
+  a person merges; its checks get no secret and a token that only reads
+  (`PIPELINE.md`, "Lockfile refresh").
 - `dependabot.yml`: weekly npm + github-actions; `cooldown` of 7 days (security
   updates are not delayed; our own `gearsnlevers/*` actions are excluded); the
   npm group `tooling` is a named list of packages that do not end up in what we
@@ -467,6 +482,9 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
   hand with the dry run on (`gh workflow run dependabot-auto-merge.yml -f
   dry-run=true`), reads the verdicts in the log, and only then lets the next
   Dependabot pull request through.
+- `shipped-dependencies.yml` (daily, and by hand) lists what `dist/` holds of
+  other people's code and keeps the advisories for it in one issue; it blocks
+  nothing (`PIPELINE.md`, "Shipped dependencies").
 - Known GitHub quirk (hit 3× on 2026-10-03): mergeability lags behind green
   check-runs — combined commit status `pending` with 0 statuses,
   `mergeStateStatus` BLOCKED/UNKNOWN despite all-success check-runs. Wait
@@ -514,5 +532,8 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 | 2026-12-22 | The cross-platform tests run as three jobs instead of one matrix: Linux and Windows stay a matrix, and macOS is two jobs of its own, an arm64 job (`macos-latest`) and an Intel job (`macos-15-intel`), with the same steps. `Cross-Platform gate` passes when Linux, Windows and at least one macOS job passed and the other macOS job passed or got no runner (cancelled or abandoned); a macOS job that fails its tests keeps the gate red, and nothing has `continue-on-error`. Reason: a shortage of macOS arm64 runners at GitHub cancelled seven of nine macOS jobs on 2026-12-22 after 15 minutes in the queue, and that turned the gate red and blocked the release. `npm-release`, `release` and `doc` decide by the results of the jobs they need instead of the implicit `success()`, because GitHub skips a job whose chain of `needs` holds a failed job. Required checks unchanged | this PR |
 | 2026-12-24 | Override `basic-ftp` 6.2.1 →^6.2.6 (GHSA-5pm8-86m8-9m6r, GHSA-r4jh-29pc-gfqr; the package is bundled into `dist/`, and the exact pin kept Dependabot from fixing it) | this PR |
 | 2026-12-24 | PAC proxy scripts dropped: `proxy-agent` is replaced by the library's own `ProxyAgent` over `http-proxy-agent`, `https-proxy-agent`, `socks-proxy-agent` and `proxy-from-env`, so the PAC packages (`basic-ftp` among them) leave the dependency tree and `dist/`, and the `basic-ftp` override goes with them | this PR |
-| 2026-12-24 | Record and replay leaves the published package: `@pollyjs/*` stay `devDependencies` but are no longer bundled (core `0033`); the setup loads them with `await import()` and a process that sets `FRODO_MOCK` without them is refused before any request; packed checks T9 (no static import), T10 and T11 (with the packages installed in the consumer) and the new T13 (refusal outside the repository) | this PR |
+| 2026-12-24 | The published package gets `LICENSE`, `README.md` and `CHANGELOG.md` back (missing since 1.0.1-1: `npm-release` publishes the content of `build.zip`, and the zip line did not hold them); `npm-release` refuses to publish without them, and `src/pipelineWorkflow.test.ts` compares the zip line with the `files` of `package.json` | this PR |
+| 2026-12-24 | The package holds `THIRD-PARTY-NOTICES.txt`, the licence notices of the code that is bundled into `dist/`, generated by `npm run build` from the shipped list (`scripts/third-party-notices.mjs`) | this PR |
+| 2026-12-24 | Record and replay leaves the published package: `@pollyjs/*` stay `devDependencies` but are no longer bundled (core `0038`); the setup loads them with `await import()` and a process that sets `FRODO_MOCK` without them is refused before any request; packed checks T9 (no static import), T10 and T11 (with the packages installed in the consumer) and the new T13 (refusal outside the repository) | this PR |
+| 2026-12-28 | Every action in the workflows that this repository writes (`pipeline.yml`, `doc.yml`) is pinned by its full commit SHA with the version in a comment, our own `gearsnlevers/*` actions included, at the commits their tags named that day (`PIPELINE.md`, "Actions are pinned to commits") |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |

@@ -2,6 +2,7 @@ import type { State } from '../../shared/State';
 import {
   readWhole,
   saveSecurityJournal,
+  securityAnswerRefuses,
   securityCredentialOf,
   securityDiffersExactlyBy,
   securityEnvironmentRefusal,
@@ -15,7 +16,15 @@ import {
   type SecurityWriteStep,
 } from './Apply';
 import { canonicalSecurityRealm } from './Baseline';
-import { securityGet, securitySetPath } from './Evaluate';
+import { securityComponentOfSource } from './Components';
+import { checkSecurityDeployment } from './Environment';
+import {
+  securityCheckSubject,
+  securityFindingDigest,
+  securityFindingIdMatches,
+  securityGet,
+  securitySetPath,
+} from './Evaluate';
 import {
   findRevertibleSecurityJournalEntries,
   securityJournalRevertProblem,
@@ -24,22 +33,38 @@ import {
   type SecurityJournalEntry,
   type SecurityJournalSelector,
 } from './Journal';
+import { securityMitigationEntries } from './Levels';
 import {
   securityReadBackDifferences,
   securityStoredObjectDifferences,
 } from './ReadBack';
+import { securityOwnMember } from './Safety';
 import type { SecurityWriteResult } from './SecurityOps';
 import type {
+  SecurityCheck,
   SecurityDeployment,
   SecurityLoadedCatalogue,
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
+import { securityWriteFailureCause } from './Sources/Cause';
+import {
+  isSecurityElementSource,
+  securityRevertProblem,
+  type SecurityElementWriter,
+  type SecuritySourceWriter,
+} from './Writers';
 
 const NOT_LOADED = 'The check of the entry is not loaded';
 const NO_WRITER = 'The library has no writer for the source of this check';
 const OTHER_REALM = 'The entry is of another realm than the one asked for';
 const NOT_READ = 'The object could not be read, so nothing was written';
+const NOT_LOCATED =
+  'The object that the entry is about cannot be told apart, or is not there, so it is changed back by a person';
+const NOT_THE_FINDING =
+  'The finding id of the entry is not the id of a finding of the object that it names, so it is left as it is';
+const NOT_ONE_LEVEL =
+  'The changes of the entry are not what one level of the mitigation of its check writes, so it is left as it is';
 const NOT_AFTER_THE_WRITE =
   'The property is not what it was after the write, so it is left as it is';
 const PROOF_FAILED =
@@ -177,6 +202,73 @@ export async function revertSecurityMitigations(
   return results;
 }
 
+/**
+ * Whether the finding id of an entry is the id of a finding of its check about
+ * this object, in the realm of the entry: an entry whose subject was changed to
+ * another object does not hold its id.
+ */
+function isFindingOf(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry,
+  subjectId: string
+): boolean {
+  return securityFindingIdMatches(
+    entry.findingId,
+    check.family,
+    securityFindingDigest({
+      component: securityComponentOfSource(check.read),
+      check: check.id,
+      realm: canonicalSecurityRealm(entry.realm),
+      subjectType: check.subject.type,
+      subjectId,
+    })
+  );
+}
+
+/**
+ * Whether an entry is about what its check makes a finding about, for a check
+ * whose object is the source itself, such as the settings of a realm: the
+ * subject of the entry is the subject of the check in the realm of the entry,
+ * and the finding id is the id of that finding.
+ */
+function isFindingOfSource(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry
+): boolean {
+  const subject = securityCheckSubject({
+    check,
+    realm: canonicalSecurityRealm(entry.realm),
+    policy: {},
+  });
+  return (
+    entry.subject.type === subject.type &&
+    entry.subject.id === subject.id &&
+    isFindingOf(check, entry, subject.id)
+  );
+}
+
+/**
+ * Whether the changes of an entry are what one run writes: one level of the
+ * mitigation of the check, and each property once.
+ */
+function isOneLevel(
+  check: SecurityCheck,
+  entry: SecurityJournalEntry
+): boolean {
+  const paths = entry.changes.map((change) => change.path);
+  if (new Set(paths).size !== paths.length) return false;
+  const levels =
+    securityMitigationEntries(securityOwnMember(check, 'mitigation')) ?? [];
+  return levels.some((level) => {
+    const set = new Set(
+      (level.script ?? [])
+        .filter((step) => step.op === 'set')
+        .map((step) => step.path)
+    );
+    return paths.every((path) => set.has(path));
+  });
+}
+
 /** Revert one entry that may be reverted. */
 async function revertOne(
   context: SecurityWriteContext,
@@ -198,20 +290,55 @@ async function revertOne(
   // the source is the one of the check of the loaded catalogue, never what the entry says
   const check = context.loaded.checks.find((item) => item.id === entry.check);
   if (!check) return refuse(NOT_LOADED);
+  // the type of the deployment and the list of writes for that type, before anything is asked
+  const deployed = checkSecurityDeployment(context.deployment);
+  if (securityAnswerRefuses(deployed)) return refuse(deployed.reason);
+  const unlisted = securityRevertProblem({
+    check: entry.check,
+    origin: securityOriginOf(check),
+    changes: entry.changes,
+    deployment: context.deployment,
+    allowed: context.allowed,
+  });
+  if (unlisted) return refuse(unlisted);
+  if (!isOneLevel(check, entry)) return refuse(NOT_ONE_LEVEL);
   const credential = securityCredentialOf(context.state);
   if (!credential) return refuse(NO_IDENTITY);
-  const writer = context.writerFor({
+  const source = context.writerFor({
     source: check.read,
     realm: canonicalSecurityRealm(entry.realm),
     state: context.state,
   });
-  if (!writer) return refuse(NO_WRITER);
+  if (!source) return refuse(NO_WRITER);
+  // an object that is the source itself is named by the check, so the entry is judged before anything is asked
+  if (!isSecurityElementSource(source) && !isFindingOfSource(check, entry))
+    return refuse(NOT_THE_FINDING);
   const environment = await securityEnvironmentRefusal(context);
   if (environment) return refuse(environment);
+
+  // the object that is written: the object of the source, or the one that the subject of the entry names
+  let writer: SecuritySourceWriter;
+  if (isSecurityElementSource(source)) {
+    let found: SecurityElementWriter | undefined;
+    try {
+      found = await source.find(entry.subject);
+    } catch {
+      return { result: result('unreadable', NOT_READ) };
+    }
+    if (!found) return refuse(NOT_LOCATED);
+    if (!isFindingOf(check, entry, found.subjectId))
+      return refuse(NOT_THE_FINDING);
+    writer = found;
+  } else writer = source;
 
   const read = await readWhole(writer);
   if (!read.ok) return { result: result('unreadable', NOT_READ) };
   const current = read.value;
+  // the object that was read may hold what the writer refuses to send back
+  if (isSecurityElementSource(source)) {
+    const unfitRead = writer.refuse(current);
+    if (unfitRead) return refuse(unfitRead);
+  }
   // every property must still be what the entry says it was given
   if (
     entry.changes.some(
@@ -256,10 +383,12 @@ async function revertOne(
   }
 
   let requestFailed = false;
+  let cause = '';
   try {
     await writer.write(body);
-  } catch {
+  } catch (error) {
     requestFailed = true;
+    cause = securityWriteFailureCause(error);
   }
   const back = await readWhole(writer);
   if (!back.ok)
@@ -291,7 +420,7 @@ async function revertOne(
   ) {
     // nothing changed: the entry is what it was before the revert
     status = 'failed';
-    reason = REQUEST_FAILED;
+    reason = `${REQUEST_FAILED}${cause}`;
     journaled = structuredClone(before);
   } else {
     status = 'unexpected';

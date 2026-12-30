@@ -3,8 +3,9 @@
  * by hand, in the order that a pull and a push visit the types: a type is on it when the module that owns the type has
  * given it a descriptor, and this list names the descriptor. A module does not register itself. A test
  * (`ConfigTypeRegistry.unit.test.ts`) fails when a module of `src/ops` exports a function that starts with `pull` or `push`
- * and no descriptor names it. What a descriptor says about its type, without its functions, is public:
- * `frodo.config.getSupportedConfigTypes()` answers with a copy of it for every type on the list.
+ * and no descriptor names it. What a descriptor says about its type, without its functions and its rule for secrets, is
+ * public: `frodo.config.getSupportedConfigTypes()` answers with a copy of it for every type on the list.
+ * `ConfigTypeRegistry.secrets.unit.test.ts` holds the rules for secrets of the types to their evidence.
  *
  * This module imports the owner modules of the types, for their descriptors, and the types of a descriptor, and nothing else:
  * no api module, no state and no utility. The checklist for a new type is in `CONTRIBUTE.md`.
@@ -47,6 +48,7 @@ import { managedObjectsConfigType } from './ManagedObjectSchemaOps';
 import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
+import { oauth2ClientsConfigType } from './OAuth2ClientOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 import { policySetsConfigType } from './PolicySetOps';
@@ -99,6 +101,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   softwarePublishersConfigType,
   connectorDefinitionsConfigType,
   agentsConfigType,
+  oauth2ClientsConfigType,
   connectorMappingsConfigType,
   saml2ProvidersConfigType,
   circlesOfTrustConfigType,

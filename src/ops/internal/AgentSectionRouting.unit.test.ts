@@ -43,6 +43,18 @@ function aiAgent(id: string, status = 'Active') {
   };
 }
 
+function publisher(id: string, jwksUri = `https://${id}.matrix.example.com`) {
+  return {
+    _id: id,
+    _type: {
+      _id: 'SoftwarePublisher',
+      name: 'OAuth2 Software Publisher',
+      collection: true,
+    },
+    jwksUri,
+  };
+}
+
 function webAgent(id: string) {
   return {
     _id: id,
@@ -118,6 +130,48 @@ describe('routeAgentSection with AI agents', () => {
       agent: { 'zion-web': webAgent('zion-web') },
     });
     expect('aiAgent' in routing.routed).toBe(false);
+  });
+});
+
+describe('routeAgentSection with software publishers', () => {
+  test('a publisher that only the agent section has (an export made before the key existed) is routed to the module', () => {
+    const routing = routeAgentSection({
+      agent: {
+        'zion-web': webAgent('zion-web'),
+        'zion-publisher': publisher('zion-publisher'),
+      },
+    });
+
+    expect(routing.routed.softwarePublisher).toEqual({
+      'zion-publisher': publisher('zion-publisher'),
+    });
+    expect(Object.keys(routing.agent)).toEqual(['zion-web']);
+    expect(routing.skipped).toEqual([]);
+  });
+
+  test('both keys with the same id: the softwarePublisher copy wins and the agent copy is listed as skipped', () => {
+    const routing = routeAgentSection({
+      agent: {
+        'zion-publisher': publisher(
+          'zion-publisher',
+          'https://agent-copy.example.com'
+        ),
+      },
+      softwarePublisher: {
+        'zion-publisher': publisher(
+          'zion-publisher',
+          'https://module-copy.example.com'
+        ),
+      },
+    });
+
+    expect(routing.routed.softwarePublisher['zion-publisher'].jwksUri).toBe(
+      'https://module-copy.example.com'
+    );
+    expect(routing.skipped).toEqual([
+      { id: 'zion-publisher', key: 'softwarePublisher' },
+    ]);
+    expect(routing.agent).toBeUndefined();
   });
 });
 

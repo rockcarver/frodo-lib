@@ -19,8 +19,13 @@ import {
 } from '../test/requestPathRows';
 import { isOneSafeSegment } from './FileSetPathUtils';
 import {
+  assertAddressableTarget,
   assertOneName,
   assertPlainId,
+  encodePathName,
+  encodeTargetName,
+  encodeTargetPath,
+  isAddressableTarget,
   isPlainId,
   isRequestSegment,
   listedIdOf,
@@ -517,6 +522,71 @@ describe('listedIdOf: the id of an entry of a list that the tenant gave', () => 
 
     expect(id).toBe('a');
   });
+});
+
+describe('how an id is written into the path of a request', () => {
+  test.each([
+    ['an id without a `%` and a `/`', 'a b.c:d@e#f', 'a b.c:d@e#f'],
+    ['two `%`', 'a%41%42', 'a%2541%2542'],
+    ['two `/`', 'a/b/c', 'a%2Fb%2Fc'],
+    ['an escape of a slash, which is no slash', 'a%2Fb', 'a%252Fb'],
+    ['a `%` beside a `/`', '%/%', '%25%2F%25'],
+    ['a surrogate pair', 'a\u{1f600}', 'a\u{1f600}'],
+  ])(
+    'encodePathName and encodeTargetName write %s alike',
+    (_why, value, written) => {
+      expect(encodePathName(value)).toBe(written);
+      expect(encodeTargetName(value)).toBe(written);
+    }
+  );
+
+  test('encodeTargetPath writes every `%` and keeps every slash', () => {
+    expect(encodeTargetPath('a/%41/b%42')).toBe('a/%2541/b%2542');
+  });
+
+  test.each([undefined, null, 42, true])(
+    'a value that is not text is returned as it is: %p',
+    (value) => {
+      for (const write of [
+        encodePathName,
+        encodeTargetName,
+        encodeTargetPath,
+      ]) {
+        expect(write(value as never)).toBe(value);
+      }
+      expect(isAddressableTarget(value)).toBe(true);
+    }
+  );
+
+  test.each(['..;x', '.;x'])(
+    '%p is left to the request path guard, which refuses it as a dot segment',
+    (value) => {
+      expect(isAddressableTarget(value)).toBe(true);
+      expect(encodeTargetName(value)).toBe(value);
+    }
+  );
+
+  test.each([
+    ['a `?`', 'zz-marker?x'],
+    ['a `;` after a name', 'zz-marker;x'],
+    ['a `;` and no name before it', ';zz-marker'],
+    ['a lone surrogate', 'zz-marker\ud800'],
+  ])(
+    'a request that changes or deletes refuses %s, with a text that does not hold the id, and a read writes it as it is',
+    (_why, value) => {
+      expect(isAddressableTarget(value)).toBe(false);
+      for (const refuse of [
+        assertAddressableTarget,
+        encodeTargetName,
+        encodeTargetPath,
+      ]) {
+        expect(() => refuse(value)).toThrow(
+          'The id is not one that a request can address (it holds `?` or `;`, or is not well formed text).'
+        );
+      }
+      expect(encodePathName(value)).toBe(value);
+    }
+  );
 });
 
 describe('the module of the segment test', () => {

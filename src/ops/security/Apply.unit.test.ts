@@ -334,8 +334,8 @@ describe('the level that is applied', () => {
       status: 'refused',
       reason: 'This level is the hard stop: ask for it with the word hard-stop',
       levels: [
-        { level: 1, strategy: 'guarded' },
-        { level: 2, hardStop: true, strategy: 'guarded' },
+        { level: 1, strategy: 'assisted' },
+        { level: 2, hardStop: true, strategy: 'assisted' },
       ],
     });
     expect(writer.write).not.toHaveBeenCalled();
@@ -632,6 +632,7 @@ describe('the seams of a call, read as members that the object has itself', () =
     allowed: [LOCKOUT_ROW],
     readEnvInfo: open,
     writerFor: () => undefined,
+    referencesFor: () => async () => [],
     now: () => NOW,
     newId: () => 'mine',
   } as SecurityWriteInternals;
@@ -643,6 +644,8 @@ describe('the seams of a call, read as members that the object has itself', () =
       expect(seams.readEnvInfo).not.toBe(open);
       expect(typeof seams.readEnvInfo).toBe('function');
       expect(typeof seams.writerFor).toBe('function');
+      expect(typeof seams.referencesFor).toBe('function');
+      expect(seams.referencesFor).not.toBe(mine.referencesFor);
       expect(seams.now()).toBeInstanceOf(Date);
       expect(Date.now() - seams.now().getTime()).toBeLessThan(60_000);
       expect(seams.newId()).toMatch(/^[0-9a-f-]{36}$/);
@@ -654,6 +657,7 @@ describe('the seams of a call, read as members that the object has itself', () =
       allowed: mine.allowed,
       readEnvInfo: mine.readEnvInfo,
       writerFor: mine.writerFor,
+      referencesFor: mine.referencesFor,
       now: mine.now,
       newId: mine.newId,
     });
@@ -666,6 +670,7 @@ describe('the seams of a call, read as members that the object has itself', () =
         expect(seams.allowed).toBeUndefined();
         expect(seams.readEnvInfo).not.toBe(mine.readEnvInfo);
         expect(seams.writerFor).not.toBe(mine.writerFor);
+        expect(seams.referencesFor).not.toBe(mine.referencesFor);
         expect(seams.now()).not.toEqual(NOW);
         expect(seams.newId()).not.toBe('mine');
       }

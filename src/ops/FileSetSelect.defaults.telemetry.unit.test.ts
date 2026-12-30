@@ -137,7 +137,8 @@ const PULLS: PullCase[] = [
           exporter('a/b'),
           exporter('same'),
           exporter('SAME'),
-          exporter('token', { token: 'sample-clear-value' }),
+          // a number at a member called like a secret, which no variable can stand for
+          exporter('token', { token: 1234 }),
           null,
         ],
         splunk: {},
@@ -152,7 +153,7 @@ const PULLS: PullCase[] = [
       ['unreadable', 'splunk'],
       ['notice', 'zeta'],
     ],
-    digest: '81b103729bf1bded6ba684b0ba56c5ba81e40989688cf9ae5eb0e6b4c4275e7c',
+    digest: 'eac377d874f88d9edc4575a84ecacafb55c281a21525f255fbedbd5ad522a1b0',
   },
 ];
 

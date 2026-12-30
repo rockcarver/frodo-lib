@@ -1181,13 +1181,17 @@ describe('withoutRequest: the outcome of a push whose reader or write throws suc
   const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
     folder: `realms/${realmFolder}/toys`,
     idPrefix: '',
-    type: { key: 'toys' },
+    type: { key: 'toys', secrets: 'none' as const },
   });
-  const ROLES = { folder: 'roles', idPrefix: '', type: { key: 'roles' } };
+  const ROLES = {
+    folder: 'roles',
+    idPrefix: '',
+    type: { key: 'roles', secrets: 'none' as const },
+  };
   const TOYS: ObjectFolderSpec = {
     folder: 'toys',
     idPrefix: 'toy/',
-    type: { key: 'toys' },
+    type: { key: 'toys', secrets: 'none' as const },
     keepRev: true,
     missingFileFails: true,
     planOf: (_entry, id) => ({
@@ -1202,7 +1206,7 @@ describe('withoutRequest: the outcome of a push whose reader or write throws suc
   const NOTES = {
     folder: 'notes',
     idPrefix: '',
-    type: { key: 'notes' },
+    type: { key: 'notes', secrets: 'none' as const },
     companions: {
       ownedFolders: [],
       planOf: () => ({ notOfType: 'not used by a push' }),

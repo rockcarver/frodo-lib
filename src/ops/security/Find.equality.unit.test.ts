@@ -99,7 +99,7 @@ function readerOver(answers: Answers) {
   return { readSource, calls };
 }
 
-/** The listers of the two list sources, from what the sources answer. */
+/** The listers of the list sources, from what the sources answer. */
 const listersFor = (answers: Answers): SecuritySubjectListers => {
   const lister = (source: string) => () => ({
     ids: (Array.isArray(answers[source]) ? (answers[source] as unknown[]) : [])
@@ -109,6 +109,12 @@ const listersFor = (answers: Answers): SecuritySubjectListers => {
   return {
     journeys: lister('journeys'),
     'oauth2-clients': lister('oauth2-clients'),
+    'idm-access': lister('idm-access'),
+    'env-certificates': lister('env-certificates'),
+    'oauth2-jwks': lister('oauth2-jwks'),
+    'saml-entities': lister('saml-entities'),
+    'secret-mappings': lister('secret-mappings'),
+    'secret-mapping-targets': lister('secret-mapping-targets'),
   };
 };
 
@@ -151,7 +157,6 @@ describe('every finding of every golden case is found by its id', () => {
               },
             ]
           : [],
-        allowCustomAutomatic: true,
       };
       const full = await security.scan({
         ...options,
@@ -320,7 +325,7 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         expect(facade.findings).toContainEqual(finding);
 
         // 2. through the readers of the library: the list is read once and what it answered is what the read starts from
-        const lib = countingReaders(world);
+        const lib = countingReaders(world, { oneByOne: true });
         const found = await findSecurityFinding(
           { id: typed, realm: 'alpha', versions, state },
           { readers: lib.readers }
@@ -332,7 +337,10 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         );
         expect(found.scope.sources).toEqual(['journeys']);
         expect(lib.log.filter((line) => line === 'trees')).toHaveLength(1);
-        expect(lib.log.filter((line) => line === 'nodes')).toHaveLength(1);
+        // the nodes are read one by one, or at once when the finding needs that; never both ways twice
+        expect(
+          lib.log.filter((line) => line === 'nodes').length
+        ).toBeLessThanOrEqual(1);
         // no request that the full read did not make
         const reads = nodeReadsOf(lib.log);
         expect(reads.filter((id) => !fullReads.includes(id))).toEqual([]);
@@ -363,7 +371,7 @@ describe('every finding of the recorded corpora of journeys is found by its id',
         const expected = full.findings.filter((other) =>
           (digests.get(other.id) as string).startsWith(digits)
         );
-        const lib = countingReaders(world);
+        const lib = countingReaders(world, { oneByOne: true });
         const found = await findSecurityFinding(
           {
             id: `SEC-${check.family}-${digits}`,

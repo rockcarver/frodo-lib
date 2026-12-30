@@ -7,8 +7,8 @@
  * catalogue itself, so that adding a check changes no line here; the tests of
  * the version policy (`Catalogue.unit.test.ts`) pin what each check asks for,
  * and `CatalogueStructure.unit.test.ts` pins the list of files and the manifest.
- * Cutting the release that carries the journeys source changes `NEWEST_VERSION`
- * and nothing else here.
+ * Cutting the release that carries the newest capability changes
+ * `NEWEST_VERSION` and nothing else here.
  */
 import {
   BUILTIN_SECURITY_CATALOGUE,
@@ -19,7 +19,7 @@ import { securityVersionAtLeast } from '../../ops/security/Version';
 /** The first library version with the catalogue. */
 export const BASELINE_VERSION = SECURITY_CAPABILITIES.baseline;
 /** The library version that ships the newest capability (a placeholder until that release is cut). */
-export const NEWEST_VERSION = '5.0.0-72';
+export const NEWEST_VERSION = '5.0.0-98';
 /** Every bundled check. */
 export const BUNDLED_CHECKS = BUILTIN_SECURITY_CATALOGUE.checks.length;
 

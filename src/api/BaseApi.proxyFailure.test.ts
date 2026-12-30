@@ -40,6 +40,7 @@ import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
 import { closedPort, listen } from '../test/utils/ClosedPort';
 import { createLoopbackCertificate } from '../test/utils/LoopbackCertificate';
+import { ProxyAgent } from '../utils/ProxyAgentUtils';
 import { generateAmApi } from './BaseApi';
 
 /** Every variable these tests touch, see BaseApi.proxy.test.ts. */
@@ -551,14 +552,187 @@ describe('an HTTP target through a proxy', () => {
 });
 
 describe('an HTTPS target and a proxy that accepts the connection and never answers CONNECT', () => {
-  // Measured while writing these tests: the request is still pending long
-  // after its timeout (30 seconds by default). The timeout of an axios request
-  // starts when the request has a socket, and a request that waits for its
-  // tunnel has none, so the library waits for as long as the proxy does. There
-  // is no timeout error to name the proxy in, and a timeout is not added here.
-  test.todo(
-    'the request times out, and the error is the proxy’s because no CONNECT answer has come'
-  );
+  // The timeout of an axios request starts when the request has a socket, and a
+  // request that waits for its tunnel has none: the proxy agent gives up with
+  // the timeout of the request instead (see ProxyAgentUtils).
+
+  /** What the call failed with, or `pending` when it has not failed in time. */
+  const failedWithin = (call: Promise<unknown>, ms = 8000): Promise<any> => {
+    let timer: ReturnType<typeof setTimeout>;
+    return Promise.race([
+      failureOf(call),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve('pending'), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
+
+  /**
+   * The handler that keeps the connection of a proxy open and says nothing, and
+   * what became of that connection: `closed` once the other side has closed it,
+   * `open` when it has not within the time.
+   */
+  function silence() {
+    let closed: () => void;
+    const seen = new Promise<string>((resolve) => {
+      closed = () => resolve('closed');
+    });
+    const hold = (socket: net.Socket) => {
+      socket.on('error', closed);
+      socket.on('end', closed);
+      socket.on('close', closed);
+      socket.resume();
+    };
+    const connectionClosed = () => {
+      let timer: ReturnType<typeof setTimeout>;
+      return Promise.race([
+        seen,
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve('open'), 5000);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
+    return { connectionClosed, hold };
+  }
+
+  test('the request fails with its timeout, the error names the proxy, and the connection to the proxy is closed', async () => {
+    const target = await startTarget('https', { tls });
+    const { connectionClosed, hold } = silence();
+    const proxy = await startProxy({
+      connect: (_req, socket) => hold(socket),
+    });
+    process.env.HTTPS_PROXY = proxy.url;
+
+    const started = Date.now();
+    const error = await failedWithin(ask(target.host, { timeout: 500 }));
+
+    expect(error).not.toBe('pending');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(450);
+    expect(error.code).toBe('ETIMEDOUT');
+    expect(error.message).toBe(
+      'No connection through the proxy within 500 ms: the proxy did not answer'
+    );
+    expect(error.proxyFailure).toMatchObject({
+      code: 'PROXY_UNREACHABLE',
+      proxy: proxyAt(proxy.port),
+      target: 'https',
+      cause: 'ETIMEDOUT',
+    });
+    expect(wrap(error).code).toBe('PROXY_UNREACHABLE');
+    expect(await connectionClosed()).toBe('closed');
+    expect(proxy.connects).toEqual([target.hostPort]);
+    expect(target.requests).toEqual([]);
+  });
+
+  test('a proxy that is reached over TLS: the same', async () => {
+    const target = await startTarget('https', { tls });
+    const { connectionClosed, hold } = silence();
+    const server = https.createServer(tls);
+    const sockets = new Set<net.Socket>();
+    server.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+    });
+    server.on('connect', (_req, socket) => hold(socket as net.Socket));
+    const port = await listen(server);
+    cleanups.push(closer(server, sockets));
+    process.env.HTTPS_PROXY = `https://127.0.0.1:${port}`;
+
+    const error = await failedWithin(ask(target.host, { timeout: 500 }));
+
+    expect(error.code).toBe('ETIMEDOUT');
+    expect(error.proxyFailure).toMatchObject({ code: 'PROXY_UNREACHABLE' });
+    expect(await connectionClosed()).toBe('closed');
+  });
+
+  test('a SOCKS proxy that never answers: the request fails with its timeout, and the connection is closed', async () => {
+    const target = await startTarget('https', { tls });
+    const { connectionClosed, hold } = silence();
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      hold(socket);
+    });
+    const port = await listen(server);
+    cleanups.push(closer(server, sockets));
+    process.env.HTTPS_PROXY = `socks5://127.0.0.1:${port}`;
+
+    const error = await failedWithin(ask(target.host, { timeout: 500 }));
+
+    expect(error.code).toBe('ETIMEDOUT');
+    expect(error.message).toMatch(/No connection through the proxy/);
+    // a SOCKS proxy is not told apart, as for its other failures
+    expect(error.proxyFailure).toBeUndefined();
+    expect(await connectionClosed()).toBe('closed');
+  });
+
+  test('an agent that is used without the library’s requests gives up with its own timeout', async () => {
+    const { connectionClosed, hold } = silence();
+    const proxy = await startProxy({
+      connect: (_req, socket) => hold(socket),
+    });
+    const agent = new ProxyAgent({
+      timeout: 400,
+      getProxyForUrl: () => proxy.url,
+    });
+
+    const error = await failedWithin(
+      new Promise((resolve, reject) => {
+        https
+          .get('https://127.0.0.1:1/am', { agent }, resolve)
+          .on('error', reject);
+      })
+    );
+
+    expect(error.code).toBe('ETIMEDOUT');
+    expect(await connectionClosed()).toBe('closed');
+    agent.destroy();
+  });
+
+  test('a proxy that is slow to answer, within the timeout, is waited for, and the tunnel it gave is used again later', async () => {
+    const target = await startTarget('https', { tls });
+    const proxy = await startProxy({
+      connect: (req, socket, own) => {
+        setTimeout(() => tunnel(req, socket, own), 200);
+      },
+    });
+    process.env.HTTPS_PROXY = proxy.url;
+    const request = requestTo(target.host, { timeout: 1500 });
+
+    await request.get(`${target.host}/one`);
+    // longer than the timeout: the time of a connection is not that of the tunnel
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+    await request.get(`${target.host}/two`);
+
+    expect(target.requests).toEqual(['/am/one', '/am/two']);
+    expect(proxy.connects).toEqual([target.hostPort]);
+  }, 20000);
+
+  test('a request without a timeout waits as long as the proxy does', async () => {
+    const target = await startTarget('https', { tls });
+    let answered: net.Socket;
+    const proxy = await startProxy({
+      connect: (_req, socket) => {
+        answered = socket;
+      },
+    });
+    process.env.HTTPS_PROXY = proxy.url;
+    const call = generateAmApi({
+      resource: {},
+      requiredScopes: [],
+      anonymous: true,
+      requestOverride: { timeout: 0 },
+      state: stateFor(target.host),
+    }).get(`${target.host}/json/serverinfo/*`);
+    const failure = failureOf(call);
+
+    expect(await failedWithin(call, 800)).toBe('pending');
+    answered.destroy();
+
+    expect((await failure).proxyFailure).toMatchObject({
+      code: 'PROXY_CONNECTION_CLOSED',
+    });
+  });
 });
 
 describe('a failure that is not the proxy’s is not called one', () => {

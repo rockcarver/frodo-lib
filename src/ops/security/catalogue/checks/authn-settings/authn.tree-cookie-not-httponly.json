@@ -5,7 +5,7 @@
   "name": "Journey cookie exposed to scripts",
   "risk": "medium",
   "explanation": "Without HttpOnly, browser JavaScript can read the journey authentication cookie. If a script injection or other browser-side compromise exists, this can expose the authentication flow state and may allow that flow to be interfered with or taken over.",
-  "riskRationale": "The cookie becomes accessible to script, but exploitation also requires a way to obtain or use it from the browser. This check uses the maintainers’ guarded judgement documented in basis.",
+  "riskRationale": "The cookie becomes accessible to script, but exploitation also requires a way to obtain or use it from the browser. This check uses the maintainers’ cautious judgement documented in basis.",
   "applies": {
     "deployments": [
       "cloud",
@@ -34,7 +34,7 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "guarded",
+      "strategy": "assisted",
       "summary": "Turn on trees.authenticationTreeCookieHttpOnly in the authentication settings of the realm (named Stops sending tokenId).",
       "preconditions": [
         {
@@ -88,5 +88,5 @@
       "expect": "none"
     }
   ],
-  "basis": "By analogy to the session-cookie HttpOnly guidance (am:security/sec-rest-httponly). No reviewed page states it for the journey (authId) cookie. Maintainers approve this as a guarded mitigation based on that judgement; a guide quote is not required."
+  "basis": "By analogy to the session-cookie HttpOnly guidance (am:security/sec-rest-httponly). No reviewed page states it for the journey (authId) cookie. Maintainers approve this as an assisted mitigation based on that judgement; a guide quote is not required."
 }

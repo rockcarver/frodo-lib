@@ -128,7 +128,7 @@ const grantCheck = (
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'Remove the grant.',
         manual: { console: 'Clients' },
         reversible: true,
@@ -153,7 +153,6 @@ const layerOf = (
   schema: 1,
   catalogue: 'cust',
   namespace: 'xx',
-  allowAutomatic: true,
   checks: [check, ...more],
 });
 
@@ -187,7 +186,15 @@ describe('every bundled check plans from its own fixtures', () => {
     expectTo?: unknown;
   };
   const cases: [string, Fixture][] = [];
-  for (const check of loaded.checks)
+  // the mitigation of a finding that belongs to no realm is not offered, and a
+  // journey check with levels also reads what names the journey: it is planned,
+  // at every level of every fixture, in the tests of the journey levels
+  const inRealm = loaded.checks.filter(
+    (check) =>
+      check.component === 'am' &&
+      !(check.read === 'journeys' && check.mitigation[0].strategy !== 'manual')
+  );
+  for (const check of inRealm)
     for (const fixture of check.tests ?? [])
       if (fixture.expect === 'finding')
         cases.push([
@@ -265,7 +272,7 @@ describe('every bundled check plans from its own fixtures', () => {
   });
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {
-    const guarded = loaded.checks
+    const guarded = inRealm
       .filter((check) => check.mitigation[0].strategy !== 'manual')
       .map((check) => check.id);
     expect(guarded.length).toBeGreaterThan(0);
@@ -278,7 +285,7 @@ describe('every bundled check plans from its own fixtures', () => {
         ),
       ].sort()
     ).toEqual([...guarded].sort());
-    const manual = loaded.checks
+    const manual = inRealm
       .filter((check) => check.mitigation[0].strategy === 'manual')
       .map((check) => check.id);
     expect(
@@ -400,7 +407,7 @@ describe('the writes are raw and the report is printable', () => {
         mitigation: [
           {
             level: 1,
-            strategy: 'guarded',
+            strategy: 'assisted',
             summary: 'Set the grant.',
             manual: { console: 'Clients' },
             reversible: true,
@@ -814,28 +821,12 @@ describe('a plan is as fresh as the read it comes from', () => {
     expect(result.report?.manual?.docs?.length).toBeGreaterThan(0);
   });
 
-  it('plans a customer mitigation that is not allowed to run as manual, and as ready when it is allowed', async () => {
-    const check = grantCheck(undefined, {
-      mitigation: [{ ...grantCheck().mitigation[0], strategy: 'automatic' }],
-    });
+  it('plans the assisted mitigation of a customer check as ready, with a warning', async () => {
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
-    const layers = [layerOf(check)];
+    const layers = [layerOf(grantCheck())];
     const findings = await scan(['xx.grant'], readSource, { layers });
     expect(findings).toHaveLength(1);
-    const [degraded] = await plan(findings, readSource, { layers });
-    expect(degraded).toMatchObject({ status: 'manual', writes: [] });
-    expect(degraded.report?.degraded).toMatchObject({
-      was: 'automatic',
-      customAutomaticDisabled: true,
-    });
-    const allowed = await scan(['xx.grant'], readSource, {
-      layers,
-      allowCustomAutomatic: true,
-    });
-    const [ready] = await plan(allowed, readSource, {
-      layers,
-      allowCustomAutomatic: true,
-    });
+    const [ready] = await plan(findings, readSource, { layers });
     expect(ready.status).toBe('ready');
     expect(ready.report?.warning).toContain('Custom mitigation');
   });
@@ -1075,7 +1066,7 @@ describe('data that the writes do not fit', () => {
     const findings = await scan(
       ['xx.provider', 'authn.lockout-disabled'],
       readerOf(answers),
-      { layers, allowCustomAutomatic: true }
+      { layers }
     );
     expect(findings.map((finding) => finding.check).sort()).toEqual([
       'authn.lockout-disabled',
@@ -1083,7 +1074,6 @@ describe('data that the writes do not fit', () => {
     ]);
     const results = await plan(findings, readerOf(answers), {
       layers,
-      allowCustomAutomatic: true,
     });
     const byCheck = (check: string) =>
       results[findings.findIndex((finding) => finding.check === check)];
@@ -1129,12 +1119,10 @@ describe('data that the writes do not fit', () => {
     const readSource = readerOf({ 'oauth2-provider': () => answer });
     const findings = await scan(['xx.provider'], readSource, {
       layers,
-      allowCustomAutomatic: true,
     });
     expect(findings).toHaveLength(1);
     const [result] = await plan(findings, readSource, {
       layers,
-      allowCustomAutomatic: true,
     });
     expect(result).toMatchObject({ status: 'refused', writes: [] });
     expect(result.simulation).toEqual(noCopy);
@@ -1680,22 +1668,35 @@ describe('what a plan can reach', () => {
     expect([...names].sort()).toEqual(
       [
         'FrodoError',
+        'JOURNEY_REFERENCE_SOURCES',
         'OAuth2ClientSkeleton',
         'PagedResult',
+        'canSecretStoreHaveMappings',
+        'findJourneyReferences',
         'getEnvInfo',
+        'getJwkSet',
         'getOAuth2Clients',
+        'getProvider',
         'getRealms',
+        'getSaml2ProviderMetadata',
+        'getSecrets',
         'getService',
-        'isSecretMemberName',
+        'isNotFoundError',
         'readAuthenticationSettings',
+        'readCertificates',
         'readConfigEntity',
         'readCustomNodes',
         'readJourneys',
         'readNode',
+        'readNodeUnversioned',
         'readNodes',
+        'readNodesByTypeUnversioned',
         'readOAuth2Clients',
         'readOAuth2Provider',
+        'readSaml2ProviderStubs',
         'readScripts',
+        'readSecretStoreMappings',
+        'readSecretStores',
       ].sort()
     );
     for (const name of names)
@@ -1704,18 +1705,23 @@ describe('what a plan can reach', () => {
       );
   });
 
-  it('reaches the api and ops layers from the writers only for the write of the authentication settings, and the one rule that refuses a secret', () => {
+  it('reaches the api and ops layers from the writers only for the writes of the authentication settings and of one journey, and the one rule that refuses a secret', () => {
     expect(writerFiles.length).toBeGreaterThan(1);
     const byFile = writerFiles.filter(
       (file) => importedFromOutside([file]).size > 0
     );
-    expect(byFile.map((file) => relative(securityDir, file))).toEqual([
+    expect(byFile.map((file) => relative(securityDir, file)).sort()).toEqual([
       join('Writers', 'AuthenticationSettings.ts'),
+      join('Writers', 'Journeys.ts'),
     ]);
     expect([...importedFromOutside(byFile)].sort()).toEqual(
       [
         'AuthenticationSettingsSkeleton',
         'FrodoError',
+        'TreeSkeleton',
+        'getTree',
+        'putTree',
+        'readJourneys',
         'refuseSharedSecretInTheClear',
         'updateAuthenticationSettings',
       ].sort()

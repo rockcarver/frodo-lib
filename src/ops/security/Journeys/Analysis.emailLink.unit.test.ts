@@ -1478,15 +1478,26 @@ describe('a retry around a journey that a link gates', () => {
 
 describe('a finding that the rules leave as it was', () => {
   const WRONG_WIRE = 'journey.gate-outcome-reaches-success';
-  /** The record of a journey, which a baseline compares, is the one that there was before the rules. */
+  /**
+   * The record of a journey, as far as a baseline compares it, is the one that there was before the rules. The other
+   * ways that it lists beside its path are not compared: they are those of the rules, which close a way past a link.
+   */
   const unchanged = (
     data: SessionGateSnapshot,
     limits = {},
     name: string = 'j'
   ): void => {
-    const [now, before] = [data, withoutLinkRules(data)].map((one) =>
-      analyzeSessionGates(one, { limits }).find((record) => record._id === name)
-    );
+    const [now, before] = [data, withoutLinkRules(data)].map((one) => {
+      const {
+        otherPaths: _otherPaths,
+        morePaths: _morePaths,
+        morePathsIsMinimum: _morePathsIsMinimum,
+        ...record
+      } = analyzeSessionGates(one, { limits }).find(
+        (found) => found._id === name
+      );
+      return record;
+    });
     expect(now).toEqual(before);
   };
 

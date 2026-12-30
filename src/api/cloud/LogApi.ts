@@ -5,6 +5,7 @@ import {
   parseLogApiRateLimit,
   type LogApiRateLimit,
 } from '../../utils/LogApiRateLimitUtils';
+import { encodePathName, encodeTargetName } from '../../utils/RequestPathUtils';
 import {
   type NoIdObjectSkeletonInterface,
   type PagedResult,
@@ -87,7 +88,7 @@ export async function getLogApiKey({
   const urlString = util.format(
     logsAPIKeyURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    keyId
+    encodePathName(keyId)
   );
   const { data } = await generateLogKeysApi({ state }).get(urlString);
   return data;
@@ -198,7 +199,7 @@ export async function deleteLogApiKey({
   const urlString = util.format(
     logsAPIKeyURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    keyId
+    encodeTargetName(keyId)
   );
   const { data } = await generateLogKeysApi({ state }).delete(urlString, {
     withCredentials: true,

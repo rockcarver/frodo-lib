@@ -253,10 +253,138 @@ const PIN_ROWS = 91;
  * its line here and never touches `PIN`.
  */
 const ADDED_LATER: Record<string, string> = {
+  'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
+    'the levels of the journey checks came after the table was written',
   'journey.email-link-not-bound: a path past a link that is not bound is a finding':
     'the check of an email link that is not bound came after the table was written',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'the check of an email link that is not bound came after the table was written',
+  'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with RS256':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with HS256':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: not an OIDC client':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-quantum-vulnerable: an encrypted ID token':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-quantum-vulnerable: encryption that is off':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-quantum-vulnerable: userinfo that is JSON':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-quantum-vulnerable: encrypted introspection':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-quantum-vulnerable: another algorithm':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-rsa1-5: an encrypted ID token':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-rsa1-5: encryption that is off':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-rsa1-5: userinfo that is JSON':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-rsa1-5: encrypted introspection':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.encryption-rsa1-5: another algorithm':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.jwks-uri-not-https: keys over http':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.jwks-uri-not-https: an upper-case scheme':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.jwks-uri-not-https: keys over https':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.client.jwks-uri-not-https: keys not loaded from an address':
+    'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'idm.access-policy-wildcard: the default rule of every authenticated user':
+    'the check of the access rules of Identity Management came after the table was written',
+  'idm.access-policy-wildcard: the default rule of the provisioning role':
+    'the check of the access rules of Identity Management came after the table was written',
+  'idm.access-policy-wildcard: narrowed to managed objects':
+    'the check of the access rules of Identity Management came after the table was written',
+  'idm.access-policy-wildcard: the rule of the administrator':
+    'the check of the access rules of Identity Management came after the table was written',
+  'idm.access-policy-wildcard: read only':
+    'the check of the access rules of Identity Management came after the table was written',
+  'env.certificate-expired: a certificate in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expired: one that is not in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expired: another bucket':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: a certificate in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: one that is not in use':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'env.certificate-expiring: another bucket':
+    'the checks of the certificates of a Cloud Environment came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an RSA signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an elliptic-curve signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a key without a use':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an encryption key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a type that is not quantum-vulnerable':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: an RSA encryption key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a key without a use':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a signing key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: a short RSA key':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: a key of 2048 bits':
+    'the checks of the published keys came after the table was written',
+  'oauth2.jwks-rsa-key-short: an elliptic-curve key':
+    'the checks of the published keys came after the table was written',
+  'saml.signature-sha1: a SHA-1 signing algorithm':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: a SHA-1 digest algorithm':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: SHA-256':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signature-sha1: no algorithm named':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: an RSA signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: a DSA signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.signing-quantum-vulnerable: no signing certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.encryption-quantum-vulnerable: an RSA encryption certificate':
+    'the checks of the SAML entities came after the table was written',
+  'saml.encryption-quantum-vulnerable: no encryption certificate':
+    'the checks of the SAML entities came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an RSA signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: a SAML signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an HMAC signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: an encryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.signing-mapping-quantum-vulnerable: a label whose key is not known':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: an RSA decryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: a symmetric encryption label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.encryption-mapping-quantum-vulnerable: a signing label':
+    'the checks of the secret mappings came after the table was written',
+  'secrets.mapping-secret-missing: the active secret is missing':
+    'the check of a mapping to a missing secret came after the table was written',
+  'secrets.mapping-secret-missing: an older secret is missing':
+    'the check of a mapping to a missing secret came after the table was written',
+  'secrets.mapping-secret-missing: every secret exists':
+    'the check of a mapping to a missing secret came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {
@@ -397,9 +525,19 @@ const withoutStamp = (baseline: SecurityBaseline) => {
   return rest;
 };
 
-/** The earlier baseline as a scan writes it now: the same records, each with the digests of what its check read. */
-const withWhatWasRead = (baseline: SecurityBaseline): SecurityBaseline => ({
+/**
+ * The earlier baseline as a scan writes it now: the same records, each with the digests of what its check read, and the
+ * metadata of the run: the component Cloud Environment, the profile in force and the digest of the policy, which holds
+ * the algorithm lists since profiles came.
+ */
+const withWhatWasRead = (baseline: SecurityBaseline) => ({
   ...baseline,
+  environment: {
+    ...(baseline.environment as object),
+    components: ['am', 'idm', 'cloud'],
+  },
+  profile: { id: 'nist', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+  policySha256: expect.not.stringMatching(baseline.policySha256 as string),
   findings: Object.fromEntries(
     Object.entries(baseline.findings).map(([id, record]) => [
       id,

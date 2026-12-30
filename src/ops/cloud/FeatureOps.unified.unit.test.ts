@@ -372,7 +372,6 @@ describe('readFeatures: one list of both frameworks', () => {
       await readFeatures({ state });
       await readFeatures({ state });
       expect(tenant.requests).toHaveLength(4);
-      expect(state.getFeatures()).toBeUndefined();
     });
   });
 

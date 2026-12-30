@@ -118,7 +118,8 @@ describe.each(CAPABILITIES)('%s', (capabilityId, args) => {
       ...args,
       ...(value === undefined ? {} : { nodeTypeVersion: value }),
     });
-    expect(outcome.ok).toBe(true);
+    // a failure says what failed, and not only that something did
+    expect(outcome.ok ? 'ok' : outcome.error.getCombinedMessage()).toBe('ok');
     expect(loopback.seen).toHaveLength(1);
   });
 });

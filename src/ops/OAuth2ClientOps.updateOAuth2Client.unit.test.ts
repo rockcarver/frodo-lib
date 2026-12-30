@@ -482,3 +482,73 @@ describe('updateOAuth2Client(): a list that names none of the attributes of the 
     expect(putOAuth2Client).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('updateOAuth2Client(): a server that does not take the secret label', () => {
+  const labelled = (core: Record<string, unknown>): any => ({
+    coreOAuth2ClientConfig: { clientName: 'Sample', ...core },
+  });
+  const refusal = () =>
+    failedRequestWithBody(
+      400,
+      invalidAttributeBody(['clientName', 'userpassword'])
+    );
+
+  test.each([
+    ['as it is', { secretLabelIdentifier: 'zion', userpassword: null }],
+    [
+      'in the writable shape',
+      {
+        secretLabelIdentifier: { inherited: false, value: 'zion' },
+        userpassword: { inherited: false, value: null },
+      },
+    ],
+    ['with no userpassword at all', { secretLabelIdentifier: 'zion' }],
+  ])(
+    '13: a client with a label and no secret %s is not written without its label',
+    async (_name, core) => {
+      const original = refusal();
+      putOAuth2Client.mockRejectedValue(original);
+
+      await expectWrappedFailure(
+        updateOAuth2Client({
+          clientId: 'sample-client',
+          clientData: labelled(core),
+          state,
+        }),
+        `${MESSAGE}: the server does not list secretLabelIdentifier among the attributes that it takes, and a client that holds no secret is not sent again without its secret label`,
+        original
+      );
+      expect(putOAuth2Client).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test.each([
+    [
+      'holds a secret too',
+      { secretLabelIdentifier: 'zion', userpassword: 'sample-secret' },
+    ],
+    ['has no identifier', { secretLabelIdentifier: { inherited: false } }],
+    ['has an empty identifier', { secretLabelIdentifier: '' }],
+  ])(
+    '14: a client that %s is written again without the attribute',
+    async (_name, core) => {
+      const sent: any[] = [];
+      putOAuth2Client.mockImplementation(async ({ clientData }: any) => {
+        sent.push(JSON.parse(JSON.stringify(clientData)));
+        if (sent.length === 1) throw refusal();
+        return clientData;
+      });
+
+      await updateOAuth2Client({
+        clientId: 'sample-client',
+        clientData: labelled(core),
+        state,
+      });
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1].coreOAuth2ClientConfig).not.toHaveProperty(
+        'secretLabelIdentifier'
+      );
+    }
+  );
+});

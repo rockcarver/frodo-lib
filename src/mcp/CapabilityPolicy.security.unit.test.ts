@@ -68,6 +68,8 @@ const FINDING_ID = 'SEC-ATH-1F2E3D4C';
 const FORBIDDEN = [
   'layers',
   'policy',
+  'profile',
+  'asOf',
   'versions',
   'mode',
   'allowCustomAutomatic',
@@ -748,16 +750,30 @@ describe('the results', () => {
     );
   });
 
-  test('T9: the result of load is below the size from which the runtime calls a result large', async () => {
+  test('T9: the result of load is the whole catalogue, under the size that a server cuts, and a large one says how to read less', async () => {
     const result = await read('security.checks.load', {});
     const compact = JSON.stringify(frodo.security.checks.load());
-    expect(compact.length).toBeLessThan(65_536);
-    expect(result.metadata?.result?.isLarge).toBe(false);
-    expect(result.metadata?.result?.warning).toBeUndefined();
+    // the MCP server of the command line holds an inline result of 256 KB
+    expect(compact.length).toBeLessThan(256 * 1024);
+    expect(result.metadata?.result?.isLarge).toBe(true);
+    expect(result.metadata?.result?.warning).toBe(
+      CAPABILITY_META['security.checks.load'].largeResultHint
+    );
+    // the profiles and the default in force, and no masked value
+    expect(result.data).toMatchObject({
+      profile: { id: 'nist' },
+      profiles: [{ profile: 'nist' }, { profile: 'pqc-strict' }],
+    });
+    expect(JSON.stringify(result.data)).not.toContain('<frodo:masked>');
   });
 
   test('T9: the result of status is small', async () => {
     const result = await read('security.checks.status', {});
-    expect(result.metadata?.result?.payloadSizeBytes).toBeLessThan(2048);
+    // a library that is older than a check says so in one short line for each
+    // such check, which it does until the release that carries the newest ones
+    const { notLoaded } = result.data as { notLoaded: unknown[] };
+    expect(result.metadata?.result?.payloadSizeBytes).toBeLessThan(
+      2048 + 256 * notLoaded.length
+    );
   });
 });

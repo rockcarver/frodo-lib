@@ -1359,6 +1359,85 @@ describe('the "npm-release" job', () => {
 });
 
 /*
+ * The publish job has no checkout: it publishes the content of build.zip. From
+ * 1.0.1-1 to 5.0.0-92 the package had no LICENSE, README or CHANGELOG because
+ * the zip line did not hold them. PIPELINE.md, "npm-release".
+ */
+describe('what the published package holds', () => {
+  const CHECK = 'Refuse to publish a package without its documents and notices';
+  const DOCUMENTS = [
+    'LICENSE',
+    'README.md',
+    'CHANGELOG.md',
+    'THIRD-PARTY-NOTICES.txt',
+  ];
+
+  test('everything that package.json publishes is in the zip line of the Build job', () => {
+    const line = job('build')
+      .split('\n')
+      .find((l) => l.includes('zip -r build.zip'))!;
+    const zipped = line.split('zip -r build.zip')[1].trim().split(/\s+/);
+    const published: string[] = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
+    ).files;
+    expect(published).toEqual(expect.arrayContaining(DOCUMENTS));
+    expect(zipped).toEqual(expect.arrayContaining(published));
+  });
+
+  test('the publish job checks for the documents before it publishes, on a release only', () => {
+    const text = job('npm-release');
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeGreaterThan(0);
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeLessThan(
+      text.indexOf('- name: Publish package')
+    );
+    // A pull request build never runs it.
+    expect(jobField('npm-release', 'if')).toContain(
+      "github.event_name == 'workflow_dispatch'"
+    );
+  });
+
+  /** Runs the check in a folder that holds these files of a package. */
+  function runCheck(files: Record<string, string>) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'x', version: '1.0.0', files: DOCUMENTS })
+    );
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    const result = spawnSync('bash', ['-c', stepScript('npm-release', CHECK)], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env },
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return result;
+  }
+
+  const all = Object.fromEntries(DOCUMENTS.map((name) => [name, 'text']));
+
+  bashTest('lets a package with all the documents through', () => {
+    expect(runCheck(all).status).toBe(0);
+  });
+
+  bashTest.each(DOCUMENTS)('stops a release without %s', (name) => {
+    const rest = { ...all };
+    delete rest[name];
+    // npm packs a LICENSE and a README whether package.json names them or not,
+    // so only the missing file can be missing.
+    const result = runCheck(rest);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`without: ${name}.`);
+    expect(result.stdout).toContain('Nothing was published');
+  });
+
+  bashTest('stops a release with an empty document', () => {
+    expect(runCheck({ ...all, LICENSE: '' }).status).toBe(1);
+  });
+});
+
+/*
  * The audit in the Build job only checks. `npm audit fix` rewrote the
  * lockfile inside the build, the artifact carried it, and the Release job
  * committed it to main, so the locked version of a dependency changed from
@@ -1412,9 +1491,14 @@ describe('the "Proxy Tests" step of the "test" job', () => {
     expect(job('test')).toContain('- 3128:3128');
   });
 
-  test('switches the live probe on and names the tenant it asks', () => {
+  test('switches the live probe on, except for a pull request from a fork, and names the tenant it asks', () => {
     const step = stepBlock('test', 'Proxy Tests');
-    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe("'1'");
+    // a run of a fork gets no repository variable, so it has no tenant; every
+    // other run of the workflow, a push or a pull request of this repository,
+    // probes and fails when the variable is missing
+    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe(
+      "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}"
+    );
     expect(envOf(step, 'FRODO_HOST')).toBe('${{ vars.FIDC_TENANT_URL }}');
   });
 
@@ -1534,5 +1618,62 @@ describe('the concurrency of pipeline.yml', () => {
   test('the groups of the three events never meet', () => {
     const groups = [group(pr(1)), group(push(3)), group(dispatch(3))];
     expect(new Set(groups).size).toBe(3);
+  });
+});
+
+/*
+ * The pull request of the lockfile refresh (lockfile-refresh.yml) brings
+ * dependency versions that nobody has looked at yet, and CI runs them. Its run
+ * gets what a Dependabot pull request gets: no secret and a token that only
+ * reads. A secret that a job refers to is sent to its runner whatever the
+ * condition of a step, so no job of a pull request refers to one at all.
+ * PIPELINE.md, "Lockfile refresh".
+ */
+describe('the jobs that run for a pull request', () => {
+  const ids = WORKFLOW.slice(WORKFLOW.indexOf('\njobs:\n'))
+    .split('\n')
+    .filter((l) => /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l))
+    .map((l) => l.trim().slice(0, -1));
+  const forPullRequests = ids.filter(
+    (id) =>
+      !(jobField(id, 'if') ?? '').includes(
+        "github.event_name == 'workflow_dispatch'"
+      )
+  );
+  /** A job without its comment lines: what GitHub reads. */
+  const code = (id: string) =>
+    job(id)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+
+  test('are the checks and no release job', () => {
+    expect(forPullRequests).toEqual([
+      'changes',
+      'guidance',
+      'build',
+      'test',
+      'test-gate',
+      'test-cross-platform',
+      'test-cross-platform-macos-arm',
+      'test-cross-platform-macos-intel',
+      'test-cross-platform-gate',
+    ]);
+  });
+
+  test('refer to no secret', () => {
+    expect(
+      forPullRequests.filter((id) => /\bsecrets\s*[.[]/.test(code(id)))
+    ).toEqual([]);
+  });
+
+  test('run npm only with a token that reads', () => {
+    const npmJobs = forPullRequests.filter((id) =>
+      /\bnpm (ci|i|run|test)\b|\bnpx /.test(code(id))
+    );
+    expect(npmJobs.length).toBeGreaterThan(4);
+    const readsOnly = (id: string) =>
+      /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(code(id));
+    expect(npmJobs.filter((id) => !readsOnly(id))).toEqual([]);
   });
 });

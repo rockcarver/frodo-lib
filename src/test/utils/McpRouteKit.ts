@@ -69,6 +69,10 @@ export async function startLoopback(
     response.end(body);
     request.resume();
   });
+  // The server does not close idle connections. It runs in the process of the test: after synchronous work longer than its
+  // keep-alive time (5 seconds, which a loaded runner can reach) it closed a connection that the next request had just been
+  // written to, and that call failed with ECONNRESET (on Node 22 and 24). `close` ends the connections.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve())
   );

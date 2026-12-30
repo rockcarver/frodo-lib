@@ -666,6 +666,12 @@ function longestEnding(endings: string[]): string {
   );
 }
 
+/** The type of the email templates, which the spec and the descriptor share. */
+const EMAIL_TEMPLATES_TYPE = {
+  key: 'email-templates',
+  secrets: 'none',
+} as const;
+
 /** What the engine for a folder for each object is told about the email templates. */
 const EMAIL_TEMPLATES_SPEC: ObjectFolderSpec = {
   // a selection of a push names a template by its `_id`, and by the name after the prefix of the ids
@@ -677,7 +683,7 @@ const EMAIL_TEMPLATES_SPEC: ObjectFolderSpec = {
   },
   folder: EMAIL_TEMPLATES_FOLDER,
   idPrefix: EMAIL_TEMPLATE_ID_PREFIX,
-  type: { key: 'email-templates' },
+  type: EMAIL_TEMPLATES_TYPE,
   // the command line kept `_rev` of an email template
   keepRev: true,
   missingFileFails: true,
@@ -969,7 +975,7 @@ export async function pushEmailTemplatesConfig(options: {
  * 10th) and in the list of static types that the full static pull and push share (the 11th), in tens.
  */
 export const emailTemplatesConfigType: ConfigTypeDescriptor = {
-  key: 'email-templates',
+  ...EMAIL_TEMPLATES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops'],

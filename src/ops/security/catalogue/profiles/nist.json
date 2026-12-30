@@ -1,0 +1,27 @@
+{
+  "kind": "profile",
+  "schema": 1,
+  "profile": "nist",
+  "title": "NIST IR 8547 transition dates",
+  "basis": "NIST IR 8547 (final, October 2026): the quantum-vulnerable signature algorithms and key-establishment schemes are deprecated after 2030 and disallowed after 2035.",
+  "requires": {
+    "lib": "5.0.0-98"
+  },
+  "schedules": {
+    "transport": [
+      { "risk": "info" },
+      { "from": "2031-01-01", "risk": "medium" },
+      { "from": "2036-01-01", "risk": "high" }
+    ],
+    "signatures": [
+      { "risk": "info" },
+      { "from": "2031-01-01", "risk": "medium" },
+      { "from": "2036-01-01", "risk": "high" }
+    ],
+    "encryption": [
+      { "risk": "info" },
+      { "from": "2031-01-01", "risk": "medium" },
+      { "from": "2036-01-01", "risk": "high" }
+    ]
+  }
+}

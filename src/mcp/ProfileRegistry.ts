@@ -95,7 +95,6 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
     includePathPrefixes: [
       'app',
       'cloud.env.enableAIAgentFeature',
-      'cloud.feature.hasFeature',
       'cloud.feature.readFeatures',
       'cloud.feature.readFeature',
     ],

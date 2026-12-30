@@ -1,0 +1,39 @@
+{
+  "_id": "zion-app",
+  "_type": {
+    "_id": "OAuth2Client",
+    "collection": true,
+    "name": "OAuth2 Clients"
+  },
+  "advancedOAuth2ClientConfig": {
+    "descriptions": [
+      "The \\${greeting} of the matrix"
+    ],
+    "grantTypes": [
+      "authorization_code"
+    ],
+    "tokenEndpointAuthMethod": "client_secret_basic"
+  },
+  "coreOAuth2ClientConfig": {
+    "clientName": [
+      "Zion portal"
+    ],
+    "clientType": "Confidential",
+    "redirectionUris": [
+      "https://zion.example.com/callback"
+    ],
+    "scopes": [
+      "openid",
+      "profile"
+    ]
+  },
+  "overrideOAuth2ClientConfig": {
+    "evaluateScopeScript": "[Empty]",
+    "overrideableOIDCClaims": [],
+    "providerOverridesEnabled": false
+  },
+  "signEncOAuth2ClientConfig": {
+    "publicKeyLocation": "jwks_uri"
+  },
+  "userpassword": "${APP_ALPHA_ZION_APP_CLIENT_SECRET}"
+}

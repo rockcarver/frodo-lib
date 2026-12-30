@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
+import { encodeTargetName } from '../../utils/RequestPathUtils';
 import { IdObjectSkeletonInterface, PagedResult } from '../ApiTypes';
 import { generateEnvApi } from '../BaseApi';
 
@@ -213,7 +214,7 @@ export async function deleteSecret({
   const urlString = util.format(
     secretURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    secretId
+    encodeTargetName(secretId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),
@@ -361,8 +362,8 @@ export async function deleteVersionOfSecret({
   const urlString = util.format(
     secretGetVersionURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    secretId,
-    version
+    encodeTargetName(secretId),
+    encodeTargetName(version)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),

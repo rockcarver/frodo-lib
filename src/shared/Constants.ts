@@ -15,6 +15,7 @@ export type Constants = {
   FRODO_CONNECTION_PROFILES_PATH_KEY: string;
   FRODO_MASTER_KEY_PATH_KEY: string;
   FRODO_MASTER_KEY_KEY: string;
+  FRODO_EXPORT_KEY_KEY: string;
   GLOSSARY_APPLICATION_OBJECT_TYPE: GlossaryObjectType;
   GLOSSARY_ENTITLEMENT_OBJECT_TYPE: GlossaryObjectType;
   GLOSSARY_ROLE_OBJECT_TYPE: GlossaryObjectType;
@@ -49,6 +50,7 @@ const FRODO_METADATA_ID = 'frodo';
 const FRODO_CONNECTION_PROFILES_PATH_KEY = 'FRODO_CONNECTION_PROFILES_PATH';
 const FRODO_MASTER_KEY_PATH_KEY = 'FRODO_MASTER_KEY_PATH';
 const FRODO_MASTER_KEY_KEY = 'FRODO_MASTER_KEY';
+const FRODO_EXPORT_KEY_KEY = 'FRODO_EXPORT_KEY';
 const FRODO_TOKEN_CACHE_PATH_KEY = 'FRODO_TOKEN_CACHE_PATH';
 const GLOSSARY_APPLICATION_OBJECT_TYPE: GlossaryObjectType =
   '/openidm/managed/application';
@@ -99,6 +101,9 @@ const AVAILABLE_SCOPES = {
 
   FeatureFullScope: 'fr:idc:feature:*', //                                  All features APIs
   FeatureReadScope: 'fr:idc:feature:read', //                               Read features
+
+  GatewayFullScope: 'fr:idc:gateway:*', //                                  All gateway configuration APIs
+  GatewayReadScope: 'fr:idc:gateway:read', //                               Read gateway configuration
 
   AdminFederationFullScope: 'fr:idc:federation:*', //                       Create, modify, and delete Admin Federation configuration
   AdminFederationReadScope: 'fr:idc:federation:read', //                    Read Admin Federation configuration
@@ -214,6 +219,7 @@ export default {
   FRODO_CONNECTION_PROFILES_PATH_KEY,
   FRODO_MASTER_KEY_PATH_KEY,
   FRODO_MASTER_KEY_KEY,
+  FRODO_EXPORT_KEY_KEY,
   FRODO_TOKEN_CACHE_PATH_KEY,
   GLOSSARY_APPLICATION_OBJECT_TYPE,
   GLOSSARY_ENTITLEMENT_OBJECT_TYPE,

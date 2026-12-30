@@ -101,7 +101,7 @@ const readyPlan = (
     writes,
     report: {
       level: 1,
-      strategy: 'guarded',
+      strategy: 'assisted',
       summary: 'Fix it.',
       params: {},
       steps: [],
@@ -598,7 +598,8 @@ describe('the digest on the plans of the library', () => {
     const seen = { ready: 0, notReady: 0 };
     for (const check of loaded.checks)
       for (const fixture of check.tests ?? []) {
-        if (fixture.expect !== 'finding') continue;
+        // the mitigation of a finding that belongs to no realm is not offered
+        if (fixture.expect !== 'finding' || check.component !== 'am') continue;
         const readSource = readerOf({ [check.read]: fixture.data });
         const findings = await scan([check.id], readSource);
         const plans = await plan(findings, readSource, {
@@ -663,7 +664,6 @@ describe('the digest on the plans of the library', () => {
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
-      allowAutomatic: true,
       checks: [
         {
           id: 'xx.cookie',
@@ -686,7 +686,7 @@ describe('the digest on the plans of the library', () => {
           mitigation: [
             {
               level: 1,
-              strategy: 'guarded',
+              strategy: 'assisted',
               summary: 'Set the flag.',
               manual: { console: 'Settings' },
               reversible: true,
@@ -714,12 +714,9 @@ describe('the digest on the plans of the library', () => {
       const readSource = readerOf(tree());
       const findings = await scan(['xx.cookie'], readSource, {
         layers,
-        allowCustomAutomatic: true,
       });
       expect(findings).toHaveLength(1);
-      return (
-        await plan(findings, readSource, { layers, allowCustomAutomatic: true })
-      )[0];
+      return (await plan(findings, readSource, { layers }))[0];
     };
 
     it('has the digest when the writes make the finding go away', async () => {

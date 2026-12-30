@@ -94,7 +94,7 @@ const customCheck = (): SecurityCheck =>
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'remove the scope',
         manual: { console: 'Applications' },
         reversible: true,
@@ -218,10 +218,14 @@ describe('the validation of a catalogue, with the engine wrapped', () => {
 
   it('reads the first write from the first finding, and from its first plan', async () => {
     // a fixture that names its first write: the plans that follow the first are not looked at
-    reshape = (finding) => [
-      finding.mitigation[0],
-      { ...finding.mitigation[0], level: 2, steps: [] },
-    ];
+    // (a finding that lists levels already keeps them, since each is simulated by its level)
+    reshape = (finding) =>
+      finding.mitigation.length > 1
+        ? finding.mitigation
+        : [
+            finding.mitigation[0],
+            { ...finding.mitigation[0], level: 2, steps: [] },
+          ];
     const result = await validateChecks({ state, versions });
     expect(result.ok).toBe(true);
   });

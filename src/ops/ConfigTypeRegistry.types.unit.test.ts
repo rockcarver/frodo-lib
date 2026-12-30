@@ -173,6 +173,7 @@ const toy = (
   own: Partial<ConfigTypeDescriptor> = {}
 ): ConfigTypeDescriptor => ({
   key: 'toys',
+  secrets: 'none',
   scope: 'global',
   isStatic: true,
   deployments: ['cloud'],

@@ -1,0 +1,118 @@
+{
+  "id": "oauth2.client.jwks-uri-not-https",
+  "family": "OA2",
+  "title": "OAuth 2.0 client \"{element._id}\" loads its keys over plain HTTP",
+  "name": "Client keys loaded over HTTP",
+  "risk": "medium",
+  "explanation": "The provider fetches the public keys of this client from a plain HTTP address and uses them to verify what the client signs and to encrypt what it receives. Someone on the path can replace the keys, and then act as the client or read what is encrypted for it.",
+  "riskRationale": "The attack needs a position on the network path between the provider and the client. An in-cluster address of a self-managed deployment is a case to review and acknowledge.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:client-registration"
+  ],
+  "claims": [],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "signEncOAuth2ClientConfig.publicKeyLocation",
+          "op": "eq",
+          "value": "jwks_uri"
+        },
+        {
+          "path": "signEncOAuth2ClientConfig.jwksUri",
+          "op": "anyMatches",
+          "value": "^\\s*[hH][tT][tT][pP]://"
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "signEncOAuth2ClientConfig.publicKeyLocation",
+    "signEncOAuth2ClientConfig.jwksUri"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Serve the keys of the client over HTTPS and change the JWKs URI of the client to that address.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "am:client-registration"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "keys over http",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "publicKeyLocation": "jwks_uri",
+            "jwksUri": "http://app.example.com/jwks"
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "an upper-case scheme",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "publicKeyLocation": "jwks_uri",
+            "jwksUri": "HTTP://app.example.com/jwks"
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "keys over https",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "publicKeyLocation": "jwks_uri",
+            "jwksUri": "https://app.example.com/jwks"
+          }
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "keys not loaded from an address",
+      "data": [
+        {
+          "_id": "c1",
+          "signEncOAuth2ClientConfig": {
+            "publicKeyLocation": "x509",
+            "jwksUri": "http://app.example.com/jwks"
+          }
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

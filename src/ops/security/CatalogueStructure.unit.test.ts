@@ -87,8 +87,9 @@ describe('bundled per-check catalogue structure', () => {
       expect(resolveSecurityDocumentation(reference)).toMatchObject({
         reference,
         title: expect.stringMatching(/\S/),
+        // the documentation, and the article of a vendor advisory
         url: expect.stringMatching(
-          /^https:\/\/docs\.pingidentity\.com\/.+\.html(?:#.+)?$/
+          /^https:\/\/(?:docs\.pingidentity\.com\/.+\.html(?:#.+)?|support\.pingidentity\.com\/s\/article\/[A-Za-z0-9-]+)$/
         ),
       });
     }

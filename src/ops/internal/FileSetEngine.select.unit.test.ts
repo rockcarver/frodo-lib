@@ -59,7 +59,7 @@ afterEach(restoreAdapter);
 const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
   folder: `realms/${realmFolder}/toys`,
   idPrefix: '',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
 });
 
 const lists = (...objects: unknown[]): RealmRead => ({ lists: [{ objects }] });
@@ -558,7 +558,7 @@ describe('splitList with a selection', () => {
     splitList({
       folder: 'realms/alpha/toys',
       idPrefix: '',
-      type: { key: 'toys' },
+      type: { key: 'toys', secrets: 'none' as const },
       objects,
       keepRev: false,
       keepModifiedProperties: true,
@@ -608,7 +608,7 @@ describe('splitList with a selection', () => {
     const left = splitList({
       folder: 'realms/alpha/toys',
       idPrefix: '',
-      type: { key: 'toys' },
+      type: { key: 'toys', secrets: 'none' as const },
       objects: [...objects, { _id: '../x', name: 'Refused' }],
       keepRev: false,
       keepModifiedProperties: true,
@@ -642,7 +642,7 @@ describe('splitList with a selection', () => {
       splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects: odd,
         keepRev: false,
         keepModifiedProperties: true,
@@ -766,7 +766,7 @@ describe('splitList with a selection', () => {
       const result = splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects: [
           { _id: '../x', name: 5 },
           { _id: '../y' },
@@ -779,7 +779,7 @@ describe('splitList with a selection', () => {
       const other = splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects: [{ _id: '../y' }, { _id: 'ok', name: 'Fine' }],
         keepRev: false,
         keepModifiedProperties: true,
@@ -798,7 +798,7 @@ describe('splitList with a selection', () => {
       const result = splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects: [null, undefined, 7, 'text', [], { _id: 'a', name: 'A' }],
         keepRev: false,
         keepModifiedProperties: true,
@@ -1516,7 +1516,7 @@ describe('every function of the engine that takes a selection, given none, with 
         splitList({
           folder: 'realms/alpha/toys',
           idPrefix: '',
-          type: { key: 'toys' },
+          type: { key: 'toys', secrets: 'none' as const },
           objects,
           keepRev: false,
           keepModifiedProperties: true,
@@ -1550,7 +1550,7 @@ describe('every function of the engine that takes a selection, given none, with 
         mergeList({
           folder: 'realms/alpha/toys',
           idPrefix: '',
-          type: { key: 'toys' },
+          type: { key: 'toys', secrets: 'none' as const },
           reader: readerOf(tree),
           state: newState(),
         }),
@@ -1822,7 +1822,7 @@ describe('an object that has no name, with a `name` in Object.prototype', () => 
         splitList({
           folder: 'realms/alpha/toys',
           idPrefix: '',
-          type: { key: 'toys' },
+          type: { key: 'toys', secrets: 'none' as const },
           objects: entries,
           keepRev: false,
           keepModifiedProperties: true,
@@ -1840,7 +1840,7 @@ describe('an object that has no name, with a `name` in Object.prototype', () => 
       splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects: [{ _id: '../nameless' }, { _id: 'named', name: 'Other' }],
         keepRev: false,
         keepModifiedProperties: true,
@@ -1897,7 +1897,7 @@ describe('mergeList with a selection', () => {
       done: mergeList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         reader: readerOf(files),
         state: newState(),
         companions: {
@@ -1946,7 +1946,7 @@ describe('mergeList with a selection', () => {
     const reads = await mergeList({
       folder: 'realms/alpha/toys',
       idPrefix: '',
-      type: { key: 'toys' },
+      type: { key: 'toys', secrets: 'none' as const },
       reader: readerOf(files),
       state: newState(),
       companions: {

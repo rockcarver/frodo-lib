@@ -124,7 +124,7 @@ jobs:
       # counts as code.
       - name: Check out the classifier
         if: github.event_name == 'pull_request'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/scripts/classify-changes.sh
@@ -165,14 +165,14 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -196,9 +196,13 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     if: github.repository_owner == 'rockcarver'
+    # This job and the test jobs run the code of the dependencies, also that of
+    # the lockfile refresh pull request, and need no right to write.
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
@@ -206,7 +210,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: 'https://registry.npmjs.org'
@@ -218,13 +222,13 @@ jobs:
       - name: 'Prepare Version Bump'
         id: version-bump
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.release-type != 'ci-only'
-        uses: gearsnlevers/version-bump-action@v1
+        uses: gearsnlevers/version-bump-action@0ee6d19f6b0da78996bf17da9a3fc9cfd6078d09 # v1.1.0
         with:
           release-type: ${{ github.event.inputs.release-type }}
 
       - name: Release preflight checks
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.release-type != 'ci-only'
-        uses: gearsnlevers/release-preflight-action@v1
+        uses: gearsnlevers/release-preflight-action@c5b6bf27adcd3b0da9088841b22aecba47a3fa17 # v1.0.4
         with:
           candidate-version: ${{ steps.version-bump.outputs.newVersion }}
           candidate-tag: ${{ steps.version-bump.outputs.newTag }}
@@ -245,7 +249,7 @@ jobs:
 
       - name: Update package manifests for release
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.release-type != 'ci-only'
-        uses: gearsnlevers/manifest-version-update-action@v1
+        uses: gearsnlevers/manifest-version-update-action@b12e72175cf5af138e466c11fe5148277c137cec # v1.0.5
         with:
           version: ${{ steps.version-bump.outputs.newVersion }}
 
@@ -272,10 +276,12 @@ jobs:
       - name: Zip build artifacts
         # scripts/patch-axios-types.cjs must ride along: package.json's
         # postinstall (added with the tsdown migration) needs it during the
-        # artifact-only npm ci in the release jobs.
-        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs
+        # artifact-only npm ci in the release jobs. The `npm-release` job
+        # publishes what this line holds and nothing else (it has no checkout),
+        # so everything that package.json publishes is named here.
+        run: zip -r build.zip dist mocks package.json package-lock.json snapshotResolve.js types docs scripts/patch-axios-types.cjs LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build
           path: |
@@ -293,6 +299,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     strategy:
       matrix:
         node-version: [26, 24, 22]
@@ -312,13 +320,13 @@ jobs:
     steps:
       # Need to check out repo to get .snap and .har files for unit tests
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
 
@@ -327,7 +335,7 @@ jobs:
         run: unzip -o build.zip
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
           node-version: ${{ matrix.node-version }}
@@ -360,13 +368,15 @@ jobs:
       # listed in the test:proxy script of package.json), including a live probe
       # that sends an unauthenticated serverinfo request to FRODO_HOST through the
       # squid service container (FRODO_PROXY_LIVE switches it on). Decision 0017.
+      # A pull request from a fork gets no repository variable, so it has no
+      # tenant to ask: the probe is off for such a run, and only for such a run.
       - name: Proxy Tests
         id: proxy-tests
         env:
           FRODO_DEBUG: ${{ vars.FRODO_DEBUG }}
           HTTPS_PROXY: 'http://127.0.0.1:3128'
           FRODO_HOST: ${{ vars.FIDC_TENANT_URL }}
-          FRODO_PROXY_LIVE: '1'
+          FRODO_PROXY_LIVE: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}
           # FRODO_SA_ID: ${{ vars.FIDC_TENANT_SA_ID }}
           # FRODO_SA_JWK: ${{ secrets.FIDC_TENANT_SA_JWK }}
         run: |
@@ -455,6 +465,8 @@ jobs:
     # a matrix is one value for all its legs.
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -476,14 +488,14 @@ jobs:
         run: git config --global core.longpaths true
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -527,17 +539,19 @@ jobs:
     name: 'Cross-Platform Tests (Credential File Permissions) (macos-latest)'
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -569,17 +583,19 @@ jobs:
     name: 'Cross-Platform Tests (Credential File Permissions) (macos-15-intel)'
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
+    permissions:
+      contents: read
     runs-on: macos-15-intel
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -711,23 +727,41 @@ jobs:
           fi
           echo "${DISPATCHED_REF} is still at ${DISPATCHED_SHA}"
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
 
       - name: Unzip build artifact
         run: unzip build.zip
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install dependencies
         run: npm ci
 
+      # What the Build job's zip line leaves out is missing on npm, and a
+      # version cannot be published a second time.
+      - name: Refuse to publish a package without its documents and notices
+        run: |
+          set -euo pipefail
+          packed="$(npm pack --dry-run --json --ignore-scripts)"
+          missing=''
+          for file in LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES.txt; do
+            if ! jq -e --arg file "${file}" '[.. | objects | select(.path? == $file and .size > 0)] | length > 0' <<<"${packed}" >/dev/null; then
+              missing="${missing} ${file}"
+            fi
+          done
+          if [ -n "${missing}" ]; then
+            echo "::error::The package would be published without:${missing}. See the zip line of the Build job. Nothing was published."
+            exit 1
+          fi
+          echo "The package holds LICENSE, README.md, CHANGELOG.md and THIRD-PARTY-NOTICES.txt"
+
       - name: Publish package
         id: npm-publish
-        uses: gearsnlevers/npm-trusted-publish-action@v1
+        uses: gearsnlevers/npm-trusted-publish-action@39ae95b604bcf2bbca8692c0d4185851b0d33ff2 # v1.1.4
         with:
           release-type: ${{ github.event.inputs.release-type }}
           package-name: '@rockcarver/frodo-lib'
@@ -789,7 +823,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -800,7 +834,7 @@ jobs:
           # admin are covered by the ruleset's bypass. See PIPELINE.md.
           token: ${{ secrets.FRODO_CI_PAT }}
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
 
@@ -814,7 +848,7 @@ jobs:
 
       - name: Generate and promote AI changelog
         id: changelog
-        uses: gearsnlevers/ai-changelog-action@v1
+        uses: gearsnlevers/ai-changelog-action@133c18fb9251a0036da528888c96c4c5d31f2233 # v1.1.14
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           llm-api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -877,7 +911,7 @@ jobs:
 
       - name: Release
         if: ${{ !inputs.dry-run }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           name: Frodo Library ${{ needs.build.outputs.newVersion }}
           tag_name: ${{ needs.build.outputs.newTag }}
@@ -905,20 +939,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
       # need -o to overwrite package.json
       - name: Unzip build artifact
         run: unzip -o build.zip
       - name: Setup Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           # Upload docs directory
           path: './docs'
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

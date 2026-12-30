@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
+import { encodePathName, encodeTargetName } from '../../utils/RequestPathUtils';
 import { NoIdObjectSkeletonInterface } from '../ApiTypes';
 import { generateEnvApi } from '../BaseApi';
 
@@ -106,7 +107,7 @@ export async function deleteCertificate({
   const urlString = util.format(
     certificateByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    certificateId
+    encodeTargetName(certificateId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),
@@ -135,7 +136,7 @@ export async function getCertificate({
   const urlString = util.format(
     certificateByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    certificateId
+    encodePathName(certificateId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),
@@ -167,7 +168,7 @@ export async function updateCertificate({
   const urlString = util.format(
     certificateByIdURLTemplate,
     getHostOnlyUrl(state.getHost()),
-    certificateId
+    encodeTargetName(certificateId)
   );
   const { data } = await generateEnvApi({
     resource: getApiConfig(),

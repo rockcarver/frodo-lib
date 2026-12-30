@@ -276,8 +276,11 @@ describe('redactBody()', () => {
 
   test('12: a form name is matched in any case and when it is percent-encoded', () => {
     expect(
-      redactBody('Client%5FSecret=abc&PASSWORD=def&password2=ghi').data
-    ).toBe('Client%5FSecret=<redacted>&PASSWORD=<redacted>&password2=ghi');
+      redactBody('Client%5FSecret=abc&PASSWORD=def&password2=ghi&sort2=jkl')
+        .data
+    ).toBe(
+      'Client%5FSecret=<redacted>&PASSWORD=<redacted>&password2=<redacted>&sort2=jkl'
+    );
   });
 
   test('13: a form value that is empty is left alone', () => {

@@ -29,9 +29,7 @@ import {
  * of both frameworks through one facade: its rows come from this module (`GET /openidm/feature`, ids with several
  * names such as `am/2fa/profiles`, no status, an install that cannot be undone) and from the features of the
  * environment (`GET /environment/feature`, one name per id, a status, an install that can be undone;
- * `EnvFeatureOps.ts`). The two lists have no id in common, although both have an `installedVersion`.
- * `cloud.feature.hasFeature` still reads the older route `GET /feature`, as `ServiceAccountOps.ts` does, which
- * answered the same entries as `GET /environment/feature` on the tenant where it was measured. This
+ * `EnvFeatureOps.ts`). The two lists have no id in common, although both have an `installedVersion`. This
  * module is for IDM's own tenant-configuration features (`groups`, `aiagent`,
  * `am/2fa/profiles`, `indexed/strings/6thru20`, `password/timestamps`, etc.)
  * that install new managed-object types/properties or repository indexes

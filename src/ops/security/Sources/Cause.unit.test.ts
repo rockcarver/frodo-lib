@@ -1,5 +1,9 @@
 import { FrodoError } from '../../FrodoError';
-import { securityIsNotFound, securityReadFailure } from './Cause';
+import {
+  securityIsNotFound,
+  securityReadFailure,
+  securityWriteFailureCause,
+} from './Cause';
 
 const BASE = 'Error reading security session service';
 
@@ -635,5 +639,90 @@ describe('a failure that is a not-found', () => {
         })
       )
     ).toBe(false);
+  });
+});
+
+/** What a request that the platform refused looks like, with a message in its answer. */
+const refused = (message: unknown, status = 400): Error =>
+  Object.assign(answer(status), {
+    name: 'AxiosError',
+    response: { status, data: { code: status, message } },
+  });
+
+describe('what the platform said to a write that it refused', () => {
+  it('names the status and the message, also under layers of FrodoError', () => {
+    const expected = ' (HTTP 400: Invalid attribute specified)';
+    const request = refused('Invalid attribute specified.');
+    expect(securityWriteFailureCause(request)).toBe(expected);
+    expect(
+      securityWriteFailureCause(
+        new FrodoError('outer', new FrodoError('inner', request))
+      )
+    ).toBe(expected);
+  });
+
+  it('names the status alone when the answer has no message that is a text', () => {
+    for (const message of [undefined, null, 7, {}, ['no'], '', '  . '])
+      expect(securityWriteFailureCause(refused(message, 500))).toBe(
+        ' (HTTP 500)'
+      );
+  });
+
+  it('names the code of the transport when there is no answer, and nothing when the failure says nothing', () => {
+    expect(
+      securityWriteFailureCause(
+        new FrodoError(
+          'outer',
+          Object.assign(new Error('x'), { code: 'ECONNRESET' })
+        )
+      )
+    ).toBe(' (ECONNRESET)');
+    for (const nothing of [null, undefined, 'no', 7, {}, [], new Error('x')])
+      expect(securityWriteFailureCause(nothing)).toBe('');
+  });
+
+  it('is one line with no control character, with secrets masked, and cut', () => {
+    const said = securityWriteFailureCause(
+      refused(
+        'first\r\nsecond\u001b[0m\u2028third\u202e Bearer placeholder-token-0001 ' +
+          'y'.repeat(10_000)
+      )
+    );
+    expect(said).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+    expect(said).toContain('(HTTP 400: first second [0m third Bearer ***');
+    expect(said).not.toContain('placeholder-token-0001');
+    expect(said.length).toBeLessThan(4200);
+  });
+
+  it('runs no accessor and does not throw on a failure that cannot be read', () => {
+    let runs = 0;
+    const getter = () => {
+      runs += 1;
+      throw new Error('ran');
+    };
+    const data = Object.defineProperty({}, 'message', {
+      enumerable: true,
+      get: getter,
+    });
+    const hostile = Object.assign(new Error('x'), {
+      name: 'AxiosError',
+      response: { status: 400, data },
+    });
+    expect(securityWriteFailureCause(hostile)).toBe(' (HTTP 400)');
+    expect(
+      securityWriteFailureCause(
+        Object.defineProperty(new Error('x'), 'response', { get: getter })
+      )
+    ).toBe('');
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(securityWriteFailureCause(revoked.proxy)).toBe('');
+    // a list of causes with nothing in its first place
+    expect(
+      securityWriteFailureCause(
+        Object.assign(new Error('x'), { originalErrors: new Array(3) })
+      )
+    ).toBe('');
+    expect(runs).toBe(0);
   });
 });

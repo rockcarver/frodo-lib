@@ -111,6 +111,9 @@ import OAuth2CIMDProfileOps, {
 import OAuth2ClientOps, { OAuth2Client } from '../ops/OAuth2ClientOps';
 import OAuth2OidcOps, { OAuth2Oidc } from '../ops/OAuth2OidcOps';
 import OAuth2ProviderOps, { OAuth2Provider } from '../ops/OAuth2ProviderOps';
+import OAuth2SoftwarePublisherOps, {
+  OAuth2SoftwarePublisher,
+} from '../ops/OAuth2SoftwarePublisherOps';
 import OAuth2TrustedJwtIssuerOps, {
   OAuth2TrustedJwtIssuer,
 } from '../ops/OAuth2TrustedJwtIssuerOps';
@@ -154,7 +157,9 @@ import JsonUtils, { Json } from '../utils/JsonUtils';
 import ScriptValidationUtils, {
   ScriptValidation,
 } from '../utils/ScriptValidationUtils';
+import SecretsUtils, { Secrets } from '../utils/secrets';
 import TerminalUtils, { Terminal } from '../utils/TerminalUtils';
+import { protectExportsAndImports } from './ExportsAtFacade';
 
 /**
  * Frodo Library
@@ -263,6 +268,7 @@ export type Frodo = {
     external: Idp;
     provider: OAuth2Provider;
     issuer: OAuth2TrustedJwtIssuer;
+    publisher: OAuth2SoftwarePublisher;
   };
 
   rawConfig: RawConfig;
@@ -303,6 +309,7 @@ export type Frodo = {
       crypto: FrodoCrypto;
       jose: Jose;
       json: Json;
+      secrets: Secrets;
       version: Version;
       terminal: Terminal;
     };
@@ -517,7 +524,9 @@ function createRemoteProxyView(proxyId: string, state: State): RemoteProxyView {
   const viewState = deriveState(state, {
     getIdmHost: () => getRemoteProxyBaseUrl({ proxyId, state }),
   });
-  return { proxyId, idm: createIdmOps(viewState) };
+  const view = { proxyId, idm: createIdmOps(viewState) };
+  protectExportsAndImports(view.idm, viewState, 'idm.');
+  return view;
 }
 
 /**
@@ -616,6 +625,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
       external: IdpOps(state),
       provider: OAuth2ProviderOps(state),
       issuer: OAuth2TrustedJwtIssuerOps(state),
+      publisher: OAuth2SoftwarePublisherOps(state),
     },
 
     rawConfig: RawConfigOps(state),
@@ -657,6 +667,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
       crypto: CryptoUtils(),
       jose: JoseOps(state),
       json: JsonUtils(),
+      secrets: SecretsUtils(state),
       version: VersionUtils(state),
       terminal: TerminalUtils(),
     },
@@ -670,6 +681,8 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
     createInstanceWithBrowserLogin,
     createInstanceWithAccessToken,
   };
+  // the secrets of a classic export are encrypted, and those of an import opened, at the facade
+  protectExportsAndImports(instance, state);
   return instance;
 };
 

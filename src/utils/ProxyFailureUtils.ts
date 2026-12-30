@@ -48,7 +48,7 @@ export const PROXY_FAILURE_CODES = [
   'PROXY_CONNECTION_REFUSED',
   /** A proxy closed the connection before it answered. */
   'PROXY_CONNECTION_CLOSED',
-  /** A proxy could not be reached: its name does not resolve, there is no route to it, or the connection attempt timed out. */
+  /** A proxy could not be reached: its name does not resolve, there is no route to it, or the connection attempt timed out (a proxy that accepts the connection and does not answer CONNECT within the timeout of the request included). */
   'PROXY_UNREACHABLE',
 ] as const;
 

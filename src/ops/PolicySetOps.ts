@@ -43,6 +43,7 @@ import {
   type VirtualFile,
 } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
 import { FrodoError } from './FrodoError';
 import { withoutOperationalAttributes } from './internal/AgentFileShape';
 import {
@@ -52,8 +53,11 @@ import {
 import {
   fileOfObject,
   inRealm,
+  listedRealm,
+  listFolderAsSpelled,
+  noFolderSentence,
+  noFolderWords,
   ownMemberOf,
-  ownNameOf,
   ownPlainMember,
   readFileSetJson,
   realmFolderIfName,
@@ -68,6 +72,7 @@ import {
   type RealmObjectFailure,
 } from './internal/FileSetEngine';
 import { itemsOfPage } from './internal/OperationNotAvailable';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -201,7 +206,7 @@ export type PolicySet = {
     select?: Record<string, string[]>
   ): Promise<PullResult>;
   /**
-   * Push the authorization policies from a file set: for every realm that the file set has a folder for (or the one that was asked for), in the order of the names of the folders, read the files below `realms/<realm folder>/authorization` and write the resource types, then the policy sets, then the policies. Each file is filled from the placeholders of the state (and, when the switch of the state for it is on, from the variables of the process); a value whose placeholder stands inside a string of the file is the content of that string. A resource type is the `uuid` that its file holds once its placeholders are filled, a policy set and a policy are the `name` that their file holds then (a placeholder can make each), and the file of a set lies in the folder of its name, as the file of a policy lies in the folder of the set that its `applicationName` names; neither the name of a file nor `_id` of a resource type or a set is read. The members `_id`, `_rev`, `_pushApiVersion`, `createdBy`, `creationDate`, `lastModifiedBy` and `lastModifiedDate` are not sent (a policy is sent with `_id`, its name). Each object is written by the function that imports one object of its sort (`importResourceType`, `importPolicySet` without its dependencies, `importPolicy` without its dependencies): it reads the object first and writes only when it differs, and always writes when the state forces updates. No script is written. When an object of a realm fails in one of the three steps, the later steps of that realm are not tried: each object of theirs is an error that says so, and the other realms are pushed as usual. Realms that have one folder (`/` and a realm named `root`, or folders that differ only in case) are neither read nor pushed: each is an outcome with the same error. A file that cannot be used, an object that names an ESV that the tenant does not hold, and an object that the tenant refuses are the error of their outcome; the error holds the status and the answer of the tenant and not the request that was sent. The id of an outcome is `<realm folder>/resource-types/<uuid>`, `<realm folder>/policy-sets/<set name>` or `<realm folder>/policies/<policy name>`, the path of a file that could not be used, and `<realm folder>` for a realm that is not a name.
+   * Push the authorization policies from a file set: for every realm that the file set has a folder for (or the one that was asked for), in the order of the names of the folders, read the files below `realms/<realm folder>/authorization` and write the resource types, then the policy sets, then the policies. Each file is filled from the placeholders of the state (and, when the switch of the state for it is on, from the variables of the process); a value whose placeholder stands inside a string of the file is the content of that string: a value that is the content of a JSON string (escaped by hand, as an env file holds it) is read as escaped, and every other value is taken as it is. A resource type is the `uuid` that its file holds once its placeholders are filled, a policy set and a policy are the `name` that their file holds then (a placeholder can make each), and the file of a set lies in the folder of its name, as the file of a policy lies in the folder of the set that its `applicationName` names; neither the name of a file nor `_id` of a resource type or a set is read. The members `_id`, `_rev`, `_pushApiVersion`, `createdBy`, `creationDate`, `lastModifiedBy` and `lastModifiedDate` are not sent (a policy is sent with `_id`, its name). Each object is written by the function that imports one object of its sort (`importResourceType`, `importPolicySet` without its dependencies, `importPolicy` without its dependencies): it reads the object first and writes only when it differs, and always writes when the state forces updates. No script is written. When an object of a realm fails in one of the three steps, the later steps of that realm are not tried: each object of theirs is an error that says so, and the other realms are pushed as usual. Realms that have one folder (`/` and a realm named `root`, or folders that differ only in case) are neither read nor pushed: each is an outcome with the same error. A file that cannot be used, an object that names an ESV that the tenant does not hold, and an object that the tenant refuses are the error of their outcome; the error holds the status and the answer of the tenant and not the request that was sent. The id of an outcome is `<realm folder>/resource-types/<uuid>`, `<realm folder>/policy-sets/<set name>` or `<realm folder>/policies/<policy name>`, the path of a file that could not be used, and `<realm folder>` for a realm that is not a name.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {Record<string, string[]>} select Optional. Push only these policy sets, named for each realm: the folders of the named sets are read and no other, with their policies, and of the resource types only those that the policies of the named sets use and that the named sets list. A key is the name of a realm (`/` for the root realm), and a realm that the selection does not name is not read. A file of a resource type that cannot be used is left alone (`skipped`) when every resource type that the policies of the named sets use has a file that can be used, and is an error otherwise. A name that no file of the realm holds, and a name that is not one name, is an error for it, which stops no other object
@@ -1193,6 +1198,7 @@ export const policySetsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullPolicySetsConfig,
   push: pushPolicySetsConfig,
+  secrets: 'none',
 };
 
 /** What a pull read of one realm: the objects as the tenant answered them, and what it could not read. */
@@ -1373,7 +1379,7 @@ function fileNameIfAny(name: string): string | undefined {
 function splitPolicySetsOfRealm(
   realmFolder: string,
   read: PolicySetsOfRealm
-): { files: VirtualFile[]; findings: PullFinding[] } {
+): { files: VirtualFile[]; findings: PullFinding[]; notices: PullFinding[] } {
   const authorization = authorizationFolderOf(realmFolder);
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = (read.failed ?? []).map((failed) => ({
@@ -1383,6 +1389,10 @@ function splitPolicySetsOfRealm(
   }));
   // the files that objects have, by what a file system takes for one name
   const claimed = new Map<string, string>();
+  // one namer for the variables of the realm, whose names hold the realm
+  const variables = createVariableNames();
+  // what the rule for secrets said: the objects were written, so these do not keep a folder from being owned
+  const notices: PullFinding[] = [];
 
   /** The entries of one sort that have an id that can be used, in the order of the ids; the others are findings. */
   const candidatesOf = (
@@ -1441,6 +1451,7 @@ function splitPolicySetsOfRealm(
       return false;
     }
     let file: VirtualFile;
+    const told: string[] = [];
     try {
       assertFileSetPath(path);
       file = fileOfObject({
@@ -1448,14 +1459,25 @@ function splitPolicySetsOfRealm(
         object: object(),
         keepRev: true,
         keepModifiedProperties: true,
+        type: policySetsConfigType,
+        realm: realmFolder,
+        name: findingId.slice(realmFolder.length + 1),
+        names: variables,
+        tell: (message) => told.push(message),
       });
-    } catch {
+    } catch (error) {
       findings.push({
         kind: 'refused',
         id: findingId,
-        message: 'it cannot be written to a file',
+        message:
+          error instanceof SecretRefusal
+            ? error.message
+            : 'it cannot be written to a file',
       });
       return false;
+    }
+    for (const message of told) {
+      notices.push({ kind: 'notice', id: findingId, message });
     }
     files.push(file);
     seen.set(id.toLowerCase(), findingId);
@@ -1562,7 +1584,7 @@ function splitPolicySetsOfRealm(
       compareOrdinal(a.id ?? '', b.id ?? '') ||
       compareOrdinal(a.message, b.message)
   );
-  return { files, findings };
+  return { files, findings, notices };
 }
 
 /**
@@ -1601,7 +1623,7 @@ export function splitPolicySetsConfig({
     }
     const split = splitPolicySetsOfRealm(realmFolder, read);
     files.push(...split.files);
-    findings.push(...split.findings);
+    findings.push(...split.findings, ...split.notices);
     if (split.findings.length === 0) {
       const authorization = authorizationFolderOf(realmFolder);
       ownedFolders.push(
@@ -1618,7 +1640,7 @@ function notARealm(realm: unknown): PullFinding {
   return {
     kind: 'refused',
     ...(typeof realm === 'string' ? { id: realm } : {}),
-    message: 'it is not the name of a realm: a request is never sent for it',
+    message: noFolderWords(realm),
   };
 }
 
@@ -1751,7 +1773,7 @@ export async function pullPolicySetsConfig(options: {
     visits = realmsOfSelection(names);
   } else {
     try {
-      visits = (await getRealms({ state })).map((entry) => ownNameOf(entry));
+      visits = (await getRealms({ state })).map((entry) => listedRealm(entry));
     } catch (error) {
       return {
         fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -1828,7 +1850,7 @@ async function listedIn(
   folder: string
 ): Promise<FileSetEntry[]> {
   try {
-    return (await reader.listDirectory(folder)) ?? [];
+    return (await listFolderAsSpelled(reader, folder)) ?? [];
   } catch (error) {
     // the error of a reader on a remote store holds its request, with its headers and its body
     throw new FrodoError(
@@ -2174,7 +2196,7 @@ export async function mergePolicySetsConfig(options: {
   } else {
     visits =
       names === undefined
-        ? await realmsOfTree(reader, 'folder-name')
+        ? await realmsOfTree(reader, 'folder-name', state)
         : realmsOfSelection(names);
   }
   const results: PolicySetsFiles[] = [];
@@ -2190,12 +2212,7 @@ export async function mergePolicySetsConfig(options: {
   for (const visit of visits) {
     const realmFolder = realmFolderIfName(visit);
     if (realmFolder === undefined || visit === Constants.DEFAULT_REALM_KEY) {
-      results.push(
-        unread(
-          visit,
-          'It is not the name of a realm: a request is never sent for it.'
-        )
-      );
+      results.push(unread(visit, noFolderSentence(visit)));
       continue;
     }
     if (isShared(realmFolder)) {
