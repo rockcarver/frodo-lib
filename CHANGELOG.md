@@ -10,6 +10,11 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-107] - 2026-12-30
+
+### Removed
+- The record and replay packages (`@pollyjs/core`, `@pollyjs/adapter-node-http`, `@pollyjs/persister-fs`) are no longer bundled into the published package. They remain as development dependencies and are loaded dynamically only when `FRODO_MOCK` is set. If they cannot be loaded, requests are refused with a message indicating the necessary installation, ensuring no data is sent unintentionally (#1467).
+
 ## [v5.0.0-106] - 2026-12-30
 
 ### Added
@@ -3663,6 +3668,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-107]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-106...v5.0.0-107
 [v5.0.0-106]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-105...v5.0.0-106
 [v5.0.0-105]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-104...v5.0.0-105
 [v5.0.0-104]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-103...v5.0.0-104
