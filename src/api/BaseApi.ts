@@ -30,6 +30,7 @@ import { sleep } from '../utils/FrodoUtils';
 import { createHttpsAgent, tlsOptions } from '../utils/HttpsAgentUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
+import { mockGate } from '../utils/MockGate';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
 import {
   assertPqcTarget,
@@ -86,17 +87,7 @@ if (process.env.FRODO_MOCK) {
   // request nobody awaits the promise: this keeps that from being an unhandled
   // rejection that ends the process.
   mockReady.catch(() => {});
-}
-
-/**
- * For a request that does not go through `createAxiosInstance`: resolves when
- * record and replay is set up, at once without FRODO_MOCK, and rejects with the
- * refusal when it cannot be.
- *
- * @internal
- */
-export async function whenMockReady(): Promise<void> {
-  await mockReady;
+  mockGate.ready = mockReady;
 }
 
 // all agents
