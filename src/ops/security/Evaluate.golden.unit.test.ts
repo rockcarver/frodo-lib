@@ -684,19 +684,19 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': 'ab320c875a5a423a47b7',
+  'authn.lockout-disabled: lockout off is a finding': 'd005989009aa3b173c30',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     '125972fcda15f04e25e5',
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':
     '64113690d1e65a5d4dad',
   'session.idle-timeout-long: 30 minutes exceeds the 15 minute default':
-    '83b2f323fcb942b00796',
+    'e3d1ca7953a356609c63',
   'session.idle-timeout-long: 15 minutes is clean': '6752c2fdabe7204198d8',
-  'session.max-time-long: 8 hours exceeds the default': '4ee030159c3576c4fa32',
+  'session.max-time-long: 8 hours exceeds the default': '504085e92cedc5ef4c0f',
   'session.max-time-long: 2 hours is clean': '881b6802f9edbdd98e60',
   'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
-    '3432ebb70944c5178e2c',
+    'ce33195e23aed75adbd2',
   'oauth2.pkce-not-enforced: PKCE enforced': '80db95e3b9e929df5936',
   'oauth2.client.insecure-redirect: http redirect is a finding':
     '3fb1534220c1ef25f7ba',
@@ -711,55 +711,55 @@ const GOLDEN: Record<string, string> = {
   'oauth2.client.insecure-redirect: a wildcard host is a finding':
     '87a2347bc2c7893eaa62',
   'oauth2.client.implicit-grant: implicit is removed, others kept':
-    'a22f1a9d0f4c1ca04cd5',
+    '78117138a9103653ec31',
   'oauth2.client.implicit-grant: code flow only is clean':
     '395d938ab04640879141',
   'oauth2.client.password-grant: password grant is a finding':
-    'a5e6382c5241a88d4b88',
+    'd4b2db02149e61de76c7',
   'oauth2.client.password-grant: implicit only is clean for this check':
     '15bc83a4b781999f0a0e',
   'password.min-length: 8 is raised to the policy default':
-    '0ac82ce1a60b84b54566',
-  'password.min-length: operator picks 14': '89eb383380eb67ba5751',
+    '55d0f60232bedf858d6e',
+  'password.min-length: operator picks 14': '601d3940b1bdc84f7bdf',
   'password.min-length: 16 is clean': '78105ac6299a72e0133e',
   'password.min-length: a disabled validator with 20 enforces nothing':
-    '695992f3a1b33300ca3f',
+    'dfa7189dd34d060ca615',
   'password.min-length: a disabled weak and an enabled strong validator is clean':
     '78105ac6299a72e0133e',
-  'password.min-length: no length validator': 'b3146c7105d7f8bf6cd4',
-  'password.min-length: an empty validator list': '9625b8b1cb14aca75382',
-  'password.min-length: no validator list': '08b846f783dd5d752602',
+  'password.min-length: no length validator': '2e4ea3d48ae7eb7b9bc0',
+  'password.min-length: an empty validator list': 'f8dddb079d8176802cbe',
+  'password.min-length: no validator list': '7d89bb4c0efb3c65ee09',
   'password.min-length: a weak enabled validator beside a strong disabled one':
-    '3b6c86e0c31e02c4baf0',
+    '16713c702d7f50fb17af',
   'password.no-repeated-characters: policy lacks the validator':
-    'e43d5e703b865353b849',
+    '1fe5a41caf11a1cf2515',
   'password.no-repeated-characters: policy has it': '43cdb99c5142dc7c655c',
   'password.no-repeated-characters: the validator is switched off':
-    '235917fb14031dbabfe8',
+    'df66581b63ca71d0201d',
   'password.no-repeated-characters: an empty validator list':
-    'c2eb81c8345be6be0f54',
-  'password.no-repeated-characters: no validator list': 'f35e63e3abffb029a20f',
-  'password.no-dictionary: policy lacks the validator': '2af4f46ed684c3d7b609',
+    '931c9dfab267a0f81390',
+  'password.no-repeated-characters: no validator list': '310f2a09246c79421635',
+  'password.no-dictionary: policy lacks the validator': 'ba0571e4a160e5afe8e2',
   'password.no-dictionary: policy has it': '62f9be819d69312d0019',
   'password.no-dictionary: the validator is switched off':
-    'b2c5dcf8a2d5038f3ec2',
-  'password.no-dictionary: an empty validator list': '70b6d7dd97f1768e1b94',
-  'password.no-dictionary: no validator list': 'b9ef19948e1ab61b4e4a',
+    '681b23853c61d8505478',
+  'password.no-dictionary: an empty validator list': '254ac76615536dc0bf60',
+  'password.no-dictionary: no validator list': '74b1c3619bab4013f743',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    '84f19646560f9ada9e51',
+    'c6f44afd7d304e0f7bad',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '05ba27cf9c6a5ccc1923',
+    '31b4065687ce28b5f688',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'e47cfb33f64323dffc0b',
+    'c9c612e6831c2f7b680a',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '8533bf8513f24b04bb57',
+    'b71dc0495210433e83ec',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    '281b5d274ccae3dc417d',
+    'bb3d3e960eb619b48a86',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
@@ -802,45 +802,45 @@ const GOLDEN: Record<string, string> = {
   'oauth2.client.idtoken-not-encrypted: an encrypting client is clean':
     'ab8db50523778cdb99bf',
   'oauth2.client.password-grant: 1500 grant types and a 5000 character entry':
-    'ef2faa1e6dd65839078d',
+    '5b66e44ca9e0664266fb',
   'oauth2.client.implicit-grant: two clients whose ids differ beyond the cut':
-    'd488f646b0a0ede2a2d0',
+    '6eed9a0c1a6a2011ccc2',
   'oauth2.client.insecure-redirect: user info in an address':
     'e2b9fe90cc803e8baa7d',
-  'probe set: a list that holds a template': '4e49438ddb43abaf3100',
-  'probe set: a literal of 1400 items': 'ce0e9992de9a222dc32b',
-  'probe set: a step that does not clear the finding': '1a0f4e64a62357db822c',
-  'probe remove-values: the values of a list': '68f6a81a170f8530e178',
-  'probe remove-values: matching an expression': '469fc1a335748f9e5234',
+  'probe set: a list that holds a template': 'ea080a545614cbbafe3a',
+  'probe set: a literal of 1400 items': '5e3aa1e33c725841a4cb',
+  'probe set: a step that does not clear the finding': '6f9447492b563e224ec1',
+  'probe remove-values: the values of a list': '3e3dc9882a14567e0ce3',
+  'probe remove-values: matching an expression': 'dc144d2249c1994a7950',
   'probe remove-values: a list of 1500 items and a text of 5000 characters':
-    'e78320fb32b3bf829346',
-  'probe add-element: a value that holds a template': '0280bac66e920cb0e063',
-  'probe when: a step that is left out': '67a3705586bb8ac12040',
+    'ec744724d1ec94988c0e',
+  'probe add-element: a value that holds a template': '5eabd58f7bbbb3a21d97',
+  'probe when: a step that is left out': 'f6ac4653a7da9efa8f23',
   'probe set-in-element: an element chosen by a predicate':
-    '0b862163b59ada6e4a68',
+    '4af7b8a657537037b544',
   'probe set-in-element: a hostile value and a long type':
-    'cbb25b06c16b8669905b',
+    '7ef0ac76cad11ecb7814',
   'probe foreach: one step for each item that a where keeps':
-    '7cb13a7daa49ba94a6b0',
+    'e5af8774f5d90df8cd49',
   'probe foreach: a step that turns the list into a scalar':
-    '3193afb911598e26b847',
+    'b1835fdedaefa9610b2c',
   'probe select: the element that the evaluation selects':
-    'c5edaa5f3dff9597eef0',
+    '41b0988f463e098e28b4',
   'probe manual: no script and a parameter': 'eb553c04a7c77cffa943',
   'probe add-element: a literal of 1200 items and 20 levels':
-    '0e9521ea18fe99b5967d',
-  'probe set-in-element: a literal of 1200 items': '13e17226e394ceeaa5fd',
-  'probe set: a literal of 20 levels': '3df9348e5df8704ac12e',
+    '89b9d307511a36818411',
+  'probe set-in-element: a literal of 1200 items': 'f1830cbc63bcfbf53f1e',
+  'probe set: a literal of 20 levels': '3da872ba1f355a8221cd',
   'probe remove-values: items that are lists and objects':
-    '4662ed890bf6a8783848',
+    '39f43a63c95bb4f6afda',
   'probe set-in-element: an element that has a type and an id':
-    'bf982fc3452ff86ab912',
+    '68b50fb6c7bd00a2f855',
   'probe set-in-element: an element that has an id and no type':
-    'cbacc425d51890f8eb4c',
+    '9ee405fc26971ed54fb4',
   'probe set-in-element: an element that has neither a type nor an id':
-    '973a653413a7da8f38e7',
-  'password.min-length: a parameter on its maximum': '8a009f839f9f5608abff',
-  'password.min-length: a parameter on its minimum': 'e9d44ba2f26e9a26431a',
+    'ac9b5dd494710e05144f',
+  'password.min-length: a parameter on its maximum': '125ed2c205e6cbb703e4',
+  'password.min-length: a parameter on its minimum': 'fad534a3f3f31a865fb8',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
     'd842d5911ce58e4fa4c4',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':

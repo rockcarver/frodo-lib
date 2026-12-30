@@ -82,6 +82,7 @@ import type {
   SecurityWriteResultStatus,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
+import { securityStrategyOf } from './Writers';
 
 export type SecurityChecks = {
   /**
@@ -1180,8 +1181,20 @@ export function loadChecks({
   state,
   ...options
 }: LoadSecurityCatalogueOptions & { state: State }): SecurityLoadedCatalogue {
-  void state;
-  return loadSecurityCatalogue(catalogueCallOptions(options));
+  const loaded = loadSecurityCatalogue(catalogueCallOptions(options));
+  // what is told of each level is what the library can do with it, on the
+  // type of the deployment of the connection when there is one
+  const deployment = state.getDeploymentType() as SecurityDeployment;
+  return {
+    ...loaded,
+    checks: loaded.checks.map((check) => ({
+      ...check,
+      mitigation: check.mitigation.map((mitigation) => ({
+        ...mitigation,
+        strategy: securityStrategyOf({ check, mitigation, deployment }),
+      })),
+    })),
+  };
 }
 
 /**
@@ -1321,8 +1334,22 @@ export async function validateChecks({
             `${check.id}: level ${entry.level} has a script that no test of the check applies to, so it was not simulated`
           );
   }
+  // a script alone does not make a check `assisted`: say it to the one who
+  // writes a check, where the script is validated
+  const unwritten = loaded.checks
+    .filter(
+      (check) =>
+        check.origin === 'custom' &&
+        check.mitigation.some((entry) => entry.strategy === 'assisted')
+    )
+    .map((check) => check.id);
   return {
     problems,
+    notes: unwritten.length
+      ? [
+          `These checks of a customer layer have a script and read \`manual\`: ${unwritten.join(', ')}. Frodo writes only what is on its own list of writes, and never for a check of a customer layer: the script shows the change that a person makes by hand.`,
+        ]
+      : [],
     notLoaded: loaded.notLoaded,
     testResults,
     layers: loaded.layers,

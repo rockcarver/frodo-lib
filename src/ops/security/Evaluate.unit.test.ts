@@ -169,7 +169,7 @@ describe('catalogue layers', () => {
     });
   });
 
-  it('keeps the assisted mitigation of a check of a customer layer, as of a bundled one', async () => {
+  it('plans the script of a check of a customer layer, which reads manual', async () => {
     for (const layer of [makeCustom(), makeCustom().checks[0]]) {
       const result = loadSecurityCatalogue({
         layers: [layer],
@@ -185,7 +185,7 @@ describe('catalogue layers', () => {
         policy,
         readSource: () => ({ maxIdleTime: 30 }),
       });
-      expect(findings[0].mitigation[0].strategy).toBe('assisted');
+      expect(findings[0].mitigation[0].strategy).toBe('manual');
       expect(findings[0].mitigation[0].steps).not.toHaveLength(0);
       expect(findings[0].mitigation[0].warning).toContain('Custom mitigation');
     }

@@ -1,5 +1,5 @@
 ---
-applyTo: 'src/ops/**/*.ts,src/api/**/*.ts,src/lib/FrodoLib.ts'
+applyTo: 'src/ops/**/*.ts,src/api/**/*.ts,src/lib/FrodoLib.ts,src/ops/security/catalogue/**/*.json'
 ---
 
 # Writing or changing an ops or api module
@@ -17,3 +17,7 @@ The full guide is [CONTRIBUTE.md, "Writing a new ops module"](../../CONTRIBUTE.m
 - **Output** goes through `printMessage`, `verboseMessage`, `debugMessage` and `createProgressIndicator` from `src/utils/Console.ts`, never `console.*`.
 - **After adding or changing a method or its TSDoc,** run `npm run generate-help` (`npm run build` does it too) and commit the regenerated `src/lib/Help.ts`. Never edit that file by hand.
 - **Tests** go next to the module; see [tests.instructions.md](tests.instructions.md).
+
+## Security checks
+
+A script alone does not make a check `assisted`: frodo writes only what is on `ALLOWED_SECURITY_WRITES` (`src/ops/security/Writers/index.ts`), and a check of a customer layer is never written. Read [CONTRIBUTE.md, "Adding a security check"](../../CONTRIBUTE.md#adding-a-security-check) before you add a check or a row.

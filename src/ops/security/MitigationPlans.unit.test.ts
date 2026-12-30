@@ -31,6 +31,7 @@ import {
 } from './Evaluate';
 import { describeSecurityFinding } from './SecurityOps';
 import type { SecurityCheck, SecurityFinding } from './SecurityTypes';
+import { securityStrategyOf } from './Writers';
 
 const policy = policyJson as Record<string, unknown>;
 const loaded = loadSecurityCatalogue({
@@ -104,7 +105,13 @@ describe('what a scan makes of the mitigation of a finding', () => {
         const [plan] = finding.mitigation;
         expect(plan.level).toBe(1);
         expect(Object.hasOwn(plan, 'hardStop')).toBe(false);
-        expect(plan.strategy).toBe(check.mitigation[0].strategy);
+        expect(plan.strategy).toBe(
+          securityStrategyOf({
+            check,
+            mitigation: check.mitigation[0],
+            deployment: 'cloud',
+          })
+        );
         expect(securityMitigationPlansOf(finding)).toBe(finding.mitigation);
       }
     }
