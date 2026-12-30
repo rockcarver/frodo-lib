@@ -38,6 +38,8 @@ const jwk = { kty: 'RSA', n: 'made-up', e: 'AQAB', d: 'made-up' } as any;
 /** What the fake tenant answers, and what it was asked. */
 let info: unknown;
 let infoStatus: number;
+// another answer than the JSON of the environment info: a web page, or no answer at all
+let infoInstead: 'page' | 'hang up' | undefined;
 const requests: string[] = [];
 let server: http.Server;
 let host: string;
@@ -46,6 +48,15 @@ beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests.push(`${request.method} ${request.url}`);
     if (request.url === '/environment/info') {
+      if (infoInstead === 'hang up') {
+        request.socket.destroy();
+        return;
+      }
+      if (infoInstead === 'page') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end('<!doctype html><title>Sign in</title>');
+        return;
+      }
       response.writeHead(infoStatus, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify(info));
       return;
@@ -93,6 +104,7 @@ beforeEach(() => {
   fs.writeFileSync(keyFile, 'test-only-master-key');
   info = tier('uat2', 'staging');
   infoStatus = 200;
+  infoInstead = undefined;
   requests.length = 0;
 });
 
@@ -455,7 +467,7 @@ describe('a save of a new connection', () => {
   });
 
   test.each(['classic', 'forgeops'])(
-    'is not affected for a %s deployment, which has no environment info',
+    'is not affected for a %s deployment, which answers the environment info with 404',
     async (deploymentType) => {
       infoStatus = 404;
       await saveConnectionProfile({
@@ -464,6 +476,49 @@ describe('a save of a new connection', () => {
       });
       expect(profile().encodedPassword).toBeDefined();
       expect(profile().tierDisplayName).toBeUndefined();
+      expect(profile().allowLocalMasterKey).toBeUndefined();
+      expect(requests).toEqual(['GET /environment/info']);
+      // a later save that adds nothing asks nothing
+      requests.length = 0;
+      await saveConnectionProfile({
+        host,
+        state: withPassword({ deploymentType }),
+      });
+      expect(requests).toEqual([]);
+    }
+  );
+
+  const refusesDeclared = async (deploymentType: string) => {
+    const error: any = await refusalOf(
+      saveConnectionProfile({
+        host,
+        state: withPassword({ deploymentType }),
+      })
+    );
+    expect(error.code).toBe('CREDENTIAL_STORAGE_REFUSED');
+    expect(error.credentialStorage.environment).toBeUndefined();
+    expect(profiles()).toEqual({});
+  };
+
+  test.each([
+    ['classic', 401],
+    ['classic', 403],
+    ['classic', 500],
+    ['forgeops', 403],
+    ['forgeops', 503],
+  ])(
+    'takes a declared %s type for unknown when the read is answered with %i',
+    async (deploymentType, status) => {
+      infoStatus = status;
+      await refusesDeclared(deploymentType);
+    }
+  );
+
+  test.each(['page', 'hang up'] as const)(
+    'takes a declared type for unknown when the read gets a %s',
+    async (instead) => {
+      infoInstead = instead;
+      await refusesDeclared('classic');
     }
   );
 

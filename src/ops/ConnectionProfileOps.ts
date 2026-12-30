@@ -33,10 +33,10 @@ import {
 } from './cloud/ServiceAccountOps';
 import { FrodoError } from './FrodoError';
 import {
+  askEnvironment,
   evaluateCredentialStorage,
   isUpperEnvironment,
   ownMember,
-  readEnvironmentName,
   readMasterKeyLocation,
   type CredentialStoragePolicy,
   type StoredCredential,
@@ -157,9 +157,11 @@ export type ConnectionProfile = {
    * disk. The key is held elsewhere when the environment of the process gives
    * its value, or when the key file in use lies on a Linux file system in memory
    * (tmpfs, ramfs), and in both cases no copy of it is on the disk. ForgeOps and
-   * self-managed deployments are not affected; a declared deployment type does
-   * not lift the rule for a host that answers as a Cloud environment after a
-   * sign-in, or whose saved connection is a Cloud one. A connection that records
+   * self-managed deployments are not affected. A declared deployment type does
+   * not lift the rule: a saved connection that is a Cloud one stays one, and
+   * after a sign-in only a host whose environment info endpoint answers 404 is
+   * taken as declared; a refusal or any other failure leaves the environment
+   * unknown. A connection that records
    * an acceptance, or a state with `setAllowLocalMasterKey(true)`, is not
    * refused.
    * It compares what the state holds with what the saved connection holds, reads
@@ -1372,11 +1374,13 @@ export async function readStoredCredentialExposure({
   // the stored name first: a sign-in asks the tenant only for a connection that was saved before it was stored
   const environment =
     (ownMember(saved, 'tierDisplayName') as string) ||
-    (await readEnvironmentName({
-      state,
-      signedInHost: state.getHost(),
-      tenant: saved.tenant,
-    }));
+    (
+      await askEnvironment({
+        state,
+        signedInHost: state.getHost(),
+        tenant: saved.tenant,
+      })
+    )?.name;
   if (!isUpperEnvironment(environment)) return undefined;
   return {
     tenant: removeUserInfo(saved.tenant),

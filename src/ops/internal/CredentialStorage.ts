@@ -15,6 +15,7 @@ import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
 import { getFrodoHome } from '../../utils/FrodoUtils';
 import { type StoredCredential } from '../../utils/secrets/SecretPlaces';
 import { removeUserInfo } from '../../utils/SensitiveDataUtils';
+import { getFailedResponse } from '../FrodoError';
 
 /**
  * Where the master key that encrypts saved credentials is: in the environment
@@ -220,19 +221,27 @@ function hasSession(state: State): boolean {
     : !!state.getCookieValue();
 }
 
+/** What the environment info endpoint of a host answered. */
+export interface EnvironmentAnswer {
+  /** The name of the environment, when the answer holds one. */
+  name?: string;
+  /** True when the host has no such endpoint (404), which shows that it is not a Cloud environment. */
+  absent?: boolean;
+}
+
 /**
- * Read the name of the environment of a host from the environment info endpoint,
- * with the session of the state. Nothing is sent without a session for the host:
- * the session of one host never goes to another. A read that fails is not an
- * error, the name is then not known; it also never leads to a login with another
- * credential.
+ * Ask the environment info endpoint of a host, with the session of the state.
+ * Nothing is sent without a session for the host: the session of one host never
+ * goes to another. A read that fails is not an error; only a 404 says that there
+ * is no such endpoint, any other failure says nothing. It also never leads to a
+ * login with another credential.
  * @param {object} params parameters
  * @param {State} params.state library state
  * @param {string} params.signedInHost the host that the state signed in to, as it was before the caller changed it
- * @param {string} params.tenant the host to read
- * @returns {Promise<string | undefined>} the name, undefined when it cannot be read
+ * @param {string} params.tenant the host to ask
+ * @returns {Promise<EnvironmentAnswer | undefined>} the answer, undefined when the host was not asked
  */
-export async function readEnvironmentName({
+export async function askEnvironment({
   state,
   signedInHost,
   tenant,
@@ -240,11 +249,11 @@ export async function readEnvironmentName({
   state: State;
   signedInHost: string;
   tenant: string;
-}): Promise<string | undefined> {
+}): Promise<EnvironmentAnswer | undefined> {
   const origin = originOf(tenant);
   if (!origin) return undefined;
   const known = readNames.get(state)?.get(origin);
-  if (known) return known;
+  if (known) return { name: known };
   if (originOf(signedInHost) !== origin || !hasSession(state)) return undefined;
   try {
     const name = environmentNameOf(
@@ -256,13 +265,13 @@ export async function readEnvironmentName({
       const names = readNames.get(state) ?? new Map<string, string>();
       readNames.set(state, names.set(origin, name));
     }
-    return name;
+    return { name };
   } catch (error) {
     debugMessage({
-      message: `CredentialStorage.readEnvironmentName: the environment could not be read: ${error.message}`,
+      message: `CredentialStorage.askEnvironment: the environment could not be read: ${error.message}`,
       state,
     });
-    return undefined;
+    return { absent: getFailedResponse(error)?.status === 404 };
   }
 }
 
@@ -314,14 +323,15 @@ export async function evaluateCredentialStorage({
     ownMember(profile, 'deploymentType') ===
       Constants.CLOUD_DEPLOYMENT_TYPE_KEY ||
     !!storedName;
-  // a type that a caller declares does not lift the rule for a host that answers as a Cloud environment: ask also
-  // one that is said to be of another type, when the answer matters
-  const read =
+  // a type that a caller declares does not lift the rule for a host that was signed in to: ask also one that is said
+  // to be of another type, when the answer matters. Only a host without the endpoint is taken as declared; a refusal
+  // or any other failure leaves the environment unknown, so an upper one
+  const answer =
     matters || (refresh && taken)
-      ? await readEnvironmentName({ state, signedInHost, tenant })
+      ? await askEnvironment({ state, signedInHost, tenant })
       : undefined;
-  const cloud = taken || read !== undefined;
-  const environment = cloud ? (read ?? storedName) : undefined;
+  const cloud = taken || (!!answer && !answer.absent);
+  const environment = cloud ? (answer?.name ?? storedName) : undefined;
   const restricted = cloud && local && isUpperEnvironment(environment);
   return {
     tenant: removeUserInfo(tenant),

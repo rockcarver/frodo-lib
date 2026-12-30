@@ -51,8 +51,12 @@ releases missed):
   the disk: not in `~/.frodo/masterkey.key`, and not in a file that
   `FRODO_MASTER_KEY_PATH` names on a disk. ForgeOps and self-managed AM are not
   affected; a save without a sign-in whose deployment type is not known counts as
-  Cloud, and a declared type does not lift the rule for a host that answers as a
-  Cloud environment, or whose profile is a Cloud one.
+  Cloud. Another deployment type does not lift the rule by itself: a profile that
+  is a Cloud one stays one, and after a sign-in only a host that answers
+  `/environment/info` with 404 is taken as not Cloud. So adding a credential for
+  a ForgeOps or self-managed host after a sign-in now asks that path; a host that
+  answers it with a refusal, an error or a page is treated as an upper
+  environment.
   What to change: give the key with `FRODO_MASTER_KEY` or a mounted file and
   remove its copies from the disk, sign in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
   when the user accepts it; the profile then records the acceptance
