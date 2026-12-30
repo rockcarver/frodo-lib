@@ -27,6 +27,10 @@ import { createOAuth2ProviderWriter } from './OAuth2Provider';
 export interface SecuritySourceWriter {
   /** The whole object of the source, raw, as the platform answers now. */
   read(): Promise<unknown>;
+  /** The stored object alone, read now: what is compared and read back before and after a request. A writer without one reads it with `read`. */
+  readStored?(): Promise<unknown>;
+  /** The stored object alone, of the data that the source answered: without what the source derives from other objects. A writer without one is given the data as it is. */
+  storedOf?(data: unknown): unknown;
   /** Why the object may not be sent, as a fixed text that names no value, or `undefined` when it may. Asked before the journal is written, so that no entry says "not known" for a request that was never made. */
   refuse(whole: unknown): string | undefined;
   /** What the deployment must hold for these changes to be made, asked with its own requests right before the journal is written: why it does not, or `undefined` when it does. A writer without one needs nothing. */

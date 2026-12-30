@@ -332,6 +332,45 @@ describe('the HMAC secret that HS256 needs', () => {
   });
 });
 
+describe('the clients of a provider that issues no client-side tokens', () => {
+  it('are not needed for the read-back or the revert', async () => {
+    tenant.providers.alpha.coreOAuth2Config = { statelessTokensEnabled: false };
+    tenant.clients = [
+      {
+        _id: 'made-up-client',
+        overrideOAuth2ClientConfig: {
+          providerOverridesEnabled: true,
+          statelessTokensEnabled: true,
+        },
+      },
+    ];
+    // from the write on, the client list is refused
+    tenant.writes.push({
+      stored: (body) => {
+        tenant.clients = { status: 403 };
+        return body;
+      },
+    });
+    const frodo = tenant.frodo();
+    const prepared = await prepareFinding(frodo, PKCE);
+    const probe = journalProbe(tenant);
+    const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+      approvals: [prepared.approval],
+      versions: KIT_VERSIONS,
+      saveJournal: probe.saveJournal,
+    });
+    expect(result.status).toBe('applied');
+    expect(tenant.providers.alpha).not.toHaveProperty('clientOverrides');
+    const [reverted] = await frodo.security.mitigate.revert({
+      journal: probe.calls.at(-1)!.journal,
+      run: probe.calls.at(-1)!.journal.entries[0].run,
+      realm: 'alpha',
+      saveJournal: () => undefined,
+    });
+    expect(reverted.status).toBe('reverted');
+  });
+});
+
 describe('the hash salt of the provider', () => {
   it.each([
     [400, 'Invalid hashSalt placeholder-hash-salt in body'],
