@@ -10,6 +10,11 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-109] - 2026-12-30
+
+### Fixed
+- Enhanced the reading of private JSON Web Keys by supporting base64 encoding and improved text handling for key members. This update ensures that symmetric keys (`k` of `"kty":"oct"`) and RSA key primes (`oth`) are correctly processed, even when quotes are escaped. This change improves compatibility with various text formats used in logs and recordings. (#1545)
+
 ## [v5.0.0-108] - 2026-12-30
 
 ### Fixed
@@ -3678,6 +3683,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-109]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-108...v5.0.0-109
 [v5.0.0-108]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-107...v5.0.0-108
 [v5.0.0-107]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-106...v5.0.0-107
 [v5.0.0-106]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-105...v5.0.0-106
