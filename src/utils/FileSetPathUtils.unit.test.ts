@@ -1369,7 +1369,7 @@ describe('the pure rewrite and the wrapper give the same path', () => {
 
 describe('nameInFolder and nameInStem', () => {
   // the rows of the functions as the command line had them (the tenant-name record
-  // https://github.com/rockcarver/frodo-cli/blob/main/docs/decisions/0063-a-name-that-a-tenant-gives-is-one-name-in-the-config-folder.md, status proposed)
+  // https://github.com/rockcarver/frodo-cli/blob/main/docs/decisions/0063-a-name-that-a-tenant-gives-is-one-name-in-the-config-folder.md)
   it.each([
     ['Login', 'Login'],
     ['My Theme', 'My Theme'],
