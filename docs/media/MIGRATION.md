@@ -33,6 +33,40 @@ releases missed):
 
 **Behavior changes**:
 
+- **Credentials of an upper environment are not saved next to the master key
+  that encrypts them.** On PingOne Advanced Identity Cloud, a connection profile
+  takes a password, a service account key, a log API key or an Amster private
+  key only for a `development` or `other` environment (sandbox, demo), judged by
+  `promotionTierInfo.tierDisplayName` of the environment info endpoint, else
+  `tier`, while the master key is a file on the local disk. A UAT, staging or
+  production environment, and one whose environment cannot be read (the read
+  fails, or there is no sign-in before the save and the profile holds no name of
+  its environment yet), is refused with the error code
+  `CREDENTIAL_STORAGE_REFUSED`, before anything is written and before a service
+  account is made. A save that nobody asked for, such as the one after a
+  sign-in, leaves the new credential out and writes the rest. The key is held
+  elsewhere, and nothing is refused, when `FRODO_MASTER_KEY` gives its value, or
+  when the key file in use lies on a Linux file system in memory (tmpfs or
+  ramfs, such as a mounted secret), and in both cases no copy of the key is on
+  the disk: not in `~/.frodo/masterkey.key`, and not in a file that
+  `FRODO_MASTER_KEY_PATH` names on a disk. ForgeOps and self-managed AM are not
+  affected; a save without a sign-in whose deployment type is not known counts as
+  Cloud. Another deployment type does not lift the rule by itself: a profile that
+  is a Cloud one stays one, and after a sign-in only a host that answers
+  `/environment/info` with 404 is taken as not Cloud. So adding a credential for
+  a ForgeOps or self-managed host after a sign-in now asks that path; a host that
+  answers it with a refusal, an error or a page is treated as an upper
+  environment.
+  What to change: give the key with `FRODO_MASTER_KEY` or a mounted file and
+  remove its copies from the disk, sign in without saving credentials, or call `state.setAllowLocalMasterKey(true)`
+  when the user accepts it; the profile then records the acceptance
+  (`allowLocalMasterKey`) and later saves are not refused. Profiles saved
+  before keep working with what they hold, and take no new credential (a new log
+  API key or service account included); a caller can ask
+  `frodo.conn.readStoredCredentialExposure(host)` to tell their users. A profile
+  now also records the name of its environment (`tierDisplayName`), and saving a
+  Cloud profile after a sign-in reads the environment info endpoint.
+
 - **Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
   published package.** Until now the package contained Polly, so a program that
   set `FRODO_MOCK` recorded or replayed without anything more. Now it installs
@@ -44,10 +78,9 @@ releases missed):
   sent. Unset `FRODO_MOCK` for a run that must reach a server. A single-file
   build of a program cannot load packages that are installed beside it: it
   records or replays only if it was built where they were installed. A clone of
-  this repository records and replays as before. A clone of frodo-cli does so
-  too once frodo-cli has the three packages as its own development
-  dependencies, which it needs from the version of the library that leaves them
-  out. Nothing changes for a program that does not set `FRODO_MOCK`.
+  this repository records and replays as before, and so does a clone of
+  frodo-cli, which has the three packages as its own development dependencies.
+  Nothing changes for a program that does not set `FRODO_MOCK`.
 - **A service account that was granted only `fr:idc:feature:read` can read the
   features of the environment.** A login asks for `fr:idc:feature:*`, which the
   platform refuses such an account, and never asked for the read scope, so the
@@ -1234,9 +1267,8 @@ releases missed):
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
   `source` argument), and `readEnvFeatures`, `readEnvFeature`,
-  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`
-  (experimental: the shape of their results may change before the stable
-  release). The install and the uninstall of an environment feature answer 409
+  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`. The
+  install and the uninstall of an environment feature answer 409
   while the platform is busy or when the feature already is in the wanted state;
   the library returns that as an `outcome` (`in-progress`, `already-installed`,
   `already-uninstalled`) when the whole text is one of the documented ones (case,

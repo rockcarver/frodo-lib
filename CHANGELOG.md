@@ -10,6 +10,16 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-108] - 2026-12-30
+
+### Fixed
+- Corrected the handling of post-quantum keys by ensuring the private part of a JSON Web Key written as text is read correctly. This fix addresses the issue where the `priv` member was not recognized, aligning with RFC 9964 specifications. (#1543)
+- Resolved an issue where a raw `TypeError` was thrown for invalid security policies. The system now throws a `FrodoError: Invalid security policy`, improving error clarity. (#1541)
+- Updated the logic to correctly identify non-Cloud hosts by ensuring only a 404 response from the environment info endpoint indicates a non-Cloud host. (commit 9158833e4)
+
+### Security
+- Connection profiles on PingOne Advanced Identity Cloud no longer accept credentials for an upper environment when the master key that encrypts them is stored locally. This change enhances security by preventing local storage of sensitive credentials. (#1542)
+
 ## [v5.0.0-107] - 2026-12-30
 
 ### Removed
@@ -3668,6 +3678,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-108]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-107...v5.0.0-108
 [v5.0.0-107]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-106...v5.0.0-107
 [v5.0.0-106]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-105...v5.0.0-106
 [v5.0.0-105]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-104...v5.0.0-105

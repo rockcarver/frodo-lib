@@ -1,6 +1,6 @@
 {
   "name": "@rockcarver/frodo-lib",
-  "version": "5.0.0-107",
+  "version": "5.0.0-108",
   "type": "commonjs",
   "main": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
