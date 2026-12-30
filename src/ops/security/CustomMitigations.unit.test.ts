@@ -98,9 +98,9 @@ describe('a mitigation of a check of a customer layer', () => {
     const { report, plans } = await scanAndPlan([layer()]);
     expect(report.findings[0].origin).toBe('custom');
     expect(report.findings[0].mitigation.map((item) => item.strategy)).toEqual([
-      'assisted',
-      'assisted',
-      'assisted',
+      'manual',
+      'manual',
+      'manual',
     ]);
     for (const plan of plans) {
       expect(plan.status).toBe('ready');
@@ -162,7 +162,10 @@ describe('a mitigation of a check of a customer layer', () => {
       script: [],
       degraded: { was: 'assisted', need: 'frodo-lib >= 99.0.0' },
     });
-    expect(check.mitigation[0].strategy).toBe('assisted');
+    // a level whose requirements are met keeps its script
+    expect(check.mitigation[0].degraded).toBeUndefined();
+    expect(check.mitigation[0].script?.length).toBeGreaterThan(0);
+    expect(check.mitigation[0].strategy).toBe('manual');
   });
 });
 

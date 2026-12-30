@@ -44,6 +44,7 @@ import type {
   SecuritySubject,
   SecuritySubjectData,
 } from './SecurityTypes';
+import { securityStrategyOf } from './Writers';
 
 const RISK_ORDER: SecurityRisk[] = [
   'critical',
@@ -1283,16 +1284,20 @@ export async function runSecurityChecks({
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan => {
     const hardStop = securityOwnMember(mitigation, 'hardStop') === true;
+    const steps = interpretSecurityScript(mitigation.script ?? [], data, {
+      policy,
+      param: parameters,
+    });
     return structuredClone({
       level: securityOwnMember(mitigation, 'level') as number,
       ...(hardStop ? { hardStop: true } : {}),
-      strategy: mitigation.strategy,
+      // a script that writes nothing on this data is not a change that is made
+      strategy: steps.some((step) => step.writes)
+        ? securityStrategyOf({ check, mitigation, deployment })
+        : 'manual',
       summary: mitigation.summary,
       params: parameters,
-      steps: interpretSecurityScript(mitigation.script ?? [], data, {
-        policy,
-        param: parameters,
-      }),
+      steps,
       preconditions: hardStop
         ? securityHardStopPreconditions(mitigation.preconditions)
         : mitigation.preconditions,
@@ -1319,12 +1324,14 @@ export async function runSecurityChecks({
     data: unknown,
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan[] => {
-    const plans = securityMitigationEntriesOf(check).map((entry) =>
-      plan(check, entry, data, parameters)
-    );
+    const entries = securityMitigationEntriesOf(check);
+    const plans = entries.map((entry) => plan(check, entry, data, parameters));
+    // by what the check says of the level, not by what the plan tells: a level
+    // with a script that the library does not write applies by its script
     const applying = plans.filter(
-      (item) =>
-        item.strategy === 'manual' || item.steps.some((step) => step.writes)
+      (item, index) =>
+        entries[index].strategy === 'manual' ||
+        item.steps.some((step) => step.writes)
     );
     return applying.length ? applying : [plans[0]];
   };

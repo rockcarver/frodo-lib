@@ -186,6 +186,12 @@ Adding support for another kind of platform object follows the same steps every 
 
 If the module is for a configuration type that the generic code of its family also reads (an agent type with a module of its own, for example), give the type one owner. In the same pull request, add the type to `AGENT_TYPES_WITH_OWN_MODULE` in `src/ops/AgentOps.ts` (agent types), give it its own key in a full export (`FullRealmExportInterface` in `src/ops/ConfigOps.ts`) and its row in the guard test `src/ops/ConfigOps.ownModules.unit.test.ts`, and change the generic code of the family to skip the type while it still accepts it on import, so that earlier exports keep importing. Otherwise a full export holds every object of the type twice. Changing the owner of a type goes in steps (add and release the new owner, make the generic code tolerant of the old layout, then let go of the generic code) and is a [MIGRATION.md](MIGRATION.md) item. See [core 0022 A configuration type has one owner in every layer](decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md).
 
+### Adding a security check
+
+A bundled check is one JSON file under `src/ops/security/catalogue/checks/<source>/`, indexed in `catalogue/checks/index.ts` and hashed in the manifest; [SPEC-security.md](SPEC-security.md) sections 4 and 6 say what it holds.
+
+**A script alone does not make a check `assisted`.** frodo writes only what is on `ALLOWED_SECURITY_WRITES` (`src/ops/security/Writers/index.ts`); a check with a script and no row there reads `manual`, and a check of a customer layer always does. What a row needs is in [Assisted or manual: the list of writes](SPEC-security.md#assisted-or-manual-the-list-of-writes). `npm run test:only -- Strategy` fails until a new script without a row is listed there as meant.
+
 ### Writing a skill for the MCP server
 
 A skill, in this section, is a folder that the Frodo MCP server serves to AI agents as step-by-step instructions for a task, for example explaining a journey. This is the place to learn how to deliver one: read it from the top, follow the checklists and open the pull request. You do not need to know the rest of the repository.
