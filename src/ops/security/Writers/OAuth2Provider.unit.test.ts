@@ -351,8 +351,16 @@ describe('the HMAC secret that HS256 needs', () => {
   ])(
     'refuses when %s: nothing is written or journaled',
     async (_what, told, change) => {
+      const frodo = tenant.frodo();
+      // planned and approved while the secret was there, so apply has to look again
+      const prepared = await prepareFinding(frodo, SIGNING);
       change(tenant.secret);
-      const { result, probe, prepared } = await applied();
+      const probe = journalProbe(tenant);
+      const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+        approvals: [prepared.approval],
+        versions: KIT_VERSIONS,
+        saveJournal: probe.saveJournal,
+      });
       expect(result.status).toBe('refused');
       expect(result.reason).toMatch(/^Nothing was changed: /);
       expect(result.reason).toContain('publicly known demo key');
@@ -364,6 +372,15 @@ describe('the HMAC secret that HS256 needs', () => {
       );
       expect(tenant.count('PUT', '')).toBe(0);
       expect(probe.calls).toEqual([]);
+      // the plan says the same before anything is asked, and offers nothing to approve
+      const [plan] = await frodo.security.mitigate.plan([prepared.finding], {
+        versions: KIT_VERSIONS,
+      });
+      expect(plan.status).toBe('refused');
+      expect(plan.reason).toBe(result.reason);
+      expect(plan.writes).toEqual([]);
+      expect(plan.writesDigest).toBeUndefined();
+      expect(plan.report?.preconditions).toBeUndefined();
       // the requirement is told before the approval
       expect(JSON.stringify(prepared.plan)).toContain(LABEL);
     }

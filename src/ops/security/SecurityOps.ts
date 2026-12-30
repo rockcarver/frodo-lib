@@ -82,7 +82,11 @@ import type {
   SecurityWriteResultStatus,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
-import { securityStrategyOf } from './Writers';
+import {
+  createSecuritySourceWriter,
+  isSecurityElementSource,
+  securityStrategyOf,
+} from './Writers';
 
 export type SecurityChecks = {
   /**
@@ -730,6 +734,52 @@ function realmOfFindings(
   return findingsRealm;
 }
 
+/**
+ * A plan that would be refused by `apply` for what the deployment does not hold (a writer's `requirement`) says so now,
+ * with the same reason and with nothing to approve. `apply` asks again right before it writes. The answer of a writer
+ * is asked once for the same changes.
+ */
+async function refuseUnmetRequirements(
+  plans: SecurityWritePlan[],
+  realm: string,
+  state: State
+): Promise<SecurityWritePlan[]> {
+  const asked = new Map<string, Promise<string | undefined>>();
+  const result: SecurityWritePlan[] = [];
+  for (const plan of plans) {
+    const writer =
+      plan.status === 'ready' && plan.report?.strategy === 'assisted'
+        ? createSecuritySourceWriter({ source: plan.source, realm, state })
+        : undefined;
+    let unmet: string | undefined;
+    if (writer && !isSecurityElementSource(writer) && writer.requirement) {
+      const changes = plan.writes
+        .filter((write) => write.writes)
+        .map((write) => ({ path: write.path as string, to: write.to }));
+      const key = JSON.stringify([plan.source, changes]);
+      if (!asked.has(key)) asked.set(key, writer.requirement(changes));
+      unmet = await asked.get(key);
+    }
+    if (!unmet) {
+      result.push(plan);
+      continue;
+    }
+    const report = { ...plan.report! };
+    delete report.preconditions;
+    const refused: SecurityWritePlan = {
+      ...plan,
+      status: 'refused',
+      writes: [],
+      report,
+      reason: unmet,
+    };
+    delete refused.writesDigest;
+    delete refused.simulation;
+    result.push(refused);
+  }
+  return result;
+}
+
 /** Plan the mitigation of findings of one realm on live data; nothing is written. */
 export async function planMitigation({
   findings,
@@ -761,7 +811,7 @@ export async function planMitigation({
   const sourceReader =
     readSource ?? createSecuritySourceReader({ realm: targetRealm, state });
   try {
-    return await resolveSecurityWritePlans({
+    const plans = await resolveSecurityWritePlans({
       findings,
       loaded,
       policy,
@@ -775,6 +825,10 @@ export async function planMitigation({
         realm: targetRealm,
       }),
     });
+    // with data of the caller nothing more is asked of the deployment: `apply` reads it all
+    return readSource
+      ? plans
+      : await refuseUnmetRequirements(plans, targetRealm, state);
   } catch (error) {
     if (error instanceof FrodoError) throw error;
     throw new FrodoError(
