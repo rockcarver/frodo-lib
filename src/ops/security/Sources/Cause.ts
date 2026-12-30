@@ -205,6 +205,13 @@ function causeOf(failure: unknown, said?: string): string {
 }
 
 /**
+ * The answer that a failed read carries, as the text that {@link securityReadFailure} ends with, or an empty text.
+ *
+ * @internal
+ */
+export const securityReadCause = (failure: unknown): string => causeOf(failure);
+
+/**
  * The message of the answer of the platform to the request that failed, as one
  * line that is cut and masked as every text of a tenant in a report is, or
  * `undefined` when there is none that can be read safely. The request is the

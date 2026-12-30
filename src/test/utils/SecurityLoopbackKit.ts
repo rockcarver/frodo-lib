@@ -57,6 +57,10 @@ export type SecurityLoopback = {
   requests: LoopbackRequest[];
   /** the settings that the tenant holds now, by realm: a test may change them between two requests */
   held: Record<string, Record<string, unknown>>;
+  /** the HMAC secret of every realm */
+  secret: SecurityLoopbackSecret;
+  /** the OAuth2 provider of each realm */
+  providers: Record<string, Record<string, any>>;
   /** the answer to the environment information, changed by a test */
   info: LoopbackInfo;
   /** what the next writes do, one entry for each write, `undefined` for the default; the entries are used up */
@@ -106,6 +110,59 @@ export const authenticationSettings = (
   postauthprocess: { loginSuccessUrl: ['/console'] },
 });
 
+/** The OAuth2 provider of a realm, with the hash salt that a read answers and a write sends back. */
+export const oauth2Provider = (): Record<string, unknown> => ({
+  _id: '',
+  _rev: '7',
+  _type: { _id: 'oauth-oidc', name: 'OAuth2 Provider', collection: false },
+  advancedOAuth2Config: {
+    codeVerifierEnforced: 'false',
+    hashSalt: 'placeholder-hash-salt',
+    tokenSigningAlgorithm: 'RS256',
+  },
+  advancedOIDCConfig: {},
+  cibaConfig: {},
+  clientDynamicRegistrationConfig: {},
+  consent: {},
+  coreOAuth2Config: { statelessTokensEnabled: true },
+  coreOIDCConfig: {},
+  deviceCodeConfig: {},
+  pluginsConfig: {},
+});
+
+const HMAC_LABEL = 'am.services.oauth2.stateless.signing.HMAC';
+
+/** What the realm has for the HMAC secret of its tokens: a mapping of the label to one ESV secret with an enabled version. */
+export const hmacSecret = (): SecurityLoopbackSecret => ({
+  mapping: { _id: HMAC_LABEL, secretId: HMAC_LABEL, aliases: ['esv-own-hmac'] },
+  secrets: {
+    'esv-own-hmac': {
+      _id: 'esv-own-hmac',
+      encoding: 'base64hmac',
+      useInPlaceholders: false,
+    },
+  },
+  versions: {
+    'esv-own-hmac': [{ version: '1', status: 'ENABLED' }],
+  },
+});
+
+/** The mapping of the HMAC label, and the description and the versions of the ESV secrets, each as it is answered; a number is a status that refuses the read. */
+export type SecurityLoopbackSecret = {
+  mapping: unknown;
+  secrets: Record<string, unknown>;
+  versions: Record<string, unknown>;
+};
+
+const MAPPING_PATH = new RegExp(
+  `^/am/json/realms/root/realms/[^/]+/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/${HMAC_LABEL.replaceAll('.', '\\.')}$`
+);
+const VERSIONS_PATH = /^\/environment\/secrets\/([^/]+)\/versions$/;
+const SECRET_PATH = /^\/environment\/secrets\/([^/]+)$/;
+
+const PROVIDER_PATH =
+  /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/services\/oauth-oidc$/;
+
 const AUTHENTICATION_PATH =
   /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/authentication$/;
 
@@ -118,6 +175,8 @@ export async function startSecurityLoopback(
     held: structuredClone(
       options.settings ?? { alpha: authenticationSettings() }
     ),
+    secret: hmacSecret(),
+    providers: { alpha: oauth2Provider() } as SecurityLoopback['providers'],
     info: options.info ?? ({ answer: OPEN_ENVIRONMENT } as LoopbackInfo),
     writes: [] as (LoopbackWrite | undefined)[],
   } as SecurityLoopback;
@@ -153,12 +212,32 @@ export async function startSecurityLoopback(
         else json(response, 200, info.answer);
         return;
       }
-      const match = AUTHENTICATION_PATH.exec(path);
+      const versioned = VERSIONS_PATH.exec(path);
+      const described = SECRET_PATH.exec(path);
+      if (
+        request.method === 'GET' &&
+        (versioned || described || MAPPING_PATH.test(path))
+      ) {
+        const answer = versioned
+          ? tenant.secret.versions[versioned[1]]
+          : described
+            ? tenant.secret.secrets[described[1]]
+            : tenant.secret.mapping;
+        if (typeof answer === 'number' || answer === undefined) {
+          const status = typeof answer === 'number' ? answer : 404;
+          json(response, status, { code: status, message: 'No' });
+        } else json(response, 200, answer);
+        return;
+      }
+      const provided = PROVIDER_PATH.exec(path);
+      const match = provided ?? AUTHENTICATION_PATH.exec(path);
       if (!match) {
         json(response, 404, { code: 404, message: 'Not found' });
         return;
       }
       const realm = match[1];
+      // the provider and the authentication settings are served the same way
+      const held = provided ? tenant.providers : tenant.held;
       if (request.method === 'GET') {
         tenant.beforeRead?.(realm);
         const failure = tenant.readFailure;
@@ -170,9 +249,9 @@ export async function startSecurityLoopback(
         else if (failure) {
           response.writeHead(200, { 'content-type': 'text/html' });
           response.end((failure as { text: string }).text);
-        } else if (!tenant.held[realm])
+        } else if (!held[realm])
           json(response, 404, { code: 404, message: 'No such realm' });
-        else json(response, 200, tenant.held[realm]);
+        else json(response, 200, held[realm]);
         return;
       }
       if (request.method === 'PUT') {
@@ -191,8 +270,8 @@ export async function startSecurityLoopback(
         const stored = write.stored ? write.stored(given) : given;
         if (!write.ignore && (!write.status || write.storeAnyway)) {
           // an object that has a revision is given a new one at every write
-          const revision = tenant.held[realm]?._rev;
-          tenant.held[realm] = {
+          const revision = held[realm]?._rev;
+          held[realm] = {
             ...(revision === undefined ? {} : { _rev: `${revision}+` }),
             ...structuredClone(stored),
           };
@@ -202,7 +281,7 @@ export async function startSecurityLoopback(
             code: write.status,
             message: write.message ?? 'No',
           });
-        else json(response, 200, tenant.held[realm] ?? given);
+        else json(response, 200, held[realm] ?? given);
         return;
       }
       json(response, 405, { code: 405, message: 'Method not allowed' });
@@ -228,7 +307,7 @@ export async function startSecurityLoopback(
     instance.state.setBearerTokenMeta({
       access_token: 'MARKER-A-0001',
       token_type: 'Bearer',
-      scope: 'fr:am:* fr:idm:*',
+      scope: 'fr:am:* fr:idm:* fr:idc:esv:*',
       expires_in: 3600,
       expires: Date.now() + 3600 * 1000,
     } as never);

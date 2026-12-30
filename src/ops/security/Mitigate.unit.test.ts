@@ -1705,7 +1705,7 @@ describe('what a plan can reach', () => {
       );
   });
 
-  it('reaches the api and ops layers from the writers only for the writes of the authentication settings and of one journey, and the one rule that refuses a secret', () => {
+  it('reaches the api and ops layers from the writers only for the writes of the authentication settings, of the OAuth2 provider and of one journey, and the one rule that refuses a secret', () => {
     expect(writerFiles.length).toBeGreaterThan(1);
     const byFile = writerFiles.filter(
       (file) => importedFromOutside([file]).size > 0
@@ -1713,17 +1713,24 @@ describe('what a plan can reach', () => {
     expect(byFile.map((file) => relative(securityDir, file)).sort()).toEqual([
       join('Writers', 'AuthenticationSettings.ts'),
       join('Writers', 'Journeys.ts'),
+      join('Writers', 'OAuth2Provider.ts'),
     ]);
     expect([...importedFromOutside(byFile)].sort()).toEqual(
       [
         'AuthenticationSettingsSkeleton',
         'FrodoError',
+        'OAuth2ProviderSkeleton',
         'TreeSkeleton',
         'getTree',
         'putTree',
+        'isNotFoundError',
         'readJourneys',
+        'readSecret',
+        'readSecretStoreMapping',
+        'readVersionsOfSecret',
         'refuseSharedSecretInTheClear',
         'updateAuthenticationSettings',
+        'updateOAuth2Provider',
       ].sort()
     );
   });

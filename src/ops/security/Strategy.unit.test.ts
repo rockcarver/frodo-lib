@@ -36,13 +36,11 @@ const WHERE =
 
 /** Levels of bundled checks that have a script and that the library does not write, on any type of deployment. */
 const SCRIPT_AND_NOT_WRITTEN = [
-  'authn.lockout-disabled 1',
   'journey.gate-outcome-reaches-success 2',
   'journey.session-not-gated 2',
   'journey.session-not-gated-no-subject 2',
   'oauth2.client.implicit-grant 1',
   'oauth2.client.password-grant 1',
-  'oauth2.pkce-not-enforced 1',
   'password.min-length 1',
   'password.no-dictionary 1',
   'password.no-repeated-characters 1',
@@ -143,6 +141,22 @@ describe('the strategy of a bundled check', () => {
     }
   );
 
+  it('is manual for a finding whose data the script makes no write for', async () => {
+    const check = files.find((item) => item.id === 'oauth2.pkce-not-enforced');
+    const { findings } = await runSecurityChecks({
+      checks: [check as SecurityCheck],
+      policy: policyJson as Record<string, unknown>,
+      deployment: 'cloud',
+      readSource: () => ({
+        advancedOAuth2Config: { codeVerifierEnforced: false },
+      }),
+    });
+    expect(findings).toHaveLength(1);
+    expect(
+      findings.flatMap(securityMitigationPlansOf).map((plan) => plan.strategy)
+    ).toEqual(['manual']);
+  });
+
   it('that has a script and is not written is one that is known', () => {
     const told = labels();
     const found = files
@@ -183,9 +197,12 @@ describe('the strategy of a bundled check', () => {
       from: false,
       to: true,
     };
-    const allowed = [...ALLOWED_SECURITY_WRITES, row];
+    const without = ALLOWED_SECURITY_WRITES.filter(
+      (item) => item.check !== row.check
+    );
+    const allowed = [...without, row];
     const asked = { check: check as SecurityCheck, mitigation };
-    expect(securityStrategyOf(asked)).toBe('manual');
+    expect(securityStrategyOf({ ...asked, allowed: without })).toBe('manual');
     expect(securityStrategyOf({ ...asked, allowed })).toBe('assisted');
     expect(
       securityStrategyOf({ ...asked, allowed, deployment: 'classic' })

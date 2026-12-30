@@ -35,7 +35,7 @@ const state = StateImpl({
 const CHECK = 'authn.tree-cookie-not-httponly';
 const PATH = 'trees.authenticationTreeCookieHttpOnly';
 
-/** The whole list: the cookie flag, and level 1 and the hard stop of the three journey checks. */
+/** The whole list: the cookie flag, level 1 and the hard stop of the three journey checks, lockout, PKCE and the access token signatures. */
 const LIST = [
   { check: CHECK, path: PATH, from: false, to: true },
   ...[
@@ -46,6 +46,27 @@ const LIST = [
     { check, path: 'innerTreeOnly', from: false, to: true },
     { check, path: 'enabled', from: true, to: false },
   ]),
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.loginFailureLockoutMode',
+    from: false,
+    to: true,
+  },
+  {
+    check: 'oauth2.pkce-not-enforced',
+    path: 'advancedOAuth2Config.codeVerifierEnforced',
+    from: 'false',
+    to: 'true',
+  },
+  ...[
+    ...['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'],
+    ...['ES256', 'ES384', 'ES512', 'EdDSA', 'EDDSA'],
+  ].map((from) => ({
+    check: 'oauth2.access-token-signing-quantum-vulnerable',
+    path: 'advancedOAuth2Config.tokenSigningAlgorithm',
+    from,
+    to: 'HS256',
+  })),
 ];
 
 const NOT_CUSTOM =
@@ -70,7 +91,7 @@ const problem = (
 ) => securityWritesProblem({ check, origin, writes });
 
 describe('the list of writes', () => {
-  it('has the tree cookie flag, and level 1 and the hard stop of the three journey checks, and no level 2', () => {
+  it('has the rows that have been reviewed, and no level 2', () => {
     expect(ALLOWED_SECURITY_WRITES).toEqual(LIST);
   });
 
@@ -84,9 +105,11 @@ describe('the list of writes', () => {
       expect(check?.mitigation[0].reversible).toBe(true);
       expect(check?.origin ?? 'frodo').toBe('frodo');
       expect(SAFE_SECURITY_PATHS[check!.read].has(row.path)).toBe(true);
-      expect(
-        check?.mitigation[0].preconditions?.map((item) => item.kind)
-      ).toEqual(['confirm']);
+      const kinds = check?.mitigation[0].preconditions?.map(
+        (item) => item.kind
+      );
+      expect(kinds?.length).toBeGreaterThan(0);
+      expect(kinds?.every((kind) => kind === 'confirm')).toBe(true);
     }
   });
 
@@ -125,7 +148,7 @@ describe('the writes of a plan against the list', () => {
   });
 
   it.each([
-    ['another check of the same source', 'authn.lockout-disabled'],
+    ['another check of the same source', 'authn.demo-key-alias'],
     ['a check that is not bundled', 'xx.tree-cookie'],
     ['an empty check id', ''],
   ])('refuses %s', (_name, check) => {
@@ -340,8 +363,8 @@ describe('the list cannot be changed while the library runs', () => {
 });
 
 describe('a polluted Object.prototype', () => {
-  const OTHER = 'authn.lockout-disabled';
-  const OTHER_PATH = 'accountlockout.loginFailureLockoutMode';
+  const OTHER = 'authn.demo-key-alias';
+  const OTHER_PATH = 'security.keyAlias';
   const row = { check: OTHER, path: OTHER_PATH, from: false, to: true };
 
   it('does not put a row on the list: a call that names no list is made against the list of the library', async () => {

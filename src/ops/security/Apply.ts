@@ -665,6 +665,10 @@ async function applyOne(
     return refuse(PROOF_FAILED);
   const unfit = target.refuse(body);
   if (unfit) return refuse(unfit);
+  const unmet = await target.requirement?.(
+    changing.map((write) => ({ path: write.path as string, to: write.to }))
+  );
+  if (unmet) return refuse(unmet);
 
   // the entry is written to the journal before the request
   const built = buildSecurityJournalEntry({

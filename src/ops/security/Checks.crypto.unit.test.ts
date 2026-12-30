@@ -58,7 +58,7 @@ const run = async (
 };
 
 describe('the OAuth 2.0 checks of the post-quantum inventory', () => {
-  it('are bundled for every deployment, manual, with their schedule and floor', () => {
+  it('are bundled for every deployment, manual but for the access token signatures, with their schedule and floor', () => {
     for (const [id, schedule, risk] of OAUTH_CHECKS) {
       const definition = check(id);
       expect({ id, definition: Boolean(definition) }).toEqual({
@@ -77,7 +77,10 @@ describe('the OAuth 2.0 checks of the post-quantum inventory', () => {
         'classic',
       ]);
       expect(definition.mitigation.map((entry) => entry.strategy)).toEqual([
-        'manual',
+        // the one of them that has a row on the list of writes
+        id === 'oauth2.access-token-signing-quantum-vulnerable'
+          ? 'assisted'
+          : 'manual',
       ]);
     }
   });

@@ -122,3 +122,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0050 | [A security mitigation is assisted or manual, and a check of a customer layer needs no opt-in for either](0050-a-security-mitigation-is-assisted-or-manual-and-a-check-of-a-customer-layer-needs-no-opt-in.md) | proposed |
 | 0051 | [Recorded traffic replays against any host, and a program installs the packages of the framework](0051-recorded-traffic-replays-against-any-host-and-a-program-installs-the-packages-of-the-framework.md) | proposed |
 | 0052 | [The functions of the environment features and of the combined feature list are stable](0052-the-functions-of-the-environment-features-and-of-the-combined-feature-list-are-stable.md) | proposed |
+| 0053 | [A security write of the OAuth2 provider sends its hash salt back as it was read](0053-the-oauth2-provider-is-written-back-with-its-hash-salt-as-it-was-read.md) | proposed |

@@ -41,7 +41,7 @@
       "summary": "Turn on Code Verifier Parameter Required in the realm's OAuth 2.0 provider, so that authorization code grant clients must use PKCE.",
       "preconditions": [
         {
-          "kind": "references",
+          "kind": "confirm",
           "message": "Clients using the authorization code grant without PKCE will fail until they send a code challenge and verifier."
         }
       ],
@@ -49,7 +49,12 @@
         {
           "op": "set",
           "path": "advancedOAuth2Config.codeVerifierEnforced",
-          "to": "true"
+          "to": "true",
+          "when": {
+            "path": "advancedOAuth2Config.codeVerifierEnforced",
+            "op": "eq",
+            "value": "false"
+          }
         },
         {
           "op": "assert",

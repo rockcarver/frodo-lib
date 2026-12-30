@@ -82,7 +82,11 @@ import type {
   SecurityWriteResultStatus,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
-import { securityStrategyOf } from './Writers';
+import {
+  createSecuritySourceWriter,
+  isSecurityElementSource,
+  securityStrategyOf,
+} from './Writers';
 
 export type SecurityChecks = {
   /**
@@ -151,7 +155,7 @@ export type SecurityMitigations = {
     options?: PlanSecurityMitigationOptions
   ): Promise<SecurityWritePlan[]>;
   /**
-   * EXPERIMENTAL: write the mitigation of findings to a deployment, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. One level is applied, the level of the `level` option: level 1 when it is left out and never another, so that nothing is escalated, and a finding that has no plan at that level is refused with a fixed text and nothing written. The approval of a finding is for the level of its plan: an approval of one level is never an approval of another. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (the HttpOnly flag of the journey cookie of a realm, from `false` to `true`, and, for the three journey checks that offer levels, level 1, which makes a journey an inner journey only, and the hard stop, which disables it; level 2, which would make a journey issue no session, is not on the list and is refused with no request); the write is listed for the type of the deployment (every write of the list names a Cloud tenant only; a type that no write names is refused with no request); the environment allows it, asked again for every finding (a Cloud tenant says that it is neither immutable nor locked, and an answer that cannot be read is a refusal; a ForgeOps or Classic deployment must not answer as a Cloud tenant, and the person accepted, with the approval, that it cannot say more); for a change to a journey, everything that names it is read again, and nothing that forbids the change names it; the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object back (for a journey the stored tree of the one journey of the finding, found by the name that the plan read), as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included, the top-level revision `_rev` excepted, which is left out of what is sent because Access Management refuses it in the authentication settings; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used. A finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data: a member that only a prototype holds, a member that is not enumerable and a member that is not text are a member that is not there (the finding is then refused as not a finding or as changed, and the approval as not well formed: it fails closed), and a getter, a proxy, a hole in a list and an entry that is not enumerable are refused, and nothing of the caller is called while the findings and the approvals are read. The journal, the parameters, the policy, the versions and the layers are copied once with `structuredClone`: a getter in them is read once and its value is the one used, a proxy or a value that cannot be copied is refused. The options object itself is copied with `Object.assign`, so a getter of the options is read once. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration; for a write that the platform did not take, the text ends with what the platform answered (see `reason` of the result). The `saveJournal` hook is called again, with the entry as it ended, after the write.
+   * EXPERIMENTAL: write the mitigation of findings to a deployment, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. One level is applied, the level of the `level` option: level 1 when it is left out and never another, so that nothing is escalated, and a finding that has no plan at that level is refused with a fixed text and nothing written. The approval of a finding is for the level of its plan: an approval of one level is never an approval of another. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (the HttpOnly flag of the journey cookie of a realm, from `false` to `true`; account lockout of a realm, turned on; PKCE of the OAuth2 provider of a realm, from the text `false` to `true` (a provider that answers a boolean has no plan that writes); the signing algorithm of client-side tokens of the OAuth2 provider, from each quantum-vulnerable algorithm of the bundled policy to `HS256`, only when the realm maps an ESV secret of its own with an enabled version to the secret label `am.services.oauth2.stateless.signing.HMAC`, which is read right before the journal is written (no secret is created, changed or read); and, for the three journey checks that offer levels, level 1, which makes a journey an inner journey only, and the hard stop, which disables it; level 2, which would make a journey issue no session, is not on the list and is refused with no request); the write is listed for the type of the deployment (every write of the list names a Cloud tenant only; a type that no write names is refused with no request); the environment allows it, asked again for every finding (a Cloud tenant says that it is neither immutable nor locked, and an answer that cannot be read is a refusal; a ForgeOps or Classic deployment must not answer as a Cloud tenant, and the person accepted, with the approval, that it cannot say more); for a change to a journey, everything that names it is read again, and nothing that forbids the change names it; the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object back (for the authentication settings and the OAuth2 provider the object of the realm, for a journey the stored tree of the one journey of the finding, found by the name that the plan read), as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included, the top-level revision `_rev` excepted, which is left out of what is sent because Access Management refuses it in the authentication settings; a shared secret that the platform handed out in the clear is never sent back: the finding is refused. The one exception is `advancedOAuth2Config.hashSalt` of the OAuth2 provider, which a read answers and a write of the provider sends back exactly as it was read). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used. A finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data: a member that only a prototype holds, a member that is not enumerable and a member that is not text are a member that is not there (the finding is then refused as not a finding or as changed, and the approval as not well formed: it fails closed), and a getter, a proxy, a hole in a list and an entry that is not enumerable are refused, and nothing of the caller is called while the findings and the approvals are read. The journal, the parameters, the policy, the versions and the layers are copied once with `structuredClone`: a getter in them is read once and its value is the one used, a proxy or a value that cannot be copied is refused. The options object itself is copied with `Object.assign`, so a getter of the options is read once. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration; for a write that the platform did not take, the text ends with what the platform answered (see `reason` of the result). The `saveJournal` hook is called again, with the entry as it ended, after the write.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
    * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, level, realm, policy, profile, layers and runtime versions of the plan
@@ -730,6 +734,52 @@ function realmOfFindings(
   return findingsRealm;
 }
 
+/**
+ * A plan that would be refused by `apply` for what the deployment does not hold (a writer's `requirement`) says so now,
+ * with the same reason and with nothing to approve. `apply` asks again right before it writes. The answer of a writer
+ * is asked once for the same changes.
+ */
+async function refuseUnmetRequirements(
+  plans: SecurityWritePlan[],
+  realm: string,
+  state: State
+): Promise<SecurityWritePlan[]> {
+  const asked = new Map<string, Promise<string | undefined>>();
+  const result: SecurityWritePlan[] = [];
+  for (const plan of plans) {
+    const writer =
+      plan.status === 'ready' && plan.report?.strategy === 'assisted'
+        ? createSecuritySourceWriter({ source: plan.source, realm, state })
+        : undefined;
+    let unmet: string | undefined;
+    if (writer && !isSecurityElementSource(writer) && writer.requirement) {
+      const changes = plan.writes
+        .filter((write) => write.writes)
+        .map((write) => ({ path: write.path as string, to: write.to }));
+      const key = JSON.stringify([plan.source, changes]);
+      if (!asked.has(key)) asked.set(key, writer.requirement(changes));
+      unmet = await asked.get(key);
+    }
+    if (!unmet) {
+      result.push(plan);
+      continue;
+    }
+    const report = { ...plan.report! };
+    delete report.preconditions;
+    const refused: SecurityWritePlan = {
+      ...plan,
+      status: 'refused',
+      writes: [],
+      report,
+      reason: unmet,
+    };
+    delete refused.writesDigest;
+    delete refused.simulation;
+    result.push(refused);
+  }
+  return result;
+}
+
 /** Plan the mitigation of findings of one realm on live data; nothing is written. */
 export async function planMitigation({
   findings,
@@ -761,7 +811,7 @@ export async function planMitigation({
   const sourceReader =
     readSource ?? createSecuritySourceReader({ realm: targetRealm, state });
   try {
-    return await resolveSecurityWritePlans({
+    const plans = await resolveSecurityWritePlans({
       findings,
       loaded,
       policy,
@@ -775,6 +825,10 @@ export async function planMitigation({
         realm: targetRealm,
       }),
     });
+    // with data of the caller nothing more is asked of the deployment: `apply` reads it all
+    return readSource
+      ? plans
+      : await refuseUnmetRequirements(plans, targetRealm, state);
   } catch (error) {
     if (error instanceof FrodoError) throw error;
     throw new FrodoError(

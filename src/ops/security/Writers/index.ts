@@ -13,6 +13,7 @@ import type {
 } from '../SecurityTypes';
 import { createAuthenticationSettingsWriter } from './AuthenticationSettings';
 import { createJourneysWriter } from './Journeys';
+import { createOAuth2ProviderWriter } from './OAuth2Provider';
 
 /**
  * What a writer of one source can do: read the whole object of the source,
@@ -28,6 +29,10 @@ export interface SecuritySourceWriter {
   read(): Promise<unknown>;
   /** Why the object may not be sent, as a fixed text that names no value, or `undefined` when it may. Asked before the journal is written, so that no entry says "not known" for a request that was never made. */
   refuse(whole: unknown): string | undefined;
+  /** What the deployment must hold for these changes to be made, asked with its own requests right before the journal is written: why it does not, or `undefined` when it does. A writer without one needs nothing. */
+  requirement?(
+    changes: readonly { path: string; to: unknown }[]
+  ): Promise<string | undefined>;
   /** Replace the whole object of the source; the answer of the platform is not trusted, a read follows. Refuses what `refuse` refuses, without a request. */
   write(whole: unknown): Promise<void>;
 }
@@ -81,6 +86,7 @@ export function isSecurityElementSource(
 const WRITERS = {
   'authn-settings': createAuthenticationSettingsWriter,
   journeys: createJourneysWriter,
+  'oauth2-provider': createOAuth2ProviderWriter,
 };
 
 /** Whether a writer is written for a source. */
@@ -217,6 +223,37 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     { check, path: 'innerTreeOnly', from: false, to: true },
     { check, path: 'enabled', from: true, to: false },
   ]),
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.loginFailureLockoutMode',
+    from: false,
+    to: true,
+  },
+  {
+    check: 'oauth2.pkce-not-enforced',
+    path: 'advancedOAuth2Config.codeVerifierEnforced',
+    from: 'false',
+    to: 'true',
+  },
+  // the algorithms that the bundled policy calls quantum-vulnerable for a signature, each to HS256
+  ...[
+    'RS256',
+    'RS384',
+    'RS512',
+    'PS256',
+    'PS384',
+    'PS512',
+    'ES256',
+    'ES384',
+    'ES512',
+    'EdDSA',
+    'EDDSA',
+  ].map((from) => ({
+    check: 'oauth2.access-token-signing-quantum-vulnerable',
+    path: 'advancedOAuth2Config.tokenSigningAlgorithm',
+    from,
+    to: 'HS256',
+  })),
 ]);
 
 /**
