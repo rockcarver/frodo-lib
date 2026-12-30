@@ -145,7 +145,7 @@ async function walkCapabilities(
           ? 'frodo_dispatch_read_only'
           : 'frodo_dispatch',
         arguments: {
-          skillId: capability.id,
+          capabilityId: capability.id,
           ...(mode === 'named'
             ? { namedArgs: {} }
             : mode === 'none'

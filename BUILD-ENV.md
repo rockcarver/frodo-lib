@@ -32,7 +32,7 @@ Dependency/replacement history (2026-10):
 
 Release automation:
   ├─ dependabot.yml + dependabot-auto-merge.yml (calls the shared gearsnlevers/dependabot-auto-merge-action)
-  ├─ ruleset "main-branch-protection": Build + Test gate + Cross-Platform Tests required
+  ├─ ruleset "main-branch-protection": Build + Test gate + Cross-Platform gate + Records integrity required
   └─ pipeline.yml: version bump -> build -> test -> npm trusted publish -> release -> Pages docs
 ```
 
@@ -47,7 +47,7 @@ then `scripts/postbuild-dist.cjs` finishes `dist/`:
 | Output                        | Role                                                                                                                                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `dist/index.mjs`              | the one JavaScript build (~7.5 MB): the target of `main` and of the `"import"` and `"require"` conditions. Its `createRequire(import.meta.url)` line is hardened by the post-build step         |
-| `dist/index.mjs.map`          | source map                                                                                                                                                                                       |
+| `dist/index.mjs.map`          | source map: line and column mapping, no source text (`sourcemapExcludeSources`); `npm run test:packed` fails on a map that embeds it                                                              |
 | `dist/index.d.mts`            | type surface (tsdown, oxc resolver). Since #687 (4.12.0), re-exports all 120 data-model type names from the root entry — this is the supported consumer type surface                             |
 | `dist/index.d.cts`            | a byte copy of `index.d.mts`, written by the post-build step; the `"require"` condition names it so that TypeScript under `node16` and `nodenext` accepts a `require`                            |
 | `dist/index.d.mts.map`        | declaration map                                                                                                                                                                                  |
@@ -160,6 +160,15 @@ or `postinstall` script or the tarball holds a `scripts/` folder.
 `npm run build`; nothing else needs it. The `Build` job of the pipeline runs
 `npm ci`, so the patch is in place there.
 
+**The axios-retry augmentation** (plugin `keep-axios-retry-augmentation` in
+`tsdown.config.mts`): axios-retry's declarations add `'axios-retry'` to the
+request config of axios with a `declare module 'axios'` block, and
+rolldown-plugin-dts 0.31.3 and later fails the build on it, because axios is
+bundled into our declarations. The block still counts for a program that has
+axios itself, so it is published as before: the plugin gives it a name that
+resolves to nothing before the declaration bundler reads it, and names it
+`axios` again in the output. `npm run test:packed` fails when the block is gone.
+
 ### 2.4 The one ES module build and how `require` loads it
 
 tsup's `dist/index.mjs` threw `Dynamic require of "util" is not supported`
@@ -252,24 +261,26 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
 - Keep-alive and a proxy for an HTTP target (2026-11, #985): outbound
   connections are kept alive (`FRODO_NO_KEEPALIVE=1` turns that off), with one
   exception. A request for an `http:` target that goes through a proxy opens
-  its own connection to the proxy. `http-proxy-agent` (under `proxy-agent`)
+  its own connection to the proxy. `http-proxy-agent`
   puts the absolute URL into the request line and the credentials into
   `Proxy-Authorization` when it opens a connection and not when a request
   reuses one, so the second request on a kept-alive connection reached the
   proxy as `GET /path` without credentials and was answered with 400 or 407
   (still so in `http-proxy-agent` 9). `getHttpAgent()` in `src/api/BaseApi.ts`
-  therefore turns keep-alive off for the agents `proxy-agent` makes for
+  therefore turns keep-alive off for the agents that are made for
   proxies and keeps it for the agent that serves requests which go straight to
   their target (no proxy variable, or a host in `NO_PROXY`). An `https:` target
   is not affected: the proxy only carries the bytes of a CONNECT tunnel, and the
   tunnel is reused as a whole. `src/api/BaseApi.proxy.test.ts` pins both.
-- Proxy support (2026-11, #982): every request goes through `proxy-agent`
-  (`getHttpAgent()` / `getHttpsAgent()` in `src/api/BaseApi.ts`), which reads
-  `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (lower case first)
-  when the request is sent. Recorded tests replay from disk and never open a
-  socket, so running the suite through a proxy tested almost nothing. It is
-  guarded instead by `npm run test:proxy`: the files named in that script,
-  among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
+- Proxy support (2026-11, #982): every request goes through the `ProxyAgent`
+  of `src/utils/ProxyAgentUtils.ts` (`getHttpAgent()` / `getHttpsAgent()` in
+  `src/api/BaseApi.ts`), which reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
+  and `NO_PROXY` (lower case first, with `proxy-from-env`) when the request is
+  sent and hands the connection to `http-proxy-agent`, `https-proxy-agent` or
+  `socks-proxy-agent`. A PAC setting (`pac+...`) is refused. Recorded tests
+  replay from disk and never open a socket, so running the suite through a
+  proxy tested almost nothing. It is guarded instead by `npm run test:proxy`:
+  the files named in that script, among them `src/api/BaseApi.proxy.test.ts` (an in-process CONNECT and
   forward proxy and loopback targets: CONNECT, `NO_PROXY`, proxy credentials,
   an unreachable proxy, an HTTP target, tunnel reuse, variables read at request
   time), `src/api/BaseApi.proxyFailure.test.ts` (a proxy that refuses the
@@ -308,10 +319,8 @@ node` (node10), which TypeScript 6 deprecates and 7 removes. Consumers
   auth cassette, 28 directives); migration DEFERRED — revisit when Node 28
   or a real breakage forces it.
 - Dev-tree security pins (2026-10, #679): `qs` bumped to ^6.16.0 (direct
-  devDep) and a root-level npm `overrides` pins `basic-ftp` to 6.2.1 (the
-  advisory chain `proxy-agent → get-uri → basic-ftp` has no upstream fix).
-  Production tree is clean; keep overrides root-level — nested scoped
-  overrides produce locks that `npm ci` on npm 10 rejects.
+  devDep). Keep npm `overrides` root-level — nested scoped overrides produce
+  locks that `npm ci` on npm 10 rejects.
 
 ---
 
@@ -353,7 +362,9 @@ directives.
 ## 6. npm package contents
 
 `files` allowlist (2026-10): `dist` (five files since 5.0.0: `index.mjs`,
-`index.d.mts`, `index.d.cts` and two maps), LICENSE, README, CHANGELOG —
+`index.d.mts`, `index.d.cts` and two maps), LICENSE, README, CHANGELOG and
+THIRD-PARTY-NOTICES.txt (name, version and licence text of every package whose
+code is in `dist/`, written by `npm run build`) —
 13 files instead of 450 when the list was made (`types/`, the deprecated
 `./types/*` deep-import tree, was added to `files` later, so the tarball holds it
 today). `scripts/patch-axios-types.cjs` was in the list as the `postinstall`
@@ -384,10 +395,14 @@ publish: prerelease to `next`, stable to `latest`) → Release (changelog,
 tag, GitHub release) → Doc (Pages).
 
 **Branch protection**: ruleset `main-branch-protection` requires `Build`,
-`Test gate`, `Cross-Platform Tests (Credential File Permissions)`. The
-`Test gate` job is a stable-named aggregator over the versioned matrix so
-Node changes never touch the ruleset. `github-actions[bot]` cannot be a
-ruleset bypass actor (only org-owned apps / repository roles); GITHUB_TOKEN
+`Test gate`, `Cross-Platform gate` and `Records integrity`. The `Test gate`
+and `Cross-Platform gate` jobs are stable-named aggregators over the matrices
+and jobs behind them (the name of a matrix leg carries its Node version or
+operating system), so Node changes never touch the ruleset. `Cross-Platform
+gate` passes when Linux, Windows and at least one of the two macOS jobs (arm64
+`macos-latest`, Intel `macos-15-intel`) passed and the other one got no runner
+or passed too; a macOS job that failed its tests keeps it red.
+`github-actions[bot]` cannot be a ruleset bypass actor (only org-owned apps / repository roles); GITHUB_TOKEN
 pushes attribute to the dispatching user, so the admin-role bypass covers
 release bot commits.
 
@@ -402,8 +417,16 @@ Markdown files; `Test gate` waits for it. Details in
 The `push` trigger keeps its own `paths-ignore`: besides documentation and
 `pipeline.yml` it lists the Issue Concierge's files (pin, `.github/issue-concierge/`,
 `.github/aw/`, `.github/scripts/*.mjs`, `.github/workflows/*.yml` and `*.md`),
+the Record Keeper's pin and kit (`.github/record-keeper.yml`,
+`.github/record-keeper/`), `.claude/rules/` and the pull request templates,
 because a push is always code and would otherwise rerun everything after an
 update pull request that skipped it.
+
+**concurrency**: one workflow-level block cancels a run in progress when a newer
+run starts for the same pull request or the same push target (`main`); a manual
+run (`workflow_dispatch`, the release) is never cancelled, has a group of manual
+runs only, and a second manual run on the same branch waits behind the running
+one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 
 ---
 
@@ -416,6 +439,10 @@ update pull request that skipped it.
   only the named tooling list merges without a person, and only when every
   lockfile version it adds is 7 days old. GitHub Actions updates are never
   auto-merged.
+- `lockfile-refresh.yml` (weekly, and by hand) moves the lockfile within the
+  declared ranges, with versions at least 7 days old, in one pull request that
+  a person merges; its checks get no secret and a token that only reads
+  (`PIPELINE.md`, "Lockfile refresh").
 - `dependabot.yml`: weekly npm + github-actions; `cooldown` of 7 days (security
   updates are not delayed; our own `gearsnlevers/*` actions are excluded); the
   npm group `tooling` is a named list of packages that do not end up in what we
@@ -446,6 +473,9 @@ update pull request that skipped it.
   hand with the dry run on (`gh workflow run dependabot-auto-merge.yml -f
   dry-run=true`), reads the verdicts in the log, and only then lets the next
   Dependabot pull request through.
+- `shipped-dependencies.yml` (daily, and by hand) lists what `dist/` holds of
+  other people's code and keeps the advisories for it in one issue; it blocks
+  nothing (`PIPELINE.md`, "Shipped dependencies").
 - Known GitHub quirk (hit 3× on 2026-10-03): mergeability lags behind green
   check-runs — combined commit status `pending` with 0 statuses,
   `mergeStateStatus` BLOCKED/UNKNOWN despite all-success check-runs. Wait
@@ -488,4 +518,12 @@ update pull request that skipped it.
 | 2026-11-21 | The axios dts patch is the `prepare` script instead of `postinstall`, and `scripts/patch-axios-types.cjs` leaves the `files` list: a consumer install runs and lists no script of the package (npm 12 printed "install scripts blocked" for it); `npm ci` still patches, after `npm ci --ignore-scripts` run the script by hand (§2.3). The `test:packed` tarball check fails on an install script |
 | 2026-11-22 | The Polly setup is imported on demand (`src/api/BaseApi.ts`, only with `FRODO_MOCK` set) and stays inside `dist/index.mjs` (`outputOptions.codeSplitting: false`): `require()` of the package is about 14% faster, no longer prints the localStorage warning of Node.js 26 and no longer replaces `fs.close` and `fs.closeSync` (graceful-fs) at load; packed checks T10 (lazy) and T11 (record and replay round trip) added | #1137           |
 | 2026-11-23 | The rule files of Claude Code in `.claude/rules/` are generated from `.github/instructions/` by `scripts/generate-claude-rules.mjs` (core 0026), and `src/claudeRules.test.ts` compares them; the `Validate guidance` job lists it (one added path in `pipeline.yml`). `.claude/rules/` is on neither list of the classifier, so a pull request that changes it runs the whole matrix. Required checks unchanged | — |
+| 2026-12-18 | `pipeline.yml` gets a workflow-level `concurrency` block: a newer run for the same pull request or for `main` cancels the run in progress (full test cycles for outdated commits no longer pile up; superseded `main` runs no longer have to be cancelled by hand), while a manual run (`workflow_dispatch`: the release, `ci-only`) is never cancelled and has a group of manual runs only, so a second manual run on the same branch waits behind the running one (before, two ran side by side). `src/pipelineWorkflow.test.ts` evaluates the group and the cancel expression for each event. Required checks unchanged | this PR |
+| 2026-12-18 | The classifier counts more files as non-code: `.claude/rules/`, the pull request templates (`.github/PULL_REQUEST_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`) and the Record Keeper's pin and kit (`.github/record-keeper.yml`, `.github/record-keeper/`); `.claude/rules/` and `.github/record-keeper/` also start the `Validate guidance` job (`src/claudeRules.test.ts` and `src/decisionRecords.test.ts` read them), and the `push` trigger ignores them. `.gitattributes` stays code (`src/test/golden/** -text`), and so does `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule links to exists). `PIPELINE.md` names the four required checks of the ruleset (`Cross-Platform gate` and `Records integrity` were missing or stale). Required checks unchanged | this PR |
+| 2026-12-22 | The cross-platform tests run as three jobs instead of one matrix: Linux and Windows stay a matrix, and macOS is two jobs of its own, an arm64 job (`macos-latest`) and an Intel job (`macos-15-intel`), with the same steps. `Cross-Platform gate` passes when Linux, Windows and at least one macOS job passed and the other macOS job passed or got no runner (cancelled or abandoned); a macOS job that fails its tests keeps the gate red, and nothing has `continue-on-error`. Reason: a shortage of macOS arm64 runners at GitHub cancelled seven of nine macOS jobs on 2026-12-22 after 15 minutes in the queue, and that turned the gate red and blocked the release. `npm-release`, `release` and `doc` decide by the results of the jobs they need instead of the implicit `success()`, because GitHub skips a job whose chain of `needs` holds a failed job. Required checks unchanged | this PR |
+| 2026-12-24 | Override `basic-ftp` 6.2.1 →^6.2.6 (GHSA-5pm8-86m8-9m6r, GHSA-r4jh-29pc-gfqr; the package is bundled into `dist/`, and the exact pin kept Dependabot from fixing it) | this PR |
+| 2026-12-24 | PAC proxy scripts dropped: `proxy-agent` is replaced by the library's own `ProxyAgent` over `http-proxy-agent`, `https-proxy-agent`, `socks-proxy-agent` and `proxy-from-env`, so the PAC packages (`basic-ftp` among them) leave the dependency tree and `dist/`, and the `basic-ftp` override goes with them | this PR |
+| 2026-12-24 | The published package gets `LICENSE`, `README.md` and `CHANGELOG.md` back (missing since 1.0.1-1: `npm-release` publishes the content of `build.zip`, and the zip line did not hold them); `npm-release` refuses to publish without them, and `src/pipelineWorkflow.test.ts` compares the zip line with the `files` of `package.json` | this PR |
+| 2026-12-24 | The package holds `THIRD-PARTY-NOTICES.txt`, the licence notices of the code that is bundled into `dist/`, generated by `npm run build` from the shipped list (`scripts/third-party-notices.mjs`) | this PR |
+| 2026-12-28 | Every action in the workflows that this repository writes (`pipeline.yml`, `doc.yml`) is pinned by its full commit SHA with the version in a comment, our own `gearsnlevers/*` actions included, at the commits their tags named that day (`PIPELINE.md`, "Actions are pinned to commits") |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |

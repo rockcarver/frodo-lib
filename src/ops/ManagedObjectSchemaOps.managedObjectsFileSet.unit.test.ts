@@ -1224,6 +1224,10 @@ describe('mergeManagedObjectsConfig', () => {
         ...['alpha_role', 'alpha_user', 'matrix_device', 'zion_account'].map(
           (name) => `${FOLDER}/${name}/schema`
         ),
+        // a type without a folder `schema`: its folder is looked at for one that is spelled otherwise
+        ...['alpha_role', 'alpha_user', 'matrix_device'].map(
+          (name) => `${FOLDER}/${name}`
+        ),
       ].sort()
     );
     expect(asked.read.filter((path) => !path.endsWith('.js'))).toEqual(
@@ -1307,7 +1311,7 @@ describe('mergeManagedObjectsConfig', () => {
       }
     );
 
-    it('puts the text back as it is: a `${NAME}` in it is not filled, and a newline at its end stays', async () => {
+    it('fills a name that the state holds in the text, once; any other `${...}`, an escaped one and a newline at its end stay', async () => {
       const state = stateOf();
       state.setEnv('PRICE', '9');
 
@@ -1316,7 +1320,7 @@ describe('mergeManagedObjectsConfig', () => {
           folderFiles(
             'zion_a',
             type('zion_a', { onCreate: reference('zion_a.onCreate.js') }),
-            { 'zion_a.onCreate.js': "x = 'US${PRICE}';\n\n" }
+            { 'zion_a.onCreate.js': "x = 'US${PRICE} ${own} \\${PRICE}';\n\n" }
           )
         ),
         state,
@@ -1324,14 +1328,13 @@ describe('mergeManagedObjectsConfig', () => {
 
       expect((reads[0].object as Record<string, unknown>).onCreate).toEqual({
         type: 'text/javascript',
-        source: "x = 'US${PRICE}';\n\n",
+        source: "x = 'US9 ${own} \\${PRICE}';\n\n",
       });
     });
 
     it.each([
       ['a path with a slash', 'roles/onDelete-roles.js'],
       ['a path with a backslash', 'roles\\onDelete-roles.js'],
-      ['a path that leaves the folder', '../zion_b/zion_b.json'],
     ])(
       'leaves a script that names a file by %s as it is, because it names a file of the server, and never asks the reader for it',
       async (_name, file) => {
@@ -1349,6 +1352,36 @@ describe('mergeManagedObjectsConfig', () => {
           type: 'text/javascript',
           file,
         });
+        expect(asked.read).toEqual([`${FOLDER}/zion_a/zion_a.json`]);
+      }
+    );
+
+    it.each([
+      ['goes up and out of it', '../zion_b/zion_b.json'],
+      ['goes up with a backslash', '..\\zion_b\\zion_b.json'],
+      ['is absolute', '/opt/openidm/script/x.js'],
+      ['starts with a drive letter', 'C:x.js'],
+      ['is no text', 5],
+    ])(
+      'refuses a type whose script names a file by a path that %s, and never asks the reader for it',
+      async (_name, file) => {
+        const { reader, asked } = countingReader(
+          folderFiles(
+            'zion_a',
+            type('zion_a', {
+              onDelete: { type: 'text/javascript', file },
+            })
+          )
+        );
+
+        const reads = await mergeManagedObjectsConfig({
+          reader,
+          state: stateOf(),
+        });
+
+        expect(reads[0].error?.message).toBe(
+          `The file ${FOLDER}/zion_a/zion_a.json cannot be used: a script of the managed object refers to a file outside the folder of the managed object.`
+        );
         expect(asked.read).toEqual([`${FOLDER}/zion_a/zion_a.json`]);
       }
     );
@@ -4586,11 +4619,11 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('takes the reader and the option and nothing else', () => {
+  it('takes the reader, the option and a selection and nothing else', () => {
     const { library } = instance();
 
-    expect(library.idm.managed.schema.pushManagedObjectsConfig.length).toBe(2);
-    expect(library.idm.managed.schema.pullManagedObjectsConfig.length).toBe(1);
+    expect(library.idm.managed.schema.pushManagedObjectsConfig.length).toBe(3);
+    expect(library.idm.managed.schema.pullManagedObjectsConfig.length).toBe(2);
   });
 
   it('has each of the two methods once on the facade, and no split or merge', () => {
@@ -4622,6 +4655,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
+      secrets: 'replace',
     });
   });
 });

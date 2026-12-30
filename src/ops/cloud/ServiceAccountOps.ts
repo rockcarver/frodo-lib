@@ -8,21 +8,10 @@ import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getFreshSaBearerToken } from '../AuthenticateOps';
 import { FrodoError } from '../FrodoError';
-import { JwkRsa, JwksInterface } from '../JoseOps';
+import { JwkPrivate, JwksInterface } from '../JoseOps';
 import { AccessTokenMetaType } from '../OAuth2OidcOps';
-import { hasFeature } from './FeatureOps';
 
 export type ServiceAccount = {
-  /**
-   * Check if service accounts are available
-   * @deprecated since v5.0.0. The answer is not authoritative: it comes from
-   * the tenant's feature list, which the admin UI does not consult before it
-   * shows service accounts, and a failed read looks the same as a missing
-   * feature. Create the service account and handle the error instead; frodo-cli
-   * no longer calls this.
-   * @returns {Promise<boolean>} true if service accounts are available, false otherwise
-   */
-  isServiceAccountsFeatureAvailable(): Promise<boolean>;
   /**
    * Create service account
    * @param {string} name Human-readable name of service account
@@ -48,20 +37,17 @@ export type ServiceAccount = {
   /**
    * Validate service account
    * @param {string} saId optional service account id
-   * @param {JwkRsa} saJwk optional service account JWK
+   * @param {JwkPrivate} saJwk optional service account JWK
    * @returns {Promise<AccessTokenMetaType | null>} Access token or null if validation fails
    */
   validateServiceAccount(
     saId?: string,
-    saJwk?: JwkRsa
+    saJwk?: JwkPrivate
   ): Promise<AccessTokenMetaType | null>;
 };
 
 export default (state: State): ServiceAccount => {
   return {
-    async isServiceAccountsFeatureAvailable(): Promise<boolean> {
-      return isServiceAccountsFeatureAvailable({ state });
-    },
     async createServiceAccount(
       name: string,
       description: string,
@@ -83,7 +69,7 @@ export default (state: State): ServiceAccount => {
     },
     async validateServiceAccount(
       saId?: string,
-      saJwk?: JwkRsa
+      saJwk?: JwkPrivate
     ): Promise<AccessTokenMetaType | null> {
       return validateServiceAccount({ saId, saJwk, state });
     },
@@ -108,6 +94,10 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES: string[] = [
   s.ESVReadScope,
   s.ESVRestartScope,
   s.ESVUpdateScope,
+  s.FeatureFullScope,
+  s.FeatureReadScope,
+  s.GatewayFullScope,
+  s.GatewayReadScope,
   s.IdmFullScope,
   s.IGAFullScope,
   s.PromotionScope,
@@ -122,6 +112,13 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES: string[] = [
   s.TelemetryReadScope,
 ];
 
+/**
+ * The scopes that a service account is created with, and that a login with a service account asks for when the connection
+ * has no scope list of its own. The list holds the scope of the features API (`fr:idc:feature:*`). A service account that
+ * was created without that scope is refused it by the platform (`invalid_scope`), and the library then asks once more
+ * without the scopes that the platform names: for such an account every fresh token costs one more token request, and a
+ * cached token costs none. A service account that has the scope needs one request.
+ */
 export const SERVICE_ACCOUNT_DEFAULT_SCOPES: string[] = [
   s.AmFullScope,
   s.AnalyticsFullScope,
@@ -133,6 +130,8 @@ export const SERVICE_ACCOUNT_DEFAULT_SCOPES: string[] = [
   s.CustomDomainFullScope,
   s.DatasetDeletionFullScope,
   s.ESVFullScope,
+  s.FeatureFullScope,
+  s.GatewayFullScope,
   s.IdmFullScope,
   s.IGAFullScope,
   s.PromotionScope,
@@ -150,35 +149,6 @@ export type ServiceAccountType = IdObjectSkeletonInterface & {
   scopes: string[];
   jwks: string;
 };
-
-/**
- * Check if service accounts are available
- * @deprecated since v5.0.0. The answer is not authoritative: it comes from
- * the tenant's feature list, which the admin UI does not consult before it
- * shows service accounts, and a failed read looks the same as a missing
- * feature. Create the service account and handle the error instead; frodo-cli
- * no longer calls this.
- * @returns {Promise<boolean>} true if service accounts are available, false otherwise
- */
-export async function isServiceAccountsFeatureAvailable({
-  state,
-}: {
-  state: State;
-}): Promise<boolean> {
-  debugMessage({
-    message: `ServiceAccountOps.isServiceAccountsFeatureAvailable: start`,
-    state,
-  });
-  const featureAvailable = await hasFeature({
-    featureId: 'service-accounts',
-    state,
-  });
-  debugMessage({
-    message: `ServiceAccountOps.isServiceAccountsFeatureAvailable: end, available=${featureAvailable}`,
-    state,
-  });
-  return featureAvailable;
-}
 
 /**
  * Create service account
@@ -284,7 +254,7 @@ export async function validateServiceAccount({
   state,
 }: {
   saId?: string;
-  saJwk?: JwkRsa;
+  saJwk?: JwkPrivate;
   state: State;
 }): Promise<AccessTokenMetaType | null> {
   try {

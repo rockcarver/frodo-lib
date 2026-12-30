@@ -4,10 +4,9 @@
  *        npm run test:only -- src/ops/internal/FileSetEngine.realmList
  *
  * The engine functions of a configuration type that has a list of objects in every realm (`splitRealmList`, `readAndSplitRealmList`,
- * `mergeRealmList`, `mergeAndWriteRealmList` in `src/ops/internal/FileSetEngine.ts`), and the two steps that a type can add to
- * the list functions: the step after the overrides of an object are merged in and before its file is written (`afterOverrides`),
- * and the step before the placeholders of a file are filled (`fillValuesOf`). The tests use a type of their own, the toy, whose
- * files are `realms/<realm folder>/toys/<name>.json` and whose ids are one name, so a hostile id would reach a request.
+ * `mergeRealmList`, `mergeAndWriteRealmList` in `src/ops/internal/FileSetEngine.ts`), and the step that a type can add to the
+ * list functions after the overrides of an object are merged in and before its file is written (`afterOverrides`). The tests
+ * use a type of their own, the toy, whose files are `realms/<realm folder>/toys/<name>.json` and whose ids are one name, so a hostile id would reach a request.
  *
  * Hermetic: made-up objects and files, a reader over memory, a state with a made-up host, no tenant, no recording.
  */
@@ -26,6 +25,7 @@ import {
   readerOf,
   restoreAdapter,
 } from '../../test/utils/FileSetTestKit';
+import { withPollutedPrototype } from '../../test/utils/SecurityLoopbackKit';
 import { type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import {
@@ -38,7 +38,6 @@ import {
   statusWords,
   withoutRequest,
   type AfterOverrides,
-  type FillValuesOf,
   type RealmAnswer,
   type RealmRead,
   type RealmSpecOf,
@@ -49,14 +48,14 @@ import { readReferencedTexts } from './ObjectFolderEngine';
 const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
   folder: `realms/${realmFolder}/toys`,
   idPrefix: '',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
 });
 
 /** A toy that keeps several groups of objects in a realm, a folder for each. */
 const groupedSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
   folder: `realms/${realmFolder}/toys/${group}`,
   idPrefix: '',
-  type: { key: 'toys' },
+  type: { key: 'toys', secrets: 'none' as const },
 });
 
 const lists = (...objects: unknown[]): RealmRead => ({
@@ -457,7 +456,7 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
       const plain = splitList({
         folder: 'realms/alpha/toys',
         idPrefix: '',
-        type: { key: 'toys' },
+        type: { key: 'toys', secrets: 'none' as const },
         objects,
         keepRev: false,
         keepModifiedProperties: true,
@@ -602,6 +601,71 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
     const before = JSON.stringify(answers);
     splitOf(answers);
     expect(JSON.stringify(answers)).toBe(before);
+  });
+});
+
+describe('splitRealmList: what an answer holds itself', () => {
+  it.each([
+    ['error', new Error('the tenant said no')],
+    ['failed', [{ id: 'Ghost', message: 'it could not be read' }]],
+    ['offered', false],
+  ])(
+    'is not changed by a `%s` in Object.prototype: the realm that was read is split as it is',
+    async (key, value) => {
+      await withPollutedPrototype({ [key]: value }, async () => {
+        const result = splitOf([
+          { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+        ]);
+
+        expect(pathsOf(result)).toEqual(['realms/alpha/toys/Zion.json']);
+        expect(result.findings).toEqual([]);
+      });
+    }
+  );
+
+  it('is not changed by a `failed` in Object.prototype for a realm that does not offer the type: it is a notice, and not the failure of an object', async () => {
+    await withPollutedPrototype(
+      { failed: [{ id: 'Ghost', message: 'it could not be read' }] },
+      async () => {
+        const result = splitOf([{ realm: 'alpha', read: { offered: false } }]);
+
+        expect(result.findings).toEqual([
+          {
+            kind: 'notice',
+            id: 'alpha',
+            message: 'the realm does not offer this type of object',
+          },
+        ]);
+      }
+    );
+  });
+
+  it('keeps what an answer holds itself: the status of an error, the objects that failed, and a realm that does not offer the type', () => {
+    const result = splitOf([
+      { realm: 'alpha', error: { httpStatus: 503 } },
+      {
+        realm: 'bravo',
+        read: {
+          lists: [{ objects: [], failed: [{ id: 'One', message: 'broken' }] }],
+          failed: [{ id: 'Two', message: 'also broken' }],
+        },
+      },
+      {
+        realm: 'charlie',
+        read: { offered: false, failed: [{ id: 'Three', message: 'asked' }] },
+      },
+    ]);
+
+    expect(result.findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'alpha',
+        message: 'the realm could not be read (HTTP 503)',
+      },
+      { kind: 'unreadable', id: 'bravo/One', message: 'broken' },
+      { kind: 'unreadable', id: 'bravo/Two', message: 'also broken' },
+      { kind: 'unreadable', id: 'charlie/Three', message: 'asked' },
+    ]);
   });
 });
 
@@ -1337,86 +1401,6 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
       expect(outcomes.every(({ error }) => error === undefined)).toBe(true);
     });
   });
-
-  describe('the step before the placeholders are filled', () => {
-    const fillKey: FillValuesOf = ({ text }) =>
-      /\$\{WHOLE\}/.test(text) ? { WHOLE: 'a \\"quoted\\" value' } : {};
-    const files = {
-      'realms/alpha/toys/x.json':
-        '{ "_id": "x", "text": "${WHOLE}", "n": "${OTHER}" }',
-    };
-
-    it('gives the values for the names that it names, for the fill of that one text, and the state holds its own values again afterwards', async () => {
-      const state = newState();
-      state.setEnvs({ OTHER: 'plain', WHOLE: 'the value of the state' });
-      const before = { ...state.getEnvs() };
-
-      const result = await mergeRealmList({
-        reader: readerOf(files),
-        specOf: toySpecOf,
-        fillValuesOf: fillKey,
-        state,
-      });
-
-      expect(result[0].lists[0].reads[0].object).toEqual({
-        _id: 'x',
-        text: 'a "quoted" value',
-        n: 'plain',
-      });
-      expect(state.getEnvs()).toEqual(before);
-    });
-
-    it('puts the values of the state back after a failure, and never shows the value in the failure', async () => {
-      const state = newState();
-      state.setEnvs({ WHOLE: 'the value of the state' });
-
-      const result = await mergeRealmList({
-        reader: readerOf({
-          'realms/alpha/toys/x.json': `{ "_id": "x", "text": "\${WHOLE}", "n": "\${MISSING}" }`,
-        }),
-        specOf: toySpecOf,
-        fillValuesOf: () => ({ WHOLE: FILL_SECRET }),
-        state,
-      });
-
-      expect(result[0].lists[0].reads[0].error?.message).toContain('MISSING');
-      expect(everythingOf(result[0].lists[0].reads[0].error)).not.toContain(
-        FILL_SECRET
-      );
-      expect(state.getEnvs()).toEqual({ WHOLE: 'the value of the state' });
-    });
-
-    it('is not asked, and the state is not touched, when the type gives no step', async () => {
-      const state = newState();
-      state.setEnvs({ WHOLE: 'x', OTHER: 'y' });
-      const setEnv = jest.spyOn(state, 'setEnv');
-      const setEnvs = jest.spyOn(state, 'setEnvs');
-
-      await mergeRealmList({
-        reader: readerOf(files),
-        specOf: toySpecOf,
-        state,
-      });
-
-      expect(setEnv).not.toHaveBeenCalled();
-      expect(setEnvs).not.toHaveBeenCalled();
-    });
-
-    it('does not touch the state when the step gives no value', async () => {
-      const state = newState();
-      state.setEnvs({ OTHER: 'y', WHOLE: 'x' });
-      const setEnv = jest.spyOn(state, 'setEnv');
-
-      await mergeRealmList({
-        reader: readerOf(files),
-        specOf: toySpecOf,
-        fillValuesOf: () => ({}),
-        state,
-      });
-
-      expect(setEnv).not.toHaveBeenCalled();
-    });
-  });
 });
 
 describe('a read that was narrowed to the objects that were named', () => {
@@ -1732,7 +1716,7 @@ describe('a list in every realm whose objects keep a text in a file of their own
       return {
         folder: `${base}/notes-config`,
         idPrefix: '',
-        type: { key: 'notes' },
+        type: { key: 'notes', secrets: 'none' as const },
         companions: {
           ownedFolders: [`${base}/notes-text`],
           planOf: (entry, id) => {

@@ -61,7 +61,8 @@ const NOTE = 'noteEsvNamesWrittenInFile';
 const FILE_READ = 'readFile';
 const IDM_WRITERS = ['putConfigEntity', 'patchConfigEntity'];
 const IDM_WRITER_MODULES = /(^|\/)IdmConfigApi$/;
-const PUSH_NAME = /^push[A-Z]\w*Config$/;
+/** the name of a push: `push<Name>Config`, and `pushJourneys`, which the journeys have without `Config` (their one exception) */
+const PUSH_NAME = /^push(?:[A-Z]\w*Config|Journeys)$/;
 
 /** how the inventory of the writers of an IDM config entity labels a site */
 const LABELS = [
@@ -93,13 +94,33 @@ const HANDED_ON: ReadLists['handedOn'] = {
     'a reader that watches the JSON that readFileSetJson reads, which parses it with parseFileSetText',
   'ops/IdmConfigOps.ts#method readFile':
     'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
+  'ops/OAuth2ClientOps.ts#method readFile':
+    'the reader of one batch of the files of the clients, which hands each text on to the merge of a list, which parses it with parseFileSetText',
+  'ops/cloud/SecretsOps.ts#method readFile':
+    'a reader that reads each file once for the two goes of a merge of a list, which parses what it gives with parseFileSetText',
+  'ops/Saml2Ops.ts#method readFile':
+    'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
+  'ops/cloud/iga/IgaWorkflowOps.ts#method readFile':
+    'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
 };
 const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the seven pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fifteen pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
+  // an application is several objects, so the push is its own: it asks for the ESVs of everything that it writes for one application
+  // before the first write of it, and writes the record and the OAuth2 client itself and every other object with the push of its type
+  'ops/ApplicationOps.ts#function pushApplicationsConfig': [
+    'pushScriptsConfig',
+    'pushConnectorDefinitionsConfig',
+    'pushConnectorMappingsConfig',
+    'updateOAuth2Client',
+    'pushSaml2ProvidersConfig',
+    'pushCirclesOfTrustConfig',
+    'updateApplication',
+    'createApplication',
+  ],
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
     'updateReportOnlyContentSecurityPolicy',
@@ -121,6 +142,36 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/ThemeOps.ts#function pushThemesConfig': ['updateThemes'],
   // a service is written with its own write and one for each of its next descendents, after the check of the whole service
   'ops/ServiceOps.ts#function pushServicesConfig': ['putFullService'],
+  // the journeys of a realm are written with one call of the import, which orders them by what they need, so the push asks for the
+  // ESVs of each journey (its tree, its nodes and its inner nodes) before it makes that call
+  'ops/JourneyOps.ts#function pushJourneys': ['importJourneys'],
+  // a variable is read and written by `updateVariable`, which sends nothing for a variable that does not differ from the tenant's; the
+  // push is its own, so that it checks a file by the members that the file holds itself (the engine of the lists takes an `_id` that
+  // only `Object.prototype` holds) before it writes
+  'ops/cloud/VariablesOps.ts#function pushVariablesConfig': ['updateVariable'],
+  // a secret is created, and each of its versions written, with the functions of the module, and only a secret that is created
+  // sends a text that can name an ESV (its description), so the push is its own
+  'ops/cloud/SecretsOps.ts#function pushSecretsConfig': [
+    'deleteSelectedVersions',
+    'writeSecretVersions',
+  ],
+  // an exporter of telemetry has an `id` and not an `_id`, so the push is its own, and asks for the ESVs of each exporter before
+  // it writes it
+  'ops/cloud/TelemetryOps.ts#function pushTelemetryConfig': ['updateTelemetry'],
+  // the authorization policies are three sorts of object, which the push writes in three steps of each realm, each object with
+  // the function that imports one object of its sort, so the push is its own
+  'ops/PolicySetOps.ts#function pushPolicySetsConfig': [
+    'importResourceType',
+    'importPolicySet',
+    'importPolicy',
+  ],
+  // a provider is written with the import of one provider, with the `_id` of its entity id: the push has its own loop
+  'ops/Saml2Ops.ts#function pushSaml2ProvidersConfig': ['importSaml2Providers'],
+  // a workflow is published or saved as a draft with `updateWorkflow`, so the push is its own, and asks for the ESVs of each
+  // workflow, with its scripts, before it writes it
+  'ops/cloud/iga/IgaWorkflowOps.ts#function pushIgaWorkflowsConfig': [
+    'updateWorkflow',
+  ],
   // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
   // IDM configuration with one write, the service with its own write and one for each of its configurations
   'ops/ServiceOps.ts#function pushCorsConfig': [
@@ -151,6 +202,8 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
   'ops/cloud/idmFeature/AIAgentFeatureTenant.ts#function createAIAgentFeatureRepairTenant':
     'no file set',
   'ops/ConnectorOps.ts#function createConnector': 'legacy import',
+  // writes back the connector info provider configuration that it read, without one connector server
+  'ops/ConnectorOps.ts#function deleteConnectorServer': 'no file set',
   'ops/ConnectorOps.ts#function setConnectorEnabled': 'no file set',
   'ops/ConnectorOps.ts#function updateConnector': 'push and legacy import',
   'ops/EmailTemplateOps.ts#function createEmailTemplate':
@@ -160,9 +213,10 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
   'ops/IdmConfigOps.ts#function updateConfigEntity': 'push and legacy import',
   'ops/MappingOps.ts#function deleteMapping': 'no file set',
   'ops/MappingOps.ts#function pushConnectorMappingsConfig': 'push',
-  'ops/MappingOps.ts#function updateLegacyMappings': 'legacy import',
   'ops/MappingOps.ts#function updateMapping': 'push and legacy import',
   'ops/MappingOps.ts#function writeLegacyMapping': 'push',
+  // the one writer of the legacy mappings of an import, an update and a delete
+  'ops/MappingOps.ts#function writeSyncMappings': 'legacy import',
   'ops/RemoteProxyOps.ts#function createRemoteProxy': 'legacy import',
   'ops/RemoteProxyOps.ts#function updateRemoteProxy': 'push and legacy import',
   'ops/ThemeOps.ts#function deleteTheme': 'no file set',
@@ -178,13 +232,22 @@ const PUSHES: Record<string, string[]> = {
   'ops/AgentOps.ts#pushAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushAiAgentsConfig': ['mergeAndWriteRealmList'],
   'ops/AgentOps.ts#pushSoftwarePublishersConfig': ['mergeAndWriteRealmList'],
+  'ops/OAuth2ClientOps.ts#pushOAuth2ClientsConfig': ['mergeAndWriteRealmList'],
+  'ops/ApplicationOps.ts#pushApplicationsConfig': ['runPerObject'],
   'ops/AuthenticationSettingsOps.ts#pushAuthenticationSettingsConfig': [
     'mergeAndWriteRealmSingletons',
+  ],
+  'ops/CirclesOfTrustOps.ts#pushCirclesOfTrustConfig': [
+    'mergeAndWriteRealmList',
   ],
   'ops/cloud/EnvContentSecurityPolicyOps.ts#pushCspConfig': ['runPerObject'],
   'ops/cloud/EnvCookieDomainsOps.ts#pushCookieDomainsConfig': [
     'mergeAndWriteSingleton',
   ],
+  'ops/cloud/VariablesOps.ts#pushVariablesConfig': ['runPerObject'],
+  'ops/cloud/SecretsOps.ts#pushSecretsConfig': ['runPerObject'],
+  'ops/cloud/TelemetryOps.ts#pushTelemetryConfig': ['runPerObject'],
+  'ops/cloud/iga/IgaWorkflowOps.ts#pushIgaWorkflowsConfig': ['runPerObject'],
   'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
   'ops/EmailTemplateOps.ts#pushEmailTemplatesConfig': [
     'mergeAndWriteObjectFolders',
@@ -207,6 +270,8 @@ const PUSHES: Record<string, string[]> = {
   ],
   'ops/IdmConfigOps.ts#pushUiConfig': ['mergeAndWriteSingleton'],
   'ops/InternalRoleOps.ts#pushInternalRolesConfig': ['mergeAndWriteList'],
+  'ops/JourneyOps.ts#pushJourneys': ['runPerObject'],
+  'ops/ManagedObjectOps.ts#pushServiceObjectsConfig': ['mergeAndWriteList'],
   'ops/ManagedObjectSchemaOps.ts#pushManagedObjectsConfig': ['runPerObject'],
   'ops/MappingOps.ts#pushConnectorMappingsConfig': [
     'mergeAndWriteObjectFolders',
@@ -219,7 +284,9 @@ const PUSHES: Record<string, string[]> = {
   'ops/OAuth2TrustedJwtIssuerOps.ts#pushTrustedJwtIssuersConfig': [
     'mergeAndWriteRealmList',
   ],
+  'ops/PolicySetOps.ts#pushPolicySetsConfig': ['runPerObject'],
   'ops/RemoteProxyOps.ts#pushRemoteProxiesConfig': ['mergeAndWriteList'],
+  'ops/Saml2Ops.ts#pushSaml2ProvidersConfig': ['runPerObject'],
   'ops/ScriptOps.ts#pushScriptsConfig': ['mergeAndWriteRealmList'],
   'ops/SecretStoreOps.ts#pushSecretMappingsConfig': ['mergeAndWriteRealmList'],
   'ops/ServiceOps.ts#pushCorsConfig': ['runPerObject'],
@@ -740,13 +807,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the twelve that the list names: the five engines and the seven pushes without one', () => {
+  test('2: the sites that write through runPerObject are the twenty that the list names: the five engines and the fifteen pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 33 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 44 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(33);
+    expect(Object.keys(report.pushes)).toHaveLength(44);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {
@@ -798,6 +865,7 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(untold.reads).toEqual(
       [
         ...Object.keys(HANDED_ON),
+        'ops/ApplicationOps.ts#function readApplicationFileText',
         'ops/internal/ObjectFolderEngine.ts#function readCompanionText',
         'ops/IdmConfigOps.ts#function textOfTranslation',
       ].sort()

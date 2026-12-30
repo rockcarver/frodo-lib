@@ -16,6 +16,7 @@ import { VariableSkeleton } from '../api/cloud/VariablesApi';
 import { CustomNodeSkeleton } from '../api/NodeApi';
 import { CIMDProfileSkeleton } from '../api/OAuth2CIMDProfileApi';
 import { OAuth2ClientSkeleton } from '../api/OAuth2ClientApi';
+import { type SoftwarePublisherSkeleton } from '../api/OAuth2SoftwarePublisherApi';
 import { OAuth2TrustedJwtIssuerSkeleton } from '../api/OAuth2TrustedJwtIssuerApi';
 import { PolicySkeleton } from '../api/PoliciesApi';
 import { PolicySetSkeleton } from '../api/PolicySetApi';
@@ -105,6 +106,7 @@ import {
 import { exportSecrets, importSecrets } from './cloud/SecretsOps';
 import { exportTelemetry, importTelemetry } from './cloud/TelemetryOps';
 import { exportVariables, importVariables } from './cloud/VariablesOps';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import {
   EmailTemplateSkeleton,
   exportEmailTemplates,
@@ -139,6 +141,11 @@ import { exportCustomNodes, importCustomNodes } from './NodeOps';
 import { exportCIMDProfiles, importCIMDProfiles } from './OAuth2CIMDProfileOps';
 import { exportOAuth2Clients, importOAuth2Clients } from './OAuth2ClientOps';
 import {
+  exportSoftwarePublishers,
+  importSoftwarePublishers,
+  type SoftwarePublisherExportInterface,
+} from './OAuth2SoftwarePublisherOps';
+import {
   exportOAuth2TrustedJwtIssuers,
   importOAuth2TrustedJwtIssuers,
 } from './OAuth2TrustedJwtIssuerOps';
@@ -162,7 +169,43 @@ import {
 import { exportServices, importServices } from './ServiceOps';
 import { exportThemes, importThemes, ThemeSkeleton } from './ThemeOps';
 
+/**
+ * What the library says about one configuration type that it can pull to a file set and push from one. The answer of
+ * `getSupportedConfigTypes` holds one for every such type.
+ */
+export type ConfigTypeInfo = {
+  /** The key of the type, for example `access-config`. */
+  key: string;
+  /** Whether the type lives once for the tenant (`global`) or once for every realm (`realm`). */
+  scope: 'global' | 'realm';
+  /** Whether the type is static configuration (what a promotion carries) or dynamic. */
+  isStatic: boolean;
+  /** The deployment types that offer the type, as `state.getDeploymentType()` names them. */
+  deployments: ('cloud' | 'forgeops' | 'classic')[];
+  /** The place of the type in a pull of many types: they are pulled in ascending order. No two types share a number. */
+  exportOrder: number;
+  /**
+   * The place of the type in a push of many types: they are pushed in ascending order, which need not be the order of a
+   * pull. The static types come first, and a run over the static types only, a pull as much as a push, takes them in this
+   * order. No two types share a number.
+   */
+  importOrder: number;
+  /**
+   * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull of
+   * many types has nothing to pull for it without one. A push needs none.
+   */
+  needsInput: boolean;
+};
+
 export type Config = {
+  /**
+   * The configuration types that the library can pull to a file set and push from one, in ascending order of
+   * `exportOrder`. Every type is listed, whatever deployment is connected: `deployments` says which deployment types offer
+   * it. The list is part of the library, so nothing is read from the tenant and no connection is needed. Every call gives
+   * new objects, so that a change to them changes nothing in the library.
+   * @returns {ConfigTypeInfo[]} one entry for each configuration type
+   */
+  getSupportedConfigTypes(): ConfigTypeInfo[];
   /**
    * Export full configuration
    * @param {FullExportOptions} options export options
@@ -178,7 +221,7 @@ export type Config = {
    * With a result callback, internal role failures are reported individually and successfully imported roles are included in the result.
    * @param {FullExportInterface} importData import data
    * @param {FullImportOptions} options import options
-   * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown.
+   * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown. The secret stores and their mappings are imported last, after every object that can name a secret label, because a tenant refuses the mapping of a secret label of an OAuth2 client until a client names it; each store that cannot be imported, or that has a mapping the tenant refuses, is an error of its own in the callback, and the other stores and mappings are still imported.
    */
   importFullConfiguration(
     importData: FullExportInterface,
@@ -189,6 +232,9 @@ export type Config = {
 
 export default (state: State): Config => {
   return {
+    getSupportedConfigTypes(): ConfigTypeInfo[] {
+      return getSupportedConfigTypes();
+    },
     async exportFullConfiguration(
       options: FullExportOptions = {
         useStringArrays: true,
@@ -295,8 +341,8 @@ export interface FullExportOptions {
    *
    * Dynamic configuration is what changes at run time in the environment where
    * it is made and is not promoted: servers, sites, agents and agent groups,
-   * OAuth2 clients, trusted JWT issuers, CIMD profiles, SAML providers and
-   * circles of trust, policies, policy sets, resource types, managed
+   * OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles,
+   * SAML providers and circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
    * forms and types, scopes, workflows).
@@ -364,8 +410,8 @@ export interface FullImportOptions {
    *
    * Dynamic configuration is what changes at run time in the environment where
    * it is made and is not promoted: servers, sites, agents and agent groups,
-   * OAuth2 clients, trusted JWT issuers, CIMD profiles, SAML providers and
-   * circles of trust, policies, policy sets, resource types, managed
+   * OAuth2 clients, trusted JWT issuers, software publishers, CIMD profiles,
+   * SAML providers and circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
    * forms and types, scopes, workflows).
@@ -440,6 +486,12 @@ export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   script: Record<string, ScriptSkeleton> | undefined;
   secretstore: Record<string, SecretStoreExportSkeleton> | undefined;
   service: Record<string, AmServiceSkeleton> | undefined;
+  /**
+   * The software publishers of the realm, keyed by id. The key is left out when the realm has none, or does not offer the
+   * type. An export made before the software publishers had a key of their own holds them in the section `agent`; a full
+   * import reads both places and writes each publisher once, from this key when both have it.
+   */
+  softwarePublisher?: Record<string, SoftwarePublisherSkeleton>;
   theme: Record<string, ThemeSkeleton> | undefined;
   trees: Record<string, SingleTreeExportInterface> | undefined;
   trustedJwtIssuer: Record<string, OAuth2TrustedJwtIssuerSkeleton> | undefined;
@@ -491,6 +543,41 @@ async function exportRealmAIAgents({
     state,
   });
   return { aiAgent };
+}
+
+/**
+ * Read the software publishers of the realm that the state is set to, for a full export. A realm that has none, or does not
+ * offer the type, answers nothing: the step then counts as no item of its own, and no key is written.
+ * @param {object} params structured and named parameters
+ * @param {State} params.state the state object, set to the realm
+ * @returns {Promise<SoftwarePublisherExportInterface | null>} the export of the publishers, or null when there are none
+ */
+async function exportRealmSoftwarePublishers({
+  state,
+}: {
+  state: State;
+}): Promise<SoftwarePublisherExportInterface | null> {
+  const exportData = await exportSoftwarePublishers({ state });
+  return Object.keys(exportData.softwarePublisher).length > 0
+    ? exportData
+    : null;
+}
+
+/**
+ * The configuration types of the registry, as copies, in the order of the registry, which is ascending export order. The
+ * functions of a descriptor are not part of the answer.
+ * @returns {ConfigTypeInfo[]} one entry for each configuration type
+ */
+export function getSupportedConfigTypes(): ConfigTypeInfo[] {
+  return ConfigTypeRegistry.map((type) => ({
+    key: type.key,
+    scope: type.scope,
+    isStatic: type.isStatic,
+    deployments: [...type.deployments],
+    exportOrder: type.exportOrder,
+    importOrder: type.importOrder,
+    needsInput: type.needsInput === true,
+  }));
 }
 
 /**
@@ -736,9 +823,11 @@ export async function exportFullConfiguration({
           exportRequestTypes,
           {
             options: {
+              deps: false,
               onlyCustom,
               useStringArrays,
             },
+            resultCallback: errorCallback,
             state,
           },
           'Request Types',
@@ -789,7 +878,12 @@ export async function exportFullConfiguration({
       service: (
         await exportWithErrorHandling(
           exportServices,
-          globalStateObj,
+          // with a callback each service that cannot be read is reported by name and
+          // the others are kept; without one the section fails
+          {
+            ...globalStateObj,
+            resultCallback: resultCallback ? errorCallback : undefined,
+          },
           'Services',
           resultCallback,
           includeStatic
@@ -953,6 +1047,19 @@ export async function exportFullConfiguration({
             requestable && includeDynamic
           )
         )?.cimdProfile;
+        // Software publishers have a module and an export key of their own, so
+        // the generic agent export below does not carry them. The key is left
+        // out when the realm has none, or does not offer the type, as for the
+        // CIMD profiles.
+        const softwarePublisher = (
+          await exportWithErrorHandling(
+            exportRealmSoftwarePublishers,
+            stateObj,
+            'Software Publishers',
+            resultCallback,
+            requestable && includeDynamic
+          )
+        )?.softwarePublisher;
         // AI agents have a module and an export key of their own, so the generic
         // agent export below does not carry them. The key is left out when the
         // realm has none, or does not offer the type, as for the CIMD profiles.
@@ -1106,7 +1213,10 @@ export async function exportFullConfiguration({
           service: (
             await exportWithErrorHandling(
               exportServices,
-              realmStateObj,
+              {
+                ...realmStateObj,
+                resultCallback: resultCallback ? errorCallback : undefined,
+              },
               'Services',
               resultCallback,
               requestable && includeStatic
@@ -1138,6 +1248,7 @@ export async function exportFullConfiguration({
           ...(cimdProfile && Object.keys(cimdProfile).length > 0
             ? { cimdProfile }
             : {}),
+          ...(softwarePublisher ? { softwarePublisher } : {}),
           ...(aiAgent && Object.keys(aiAgent).length > 0 ? { aiAgent } : {}),
           ...config?.realm[realm],
         };
@@ -1173,6 +1284,9 @@ export async function exportFullConfiguration({
  * the import achieves: a custom node is written on the promise that its ESV is imported after it, and stays written when
  * that import fails. The ids are released when the secrets and the variables have been imported, so that the scripts of the
  * realms, which come after, are checked against the ESVs that the tenant holds.
+ *
+ * The secret stores and their mappings, global ones and those of each realm, are imported after every other object: an object
+ * names a secret label, and a tenant refuses the mapping of a label of an OAuth2 client until a client names it.
  * @param {FullExportInterface} importData import data
  * @param {FullImportOptions} options import options
  * @param {ResultCallback} resultCallback Optional callback to process individual results
@@ -1235,7 +1349,7 @@ async function importEverything({
   releaseEsvIds: () => void;
   state: State;
 }): Promise<(object | any[])[]> {
-  let response: (object | any[])[] = [];
+  const response: (object | any[])[] = [];
   const isClassicDeployment =
     state.getDeploymentType() === Constants.CLASSIC_DEPLOYMENT_TYPE_KEY;
   const isCloudDeployment =
@@ -1262,7 +1376,7 @@ async function importEverything({
   const errorCallback = getErrorCallback(resultCallback);
   // Import to global
   let indicatorId = createProgressIndicator({
-    total: 23,
+    total: 22,
     message: `Importing everything for global...`,
     state,
   });
@@ -1346,21 +1460,6 @@ async function importEverything({
       'Script Types',
       resultCallback,
       isFullAmDeployment && includeStatic && !!importData.global.scripttype
-    )
-  );
-  response.push(
-    await importWithErrorHandling(
-      importSecretStores,
-      {
-        importData: importData.global,
-        globalConfig: true,
-        secretStoreId: '',
-        state,
-      },
-      indicatorId,
-      'Secret Stores',
-      resultCallback,
-      isFullAmDeployment && includeStatic && !!importData.global.secretstore
     )
   );
   response.push(
@@ -1517,6 +1616,7 @@ async function importEverything({
       {
         importData: importData.global,
         options: {
+          deps: false,
           onlyCustom,
         },
         resultCallback: errorCallback,
@@ -1635,15 +1735,16 @@ async function importEverything({
   try {
     for (const realm of Object.keys(importData.realm)) {
       state.setRealm(getRealmUsingExportFormat(realm));
-      // An object that a module owns (a trusted JWT issuer, a CIMD profile, an
-      // AI agent) is written once, by its module, whichever section of the file
-      // holds it. An export of 4.0.0 and later holds each issuer under `agent`
+      // An object that a module owns (a trusted JWT issuer, a software publisher,
+      // a CIMD profile, an AI agent) is written once, by its module, whichever
+      // section of the file holds it. An export of 4.0.0 and later holds each issuer under `agent`
       // and under `trustedJwtIssuer`; an `agent` export of the 4.x line only
       // under `agent`. A CIMD profile that an export made before the module
       // existed holds under `agent` is written by the module as well, so a
       // deployment that does not offer the type is told once, in the same words
       // as for the `cimdProfile` section. An AI agent that such an export holds
-      // under `agent` is written by the AI agent import.
+      // under `agent` is written by the AI agent import, and a software publisher
+      // by the software publisher import.
       const routing = routeAgentSection(importData.realm[realm]);
       for (const { id, key } of routing.skipped) {
         debugMessage({
@@ -1652,7 +1753,7 @@ async function importEverything({
         });
       }
       indicatorId = createProgressIndicator({
-        total: 18,
+        total: 17,
         message: `Importing everything for ${realm} realm...`,
         state,
       });
@@ -1693,21 +1794,6 @@ async function importEverything({
       );
       response.push(
         await importWithErrorHandling(
-          importSecretStores,
-          {
-            importData: importData.realm[realm],
-            globalConfig: false,
-            secretStoreId: '',
-            state,
-          },
-          indicatorId,
-          'Secret Stores',
-          resultCallback,
-          includeStatic && !!importData.realm[realm].secretstore
-        )
-      );
-      response.push(
-        await importWithErrorHandling(
           importAgentGroups,
           { importData: importData.realm[realm], state },
           indicatorId,
@@ -1730,6 +1816,30 @@ async function importEverything({
           includeDynamic && !!routing.agent
         )
       );
+      // Software publishers are written by their module, once, whichever section
+      // of the file holds them: the key `softwarePublisher`, or the section
+      // `agent` of an export made before they had a key of their own. They were
+      // part of the Agents step, so this step follows it, and it makes no entry in
+      // the progress bar of the realm: the bar is the one of the steps that every
+      // export has.
+      const softwarePublishers = routing.routed.softwarePublisher;
+      response.push(
+        includeDynamic &&
+          softwarePublishers &&
+          Object.keys(softwarePublishers).length > 0
+          ? await getResult(
+              resultCallback,
+              'Error Importing Software Publishers',
+              importSoftwarePublishers,
+              {
+                importData: { softwarePublisher: softwarePublishers },
+                // only a callback of the caller makes the publishers items of their own, as for the journeys
+                resultCallback: resultCallback ? errorCallback : undefined,
+                state,
+              }
+            )
+          : null
+      );
       response.push(
         await importWithErrorHandling(
           importResourceTypes,
@@ -1745,6 +1855,21 @@ async function importEverything({
       );
       response.push(
         await importWithErrorHandling(
+          importSaml2Providers,
+          {
+            importData: importData.realm[realm],
+            options: { deps: false },
+            state,
+          },
+          indicatorId,
+          'Saml2 Providers',
+          resultCallback,
+          includeDynamic && !!importData.realm[realm].saml
+        )
+      );
+      // after the providers: a circle takes only members that the realm holds
+      response.push(
+        await importWithErrorHandling(
           importCirclesOfTrust,
           {
             importData: importData.realm[realm],
@@ -1756,20 +1881,6 @@ async function importEverything({
           includeDynamic &&
             !!importData.realm[realm].saml &&
             !!importData.realm[realm].saml.cot
-        )
-      );
-      response.push(
-        await importWithErrorHandling(
-          importSaml2Providers,
-          {
-            importData: importData.realm[realm],
-            options: { deps: false },
-            state,
-          },
-          indicatorId,
-          'Saml2 Providers',
-          resultCallback,
-          includeDynamic && !!importData.realm[realm].saml
         )
       );
       response.push(
@@ -1969,8 +2080,10 @@ async function importEverything({
     state.setRealm(currentRealm);
   }
   // Import everything else
+  const realms = Object.keys(importData.realm);
   indicatorId = createProgressIndicator({
-    total: 1,
+    // the other entities, the global secret stores and those of each realm
+    total: 2 + realms.length,
     message: `Importing all other AM config entities`,
     state,
   });
@@ -1988,19 +2101,61 @@ async function importEverything({
       includeStatic
     )
   );
-  // Filter out any null or empty results
-  response = response.filter(
-    (o) =>
-      o &&
-      (!Array.isArray(o) || o.length > 0) &&
-      (!(o as ServerExportInterface).server ||
-        Object.keys((o as ServerExportInterface).server).length > 0)
+  // The secret stores and their mappings come last, after every object that can name a secret label: a tenant refuses the
+  // mapping of a secret label of an OAuth2 client until a client names the label.
+  // Without a callback of the caller the first step with a failure throws, after every store and mapping of that step was tried.
+  const storeCallback = resultCallback ? errorCallback : undefined;
+  response.push(
+    await importWithErrorHandling(
+      importSecretStores,
+      {
+        importData: importData.global,
+        globalConfig: true,
+        secretStoreId: '',
+        resultCallback: storeCallback,
+        state,
+      },
+      indicatorId,
+      'Secret Stores',
+      resultCallback,
+      isFullAmDeployment && includeStatic && !!importData.global.secretstore
+    )
   );
+  try {
+    for (const realm of realms) {
+      state.setRealm(getRealmUsingExportFormat(realm));
+      response.push(
+        await importWithErrorHandling(
+          importSecretStores,
+          {
+            importData: importData.realm[realm],
+            globalConfig: false,
+            secretStoreId: '',
+            resultCallback: storeCallback,
+            state,
+          },
+          indicatorId,
+          'Secret Stores',
+          resultCallback,
+          includeStatic && !!importData.realm[realm].secretstore
+        )
+      );
+    }
+  } finally {
+    state.setRealm(currentRealm);
+  }
   stopProgressIndicator({
     id: indicatorId,
     message: `Finished Importing all other AM config entities!`,
     status: 'success',
     state,
   });
-  return response;
+  // Filter out any null or empty results
+  return response.filter(
+    (o) =>
+      o &&
+      (!Array.isArray(o) || o.length > 0) &&
+      (!(o as ServerExportInterface).server ||
+        Object.keys((o as ServerExportInterface).server).length > 0)
+  );
 }

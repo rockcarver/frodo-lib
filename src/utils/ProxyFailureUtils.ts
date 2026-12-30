@@ -48,7 +48,7 @@ export const PROXY_FAILURE_CODES = [
   'PROXY_CONNECTION_REFUSED',
   /** A proxy closed the connection before it answered. */
   'PROXY_CONNECTION_CLOSED',
-  /** A proxy could not be reached: its name does not resolve, there is no route to it, or the connection attempt timed out. */
+  /** A proxy could not be reached: its name does not resolve, there is no route to it, or the connection attempt timed out (a proxy that accepts the connection and does not answer CONNECT within the timeout of the request included). */
   'PROXY_UNREACHABLE',
 ] as const;
 
@@ -101,8 +101,8 @@ function oneLine(value: unknown): string | undefined {
  * the CONNECT request of an HTTPS target. Called by the `ProxyAgent` of
  * ProxyAgentUtils with the answer of its decision for the request.
  *
- * Only an HTTP or HTTPS proxy is recorded: the failures of a SOCKS proxy or a
- * PAC file are not told apart here. The agent hands over the proxy URL
+ * Only an HTTP or HTTPS proxy is recorded: the failures of a SOCKS proxy are
+ * not told apart here. The agent hands over the proxy URL
  * without its user info (`proxyUrlWithoutUserinfo`), so the credentials of the
  * proxy never get here; whatever else a URL carries is dropped again below.
  * @param {ClientRequest} req the request the decision was made for

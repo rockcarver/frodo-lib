@@ -10,6 +10,7 @@
 
 import type { Frodo } from '../lib/FrodoLib';
 import { getHelpMetadataByMethod } from '../utils/HelpUtils';
+import { SECRET_METHOD_NAME } from '../utils/secrets/SecretNames';
 import { resolveCapabilityMeta } from './CapabilityMetadata';
 import {
   McpCapabilityArgumentMode,
@@ -384,7 +385,6 @@ function buildDescriptor(path: string[]): McpCapabilityDescriptor {
 
   return {
     id: sourcePath,
-    toolName: `frodo.${sourcePath}`,
     methodName,
     modulePath,
     domain,
@@ -425,6 +425,12 @@ function buildDescriptor(path: string[]): McpCapabilityDescriptor {
     }),
     ...(meta?.largeResultHint !== undefined && {
       largeResultHint: meta.largeResultHint,
+    }),
+    ...(meta?.unmaskedResult !== undefined && {
+      unmaskedResult: meta.unmaskedResult,
+    }),
+    ...(meta?.secretResult !== undefined && {
+      secretResult: meta.secretResult,
     }),
     requiredScopes: [],
     annotations,
@@ -694,11 +700,7 @@ export function inferRiskClass(
   operationType: McpCapabilityOperationType,
   methodName: string
 ): McpCapabilityRiskClass {
-  if (
-    /secret|password|token|credential|serviceAccount|apiKey|privateKey/i.test(
-      methodName
-    )
-  ) {
+  if (SECRET_METHOD_NAME.test(methodName)) {
     return 'critical';
   }
   if (operationType === 'delete') return 'high';

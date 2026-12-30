@@ -8,6 +8,7 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { sleep } from '../utils/FrodoUtils';
+import { printableAnswerOf } from './RequestOutputUtils';
 
 export type FRUtils = {
   applyNameCollisionPolicy(name: string): string;
@@ -459,10 +460,12 @@ export async function waitForUpdate({
     return !isTimedOut && !isCompleted.isError;
   } catch (e) {
     onError?.(e);
-    const detail = e.response?.data?.message;
+    const answer = printableAnswerOf(e) as
+      { code?: unknown; message?: unknown } | undefined;
+    const detail = answer?.message;
     stopProgressIndicator({
       id: indicatorId,
-      message: `Error: ${e.response?.data?.code || e.message || e}${
+      message: `Error: ${answer?.code || e.message || e}${
         detail ? ` - ${detail}` : ''
       }`,
       status: 'fail',

@@ -33,6 +33,8 @@ export type LoopbackInfo =
 export type LoopbackWrite = {
   /** answer with this status and a small error body */
   status?: number;
+  /** the message of that error body, `No` when it is not given */
+  message?: string;
   /** store the body even though the answer is `status` (a write whose answer was lost) */
   storeAnyway?: boolean;
   /** do not store anything and answer 200 (a platform that ignores the write) */
@@ -70,7 +72,7 @@ export type SecurityLoopback = {
   /** an instance of the library that logs in to this tenant without a login, as a service account */
   frodo: (options?: {
     realm?: string;
-    deployment?: 'cloud' | 'forgeops';
+    deployment?: 'cloud' | 'forgeops' | 'classic';
   }) => Frodo;
   close: () => Promise<void>;
 };
@@ -84,11 +86,12 @@ export const OPEN_ENVIRONMENT = {
   config_promotion_done: false,
 };
 
-/** The authentication settings of a realm, with every member that a write must send back unchanged. */
+/** The authentication settings of a realm, with every member that a write must send back unchanged, and the revision that a Cloud tenant answers with them. */
 export const authenticationSettings = (
   httpOnly: boolean | undefined = false
 ): Record<string, unknown> => ({
   _id: '',
+  _rev: '1',
   _type: { _id: 'EMPTY', name: 'Core', collection: false },
   core: { orgConfig: 'defaultAuthenticationChain', adminAuthModule: 'x' },
   trees: {
@@ -176,11 +179,29 @@ export async function startSecurityLoopback(
         tenant.beforeWrite?.(realm, body);
         const write = tenant.writes.shift() ?? {};
         const given = body as Record<string, unknown>;
+        // as Access Management does: a body that holds the revision of the object is refused
+        if (Object.hasOwn(given, '_rev')) {
+          json(response, 400, {
+            code: 400,
+            reason: 'Bad Request',
+            message: 'Invalid attribute specified.',
+          });
+          return;
+        }
         const stored = write.stored ? write.stored(given) : given;
-        if (!write.ignore && (!write.status || write.storeAnyway))
-          tenant.held[realm] = structuredClone(stored);
+        if (!write.ignore && (!write.status || write.storeAnyway)) {
+          // an object that has a revision is given a new one at every write
+          const revision = tenant.held[realm]?._rev;
+          tenant.held[realm] = {
+            ...(revision === undefined ? {} : { _rev: `${revision}+` }),
+            ...structuredClone(stored),
+          };
+        }
         if (write.status)
-          json(response, write.status, { code: write.status, message: 'No' });
+          json(response, write.status, {
+            code: write.status,
+            message: write.message ?? 'No',
+          });
         else json(response, 200, tenant.held[realm] ?? given);
         return;
       }
@@ -295,26 +316,68 @@ export function journalProbe(tenant: SecurityLoopback) {
 }
 
 /**
- * Run a function while `Object.prototype` has members, and take them away
- * afterwards, whatever the function does. The members are not enumerable, so
- * that nothing else that runs meanwhile sees them in a loop. It is what a
- * program in the same process that pollutes the prototype would do.
+ * Run a function while objects have members that they did not have, and put
+ * every object back as it was afterwards, whatever the function does: a member
+ * that was there before gets its own descriptor back, a member that was not is
+ * deleted. The definitions are made inside the `try`, so that a definition that
+ * fails leaves nothing behind. The members are not enumerable, so that nothing
+ * else that runs meanwhile sees them in a loop.
  */
-export async function withPollutedPrototype<T>(
+export async function withPollutedObjects<T>(
+  targets: object[],
   members: Record<string, unknown>,
   run: () => Promise<T>
 ): Promise<T> {
-  for (const [name, value] of Object.entries(members))
-    Object.defineProperty(Object.prototype, name, {
-      value,
-      configurable: true,
-      writable: true,
-      enumerable: false,
-    });
+  const saved: [object, string, PropertyDescriptor | undefined][] = [];
   try {
+    for (const target of new Set(targets))
+      for (const [name, value] of Object.entries(members)) {
+        saved.push([
+          target,
+          name,
+          Object.getOwnPropertyDescriptor(target, name),
+        ]);
+        Object.defineProperty(target, name, {
+          value,
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        });
+      }
     return await run();
   } finally {
-    for (const name of Object.keys(members))
-      delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    for (const [target, name, descriptor] of saved.reverse())
+      if (descriptor) Object.defineProperty(target, name, descriptor);
+      else delete (target as Record<string, unknown>)[name];
   }
+}
+
+/**
+ * Run a function while `Object.prototype` has members, and take them away
+ * afterwards (see {@link withPollutedObjects}). It is what a program in the same
+ * process that pollutes the prototype would do.
+ */
+export function withPollutedPrototype<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPollutedObjects([Object.prototype], members, run);
+}
+
+/**
+ * Like {@link withPollutedPrototype}, and also for the prototype of the objects
+ * that `structuredClone` makes. In Node that is `Object.prototype` itself; under
+ * Jest the clone is made in the outer realm and has a prototype of its own, so a
+ * test that only pollutes `Object.prototype` never reaches a copy that the
+ * library made. A program in the same process would pollute both.
+ */
+export function withPollutedPrototypes<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPollutedObjects(
+    [Object.prototype, Object.getPrototypeOf(structuredClone({})) as object],
+    members,
+    run
+  );
 }

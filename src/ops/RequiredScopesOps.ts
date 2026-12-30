@@ -18,7 +18,13 @@ import { FrodoError } from './FrodoError';
  * failure (a config error, a network error surfacing through the same
  * call path) that retrying with a different credential can't fix.
  */
-export class InsufficientScopeError extends FrodoError {}
+export class InsufficientScopeError extends FrodoError {
+  /**
+   * The scopes that the refused operation needs and the session does not carry. Set by the two scope checks; a refusal
+   * that is not about scopes (no Access Management session, no PingFederate token) leaves it unset.
+   */
+  missingScopes?: string[];
+}
 
 /**
  * Resolves the scope string to actually request for a module's declared
@@ -58,13 +64,15 @@ export function resolveAvailableScope({
 
   if (unavailable.length > 0) {
     const session = describeSession({ state });
-    throw new InsufficientScopeError(
+    const refusal = new InsufficientScopeError(
       `This operation requires scope(s) [${unavailable.join(', ')}], which cloud browser-login mode cannot obtain.${
         session ? ` The current session is ${session}.` : ''
       } AICMCPExchangeClient (the client browser-mode exchanges AM-domain tokens through) only allows: ${Constants.CLOUD_BROWSER_MODE_AVAILABLE_SCOPES.join(', ')}. Use a non-browser auth mode for this operation, or wait for a widened/dedicated exchange client.`,
       null,
       'INSUFFICIENT_SCOPE'
     );
+    refusal.missingScopes = unavailable;
+    throw refusal;
   }
 
   return requiredScopes.join(' ');
@@ -122,7 +130,7 @@ export function assertHasRequiredScope({
 
   if (missing.length > 0) {
     const session = describeSession({ state });
-    throw new InsufficientScopeError(
+    const refusal = new InsufficientScopeError(
       `This operation requires scope(s) [${missing.join(', ')}], which the current session's token does not carry (granted: [${
         granted.join(', ') || 'none'
       }]).${
@@ -131,6 +139,8 @@ export function assertHasRequiredScope({
       null,
       'INSUFFICIENT_SCOPE'
     );
+    refusal.missingScopes = missing;
+    throw refusal;
   }
 }
 

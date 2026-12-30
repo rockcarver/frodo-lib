@@ -1,2 +1,4 @@
 # The owners of the files that Record Keeper guards. The setup check asks that the settings, the pin and the four workflows of the kit have an owner.
 /.github/ @vscheuber @atomicsamurai
+# The skills that the MCP server serves: a person reads every byte of a change here. This requests the review; the ruleset of the repository decides whether it is required.
+/src/mcp/skills/ @vscheuber @atomicsamurai

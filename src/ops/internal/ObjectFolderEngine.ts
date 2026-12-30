@@ -1,8 +1,5 @@
 import { type State } from '../../shared/State';
-import {
-  parseExportJson,
-  withTrailingNewline,
-} from '../../utils/ExportFileFormatUtils';
+import { withTrailingNewline } from '../../utils/ExportFileFormatUtils';
 import {
   assertFileSetPath,
   isOneSafeSegment,
@@ -18,6 +15,8 @@ import {
   type FileSetReader,
   type VirtualFile,
 } from '../../utils/FileSetUtils';
+import { createVariableNames } from '../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
 import { FrodoError } from '../FrodoError';
 import {
   type ConfigTypeDescriptor,
@@ -36,15 +35,23 @@ import {
   assignFileNames,
   fileOfObject,
   isSelected,
+  listFolderAsSpelled,
   ownMemberOf,
   ownNameOf,
+  parseAsWritten,
   readFileSetJson,
   refusalOfListId,
   runPerObject,
+  selectionNameOf,
   selectionOf,
+  selectionRulesOf,
+  settleListSelection,
+  skippedOf,
   withoutMembers,
   withoutRequest,
+  type SelectionRules,
 } from './FileSetEngine';
+import { assertSecretsStayInObject, SecretRefusal } from './SecretRuleStep';
 
 /**
  * The parts of a pull to a file set and a push from one for a type whose objects each have a folder of their own: the folder
@@ -120,18 +127,22 @@ export type ObjectReference = {
  * @property {string} folder the folder of the type in the file set; the set owns it
  * @property {string | null} idPrefix what the id of an object of the type looks like (see `ListSpec` in `FileSetEngine.ts`): checked on a pull, on the id that the tenant gave, and on a push, on the id that the file holds
  * @property {string} idProperty Optional. The member of an object that holds what the object is known by: `_id` unless the type says otherwise (a mapping is known by its `name`, and has no `_id` of its own when it is stored in the `sync` configuration). It is the member that a pull reads the id from, that a push reads it from, and that the messages name. Default: `_id`
- * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself, so that the flag that makes the engine refuse an unbounded type has one source
+ * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>} type the type itself, so that the flag that makes the engine refuse an unbounded type, and the rule for secrets, have one source
+ * @property {string} realm Optional. The folder of the realm of the objects, for a type that is visited by realm: the variables of secrets are named after it
  * @property {boolean} keepRev true if the JSON of an object keeps its `_rev` keys
  * @property {boolean} missingFileFails true if a folder without its JSON is a failed object, false if it is not an object and is left alone
  * @property {(entry: Record<string, unknown>, id: string) => ObjectPlan | { notOfType: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, or the reason that the entry is not an object of the type (a sentence that holds no value of the entry). It throws {@link ObjectFolderRefusal} for an entry that cannot be written
  * @property {(object: Record<string, unknown>, folderName: string) => ObjectReference[]} referencesOf the references that the JSON of an object holds, for a push: one for each file that is to be read. It is given the object with its placeholders filled, and the name of the folder. It throws {@link ObjectFolderRefusal} for an object whose shape cannot be used
  * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write. Default: none, the whole object is checked by the engine
+ * @property {(text: string, state: State) => string} fillText Optional. What the text of a file that a reference names becomes when it is read, for a type whose script or text files take placeholders. Default: none, and the text is taken as it is
+ * @property {SelectionRules} selection Optional. How a selection names the objects of the type, and which folders a push that was given one leaves out (see {@link SelectionRules}). Default: none, a name is the member `name`, and the id of a folder is checked before its object is matched
  */
 export type ObjectFolderSpec = {
   folder: string;
   idPrefix: string | null;
   idProperty?: string;
-  type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
+  type: Pick<ConfigTypeDescriptor, 'key' | 'volume' | 'secrets'>;
+  realm?: string;
   keepRev: boolean;
   missingFileFails: boolean;
   planOf: (
@@ -143,6 +154,8 @@ export type ObjectFolderSpec = {
     folderName: string
   ) => ObjectReference[];
   esvCheckedByWrite?: string[];
+  fillText?: (text: string, state: State) => string;
+  selection?: SelectionRules;
 };
 
 /**
@@ -195,6 +208,7 @@ export function splitObjectFolders(options: {
   const { spec, entries } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
+  const rules = selectionRulesOf(spec);
   assertBounded(spec.type);
   // an answer that holds no list is not an empty list: a consumer that cleans the folders that a set owns would remove every
   // folder of the type
@@ -216,7 +230,9 @@ export function splitObjectFolders(options: {
   const namesOfIds = new Map<string, string>();
   for (const entry of entries) {
     const id = isJsonObject(entry) ? entry[idProperty] : undefined;
-    const ownName = isJsonObject(entry) ? ownNameOf(entry) : undefined;
+    const ownName = isJsonObject(entry)
+      ? selectionNameOf(entry, rules)
+      : undefined;
     const entryName = typeof ownName === 'string' ? ownName : undefined;
     const isMine =
       select !== undefined && isSelected(select, { id, name: ownName });
@@ -252,7 +268,12 @@ export function splitObjectFolders(options: {
   objects.sort((a, b) => compareOrdinal(a.id, b.id));
 
   const others: PullFinding[] = [];
-  const planned: { id: string; plan: ObjectPlan; isMine: boolean }[] = [];
+  const planned: {
+    id: string;
+    entry: Record<string, unknown>;
+    plan: ObjectPlan;
+    isMine: boolean;
+  }[] = [];
   for (const { id, entry, isMine } of objects) {
     const refusal = refusalOfListId(id, spec.idPrefix);
     if (refusal) {
@@ -264,7 +285,7 @@ export function splitObjectFolders(options: {
       if ('notOfType' in plan) {
         others.push({ kind: 'not-of-type', id, message: plan.notOfType });
       } else {
-        planned.push({ id, plan, isMine });
+        planned.push({ id, entry, plan, isMine });
       }
     } catch (error) {
       if (!(error instanceof ObjectFolderRefusal)) throw error;
@@ -297,15 +318,30 @@ export function splitObjectFolders(options: {
 
   const files: VirtualFile[] = [];
   const writtenFolders: string[] = [];
+  const variables = createVariableNames();
   for (const [key, folderName] of names) {
-    const { id, plan, isMine } = planned[Number(key)];
-    // the names of every object are made as for the whole list; only the folders of the selected ones are made
+    const { id, entry, plan, isMine } = planned[Number(key)];
+    // the names of every object are made as for the whole list; only the folders of the selected ones are made (the variables of
+    // the rule for secrets depend on their own object alone)
     if (select !== undefined && !isMine) continue;
     try {
-      files.push(...filesOfObject({ spec, plan, folderName }));
+      const made = filesOfObject({
+        spec,
+        entry,
+        plan,
+        folderName,
+        names: variables,
+        tell: (message) => others.push({ kind: 'notice', id, message }),
+      });
+      files.push(...made);
       writtenFolders.push(`${spec.folder}/${folderName}`);
     } catch (error) {
-      if (!(error instanceof ObjectFolderRefusal)) throw error;
+      if (
+        !(error instanceof ObjectFolderRefusal) &&
+        !(error instanceof SecretRefusal)
+      ) {
+        throw error;
+      }
       others.push({ kind: 'refused', id, message: error.message });
     }
   }
@@ -349,21 +385,29 @@ export function splitObjectFolders(options: {
 
 /**
  * The files of one object: its JSON and its companion files. All of them are made and checked before any is returned, so that a
- * file that cannot be made refuses the whole object.
+ * file that cannot be made refuses the whole object. The rule of the type for secrets is applied to the JSON, and a secret that
+ * would go into a companion file refuses the object.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {ObjectPlan} plan what the type decided for the object
  * @param {string} folderName the name of the folder of the object
  * @returns {VirtualFile[]} the files, JSON first
  * @throws {ObjectFolderRefusal} if the object cannot be turned into files
+ * @throws {SecretRefusal} if the rule for secrets keeps the object out of a file set
  */
 function filesOfObject({
   spec,
+  entry,
   plan,
   folderName,
+  names,
+  tell,
 }: {
   spec: ObjectFolderSpec;
+  entry: Record<string, unknown>;
   plan: ObjectPlan;
   folderName: string;
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
 }): VirtualFile[] {
   let stem: string;
   try {
@@ -374,6 +418,13 @@ function filesOfObject({
     );
   }
   const { object, companions } = plan.extract(stem, folderName);
+  // before the texts are cut out: a file of a text holds no variable
+  assertSecretsStayInObject({
+    type: spec.type,
+    before: entry,
+    after: object,
+    texts: companions.map(({ text }) => text),
+  });
   const folder = `${spec.folder}/${folderName}`;
   const files: VirtualFile[] = [
     fileOfObject({
@@ -381,6 +432,11 @@ function filesOfObject({
       object,
       keepRev: spec.keepRev,
       keepModifiedProperties: false,
+      type: spec.type,
+      realm: spec.realm,
+      name: folderName,
+      names,
+      tell,
     }),
     ...companions.map(({ name, text }) => ({
       path: `${folder}/${name}`,
@@ -415,7 +471,8 @@ function filesOfObject({
  * @property {Record<string, unknown>} object the object with its placeholders filled and the text of its companion files put in; not there when the folder cannot be used
  * @property {Error} error why the folder cannot be used; never holds the id that the JSON holds, which can be the value of a placeholder, and never a reference
  * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the folder holds an object that the selection names and failed after that (a file that it refers to could not be read, or its id is the id of an earlier selected folder), so that the error is about the selected object. Never set otherwise
- * @property {string} skipped Optional. Only for a read of a realm that was given a selection: why a folder that could not be used is left alone, because the object that was selected was found in another folder of the realm. Never set otherwise
+ * @property {string} skipped Optional. Only for a read that was given a selection: why a folder is left alone, because it could not be used and the object that was selected was found in another folder (of the realm, for a type by realm), or because it holds no JSON and the type says that such a folder is left alone (`leavesMissing`). Never set otherwise
+ * @property {boolean} unreadable Optional. Only for a read that was given a selection, of a type with rules of selection: true when the JSON of the folder could not be read as an object. Never set otherwise
  */
 export type ObjectFolderRead = {
   id: string;
@@ -425,6 +482,7 @@ export type ObjectFolderRead = {
   error?: Error;
   selected?: boolean;
   skipped?: string;
+  unreadable?: boolean;
 };
 
 /**
@@ -521,7 +579,7 @@ async function readCompanionText(
  * @param {string} text the text
  * @returns {string} the text to show
  */
-const asShown = (text: string): string =>
+export const asShown = (text: string): string =>
   /[\p{Cc}\p{Cs}]/u.test(text) ? shownInMessage(text) : text;
 
 /**
@@ -542,15 +600,50 @@ function shownIdOf(
 ): string | undefined {
   // nothing can have been filled in a text that holds no `${`
   if (!given.includes('${')) return undefined;
-  let text: unknown;
-  try {
-    text = (parseExportJson(given) as Record<string, unknown>)[idProperty];
-  } catch {
-    // the file is JSON only once its placeholders are filled, so the text of the id cannot be told: the path names the folder
-    return path;
-  }
+  const written = parseAsWritten(given);
+  // a file that is one placeholder as a whole writes no object, and an id that a placeholder without quotes made is `null` as it
+  // is written: in both cases the path names the folder
+  if (!isJsonObject(written)) return path;
+  const text = written[idProperty];
   if (text === id) return undefined;
   return typeof text === 'string' ? text : path;
+}
+
+/**
+ * Whether a script of an object refers to a file that is not inside the folder of the object: a `text/javascript` that has a
+ * `file`, at any depth below the object, whose `file` is not a path below the folder (it goes up and out of it, is absolute,
+ * starts with a drive letter, or is a value other than a text, such as a number or a list). A `file` that is empty, `null`,
+ * `false` or `0` names no file and is not looked at. A `file` with a path that stays inside the folder names a file of the
+ * server or of the folder and is kept; one that leaves it names no file of either, and a server would take it for a file of its
+ * own. The walk keeps its own list of what is left to see, so that no depth can overflow it.
+ * @param {Record<string, unknown>} object the object, as its file holds it
+ * @param {string} folder the folder of the object in the file set, which the references are relative to
+ * @returns {boolean} true if there is one
+ */
+export function holdsScriptOutsideFolder(
+  object: Record<string, unknown>,
+  folder: string
+): boolean {
+  const left: unknown[] = Object.values(object);
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value !== 'object' || value === null) continue;
+    const node = value as Record<string, unknown>;
+    const file =
+      ownMemberOf(node, 'type') === 'text/javascript'
+        ? ownMemberOf(node, 'file')
+        : undefined;
+    if (!file) {
+      for (const member of Object.values(node)) left.push(member);
+      continue;
+    }
+    try {
+      referencedFilePath(folder, file as string);
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -566,7 +659,8 @@ function shownIdOf(
  * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which the check of the ESVs is told the names of the placeholders that the files wrote with
- * @throws {FrodoError} if the JSON is not JSON until its placeholders are filled, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
+ * @param {(text: string, state: State) => string} fillText Optional. What each text becomes before it is put in its place. Default: none, and it is put in as it is
+ * @throws {FrodoError} if the JSON is not JSON as it is written, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
  */
 export async function readReferencedTexts({
   references,
@@ -577,6 +671,7 @@ export async function readReferencedTexts({
   given,
   reader,
   state,
+  fillText,
 }: {
   references: ObjectReference[];
   folder: string;
@@ -586,6 +681,7 @@ export async function readReferencedTexts({
   given: string;
   reader: FileSetReader;
   state: State;
+  fillText?: (text: string, state: State) => string;
 }): Promise<void> {
   let written: Record<string, unknown> | undefined;
   for (const reference of references) {
@@ -596,8 +692,10 @@ export async function readReferencedTexts({
     } else {
       if (written === undefined) {
         try {
-          written = parseExportJson(given) as Record<string, unknown>;
+          // a placeholder without quotes is `null` here, so a reference that it made is not one that the file wrote
+          written = parseAsWritten(given) as Record<string, unknown>;
         } catch (error) {
+          // only for a caller that did not read the JSON as `readFileSetJson` or `mergeList` do, which refuse such a file
           throw new FrodoError(
             `The file ${path} is not JSON until its placeholders are filled, so the references to its files cannot be checked.`,
             error
@@ -617,9 +715,13 @@ export async function readReferencedTexts({
         );
       }
     }
-    reference.put(
-      await readCompanionText(reader, filePath, reference.label, state)
+    const text = await readCompanionText(
+      reader,
+      filePath,
+      reference.label,
+      state
     );
+    reference.put(fillText ? fillText(text, state) : text);
   }
 }
 
@@ -630,7 +732,8 @@ export async function readReferencedTexts({
  * @param {State} state the state, which holds the values of the placeholders
  * @param {string} name the name of the folder
  * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. The JSON is read, its placeholders are filled and its id is checked as they are without one, and then its object is matched: the files that it refers to are read only when the object is one that the selection names. Default: none
- * @param {() => void} matched Optional. Called when the object is one that the selection names, before any file that it refers to is read, so that a caller knows that a failure after this is about the selected object
+ * @param {(id: unknown) => void} matched Optional. Called with the id of the object when it is one that the selection names, before any file that it refers to is read, so that a caller knows that a failure after this is about the selected object
+ * @param {() => void} unreadable Optional. Called when the JSON of the folder cannot be read as an object, before the error is thrown
  * @returns {Promise<{ id: string; shown?: string; object: Record<string, unknown> } | undefined | null>} the object (see {@link ObjectFolderRead}), undefined when the folder holds no JSON, or null when a selection was given and the folder holds an object that it does not name
  * @throws {FrodoError} if the folder cannot be used
  */
@@ -641,13 +744,15 @@ async function readObjectFolder({
   name,
   select,
   matched,
+  unreadable,
 }: {
   spec: ObjectFolderSpec;
   reader: FileSetReader;
   state: State;
   name: string;
   select?: ObjectSelector;
-  matched?: () => void;
+  matched?: (id: unknown) => void;
+  unreadable?: () => void;
 }): Promise<
   | { id: string; shown?: string; object: Record<string, unknown> }
   | undefined
@@ -673,12 +778,27 @@ async function readObjectFolder({
       return content;
     },
   };
-  const data = await readFileSetJson({ reader: watching, path, state });
-  if (data === undefined) return undefined;
-  if (!isJsonObject(data)) {
-    throw new FrodoError(`The file ${path} does not hold an object.`);
+  let data: unknown;
+  try {
+    data = await readFileSetJson({ reader: watching, path, state });
+    if (data !== undefined && !isJsonObject(data)) {
+      throw new FrodoError(`The file ${path} does not hold an object.`);
+    }
+  } catch (error) {
+    unreadable?.();
+    throw error;
   }
+  if (!isJsonObject(data)) return undefined;
   const idProperty = spec.idProperty ?? DEFAULT_ID_PROPERTY;
+  const rules = selectionRulesOf(spec);
+  // a type with rules of selection matches the object of a folder before anything of it is checked
+  if (select !== undefined && rules !== undefined) {
+    const held = ownMemberOf(data, idProperty);
+    if (!isSelected(select, { id: held, name: selectionNameOf(data, rules) })) {
+      return null;
+    }
+    matched?.(held);
+  }
   const id = data[idProperty];
   if (typeof id !== 'string' || id === '') {
     throw new FrodoError(
@@ -692,9 +812,9 @@ async function readObjectFolder({
     );
   }
   // an object that the selection does not name is left out: its files are not read, nothing is done for it
-  if (select !== undefined) {
+  if (select !== undefined && rules === undefined) {
     if (!isSelected(select, { id, name: ownNameOf(data) })) return null;
-    matched?.();
+    matched?.(id);
   }
   let references: ObjectReference[];
   try {
@@ -712,6 +832,7 @@ async function readObjectFolder({
     given: given as string,
     reader,
     state,
+    fillText: spec.fillText,
   });
   const shown = shownIdOf(given as string, id, path, idProperty);
   return { id, ...(shown === undefined ? {} : { shown }), object: data };
@@ -729,6 +850,9 @@ async function readObjectFolder({
  * not there, or the JSON is not there (when the type says that it must be). A folder whose name is not one name of a file is a
  * folder that cannot be used as well, and the reader is never asked for its files. No message of such an error holds an id or a
  * reference. An object whose `_id` holds a placeholder has the id with the value of the state and, in `shown`, the text of the file.
+ * For a type with rules of selection (see {@link SelectionRules}), a selection matches the object before its id is checked, a
+ * result whose JSON could not be read as an object has `unreadable` set, and a type that says so refuses every selected folder
+ * that holds an id that another selected folder holds.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
@@ -748,7 +872,7 @@ export async function mergeObjectFolders(options: {
   assertBounded(spec.type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(spec.folder);
+    entries = await listFolderAsSpelled(reader, spec.folder);
   } catch (error) {
     // a reader on a remote store fails with the error of its request, which holds its headers (a bearer token) and its body
     throw new FrodoError(
@@ -756,17 +880,29 @@ export async function mergeObjectFolders(options: {
       withoutRequest(error)
     );
   }
-  const names = (entries ?? [])
+  let names = (entries ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => entry.name)
     .sort(compareOrdinal);
   const reads: ObjectFolderRead[] = [];
   // the id of each object that was read, and the path of the JSON it was read from
   const holders = new Map<string, string>();
+  const rules = selectionRulesOf(spec);
+  const hasRules = select !== undefined && rules !== undefined;
+  // a reader that lists one name twice (no folder of a disk does) would give a folder that is its own duplicate
+  if (hasRules && ownMemberOf(rules, 'refusesEveryDuplicate') === true) {
+    names = names.filter(
+      (name, place) => place === 0 || names[place - 1] !== name
+    );
+  }
+  // the paths of the folders that hold each selected id, for a type that refuses every one of two
+  const held = new Map<string, string[]>();
   for (const name of names) {
     const path = `${spec.folder}/${name}/${name}.json`;
     // whether the object of the folder is one that the selection names; set only when a selection was given
     let isMine = false;
+    // whether the JSON of the folder could not be read as an object
+    let isUnreadable = false;
     try {
       const read = await readObjectFolder({
         spec,
@@ -774,11 +910,26 @@ export async function mergeObjectFolders(options: {
         state,
         name,
         select,
-        matched: () => {
+        matched: (id) => {
           isMine = true;
+          if (typeof id === 'string') {
+            held.set(id, [...(held.get(id) ?? []), path]);
+          }
+        },
+        unreadable: () => {
+          isUnreadable = true;
         },
       });
       if (read === undefined) {
+        if (hasRules && ownMemberOf(rules, 'leavesMissing') === true) {
+          reads.push({
+            id: asShown(path),
+            path,
+            skipped:
+              'the folder holds no JSON of its name, so it is left alone',
+          });
+          continue;
+        }
         if (spec.missingFileFails) {
           throw new FrodoError(`The file ${path} does not exist.`);
         }
@@ -809,7 +960,24 @@ export async function mergeObjectFolders(options: {
         // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
         error: withoutRequest(error),
         ...(isMine ? { selected: true } : {}),
+        ...(isUnreadable && hasRules ? { unreadable: true } : {}),
       });
+    }
+  }
+  if (hasRules && ownMemberOf(rules, 'refusesEveryDuplicate') === true) {
+    for (const paths of held.values()) {
+      if (paths.length < 2) continue;
+      for (const path of paths) {
+        const others = paths.filter((other) => other !== path);
+        reads[reads.findIndex((read) => read.path === path)] = {
+          id: asShown(path),
+          path,
+          error: new FrodoError(
+            `The file ${path} holds the same ${spec.idProperty ?? DEFAULT_ID_PROPERTY} as the file${others.length > 1 ? 's' : ''} ${others.join(', ')}.`
+          ),
+          selected: true,
+        };
+      }
     }
   }
   return reads;
@@ -839,15 +1007,11 @@ export type ObjectFolderWritten = void | { skipped: string };
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @param {(object: Record<string, unknown>, id: string) => Promise<ObjectFolderWritten>} write writes one object to the tenant
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it, for a type with rules of selection (see {@link SelectionRules}): only the folders of the selected objects are used (see {@link mergeObjectFolders}), a folder that the rules leave alone is an outcome with `skipped`, and when none holds the object that an id or a name selects there is one outcome more, the last, with an error, whose id is that id or name. Default: none, and every folder is used
  * @returns {Promise<PushOutcome[]>} one outcome for every folder that was read, in the order of the folder names
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder of the type
  */
-export async function mergeAndWriteObjectFolders({
-  spec,
-  reader,
-  state,
-  write,
-}: {
+export async function mergeAndWriteObjectFolders(options: {
   spec: ObjectFolderSpec;
   reader: FileSetReader;
   state: State;
@@ -855,15 +1019,31 @@ export async function mergeAndWriteObjectFolders({
     object: Record<string, unknown>,
     id: string
   ) => Promise<ObjectFolderWritten>;
+  select?: ObjectSelector;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
-  resetEsvNamesWrittenInFiles(state);
-  const reads = await mergeObjectFolders({ spec, reader, state });
+  resetEsvNamesWrittenInFiles(options.state);
+  const { spec, reader, state, write } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
+  const rules = selectionRulesOf(spec);
+  let reads = await mergeObjectFolders({ spec, reader, state, select });
+  let missing: PushOutcome | undefined;
+  if (select !== undefined && rules !== undefined) {
+    ({ reads, missing } = settleListSelection(
+      reads,
+      select,
+      rules,
+      spec.folder,
+      'folder'
+    ));
+  }
+  const used = reads.filter((read) => skippedOf(read) === undefined);
   const skipped = new Map<string, string>();
   const outcomes = await runPerObject({
     // an id that a placeholder filled is named by the text of the file in the outcome and in its message, never by the value that
     // the state holds: the write is given the id that the object has
-    objects: reads.map((read) => ({
+    objects: used.map((read) => ({
       ...read,
       id: (ownMemberOf(read, 'shown') as string | undefined) ?? read.id,
       filledId: read.id,
@@ -889,8 +1069,14 @@ export async function mergeAndWriteObjectFolders({
       }
     },
   });
-  return outcomes.map((outcome, place) => {
-    const reason = skipped.get(reads[place].path);
+  // a folder that is left alone has its outcome among the others, in the order of the folders
+  let place = 0;
+  const all = reads.map((read) => {
+    const left = skippedOf(read);
+    if (left !== undefined) return { id: read.id, skipped: left };
+    const outcome = outcomes[place++];
+    const reason = skipped.get(read.path);
     return reason === undefined ? outcome : { id: outcome.id, skipped: reason };
   });
+  return missing === undefined ? all : [...all, missing];
 }

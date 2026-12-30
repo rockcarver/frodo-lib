@@ -3,6 +3,7 @@ import type { FileSetReader, VirtualFileSet } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 
 export interface ExportMetaData {
+  /** The host that the export was made from, without its user info. */
   origin: string;
   originAmVersion: string;
   exportedBy: string;
@@ -30,8 +31,7 @@ export type LeftOutAttributesCallback = (
 /**
  * What became of one object of a push: its id, and the error when the push of it failed. A push gives one outcome for every
  * object it was asked to push, in the order it was given them, so that one failure never hides the others. The error is the
- * failure of the whole object. A failure of a part of the object that the push reported to the result callback and then went
- * on from is told to that callback and is not in the outcome.
+ * failure of the whole object. A push takes no result callback to tell of the failure of a part of it.
  * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file. A type
  *   that is visited by realm gives `<realm folder>/<id>`, and `<realm folder>` for an outcome about the realm itself.
  * - `error`: why the object was not pushed, with the cause nested. It is not there when the push of the object succeeded.
@@ -40,11 +40,14 @@ export type LeftOutAttributesCallback = (
  *   object that was selected was found in another file of its realm, so the file is left alone. It is a notice and never an error:
  *   the object was not pushed, and the run does not fail for it (a tree that was made for a newer deployment can be pushed to an
  *   older one). An outcome has either an `error` or `skipped`, never both, and an outcome of an object that was pushed has neither.
+ * - `notices`: what the caller should tell of an object that was pushed: nothing failed, but it may not work as it is (a secret
+ *   label of an OAuth2 client that no secret store of the realm maps). Only an outcome without an `error` has them.
  */
 export type PushOutcome = {
   id: string;
   error?: FrodoError;
   skipped?: string;
+  notices?: string[];
 };
 
 export type ErrorFilter = (error: FrodoError) => boolean;
@@ -131,6 +134,8 @@ export type PullFinding = {
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.
  * - `prefixes`: the objects whose name starts with one of these texts; the list holds at least one text, and no text is empty.
+ * What the name of an object is depends on the type (the member `name`, the display name, or the part of the id after its
+ * prefix), and the documentation of the methods that take a selection says it.
  * The selection is applied in each realm that the pull or the push visits, to the objects that it reads anyway. It is a way to
  * leave objects out of a pull or a push that was going to read them; it never adds an object.
  */
@@ -138,6 +143,34 @@ export type ObjectSelector =
   | { id: string; name?: never; prefixes?: never }
   | { name: string; id?: never; prefixes?: never }
   | { prefixes: string[]; id?: never; name?: never };
+
+/**
+ * One search of a selection of service objects (see {@link ServiceObjectsSelection}): which object of one managed object type to
+ * pull. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration. It is
+ * not the "service object" of the Access Management services (`ServiceApi`, `ServiceOps`), which is a configuration.
+ * - `searchField`: the property that is searched, for example `userName` or `/name` (a name of a property: letters, digits, `_`,
+ *   `.` and `-`, with `/` between the parts).
+ * - `searchValue`: the value that the property has; exactly one object of the type has to have it. It also names the file of the
+ *   object.
+ * - `fields`: the properties of the object that the pull asks for, each a name of a property, which can hold `*` (`authzRoles`,
+ *   `manager/*`, `*_ref`). Default: every property (`*`).
+ * - `overrides`: values that are merged into the object after the pull, as they are written, so that a `${NAME}` in them is a
+ *   placeholder that a push fills. A property that holds a secret in the clear (`password`, for example) gets a variable that the
+ *   pull names; an override that is one whole placeholder names it instead. Default: none.
+ */
+export type ServiceObjectSearch = {
+  searchField: string;
+  searchValue: string;
+  fields?: string[];
+  overrides?: Record<string, unknown>;
+};
+
+/**
+ * Which service objects a pull takes: for each managed object type (`alpha_user` on Cloud, `user` on ForgeOps), the list of the
+ * searches for its objects (see {@link ServiceObjectSearch}). It is the content of the configuration file of the pull. It is read
+ * once and copied; what is not a plain value of the object itself (a getter, a hole in a list) is refused.
+ */
+export type ServiceObjectsSelection = Record<string, ServiceObjectSearch[]>;
 
 /**
  * What a pull gives: the file set, and what it found that is not in it. A pull of a type that has one object has nothing to
@@ -159,24 +192,54 @@ export type PullResult = {
 export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
 
 /**
+ * One page of the pull of an `unbounded` configuration type: the files and the findings of some of its objects. The pages of a
+ * pull together are the pull, and a caller writes each page as it arrives.
+ * - `fileSet`: the files of the objects of the page. It owns no folder: no one page holds all the objects of a folder.
+ * - `findings`: what is not in the files of the page, and why.
+ * - `completedFolders`: the folders of which every object was read, and is now in this page or in an earlier one, or has a
+ *   finding that says why it has no file. A folder of which an object could not be read is not completed. A caller that
+ *   removes what the tenant no longer has keeps the paths of the files of every page, and removes from these folders the files
+ *   that no page listed.
+ */
+export type PullPage = PullResult & { completedFolders: string[] };
+
+/**
+ * The pull of an `unbounded` configuration type: its pages, one after the other. A request that fails throws out of the
+ * iteration, with what a caller needs to resume.
+ */
+export type FileSetPagedPull = (options: {
+  state: State;
+}) => AsyncIterable<PullPage>;
+
+/**
  * The push of a configuration type from a file set: it reads the files of the type through the reader, writes them to the
  * tenant with the state it is given, and gives one outcome for every object. A failure for an object is an outcome with the
- * error and is not thrown; the result callback, if there is one, is told once for every object. A type that is visited by
- * realm, takes overrides or takes a selection (see {@link ObjectSelector}) accepts more optional properties.
+ * error and is not thrown. A type that is visited by realm, takes overrides or takes a selection (see {@link ObjectSelector})
+ * accepts more optional properties.
  */
 export type FileSetPush = (options: {
   reader: FileSetReader;
-  resultCallback?: ResultCallback<unknown>;
   state: State;
 }) => Promise<PushOutcome[]>;
 
 /**
  * How much of a configuration type there can be. A `bounded` type has so few objects that the whole of it is held in memory and
- * written as one file set (every type of a file set today). An `unbounded` type can have more objects than that (the OAuth2
- * clients of a deployment that registers them dynamically, the users): it is not pulled to a file set, and the engine refuses it
- * before it reads or lists anything.
+ * written as one file set. An `unbounded` type can have more objects than that (the OAuth2 clients of a deployment that registers
+ * them dynamically, the users): the engine's functions for a whole list refuse it before they read or list anything, and its
+ * owner reads it page by page (see {@link FileSetPagedPull}), so that no more than one page of it is held at a time.
  */
 export type Volume = 'bounded' | 'unbounded';
+
+/**
+ * What the pull of a configuration type does about the secrets of its objects (core record 0032: every pull of a type says it).
+ * - `none`: no file of the type can hold a secret. A type is declared so only with evidence: its pull writes a fixed set of
+ *   members and variables for the values, or objects of the type with made-up secrets set on them were read on a tenant.
+ * - `pending`: not decided yet. A pull writes the objects as the tenant has them. No type of the registry says it
+ *   (`ConfigTypeRegistry.secrets.unit.test.ts` fails on one).
+ * - `replace`: a pull writes a variable `${TYPE_REALM_OBJECT_MEMBER}` where an object holds a secret and says so, and writes no
+ *   file for an object that holds a secret that no variable can stand for (`utils/secrets/PullRule.ts`).
+ */
+export type SecretRule = 'none' | 'pending' | 'replace';
 
 /** A function of a configuration type that is not typed yet: it takes what the type needs, and answers when it is done. */
 type ConfigTypeFunction = (...args: never[]) => Promise<unknown>;
@@ -202,10 +265,23 @@ export interface ConfigTypeDescriptor {
   export?: ConfigTypeFunction;
   /** The function that imports the type, if it has one. */
   import?: ConfigTypeFunction;
-  /** The function that pulls the type to a file set, if it has one. */
-  pull?: FileSetPull;
+  /** The function that pulls the type to a file set, if it has one. An `unbounded` type has a {@link FileSetPagedPull}. */
+  pull?: FileSetPull | FileSetPagedPull;
   /** The function that pushes the type from a file set, if it has one. */
   push?: FileSetPush;
   /** How much of the type there can be. Default: `bounded`. The engine of the types with a list of objects refuses an `unbounded` type. */
   volume?: Volume;
+  /** What the pull of the type does about the secrets of its objects. */
+  secrets: SecretRule;
+  /**
+   * True for a type in whose objects the platform substitutes no reference to an ESV (`&{esv.name}`), because they are dynamic
+   * configuration in which it reads the text as it stands. A reference at a secret of such an object is a value, so a pull
+   * writes a variable for it. Default: false.
+   */
+  esvNotSubstituted?: boolean;
+  /**
+   * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull that visits
+   * every type has nothing to pull for it without one. A push needs none. Default: false.
+   */
+  needsInput?: boolean;
 }

@@ -18,6 +18,8 @@ jest.unstable_mockModule('../../api/ManagedSystemObjectApi', () => ({
 }));
 jest.unstable_mockModule('../AuthenticateOps', () => ({
   getFreshSaBearerToken: jest.fn(),
+  // EnvFeatureOps.ts, reached through FeatureOps, imports this one
+  getSaBearerTokenForScope: jest.fn(),
 }));
 
 const { getServiceAccount } = await import('./ServiceAccountOps');

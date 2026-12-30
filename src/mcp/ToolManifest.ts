@@ -48,10 +48,17 @@ const RISK_ORDER: McpCapabilityRiskClass[] = [
 
 /** Fixed tool name for the built-in introspection/discovery tool. */
 const DISCOVERY_TOOL_NAME = 'frodo_discover' as const;
-const FIND_SKILLS_TOOL_NAME = 'frodo_find_skills' as const;
-const DESCRIBE_SKILL_TOOL_NAME = 'frodo_describe_skill' as const;
+const FIND_CAPABILITIES_TOOL_NAME = 'frodo_find_capabilities' as const;
+const DESCRIBE_CAPABILITY_TOOL_NAME = 'frodo_describe_capability' as const;
 const DISPATCH_READ_ONLY_TOOL_NAME = 'frodo_dispatch_read_only' as const;
 const DISPATCH_TOOL_NAME = 'frodo_dispatch' as const;
+
+/**
+ * What a capability is. The find tool and the describe tool carry it word for word, so that an agent that has never seen the
+ * catalog can tell a capability of the library from the capabilities that client and server exchange when they connect.
+ */
+const CAPABILITY_DEFINITION =
+  'A capability is one operation of the Frodo library, named by a dotted capabilityId such as authn.journey.readJourney; it is not one of the protocol capabilities that client and server exchange when they connect.';
 
 /**
  * What every list or search description says about a result that was cut.
@@ -278,8 +285,8 @@ export type McpToolManifest = {
 export type McpCanonicalTool = {
   /** Stable MCP tool name. */
   toolName:
-    | typeof FIND_SKILLS_TOOL_NAME
-    | typeof DESCRIBE_SKILL_TOOL_NAME
+    | typeof FIND_CAPABILITIES_TOOL_NAME
+    | typeof DESCRIBE_CAPABILITY_TOOL_NAME
     | typeof DISPATCH_READ_ONLY_TOOL_NAME
     | typeof DISPATCH_TOOL_NAME;
   /** Description suitable for MCP registration and model guidance. */
@@ -356,9 +363,8 @@ export function buildToolManifest(
 function buildCanonicalTools(): McpCanonicalTool[] {
   return [
     {
-      toolName: FIND_SKILLS_TOOL_NAME,
-      description:
-        'Search available capabilities under the active target and profile. A unique deterministic read-only recommendation executes automatically by default and is returned as execution.data; answer from that result without further discovery, unless the answer has executionTruncated: true, in which case read on as its nextAction says. Set executeRecommended=false only for diagnostics.',
+      toolName: FIND_CAPABILITIES_TOOL_NAME,
+      description: `Search available capabilities under the active target and profile. ${CAPABILITY_DEFINITION} A unique deterministic read-only recommendation executes automatically by default and is returned as execution.data; answer from that result without further discovery, unless the answer has executionTruncated: true, in which case read on as its nextAction says. Set executeRecommended=false only for diagnostics.`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -367,9 +373,8 @@ function buildCanonicalTools(): McpCanonicalTool[] {
       },
     },
     {
-      toolName: DESCRIBE_SKILL_TOOL_NAME,
-      description:
-        'Describe one skill contract by id, including argument mode, parameters, scope hints, and deployment constraints.',
+      toolName: DESCRIBE_CAPABILITY_TOOL_NAME,
+      description: `Describe one capability by capabilityId: argument mode, parameters, scope hints and deployment constraints. ${CAPABILITY_DEFINITION}`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -380,7 +385,7 @@ function buildCanonicalTools(): McpCanonicalTool[] {
     {
       toolName: DISPATCH_READ_ONLY_TOOL_NAME,
       description:
-        'Execute a read-only capability (count/read/list/search). Prefer the exact tool name and arguments returned as recommendedDispatch by frodo_find_skills. A list or search result states whether it is complete in the fields truncated, returned and total that come before data. When truncated is true, data holds only the first returned of total items: do not count it, and do not conclude that an item does not exist. Read on with pageOffset (from nextPageOffset) and optionally pageSize, or pageToken (from nextPageToken); use a count capability for an exact total. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
+        'Execute a read-only capability (count/read/list/search). Prefer the exact tool name and arguments returned as recommendedDispatch by frodo_find_capabilities. A list or search result states whether it is complete in the fields truncated, returned and total that come before data. When truncated is true, data holds only the first returned of total items: do not count it, and do not conclude that an item does not exist. Read on with pageOffset (from nextPageOffset) and optionally pageSize, or pageToken (from nextPageToken); use a count capability for an exact total. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -391,7 +396,7 @@ function buildCanonicalTools(): McpCanonicalTool[] {
     {
       toolName: DISPATCH_TOOL_NAME,
       description:
-        'Execute a mutating skill (create/update/delete/import/export/special) by skill id or by operation/domain/objectType selector. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
+        'Execute a mutating capability (create/update/delete/import/export/special) by capabilityId or by operation/domain/objectType selector. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -588,7 +593,7 @@ function buildDiscoveryEntry(
     description:
       'Inspect the active Ping AM/IDM target and available semantic object ' +
       'families. The default summary is a lightweight bootstrap; use ' +
-      'frodo_find_skills for task-specific discovery or request catalog detail ' +
+      'frodo_find_capabilities for task-specific discovery or request catalog detail ' +
       'only for legacy diagnostics.',
     domains,
     objectTypesByDomain: objectTypesByDomainResult,

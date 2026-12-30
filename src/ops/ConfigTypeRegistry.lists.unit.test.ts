@@ -17,8 +17,6 @@
  * A row says what the type is:
  * - `key`, `folder`, `keepsRev`, `prefix`: the key of the type, its folder in the file set, whether its files keep `_rev`, and
  *   what an id starts with (the empty text when it starts with nothing); the golden folder has the name of the key.
- * - `fillsAgain`: whether the write of the type fills a `${NAME}` that the state holds once more (the import of a config entity
- *   does; the update of an internal role writes the text as it is).
  * - `modifiedKeys`: the modified properties that the golden entities hold, which no file may have.
  * - `scope`: the scope that the api of the type checks before it sends a request; a token of another scope sends nothing.
  * - `functions`: the split, the merge, the pull and the push of the type; the facade names and where they are on the facade.
@@ -60,6 +58,7 @@ import {
   HOST,
   IDM_SCOPE,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -125,7 +124,6 @@ type Row = {
   key: string;
   folder: string;
   keepsRev: boolean;
-  fillsAgain: boolean;
   prefix: string;
   modifiedKeys: string[];
   scope: string;
@@ -174,7 +172,6 @@ const ROWS: Row[] = [
     key: 'locales',
     folder: 'locales',
     keepsRev: true,
-    fillsAgain: true,
     prefix: 'uilocale/',
     modifiedKeys: [
       'lastChanged',
@@ -193,9 +190,10 @@ const ROWS: Row[] = [
     facade: {
       pull: 'pullLocalesConfig',
       push: 'pushLocalesConfig',
-      pullSignature: 'pullLocalesConfig(): Promise<PullResult>',
+      pullSignature:
+        'pullLocalesConfig(select?: ObjectSelector): Promise<PullResult>',
       pushSignature:
-        'pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>',
+        'pushLocalesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>',
       pullId: 'idm.config.pullLocalesConfig',
       pushId: 'idm.config.pushLocalesConfig',
       call: (library) => ({
@@ -263,7 +261,6 @@ const ROWS: Row[] = [
     key: 'internal-roles',
     folder: 'internal-roles',
     keepsRev: true,
-    fillsAgain: false,
     prefix: '',
     modifiedKeys: [],
     scope: IDM_SCOPE,
@@ -276,9 +273,10 @@ const ROWS: Row[] = [
     facade: {
       pull: 'pullInternalRolesConfig',
       push: 'pushInternalRolesConfig',
-      pullSignature: 'pullInternalRolesConfig(): Promise<PullResult>',
+      pullSignature:
+        'pullInternalRolesConfig(select?: ObjectSelector): Promise<PullResult>',
       pushSignature:
-        'pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>',
+        'pushInternalRolesConfig( reader: FileSetReader, select?: ObjectSelector ): Promise<PushOutcome[]>',
       pullId: 'role.pullInternalRolesConfig',
       pushId: 'role.pushInternalRolesConfig',
       call: (library) => ({
@@ -373,25 +371,6 @@ const SENTINEL = 'zz-sentinel-9f3a';
 /** The text of a file that holds an object with the id, as a push reads it. */
 const fileOf = (id: unknown, more: Record<string, unknown> = {}): string =>
   JSON.stringify({ _id: id, ...more });
-
-/** A copy of a JSON value with a function applied to every text in it, the keys of an object included. */
-function mapTexts(
-  value: unknown,
-  change: (text: string) => string
-): Record<string, unknown> {
-  if (typeof value === 'string') return change(value) as never;
-  if (Array.isArray(value))
-    return value.map((item) => mapTexts(item, change)) as never;
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        change(key),
-        mapTexts(item, change),
-      ])
-    );
-  }
-  return value as never;
-}
 
 /** The messages of an error and of every error in it, one text. */
 const messagesOf = (error: unknown): string =>
@@ -901,19 +880,22 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       });
     });
 
-    it('refuses an `_id` that holds `${`, whether or not the state has a value for the name, and never shows a value', async () => {
-      const withValue = newState();
-      withValue.setEnv('OBJECT_NAME', SENTINEL);
-      const text = fileOf(row.idOf('${OBJECT_NAME}'));
+    it('takes an `_id` that a placeholder makes, and refuses an escaped `${`, which an id never holds', async () => {
+      const state = newState();
+      state.setEnv('OBJECT_NAME', 'fr');
 
-      for (const state of [newState(), withValue]) {
-        const [read] = await merge({ [path('x')]: text }, state);
+      const [filled] = await merge(
+        { [path('x')]: fileOf(row.idOf('${OBJECT_NAME}')) },
+        state
+      );
+      const [escaped] = await merge(
+        { [path('x')]: fileOf(row.idOf('\\${OBJECT_NAME}')) },
+        state
+      );
 
-        expect(read.id).toBe(path('x'));
-        expect(read.error).toBeInstanceOf(Error);
-        expect(everythingOf(read.error)).not.toContain(SENTINEL);
-        expect(messagesOf(read.error)).toContain('placeholder opener');
-      }
+      expect([filled.id, filled.error]).toEqual([row.idOf('fr'), undefined]);
+      expect(escaped.id).toBe(path('x'));
+      expect(messagesOf(escaped.error)).toContain('placeholder opener');
     });
 
     it('refuses the later file of two that hold one id, in the order of the paths, whatever order the reader lists them in', async () => {
@@ -950,32 +932,15 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       expect(reads.every((read) => read.error === undefined)).toBe(true);
     });
 
-    it('refuses a file whose id a placeholder changes: a value that closes the string and adds another `_id` does not retarget the push', async () => {
+    it('refuses a file whose id a placeholder changes: a member name that is filled with `_id` does not retarget the push', async () => {
       const state = newState();
-      state.setEnv('INJECTED', `","_id":"${row.idOf('other')}","y":"`);
+      state.setEnv('MEMBER', '_id');
+      state.setEnv('INJECTED', row.idOf('other'));
 
       const reads = await merge(
         {
           [path('x')]:
-            `{"_id":${JSON.stringify(row.idOf('a'))},"x":"\${INJECTED}"}`,
-        },
-        state
-      );
-
-      expect(reads).toHaveLength(1);
-      expect(reads[0].id).toBe(path('x'));
-      expect(messagesOf(reads[0].error)).toContain('its placeholders changed');
-      expect(everythingOf(reads[0].error)).not.toContain(row.idOf('other'));
-    });
-
-    it('refuses a file that is JSON only after its placeholders are filled, so that its `_id` cannot be checked', async () => {
-      const state = newState();
-      state.setEnv('INJECTED', '1');
-
-      const reads = await merge(
-        {
-          [path('x')]:
-            `{"_id":${JSON.stringify(row.idOf('a'))},"x":\${INJECTED}}`,
+            `{"_id":${JSON.stringify(row.idOf('a'))},"\${MEMBER}":"\${INJECTED}"}`,
         },
         state
       );
@@ -983,8 +948,29 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       expect(reads).toHaveLength(1);
       expect(reads[0].id).toBe(path('x'));
       expect(messagesOf(reads[0].error)).toContain(
-        'is not JSON until its placeholders are filled'
+        'holds a placeholder in the name of a member'
       );
+      expect(everythingOf(reads[0].error)).not.toContain(row.idOf('other'));
+    });
+
+    it('takes a placeholder without quotes for a value, and one that makes the whole `_id`', async () => {
+      const state = newState();
+      state.setEnv('COUNT', '1');
+      state.setEnv('WHOLE_ID', JSON.stringify(row.idOf('ko')));
+
+      const reads = await merge(
+        {
+          [path('x')]: `{"_id":${JSON.stringify(row.idOf('a'))},"x":\${COUNT}}`,
+          [path('y')]: '{"_id":${WHOLE_ID}}',
+        },
+        state
+      );
+
+      expect(reads.map((read) => read.id)).toEqual([
+        row.idOf('a'),
+        row.idOf('ko'),
+      ]);
+      expect(reads[0]).toMatchObject({ object: { x: 1 } });
     });
 
     it('does not stop at a file that the reader cannot read: it is the result of its own, with the cause, and the others are read', async () => {
@@ -1087,9 +1073,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
             row.idOf('fr'),
           ]);
           expect(reads[0].error).toBeInstanceOf(FrodoError);
-          expect(reads[0].error?.message).toBe(
-            `Error parsing JSON from ${path('x')}`
-          );
+          expect(reads[0].error?.message).toBe(notOneJsonValue(path('x')));
           expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(reads[0].error)).toEqual([]);
           expect(reads[1].error).toBeUndefined();
@@ -1122,7 +1106,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           ).toEqual([`PUT ${row.putUrlOf(row.idOf('fr'))}`]);
           expect(failed.error).toBeInstanceOf(FrodoError);
           expect(messagesOf(failed.error)).toContain(
-            `Error parsing JSON from ${path('x')}`
+            notOneJsonValue(path('x'))
           );
           expect(everythingOf(failed.error)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(failed.error)).toEqual([]);
@@ -1132,12 +1116,11 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         }
       );
 
-      it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+      it('refuses a whole file that is one value with an id that is none, with no part of the value in the message', async () => {
         const state = newState();
         restore = holdFillValues(state, mode, {
           [FILL_NAMES.document]: JSON.stringify({
-            _id: row.idOf('a'),
-            z: FILL_SECRET,
+            _id: `${row.idOf(FILL_SECRET)}/x`,
           }),
         });
 
@@ -1147,7 +1130,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         });
 
         expect(messagesOf(read.error)).toContain(
-          'is not JSON until its placeholders are filled'
+          'does not hold an id of this type'
         );
         expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
       });
@@ -1416,9 +1399,9 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         }
       );
 
-      it('shows nothing of an id that is the value of a placeholder, and never sends it', async () => {
+      it('shows nothing of a filled id that is refused, and never sends it', async () => {
         const state = newState();
-        state.setEnv('OBJECT_ID', SENTINEL);
+        state.setEnv('OBJECT_ID', `${SENTINEL}/x`);
         const requests = answer({ data: {} });
         const files: Record<string, string> = {
           [path('placeholder')]: fileOf('${OBJECT_ID}'),
@@ -1460,13 +1443,14 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
       it('sends nothing for a file whose id a placeholder changes to the id of another object, and the others are sent', async () => {
         const state = newState();
-        state.setEnv('INJECTED', `","_id":"${row.idOf('other')}","y":"`);
+        state.setEnv('MEMBER', '_id');
+        state.setEnv('INJECTED', row.idOf('other'));
         const requests = answer({ data: {} });
 
         const outcomes = await fns.push({
           reader: readerOf({
             [path('a')]:
-              `{"_id":${JSON.stringify(row.idOf('a'))},"x":"\${INJECTED}"}`,
+              `{"_id":${JSON.stringify(row.idOf('a'))},"\${MEMBER}":"\${INJECTED}"}`,
             [path('b')]: fileOf(row.idOf('ko')),
           }),
           state,
@@ -1655,7 +1639,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
     // or not a complete `${NAME}` is in the text, in the line or anywhere in the file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values }) => {
         const state = newState();
         for (const [name, value] of Object.entries(values ?? {})) {
           state.setEnv(name, value);
@@ -1672,13 +1656,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
         expect(outcomes).toEqual([{ id: given._id as string }]);
         const sent = JSON.parse(String(seen(requests)[0].data));
-        // the import fills `${NAME}` again for a name that the state holds, which is all that may differ
-        const after = (value: string): string =>
-          !row.fillsAgain || afterImport === undefined
-            ? value
-            : value.replaceAll(text, afterImport);
-        const filled = mapTexts(given, after);
-        expect(sent).toEqual(row.bodyOf(filled));
+        expect(sent).toEqual(row.bodyOf(given));
       }
     );
   });
@@ -1756,16 +1734,19 @@ describe.each(ROWS)('the methods of the facade of $key', (row) => {
     ]);
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and a selection: the push has no result callback, in the code and in the generated help', () => {
     const { facade } = row;
 
     expect(
       (methods(instance())[facade.push] as (...a: unknown[]) => unknown).length
-    ).toBe(1);
-    expect(helpOf(facade.push)?.params.map((p) => p.name)).toEqual(['reader']);
+    ).toBe(2);
+    expect(helpOf(facade.push)?.params.map((p) => p.name)).toEqual([
+      'reader',
+      'select',
+    ]);
     expect(helpOf(facade.push)?.signature).not.toContain('resultCallback');
     expect(helpOf(facade.push)?.signature).toBe(facade.pushSignature);
-    expect(helpOf(facade.pull)?.params).toEqual([]);
+    expect(helpOf(facade.pull)?.params.map((p) => p.name)).toEqual(['select']);
     expect(helpOf(facade.pull)?.signature).toBe(facade.pullSignature);
   });
 

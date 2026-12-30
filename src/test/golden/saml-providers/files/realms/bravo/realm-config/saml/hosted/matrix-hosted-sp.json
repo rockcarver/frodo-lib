@@ -1,0 +1,13 @@
+{
+  "config": {
+    "_id": "bWF0cml4LWhvc3RlZC1zcA",
+    "_rev": "42",
+    "entityId": "matrix-hosted-sp",
+    "serviceProvider": {
+      "services": {
+        "metaAlias": "/bravo/matrix"
+      }
+    }
+  },
+  "metadata": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<EntityDescriptor entityID=\"matrix-hosted-sp\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">\n    <SPSSODescriptor/>\n</EntityDescriptor>"
+}

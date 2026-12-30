@@ -1,8 +1,10 @@
 import util from 'util';
+import { requireNodeTypeVersion } from '../ops/internal/NodeVersionInput';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { encodePathName, encodeTargetName } from '../utils/RequestPathUtils';
 import { eq, gt } from '../utils/SemverUtils';
 import {
   AmConfigEntityInterface,
@@ -49,6 +51,11 @@ export interface NodeRefSkeletonInterface {
   connections: Record<string, string>;
   displayName: string;
   nodeType: string;
+  /**
+   * The version of the node type that the node of this reference has, for example `'2.0'`. AM 8.1.0 and later write it into a
+   * tree for the nodes they know by version; a tree of an older AM, or one that was written without it, has none.
+   */
+  version?: string;
   x: number;
   y: number;
 }
@@ -62,6 +69,11 @@ export interface InnerNodeRefSkeletonInterface {
   _id: string;
   displayName: string;
   nodeType: string;
+  /**
+   * The version of the node type that the inner node of this reference (a node inside a Page Node) has, for example `'2.0'`.
+   * AM 8.1.0 and later write it; one that was written without it has none.
+   */
+  nodeVersion?: string;
 }
 
 export type CustomNodeProperty = {
@@ -130,19 +142,23 @@ export function requireVersion(state: State): boolean {
 }
 
 /**
- * Get the node version path segment for version-aware node endpoints.
- * @param nodeTypeVersion node type version
+ * Get the node version path segment for version-aware node endpoints. The api layer has no default version: with AM 8.1.0
+ * or later the version is part of the path, so a caller has to give one. Below 8.1.0 the version is not read and not checked.
+ * @param nodeTypeVersion node type version, as text such as `'2.0'`
  * @param state State object
  * @returns node version path segment or an empty string when versioning is off
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if AM is 8.1.0 or later and there is no version, or it is not a node type version; nothing is sent
  */
 export function getNodeVersionPathSegment({
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeTypeVersion?: string;
   state: State;
 }): string {
-  return requireVersion(state) ? `/${nodeTypeVersion}` : '';
+  return requireVersion(state)
+    ? `/${requireNodeTypeVersion(nodeTypeVersion)}`
+    : '';
 }
 
 /**
@@ -177,13 +193,13 @@ export async function getNodeTypes({
 /**
  * Get node type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {State} state state object
  * @returns {Promise<QueryResult<NodeTypeSkeleton>>} a promise that resolves to an array of node type objects
  */
 export async function getNodeType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
@@ -244,11 +260,12 @@ export async function getNodes({
 /**
  * Get all nodes by type
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<PagedResult<NodeSkeleton>>} a promise that resolves to an object containing an array of node objects of the requested type
  */
 export async function getNodesByType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
@@ -276,12 +293,13 @@ export async function getNodesByType({
  * Get node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
 export async function getNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -293,9 +311,9 @@ export async function getNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
+    encodePathName(nodeType),
     getNodeVersionPathSegment({ nodeTypeVersion, state }),
-    nodeId
+    encodePathName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),
@@ -308,14 +326,82 @@ export async function getNode({
 }
 
 /**
+ * Get a node the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node type version
+ * in the path, also with AM 8.1.0 or later. {@link getNode} reads one version of the node type and can answer a node
+ * differently from the read of all nodes, or a node that the read of all nodes does not list. See also
+ * {@link getNodesByTypeUnversioned}.
+ * @param {string} nodeId node uuid
+ * @param {string} nodeType node type
+ * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
+ */
+export async function getNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  const urlString = util.format(
+    nodeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    '',
+    encodePathName(nodeId)
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
+ * Get the nodes of one type the way {@link getNodes}, the read of all nodes, reads: with its API version and with no node
+ * type version in the path, also with AM 8.1.0 or later, so that the list holds what the read of all nodes holds of the
+ * type.
+ * @param {string} nodeType node type
+ * @returns {Promise<PagedResult<NodeSkeleton>>} a promise that resolves to an object containing an array of node objects
+ */
+export async function getNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<PagedResult<NodeSkeleton>> {
+  const urlString = util.format(
+    queryAllNodesByTypeURLTemplate,
+    state.getHost(),
+    getCurrentRealmPath(state),
+    encodePathName(nodeType),
+    ''
+  );
+  const { data } = await generateAmApi({
+    resource: getNodeApiConfig(),
+    requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
+    state,
+  }).get(urlString, {
+    withCredentials: true,
+  });
+  return data;
+}
+
+/**
  * Create node by type
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {object} nodeData node object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
 export async function createNode({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -345,11 +431,12 @@ export async function createNode({
 /**
  * Get node schema by type
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
 export async function getNodeSchema({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
@@ -391,6 +478,7 @@ export async function getCustomNodeSchema({
   state: State;
 }): Promise<NodeSkeleton> {
   const nodeType = `designer-${serviceName}`;
+  // a custom node (node designer) has one version, '1.0': this layer has no default, so it says so
   return getNodeSchema({ nodeType, nodeTypeVersion: '1.0', state });
 }
 
@@ -398,13 +486,14 @@ export async function getCustomNodeSchema({
  * Put node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {object} nodeData node object
  * @returns {Promise} a promise that resolves to an object containing a node object
  */
 export async function putNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -439,13 +528,13 @@ export async function putNode({
  * Delete node by uuid and type
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {String} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise} a promise that resolves to an object containing a node object
  */
 export async function deleteNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -457,9 +546,9 @@ export async function deleteNode({
     nodeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    nodeType,
-    requireVersion(state) ? `/${nodeTypeVersion}` : '',
-    nodeId
+    encodeTargetName(nodeType),
+    getNodeVersionPathSegment({ nodeTypeVersion, state }),
+    encodeTargetName(nodeId)
   );
   const { data } = await generateAmApi({
     resource: getNodeVersionApiConfig({ state }),

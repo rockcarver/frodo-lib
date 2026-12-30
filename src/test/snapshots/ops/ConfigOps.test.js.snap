@@ -14651,7 +14651,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -121012,7 +121012,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -216673,7 +216673,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -281999,7 +281999,7 @@ a{
             },
             {
               "id": "anonymous",
-              "password": "anonymous",
+              "password": "<redacted>",
             },
             {
               "id": "idm-provisioning",
@@ -458545,23 +458545,6 @@ exports[`ConfigOps Cloud Tests exportFullConfiguration() 7: Export only dynamic 
           "requestTimeLimit": 180,
           "resourceOwnerSessionProperties": {},
         },
-        "test software publisher": {
-          "_id": "test software publisher",
-          "_rev": "1510799304",
-          "_type": {
-            "_id": "SoftwarePublisher",
-            "collection": true,
-            "name": "OAuth2 Software Publisher",
-          },
-          "agentgroup": null,
-          "issuer": null,
-          "jwkSet": null,
-          "jwkStoreCacheMissCacheTime": 60000,
-          "jwksCacheTimeout": 3600000,
-          "jwksUri": null,
-          "publicKeyLocation": "jwks_uri",
-          "softwareStatementSigningAlgorithm": "RS256",
-        },
         "test123": {
           "_id": "test123",
           "_rev": "427749695",
@@ -459901,7 +459884,7 @@ exports[`ConfigOps Cloud Tests exportFullConfiguration() 7: Export only dynamic 
             "idTokenEncryptionMethod": "A128CBC-HS256",
             "idTokenPublicEncryptionKey": null,
             "idTokenSignedResponseAlg": "RS256",
-            "jwkSet": "{"keys" :[{   "kty": "EC",   "d": "bXhBnmXPav9lgPPs6zavwlqbSmaMpdyeh564d0uNI8k",   "use": "sig",   "crv": "P-256",   "kid": "mykey",   "x": "E8IyIrUIBdMVAFhRIcNtDVUI8OTDDSs-LRziuBthM4s",   "y": "1jH5o5B5hBeqARhYTMPl5l8CVNOFIVrvYd_TiFH6FkQ" }]}",
+            "jwkSet": "{"keys":[{"kty":"EC","d":"<redacted>","use":"sig","crv":"P-256","kid":"mykey","x":"E8IyIrUIBdMVAFhRIcNtDVUI8OTDDSs-LRziuBthM4s","y":"1jH5o5B5hBeqARhYTMPl5l8CVNOFIVrvYd_TiFH6FkQ"}]}",
             "jwkStoreCacheMissCacheTime": 60000,
             "jwksCacheTimeout": 3600000,
             "jwksUri": null,
@@ -462804,6 +462787,25 @@ exports[`ConfigOps Cloud Tests exportFullConfiguration() 7: Export only dynamic 
       "script": undefined,
       "secretstore": undefined,
       "service": undefined,
+      "softwarePublisher": {
+        "test software publisher": {
+          "_id": "test software publisher",
+          "_rev": "1510799304",
+          "_type": {
+            "_id": "SoftwarePublisher",
+            "collection": true,
+            "name": "OAuth2 Software Publisher",
+          },
+          "agentgroup": null,
+          "issuer": null,
+          "jwkSet": null,
+          "jwkStoreCacheMissCacheTime": 60000,
+          "jwksCacheTimeout": 3600000,
+          "jwksUri": null,
+          "publicKeyLocation": "jwks_uri",
+          "softwareStatementSigningAlgorithm": "RS256",
+        },
+      },
       "theme": undefined,
       "trees": undefined,
       "trustedJwtIssuer": {

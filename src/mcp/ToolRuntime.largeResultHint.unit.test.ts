@@ -64,7 +64,7 @@ async function call(
   );
   return runtime.executeTool({
     toolName: read ? 'frodo_dispatch_read_only' : 'frodo_dispatch',
-    arguments: { skillId: id, namedArgs },
+    arguments: { capabilityId: id, namedArgs },
     context,
   });
 }
@@ -190,8 +190,8 @@ describe('a large result of a capability that has a hint', () => {
       {} as any
     );
     const described = await runtime.executeTool({
-      toolName: 'frodo_describe_skill',
-      arguments: { skillId: 'authn.journey.readJourney' },
+      toolName: 'frodo_describe_capability',
+      arguments: { capabilityId: 'authn.journey.readJourney' },
       context,
     });
 

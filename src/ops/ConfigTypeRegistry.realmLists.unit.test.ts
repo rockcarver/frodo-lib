@@ -4,7 +4,8 @@
  *        npm run test:only -- src/ops/ConfigTypeRegistry.realmLists
  *
  * The shared suite of the configuration types that have a list of objects in every realm, one file for each object in a folder of
- * its realm (`realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`): the agents family. A type is a ROW of the
+ * its realm (`realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`): the agents family, the OAuth2 clients among
+ * them. A type is a ROW of the
  * table below, and every row gets the same tests: its descriptor and its place on the facade; the pull gives its golden folder
  * byte for byte and makes the requests that the row lists; the realm that was asked for, the root realm of a Cloud deployment,
  * a realm that fails, a realm that does not offer the type, a token of another scope, and names of realms and ids that no
@@ -53,7 +54,7 @@ import {
   restoreAdapter,
   ROUND_TRIP_TEXTS,
 } from '../test/utils/FileSetTestKit';
-import { type FileSetReader } from '../utils/FileSetUtils';
+import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   agentsConfigType,
@@ -72,6 +73,7 @@ import {
   splitAiAgentsConfig,
   splitSoftwarePublishersConfig,
 } from './AgentOps';
+import { agentVariableName } from './internal/AgentVariableName';
 import { type RealmOverrides } from './internal/FileSetEngine';
 import {
   cimdProfilesConfigType,
@@ -81,6 +83,12 @@ import {
   splitCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 import {
+  oauth2ClientsConfigType,
+  pullOAuth2ClientsConfig,
+  pushOAuth2ClientsConfig,
+  splitOAuth2ClientsConfig,
+} from './OAuth2ClientOps';
+import {
   mergeTrustedJwtIssuersConfig,
   pullTrustedJwtIssuersConfig,
   pushTrustedJwtIssuersConfig,
@@ -89,6 +97,7 @@ import {
 } from './OAuth2TrustedJwtIssuerOps';
 import {
   type ConfigTypeDescriptor,
+  type PullPage,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -131,6 +140,11 @@ type Row = {
   splitsTheAnswers?: false;
   selectOf(select: Record<string, string[]>): unknown;
   canBeUnavailable: boolean;
+  /**
+   * True for a type that is unbounded: its pull gives pages (the row joins them), a list that cannot be read throws out of them
+   * and is no finding, and two realms that have one folder are a finding. What is about its pages is in the suite of the type.
+   */
+  paged?: true;
   pullTenant(
     realm: string,
     objects: Tenant[],
@@ -571,12 +585,126 @@ const AI_AGENTS_ROW: Row = {
       })),
 };
 
+/** The pages of a pull, as the one result that they are together. */
+async function joinedPages(
+  pages: AsyncIterable<PullPage>
+): Promise<PullResult> {
+  const all: PullPage[] = [];
+  for await (const page of pages) all.push(page);
+  return {
+    fileSet: buildFileSet({
+      files: all.flatMap((page) => page.fileSet.files),
+      ownedFolders: all.flatMap((page) => page.completedFolders),
+    }),
+    findings: all.flatMap((page) => page.findings),
+  };
+}
+
+const CLIENT_ROW: Row = {
+  key: 'oauth-clients',
+  agentType: 'OAuth2Client',
+  golden: 'oauth-clients',
+  descriptor: oauth2ClientsConfigType,
+  facade: () => frodo.oauth2oidc.client as never,
+  pullName: 'pullOAuth2ClientsConfig',
+  pushName: 'pushOAuth2ClientsConfig',
+  ownerModule: 'src/ops/OAuth2ClientOps.ts',
+  pull: (arguments_) =>
+    joinedPages(
+      pullOAuth2ClientsConfig(
+        arguments_ as Parameters<typeof pullOAuth2ClientsConfig>[0]
+      )
+    ),
+  push: pushOAuth2ClientsConfig,
+  split: ({ objects, overrides }) =>
+    splitOAuth2ClientsConfig({ clients: objects, overrides }),
+  // the golden clients that have a secret are told that a variable is in its place
+  goldenFindings: [
+    ['alpha/Matrix.Worker', 'APP_ALPHA_MATRIX_WORKER_CLIENT_SECRET_59062550'],
+    ['alpha/zion-app', 'APP_ALPHA_ZION_APP_CLIENT_SECRET'],
+    ['bravo/zion-app', 'APP_BRAVO_ZION_APP_CLIENT_SECRET'],
+  ].map(([id, variable]) => ({
+    kind: 'notice',
+    id,
+    message: `The secret is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name`,
+  })),
+  // a realm that does not offer the clients is about this type alone: its own suite has it
+  canBeUnavailable: false,
+  paged: true,
+  selectOf: (select) => select,
+  pullTenant: (realm, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    // the list is read a page at a time, one page holds what these tests have; the size of the page is a parameter of the
+    // request, which the adapter of the kit does not see in the url
+    const list = `GET ${base}?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
+    };
+    const requests = [list];
+    // the clients are read in the order of their ids, whatever the order of the list
+    for (const object of [...objects].sort((a, b) =>
+      a._id < b._id ? -1 : a._id > b._id ? 1 : 0
+    )) {
+      // a request is never sent for an id that is not one name
+      if (isHostileId(object._id)) continue;
+      const single = `GET ${base}/${encodeURI(object._id)}`;
+      routes[single] = { data: object };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      if (isHostileId(id)) continue;
+      const single = `GET ${base}/${id}`;
+      const found = objects.find((object) => object._id === id);
+      routes[single] = found
+        ? { data: found }
+        : { status: 404, data: { message: 'Not Found' } };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pushTenant: (realm, ids) => {
+    const base = `${amRealm(realm)}/realm-config/agents/OAuth2Client`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of ids) {
+      // the files of this suite hold no secret and no client type: the client of the tenant says that it is a public one
+      const single = `GET ${base}/${id}`;
+      const put = `PUT ${base}/${id}`;
+      routes[single] = {
+        data: {
+          _id: id,
+          coreOAuth2ClientConfig: {
+            clientType: { inherited: true, value: 'Public' },
+          },
+        },
+      };
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(single, put);
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(({ method }) => method === 'PUT')
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
 const ROWS: Row[] = [
   CIMD_ROW,
   ISSUER_ROW,
   PUBLISHER_ROW,
   AGENTS_ROW,
   AI_AGENTS_ROW,
+  CLIENT_ROW,
 ];
 
 const entitiesOf = (row: Row): never =>
@@ -627,6 +755,13 @@ const privateKeySet = JSON.stringify({
 
 describe.each(ROWS)('the type $key: shared rows', (row) => {
   const objects = (): never => entitiesOf(row);
+  // a key set is named after the realm and the id; an id that a variable cannot say as it is gets a checksum
+  const keySetOf = (id: string): string =>
+    /^[a-z0-9-]+$/.test(id)
+      ? `APP_ALPHA_${id.toUpperCase().replace(/-/g, '_')}_JWKSET`
+      : agentVariableName('alpha', id, 'JWKSET');
+  /** The placeholder of the key set of the object `zion`. */
+  const ZION = `\${${keySetOf('zion')}}`;
 
   describe('the descriptor and the facade', () => {
     it('is a type of every realm, dynamic, with the order numbers that follow the rule of the types that are not static', () => {
@@ -639,7 +774,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(row.descriptor.importOrder).toBe(
         1000 + row.descriptor.exportOrder
       );
-      expect(row.descriptor.volume).toBeUndefined();
+      expect(row.descriptor.volume).toBe(row.paged ? 'unbounded' : undefined);
       expect(row.descriptor.pull?.name).toBe(row.pullName);
       expect(row.descriptor.push?.name).toBe(row.pushName);
     });
@@ -757,6 +892,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('leaves a realm that fails to the finding of that realm, with the status, and pulls the others: it owns no folder', async () => {
+      if (row.paged) return;
       const entities = objects();
       const expectation = allRealms(row, entities);
       const tenant = routedTenant(expectation.routes);
@@ -775,6 +911,10 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           id: 'alpha',
           message: 'the realm could not be read (HTTP 500)',
         },
+        // what the golden files of the other realm find all the same
+        ...((row.goldenFindings ?? []) as { id: string }[]).filter(({ id }) =>
+          id.startsWith('bravo/')
+        ),
       ]);
       expect(result.fileSet.ownedFolders).toEqual([
         `realms/bravo/realm-config/agents/${row.agentType}`,
@@ -788,6 +928,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('sends nothing with a token of another scope: every realm is a finding, and no request goes out', async () => {
+      if (row.paged) return;
       const entities = objects();
       const tenant = routedTenant(allRealms(row, entities).routes, {
         scope: 'fr:idm:*',
@@ -844,6 +985,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('still fails the whole pull for two realms that have one folder on a file system that ignores case: no type of this suite looks for such realms, and none gives a finding for them', async () => {
+      if (row.paged) return;
       const upper = row.pullTenant('Alpha', [{ _id: 'Zion' }]);
       const lower = row.pullTenant('alpha', [{ _id: 'Zion' }]);
       const tenant = routedTenant({
@@ -912,6 +1054,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('is one finding that names the list of realms, with the status and nothing of the request, when the list of realms cannot be read', async () => {
+      if (row.paged) return;
       const tenant = routedTenant({
         [REALMS_ROUTE]: { status: 500, data: { message: 'secret detail' } },
       });
@@ -942,7 +1085,11 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const failing = routedTenant({});
       failing.state.setRealm('callers-realm');
-      await row.pull({ realm: 'alpha', state: failing.state });
+      await row
+        .pull({ realm: 'alpha', state: failing.state })
+        .catch((error) => {
+          if (!row.paged) throw error;
+        });
       expect(failing.state.getRealm()).toBe('callers-realm');
     });
 
@@ -1085,14 +1232,13 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
         _id: 'zion',
-        signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+        signEncOAuth2ClientConfig: { jwkSet: ZION },
       });
       expect(result.findings).toEqual([
         {
           kind: 'notice',
           id: 'alpha/zion',
-          message:
-            'signEncOAuth2ClientConfig.jwkSet holds private or secret key material, so it is not written: the file has ${ZION_JWKSET} in its place, and a push fills it from the variable of that name',
+          message: `signEncOAuth2ClientConfig.jwkSet holds private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`,
         },
       ]);
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
@@ -1112,7 +1258,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
         _id: 'zion',
-        jwkSet: '${ZION_JWKSET}',
+        jwkSet: ZION,
       });
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
@@ -1137,14 +1283,13 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          jwkSet: '${ZION_JWKSET}',
+          jwkSet: ZION,
         });
         expect(result.findings).toEqual([
           {
             kind: 'notice',
             id: 'alpha/zion',
-            message:
-              'jwkSet holds private or secret key material, so it is not written: the file has ${ZION_JWKSET} in its place, and a push fills it from the variable of that name',
+            message: `jwkSet holds private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`,
           },
         ]);
         expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
@@ -1162,9 +1307,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           state: tenant.state,
         });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
         expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
       });
     });
@@ -1191,7 +1334,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          jwkSet: '${ZION_JWKSET}',
+          jwkSet: ZION,
         });
         expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
           ['notice', 'alpha/zion'],
@@ -1229,7 +1372,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         ],
       ];
       const reasonOf = (field: string) =>
-        `${field} is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has \${ZION_JWKSET} in its place, and a push fills it from the variable of that name`;
+        `${field} is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has ${ZION} in its place, and a push fills it from the variable of that name`;
 
       it.each(forms)(
         'is never written, as the answer of the tenant: %s, and a notice says that it could not be read',
@@ -1246,7 +1389,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            jwkSet: '${ZION_JWKSET}',
+            jwkSet: ZION,
           });
           expect(result.findings).toEqual([
             { kind: 'notice', id: 'alpha/zion', message: reasonOf('jwkSet') },
@@ -1268,9 +1411,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
       );
@@ -1288,7 +1429,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
           _id: 'zion',
-          signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+          signEncOAuth2ClientConfig: { jwkSet: ZION },
         });
         expect(result.findings).toEqual([
           {
@@ -1405,7 +1546,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            jwkSet: '${ZION_JWKSET}',
+            jwkSet: ZION,
           });
           expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
             ['notice', 'alpha/zion'],
@@ -1426,9 +1567,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
       );
@@ -1448,7 +1587,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+            signEncOAuth2ClientConfig: { jwkSet: ZION },
           });
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1494,9 +1633,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(result.findings.map(({ kind }) => kind)).toEqual(['notice']);
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1517,7 +1654,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'zion',
-            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+            signEncOAuth2ClientConfig: { jwkSet: ZION },
           });
           expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
         }
@@ -1570,9 +1707,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
         const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
       });
 
       it.each([
@@ -1595,9 +1730,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
             state: tenant.state,
           });
 
-          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-            '${ZION_JWKSET}'
-          );
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
           expect(result.findings).toHaveLength(1);
         }
       );
@@ -1662,7 +1795,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         expect(result.fileSet.files).toHaveLength(2);
         expect(
           result.fileSet.files.map((file) => JSON.parse(file.content).jwkSet)
-        ).toEqual(['${A_DEEP_JWKSET}', undefined]);
+        ).toEqual([`\${${keySetOf('a-deep')}}`, undefined]);
         expect(result.findings).toHaveLength(1);
         expect(result.findings[0]).toMatchObject({
           kind: 'notice',
@@ -1684,42 +1817,37 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
           state: tenant.state,
         });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          '${ZION_JWKSET}'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(ZION);
       });
     });
 
     it('says for the second of two objects of a realm that name one variable that the variable is shared, because a push would fill both from it', async () => {
+      // two ids whose checksums meet, found by a search over ids of the same words
+      const [one, other] = ['Zion.@,.~HR', 'Zion=@+()HR'];
       const expectation = row.pullTenant('alpha', [
-        { _id: 'zion-issuer', jwkSet: privateKeySet },
-        { _id: 'zion_issuer', jwkSet: privateKeySet },
+        { _id: one, jwkSet: privateKeySet },
+        { _id: other, jwkSet: privateKeySet },
       ]);
       const tenant = routedTenant(expectation.routes);
 
       const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
       const own = (id: string) =>
-        result.findings.filter((finding) => finding.id === id);
-      expect(own('alpha/zion-issuer')).toHaveLength(1);
-      expect(own('alpha/zion_issuer').map(({ kind }) => kind)).toEqual([
-        'notice',
-        'notice',
-      ]);
-      expect(own('alpha/zion_issuer')[1].message).toBe(
-        'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+        result.findings.filter((finding) => finding.id === `alpha/${id}`);
+      expect(keySetOf(one)).toBe('APP_ALPHA_ZION_HR_JWKSET_D553BFC3');
+      expect(keySetOf(other)).toBe(keySetOf(one));
+      expect(own(one)).toHaveLength(1);
+      expect(own(other).map(({ kind }) => kind)).toEqual(['notice', 'notice']);
+      expect(own(other)[1].message).toBe(
+        `the variable ${keySetOf(one)} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`
       );
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
 
-    it('does not say that a variable is shared by two objects of two realms: a push fills one realm at a time', async () => {
-      // `zion-issuer` and `zion_issuer` name one variable, but they are in two realms
-      const alpha = row.pullTenant('alpha', [
-        { _id: 'zion-issuer', jwkSet: privateKeySet },
-      ]);
-      const bravo = row.pullTenant('bravo', [
-        { _id: 'zion_issuer', jwkSet: privateKeySet },
-      ]);
+    it('names the key sets of one id in two realms with two variables, and says of neither that it is shared', async () => {
+      const objects = [{ _id: 'zion-issuer', jwkSet: privateKeySet }];
+      const alpha = row.pullTenant('alpha', objects);
+      const bravo = row.pullTenant('bravo', objects);
       const tenant = routedTenant({
         ...alpha.routes,
         ...bravo.routes,
@@ -1728,11 +1856,14 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const result = await row.pull({ state: tenant.state });
 
-      expect(result.findings.map(({ id }) => id)).toEqual([
-        'alpha/zion-issuer',
-        'bravo/zion_issuer',
+      expect(
+        result.fileSet.files.map(
+          ({ content }) => JSON.parse(content as string).jwkSet
+        )
+      ).toEqual([
+        '${APP_ALPHA_ZION_ISSUER_JWKSET}',
+        '${APP_BRAVO_ZION_ISSUER_JWKSET}',
       ]);
-      expect(result.findings.every(({ kind }) => kind === 'notice')).toBe(true);
       expect(
         result.findings.some(({ message }) =>
           message.includes('is also the variable')
@@ -1788,10 +1919,37 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('is filled on a push from the variable of that name as the key set it is, quotes and all', async () => {
+      // a name without the realm, as a pull wrote it earlier: a file that holds it is pushed as before
       const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
       const expectation = row.pushTenant('alpha', ['zion']);
       const tenant = routedTenant(expectation.routes);
       tenant.state.setEnv('ZION_JWKSET', privateKeySet);
+
+      const outcomes = await row.push({
+        reader: readerOf({
+          [`realms/alpha/realm-config/agents/${row.agentType}/zion.json`]: text,
+        }),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id, error }) => [id, error])).toEqual([
+        ['alpha/zion', undefined],
+      ]);
+      expect(row.writeBodies(tenant.requests())[0].body.jwkSet).toBe(
+        privateKeySet
+      );
+    });
+
+    it('is filled on a push from a variable that holds it escaped by hand, as an env file does, as the same key set', async () => {
+      const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
+      const expectation = row.pushTenant('alpha', ['zion']);
+      const tenant = routedTenant(expectation.routes);
+      // the key set as the content of a JSON string: every quote with a backslash before it
+      tenant.state.setEnv(
+        'ZION_JWKSET',
+        JSON.stringify(privateKeySet).slice(1, -1)
+      );
 
       const outcomes = await row.push({
         reader: readerOf({
@@ -2191,7 +2349,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
   describe('a pull then a push of the texts that hold `${`', () => {
     // the push of a file set fills nothing a second time: a `${NAME}` that a file holds escaped is the text `${NAME}` that it was,
-    // whether or not the state has a value for the name (the `afterImport` of the table is for the import of the heritage code)
+    // whether or not the state has a value for the name
     it.each(ROUND_TRIP_TEXTS)('$name', async ({ text, state: env }) => {
       const expectation = row.pullTenant('alpha', [
         { _id: 'zion', description: text },
@@ -2233,6 +2391,10 @@ describe('the namespaces of the facade that the types of the realms live in', ()
     expect(pullsAndPushes(frodo.oauth2oidc.issuer)).toEqual([
       'pullTrustedJwtIssuersConfig',
       'pushTrustedJwtIssuersConfig',
+    ]);
+    expect(pullsAndPushes(frodo.oauth2oidc.client)).toEqual([
+      'pullOAuth2ClientsConfig',
+      'pushOAuth2ClientsConfig',
     ]);
     expect(pullsAndPushes(frodo.agent)).toEqual([
       'pullAgentsConfig',

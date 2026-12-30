@@ -1,3 +1,7 @@
+import {
+  cpuMilliseconds,
+  leastCpuMilliseconds,
+} from '../../test/utils/CpuTime';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import {
   compileSecurityRegex,
@@ -17,23 +21,18 @@ import {
 const CPU_BUDGET_MS = 200;
 
 /**
- * CPU time of the first run of a pattern on a value, best of three fresh
- * expressions. The first run is the slow one (V8 interprets an expression the
- * first time it runs on a text shorter than 1000 characters), so a fresh
- * expression is used each time; the best of three keeps a busy machine that
- * shares its cores from failing the test.
+ * CPU time of the first run of a pattern on a value, the least of up to five fresh
+ * expressions (see `CpuTime.ts`: the runs stop at the first one under the budget, so a
+ * quiet machine costs one run). The first run is the slow one (V8 interprets an
+ * expression the first time it runs on a text shorter than 1000 characters), so a fresh
+ * expression is used each time; the least of several keeps a busy machine that shares
+ * its cores from failing the test.
  */
-const firstRunCpu = (pattern: string, value: string): number => {
-  let best = Infinity;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const expression = new RegExp(pattern);
-    const started = process.cpuUsage();
-    securityRegexTest(expression, value);
-    const used = process.cpuUsage(started);
-    best = Math.min(best, (used.user + used.system) / 1000);
-  }
-  return best;
-};
+const firstRunCpu = (pattern: string, value: string): number =>
+  leastCpuMilliseconds(
+    () => securityRegexTest(new RegExp(pattern), value),
+    CPU_BUDGET_MS
+  );
 
 /** Values that make a backtracking engine work hard, at lengths around every limit. */
 const adversarialValues = (size: number): string[] => [
@@ -549,6 +548,54 @@ describe('security evidence values', () => {
       expect([text, safeSecurityEvidenceValue(text)]).toEqual([text, expected]);
   });
 
+  it('masks a secret that is written as name=value or as a quoted member, and keeps a name with a colon', () => {
+    // built from parts so that no line reads like a credential
+    const value = ['made', 'up', 'value'].join('-');
+    for (const [text, masked] of [
+      [`password=${value}`, 'password=***'],
+      [
+        `https://h/cb?client_secret=${value}&x=1`,
+        'https://h/cb?client_secret=***&x=1',
+      ],
+      [`DB_PASSWORD="${value} and more"`, 'DB_PASSWORD="***"'],
+      [`{"clientSecret":"${value}","a":1}`, '{"clientSecret":"***","a":1}'],
+      [`{\\"apiKey\\": \\"${value}\\"}`, '{\\"apiKey\\": \\"***\\"}'],
+      [`'secret': '${value}'`, "'secret': '***'"],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
+    // only a whole reference is filled in later
+    for (const [text, masked] of [
+      [['password=&{esv.x|', 'made-up}'].join(''), 'password=***'],
+      [['password={SSHA}', 'bWFkZS11cA=='].join(''), 'password=***'],
+      [['{"password":"&{name|', 'made-up}"}'].join(''), '{"password":"***"}'],
+      [['{password=', 'made-up}'].join(''), '{password=***}'],
+      ['secret=${A} and more', 'secret=${A} and more'],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
+    for (const plain of [
+      'Reset Password: Journey',
+      'password=${NAME}',
+      'password=&{esv.name}',
+      '{"password":""}',
+      '{"password":"&{esv.name}"}',
+      'passwordPolicy=strict',
+      'the "password" of a user',
+    ])
+      expect(safeSecurityEvidenceValue(plain)).toBe(plain);
+  });
+
+  it('masks a PEM private key, and keeps a text that only names its first line', () => {
+    const key = [
+      '-----BEGIN PRIVATE KEY-----',
+      'MADEUPMADEUPMADEUPMADEUPMADEUP',
+      '-----END PRIVATE KEY-----',
+    ].join('\n');
+    expect(safeSecurityEvidenceValue(`a ${key} b`)).toBe('a *** b');
+    expect(safeSecurityPlanValue({ k: key })).toEqual({ k: '***' });
+    const names = "replace('-----BEGIN PRIVATE KEY-----', '')";
+    expect(safeSecurityEvidenceValue(names)).toBe(names);
+  });
+
   it('counts the underscore as a character of a token, so that the credentials of the usual services are masked', () => {
     // built from parts so that no line reads like a credential
     const github = ['ghp', '1234567890abcdefABCD'].join('_');
@@ -738,21 +785,63 @@ describe('security evidence values', () => {
     ).toBe('x'.repeat(SECURITY_VALUE_MAX_LENGTH));
   });
 
-  it('masks in linear time, also in the largest texts and lists', () => {
-    const texts = [
-      `//${'a'.repeat(SECURITY_VALUE_MAX_LENGTH)}`,
-      '//a'.repeat(1400),
-      '/'.repeat(SECURITY_VALUE_MAX_LENGTH),
-      '//?'.repeat(1400),
-      '// '.repeat(1400),
-      `${'a:'.repeat(2000)}//`,
-    ];
-    const started = process.cpuUsage();
-    for (const text of texts) safeSecurityEvidenceValue(text);
-    safeSecurityEvidenceValue(new Array(1000).fill(texts[0]));
-    safeSecurityPlanValue({ list: new Array(1000).fill(texts[1]) });
-    const used = process.cpuUsage(started);
-    expect((used.user + used.system) / 1000).toBeLessThan(CPU_BUDGET_MS);
+  // No time limit: what a runner needs for this work differs several times (the least of five was over 200 ms on a
+  // loaded runner, for about 50 ms on a laptop). The same number of characters is masked in texts of the largest size and
+  // in texts of an eighth of it, eight times as many: a linear mask takes about as long for both, one whose work grows
+  // with the square of the length takes eight times as long for the large ones.
+  const SHAPES: [string, (size: number) => string][] = [
+    ['one address with a long host', (size) => `//${'a'.repeat(size)}`],
+    ['many short addresses', (size) => '//a'.repeat(size / 3)],
+    ['slashes', (size) => '/'.repeat(size)],
+    ['addresses that end in a query', (size) => '//?'.repeat(size / 3)],
+    ['addresses that end in a blank', (size) => '// '.repeat(size / 3)],
+    [
+      'a long text in front of an address',
+      (size) => `${'a:'.repeat(size / 2)}//`,
+    ],
+  ];
+  const SMALL = SECURITY_VALUE_MAX_LENGTH / 8;
+
+  /** The least CPU time of five runs, after one that is not timed. A run that does not return is interrupted. */
+  const leastOfFive = (run: () => void) => {
+    run();
+    return Math.min(
+      ...Array.from({ length: 5 }, () => cpuMilliseconds(run, 30_000))
+    );
+  };
+
+  /**
+   * How many times as long the large run takes as the small one, which masks the same number of characters. A small run
+   * counts as 5 ms at least: under that, what else the process does (the threads of its collector) decides the ratio.
+   */
+  const growth = (mask: (size: number, times: number) => void) =>
+    leastOfFive(() => mask(SECURITY_VALUE_MAX_LENGTH, 1)) /
+    Math.max(
+      leastOfFive(() => mask(SMALL, 8)),
+      5
+    );
+
+  it.each(SHAPES)('masks %s in linear time', (_name, shape) => {
+    const ratio = growth((size, times) => {
+      const text = shape(size);
+      for (let call = 0; call < 400 * times; call++) {
+        safeSecurityEvidenceValue(text);
+      }
+    });
+    // linear is about 1, the square 8
+    expect(ratio).toBeLessThan(3);
+  });
+
+  it('masks in linear time also in the largest lists', () => {
+    const ratio = growth((size, times) => {
+      const evidence = new Array(1000).fill(SHAPES[0][1](size));
+      const plan = { list: new Array(1000).fill(SHAPES[1][1](size)) };
+      for (let call = 0; call < times; call++) {
+        safeSecurityEvidenceValue(evidence);
+        safeSecurityPlanValue(plan);
+      }
+    });
+    expect(ratio).toBeLessThan(3);
   });
 });
 

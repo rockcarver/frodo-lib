@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { State } from '../shared/State';
+import { redactDebugMessage } from './ErrorSerializationUtils';
 
 /**
  * Handles data / messages output. The caller decides and implements how
@@ -74,6 +75,8 @@ export function verboseMessage({
  * Handles debug output. The caller decides and implements how
  * the messages are handled, by implementing the handler function
  * on its side. Implementing and registering a `handler` is optional.
+ * This is the one place debug output passes, and credentials are taken
+ * out of it here (see `redactDebugMessage`), whatever the message is.
  *
  * @param {string | object} message The debug output message
  */
@@ -86,7 +89,7 @@ export function debugMessage({
 }) {
   const handler = state.getDebugHandler();
   if (handler) {
-    handler(message);
+    handler(redactDebugMessage(message));
   }
 }
 

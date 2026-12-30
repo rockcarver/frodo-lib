@@ -595,7 +595,22 @@ describe('MCP capability foundation', () => {
       expect(capability?.notes).toMatch(/without registration/);
     }
 
-    // the generic agent capabilities that can write or delete the same objects
+    for (const id of [
+      'oauth2oidc.publisher.importSoftwarePublisher',
+      'oauth2oidc.publisher.importSoftwarePublishers',
+    ]) {
+      const capability = byId.get(id);
+      expect(capability).toBeDefined();
+      expect(capability?.mutating).toBe(true);
+      expect(capability?.riskClass).toBe('high');
+      expect(capability?.notes).toMatch(/trust anchor/);
+    }
+    // a local scaffold, no value to an agent: not offered
+    expect(
+      byId.has('oauth2oidc.publisher.createSoftwarePublisherExportTemplate')
+    ).toBe(false);
+
+    // the generic agent capabilities that can write the same objects, and the deletes that leave them to their modules
     for (const id of [
       'agent.importAgent',
       'agent.importAgents',
@@ -607,6 +622,7 @@ describe('MCP capability foundation', () => {
       expect(capability?.riskClass).toBe('high');
       expect(capability?.notes).toMatch(/oauth2oidc\.issuer/);
       expect(capability?.notes).toMatch(/oauth2oidc\.cimd/);
+      expect(capability?.notes).toMatch(/oauth2oidc\.publisher/);
     }
   });
 
@@ -632,6 +648,15 @@ describe('MCP capability foundation', () => {
       deleteJourney?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['journeyId', 'options']);
 
+    const createNode = byId.get('authn.node.createNode');
+    expect(createNode).toBeDefined();
+    expect(createNode?.argumentMode).toBe('named');
+    expect(createNode?.parameters?.map((parameter) => parameter.name)).toEqual([
+      'nodeType',
+      'nodeData',
+      'nodeTypeVersion',
+    ]);
+
     const updateNode = byId.get('authn.node.updateNode');
     expect(updateNode).toBeDefined();
     expect(updateNode?.argumentMode).toBe('named');
@@ -639,7 +664,32 @@ describe('MCP capability foundation', () => {
       'nodeId',
       'nodeType',
       'nodeData',
+      'nodeTypeVersion',
     ]);
+
+    const deleteNode = byId.get('authn.node.deleteNode');
+    expect(deleteNode).toBeDefined();
+    expect(deleteNode?.argumentMode).toBe('named');
+    expect(deleteNode?.parameters?.map((parameter) => parameter.name)).toEqual([
+      'nodeId',
+      'nodeType',
+      'nodeTypeVersion',
+    ]);
+
+    // the node type version is the last parameter of the three writes, optional, as text, with an example and no default of
+    // its own (the library chooses the version when it is left out)
+    for (const write of [createNode, updateNode, deleteNode]) {
+      const version = write?.parameters?.find(
+        (parameter) => parameter.name === 'nodeTypeVersion'
+      );
+      expect(version?.required).toBe(false);
+      expect(version?.position).toBe((write?.parameters?.length ?? 0) - 1);
+      expect(version?.examples).toEqual(['2.0']);
+      expect(version?.description).toContain('text');
+      expect(version).not.toHaveProperty('defaultValue');
+      // descriptor text never names the folder of a skill
+      expect(version?.description).not.toMatch(/skill/i);
+    }
 
     const readNodeType = byId.get('authn.node.readNodeType');
     expect(readNodeType).toBeDefined();
@@ -648,12 +698,32 @@ describe('MCP capability foundation', () => {
       readNodeType?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['nodeType', 'nodeTypeVersion']);
 
+    const readNodeSchema = byId.get('authn.node.readNodeSchema');
+    expect(readNodeSchema).toBeDefined();
+    const schemaVersion = readNodeSchema?.parameters?.find(
+      (parameter) => parameter.name === 'nodeTypeVersion'
+    );
+    // the text that an agent reads is its own descriptor text, not the sentence of the facade type
+    expect(schemaVersion?.required).toBe(false);
+    expect(schemaVersion?.examples).toEqual(['2.0']);
+    expect(schemaVersion?.description).toContain('as text');
+    expect(schemaVersion?.description).not.toMatch(/skill/i);
+
     const readNodesByType = byId.get('authn.node.readNodesByType');
     expect(readNodesByType).toBeDefined();
     expect(readNodesByType?.argumentMode).toBe('named');
     expect(
       readNodesByType?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['nodeType', 'nodeTypeVersion']);
+
+    // the two reads keep a default of '1.0' in their descriptors in this release (the library chooses it): the next change
+    // of the series removes both defaults, and this is the line that tells it to
+    for (const read of [readNodeType, readNodesByType]) {
+      const version = read?.parameters?.find(
+        (parameter) => parameter.name === 'nodeTypeVersion'
+      );
+      expect(version?.defaultValue).toBe('1.0');
+    }
 
     const readCustomNode = byId.get('authn.node.readCustomNode');
     expect(readCustomNode).toBeDefined();
@@ -1381,8 +1451,8 @@ describe('the notes about ESV placeholders in script text', () => {
 
   // --- the search ranks by the notes too (weight 6), so a note must not move the results of the questions it is not about ---
 
-  /** the ids that `frodo_find_skills` ranks first for a question, for the capabilities of the library */
-  async function topSkills(query: string, limit = 3): Promise<string[]> {
+  /** the ids that `frodo_find_capabilities` ranks first for a question, for the capabilities of the library */
+  async function topCapabilities(query: string, limit = 3): Promise<string[]> {
     const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
     const runtime = createToolRuntime(
       buildToolManifest(inventory),
@@ -1394,13 +1464,13 @@ describe('the notes about ESV placeholders in script text', () => {
       }
     );
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query, limit },
       context: { auth: { mode: 'state-config', config: {} } },
     });
-    return (result.data as { skills: { skillId: string }[] }).skills.map(
-      (skill) => skill.skillId
-    );
+    return (
+      result.data as { capabilities: { capabilityId: string }[] }
+    ).capabilities.map((capability) => capability.capabilityId);
   }
 
   /** the first three results of each question, as they were before the notes were added */
@@ -1425,7 +1495,7 @@ describe('the notes about ESV placeholders in script text', () => {
   test.each(Object.entries(PINNED))(
     '4: the first three results for "%s" are the ones that they were before the notes',
     async (query, expected) => {
-      expect(await topSkills(query)).toEqual(expected);
+      expect(await topCapabilities(query)).toEqual(expected);
     }
   );
 
@@ -1435,13 +1505,13 @@ describe('the notes about ESV placeholders in script text', () => {
     CAPABILITY_META[id].notes =
       'list esv variables variable esv list read create secret update script';
     try {
-      const stuffed = await topSkills('list esv variables');
+      const stuffed = await topCapabilities('list esv variables');
       expect(stuffed).toContain(id);
       expect(stuffed).not.toEqual(PINNED['list esv variables']);
     } finally {
       CAPABILITY_META[id].notes = original;
     }
-    expect(await topSkills('list esv variables')).toEqual(
+    expect(await topCapabilities('list esv variables')).toEqual(
       PINNED['list esv variables']
     );
   });

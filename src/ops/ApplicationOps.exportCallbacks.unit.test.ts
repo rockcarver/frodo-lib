@@ -11,6 +11,7 @@ import { jest } from '@jest/globals';
 
 const exportOAuth2Client = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./OAuth2ClientOps', () => ({
+  updateOAuth2Client: jest.fn(),
   deleteOAuth2Client: jest.fn(),
   exportOAuth2Client,
   getOAuth2ClientScriptReferences: jest.fn(() => []),
@@ -20,6 +21,8 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
 
 const readManagedObjects = jest.fn(async (_args?: any): Promise<any> => []);
 jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  // imported by the module under test and not used by these tests
+  resolveIdentity: jest.fn(),
   createManagedObject: jest.fn(),
   deleteManagedObject: jest.fn(),
   queryManagedObjects: jest.fn(),

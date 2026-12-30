@@ -591,14 +591,11 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
 
             expect(error).toBeInstanceOf(FrodoError);
             expect((error as Error).message).toMatch(
-              /^Error parsing JSON from .*out-\d+\.json$/
+              /^The file .*out-\d+\.json holds a placeholder without quotes whose value is not one JSON value\.$/
             );
             expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
             expect(printed).not.toContain(FILL_SECRET_START);
-            expect(
-              chainOf(error).filter((e) => e instanceof SyntaxError)
-            ).toEqual([]);
-            expect((chainOf(error)[1] as Error).message).toMatch(EXPLAINED);
+            expect(chainOf(error)).toHaveLength(1);
           });
         }
       );
@@ -607,7 +604,7 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
 
   it('says where the text fails in the text after the fill, and that is all it says', () => {
     // the member name is not followed by a colon: the parser says where, and that position is in the text after the fill
-    const filled = `{"z" ${FILL_SECRET}}`;
+    const filled = `{"z" "${FILL_SECRET}"}`;
     let position: string | undefined;
     try {
       JSON.parse(filled);
@@ -616,7 +613,7 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
     }
     expect(position).toBeDefined();
 
-    const { error } = readAndWatch(`{"z" \${${FILL_NAMES.token}}}`, 'state');
+    const { error } = readAndWatch(`{"z" "\${${FILL_NAMES.token}}"}`, 'state');
 
     expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
       expect.stringMatching(/^Error parsing JSON from /),
@@ -653,9 +650,9 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
 
     expect((chainOf(unfilled.error)[1] as Error).message).toContain(`"z": \${`);
     expect(chainOf(unfilled.error)[1]).toBeInstanceOf(SyntaxError);
-    expect(chainOf(filled.error)[1]).not.toBeInstanceOf(SyntaxError);
-    expect((chainOf(filled.error)[1] as Error).message).toMatch(EXPLAINED);
-    expect((chainOf(filled.error)[1] as Error).message).not.toContain('"z"');
+    // the value is no JSON value, so the file is refused at the fill, with nothing of its text
+    expect(chainOf(filled.error)).toHaveLength(1);
+    expect((filled.error as Error).message).not.toContain('"z"');
     expect(everythingOf(filled.error)).not.toContain(FILL_SECRET_START);
   });
 

@@ -31,7 +31,7 @@
  *   can't be resolved without knowing which component a given question is
  *   about. Rather than guess, `resolveDocsContext` returns both components'
  *   docs targets plus `domainRouting` — a lookup from frodo's own top-level
- *   capability domain (the `frodo.<domain>...` namespace a skill's `domain`
+ *   capability domain (the `frodo.<domain>...` namespace a capability's `domain`
  *   field already reports, e.g. `'realm'`, `'idm'`, `'authn'`) to which
  *   component owns it, built from the actual API generator (`generateAmApi`
  *   vs `generateIdmApi`) each domain's operations call under the hood.

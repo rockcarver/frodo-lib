@@ -177,7 +177,6 @@ const NAMES = [
   'checks',
   'catalogue',
   'namespace',
-  'allowAutomatic',
 ];
 
 describe('a polluted Object.prototype changes no answer of the catalogue, the evaluator or the plan', () => {
@@ -234,7 +233,7 @@ describe('a polluted Object.prototype changes no answer of the catalogue, the ev
       {
         id: 'xz.pollution',
         evaluate: { type: 'property' },
-        mitigation: { strategy: 'manual' },
+        mitigation: [{ level: 1, strategy: 'manual' }],
       },
       layerAnswers
     );
@@ -262,20 +261,23 @@ describe('what the evaluator and the loader read of a definition that lacks a me
           value: ['admin'],
         },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'remove the scope',
-        manual: { console: 'Applications' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values: ['admin'],
-          },
-        ],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 'remove the scope',
+          manual: { console: 'Applications' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.scopes',
+              values: ['admin'],
+            },
+          ],
+        },
+      ],
       requires: { lib: SECURITY_CAPABILITIES.baseline },
       tests: [
         {
@@ -339,10 +341,12 @@ describe('what the evaluator and the loader read of a definition that lacks a me
     const check = {
       ...customCheck(),
       id: 'xx.param',
-      mitigation: {
-        ...customCheck().mitigation,
-        params: { limit: { type: 'number', default: 5, min: 1, max: 10 } },
-      },
+      mitigation: [
+        {
+          ...customCheck().mitigation[0],
+          params: { limit: { type: 'number', default: 5, min: 1, max: 10 } },
+        },
+      ],
     } as SecurityCheck;
     expect(resolveSecurityParameters(check, {}, {})).toEqual({ limit: 5 });
     expect(

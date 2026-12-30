@@ -9,7 +9,7 @@
  * the function that the command line writes a file with; the merge reads it back and refuses what is not the file of the
  * type (a file that is not there, text that is not JSON, a placeholder without a value, an object of another id); the pull
  * makes the requests that the row lists and gives the golden set; the push makes the requests that the row lists, gives one
- * outcome, and tells the callback once if the type takes one; a pull and a push in a row give back what the tenant had,
+ * outcome, and tells no callback; a pull and a push in a row give back what the tenant had,
  * whatever `${` the text holds; and a push of a file that holds another id than the one of the type, an id such as
  * `../managed/x` among them, sends nothing. A new type adds a row, a golden folder (`src/test/golden/<key>`) and the tests
  * that are about that type alone (its entity, its recorded requests, its bytes against the command line); it does not copy
@@ -23,11 +23,6 @@
  * - `scope`: the scope that the api of the type checks before it sends a request. The tenant of the row has a token of that
  *   scope, and a test shows that a token of another scope sends nothing, so a row cannot pass with the scope of another api.
  * - `functions`: the split, the merge, the pull and the push of the type.
- * - `pushTakesCallback`: whether the push takes a per-object result callback. The push of the KBA configuration does (the
- *   shipped pass-through that the record on naming lists as a known deviation); a new function takes none, so its outcomes
- *   alone say how the push ended, and a callback that is handed to it is never told anything.
- * - `writeFillsPlaceholders` (default true): whether the write of the type fills a `${NAME}` that the state holds once more
- *   (the import of a config entity does; the update of the cookie domains of Cloud writes the text as it is).
  * - `namesAnEsv` (default false): whether the golden file names an ESV (`&{esv.<name>}`, no default). A push of it asks the tenant
  *   for its ESVs first, and the fake tenant of this table holds none, so the tests of such a row allow the unresolved placeholder
  *   (`setAllowUnresolvedEsvPlaceholders`) to keep to what they are about, the requests and the body of the write. What the guard
@@ -68,6 +63,7 @@ import {
   holdFillValues,
   IDM_SCOPE,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -134,6 +130,9 @@ import {
 
 afterEach(restoreAdapter);
 
+/** The type of the singletons that the tests make: their files are written as the tenant has the object. */
+const TOY_TYPE = { key: 'toys', secrets: 'none' as const };
+
 const GOLDEN_ROOT = fileURLToPath(new URL('../test/golden', import.meta.url));
 const CONFIG_URL = 'https://openam-matrix.example.com/openidm/config';
 const ENVIRONMENT_URL = 'https://openam-matrix.example.com/environment';
@@ -143,6 +142,8 @@ type Functions = {
   split(entity: object): VirtualFileSet;
   merge(arguments_: { reader: FileSetReader; state: State }): Promise<unknown>;
   pull(arguments_: { state: State }): Promise<PullResult>;
+  // a push takes no callback: `resultCallback` is what a caller written in JavaScript may still hand in, and the tests show
+  // that it is never told anything
   push(arguments_: {
     reader: FileSetReader;
     resultCallback?: ResultCallback<never>;
@@ -162,8 +163,6 @@ type Row = {
   hasId: boolean;
   scope: string;
   functions: Functions;
-  pushTakesCallback: boolean;
-  writeFillsPlaceholders?: boolean;
   namesAnEsv?: boolean;
   entityOf: (merged: unknown) => object;
   pullRequests: string[];
@@ -196,19 +195,22 @@ function shapeFunctions({
   const merge = ({ reader, state }: { reader: FileSetReader; state: State }) =>
     mergeSingleton({ path, id, idKey, reader, state });
   return {
-    split: (object) => splitSingleton({ object, path }),
+    split: (object) => splitSingleton({ object, path, type: TOY_TYPE }),
     merge,
     pull: async ({ state }) => ({
-      fileSet: splitSingleton({ object: await read(state), path }),
+      fileSet: splitSingleton({
+        object: await read(state),
+        path,
+        type: TOY_TYPE,
+      }),
       findings: [],
     }),
-    push: ({ reader, resultCallback, state }) =>
+    push: ({ reader, state }) =>
       mergeAndWriteSingleton({
         id,
         path,
         merge: () => merge({ reader, state }),
         write: (merged) => write(merged as object, state),
-        resultCallback: resultCallback as ResultCallback<unknown>,
         state,
       }),
   };
@@ -232,7 +234,6 @@ const ROWS: Row[] = [
       pull: pullKbaConfig,
       push: pushKbaConfig as Functions['push'],
     },
-    pushTakesCallback: true,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm['selfservice.kba'],
     pullRequests: [`GET ${CONFIG_URL}/selfservice.kba`],
@@ -254,7 +255,6 @@ const ROWS: Row[] = [
       pull: pullAccessConfig,
       push: pushAccessConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     entityOf: (merged) => (merged as ConfigEntityExportInterface).idm['access'],
     pullRequests: [`GET ${CONFIG_URL}/access`],
     pushRequests: [`PUT ${CONFIG_URL}/access`],
@@ -275,7 +275,6 @@ const ROWS: Row[] = [
       pull: pullAuditConfig,
       push: pushAuditConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     entityOf: (merged) => (merged as ConfigEntityExportInterface).idm['audit'],
     pullRequests: [`GET ${CONFIG_URL}/audit`],
     pushRequests: [`PUT ${CONFIG_URL}/audit`],
@@ -296,7 +295,6 @@ const ROWS: Row[] = [
       pull: pullEmailProviderConfig,
       push: pushEmailProviderConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm['external.email'],
     pullRequests: [`GET ${CONFIG_URL}/external.email`],
@@ -318,7 +316,6 @@ const ROWS: Row[] = [
       pull: pullUiConfig,
       push: pushUiConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm['ui/configuration'],
     // the id holds a slash, which the url carries as it is
@@ -337,7 +334,6 @@ const ROWS: Row[] = [
     id: 'authentication',
     hasId: true,
     scope: IDM_SCOPE,
-    writeFillsPlaceholders: false,
     functions: {
       split: (entity) =>
         splitIdmAuthenticationConfig(entity as IdObjectSkeletonInterface)
@@ -346,7 +342,6 @@ const ROWS: Row[] = [
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm['authentication'],
     pullRequests: [`GET ${CONFIG_URL}/authentication`],
@@ -372,7 +367,6 @@ const ROWS: Row[] = [
       pull: pullConnectorServersConfig,
       push: pushConnectorServersConfig as Functions['push'],
     },
-    pushTakesCallback: false,
     namesAnEsv: true,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm[
@@ -398,8 +392,6 @@ const ROWS: Row[] = [
     id: 'cookie-domains',
     hasId: false,
     scope: 'fr:idc:cookie-domain:*',
-    pushTakesCallback: false,
-    writeFillsPlaceholders: false,
     functions: {
       split: splitCookieDomainsConfig as Functions['split'],
       merge: mergeCookieDomainsConfig,
@@ -421,7 +413,6 @@ const ROWS: Row[] = [
     id: 'single',
     hasId: true,
     scope: IDM_SCOPE,
-    pushTakesCallback: true,
     functions: shapeFunctions({
       path: 'single.json',
       id: 'single',
@@ -432,6 +423,7 @@ const ROWS: Row[] = [
           await importConfigEntities({
             importData: { idm: { single: entity as never } },
             options: { validate: false },
+            placeholders: 'filled',
             state,
           })
         )[0],
@@ -763,9 +755,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           const failure = await merge(text, stateHolding()).catch((e) => e);
 
           expect(failure).toBeInstanceOf(FrodoError);
-          expect((failure as Error).message).toBe(
-            `Error parsing JSON from ${row.path}`
-          );
+          expect((failure as Error).message).toBe(notOneJsonValue(row.path));
           expect(everythingOf(failure)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(failure)).toEqual([]);
         }
@@ -867,11 +857,10 @@ describe.each(ROWS)('the single-object type $key', (row) => {
 
   describe('the push', () => {
     const golden = () => readerOf({ [row.path]: goldenText(row) });
-    // how often a callback that a test hands to the push is told: once for the one object when the push takes one, and never
-    // when it takes none (a new function takes none, so a callback that is handed to it is ignored)
-    const told = row.pushTakesCallback ? 1 : 0;
+    // a push takes no callback, so a callback that a test hands to it is never told, whatever the push ends in: the outcomes
+    // alone say how it ended
 
-    it('makes the requests of the row, gives one outcome with the id of the type, and tells a callback once if the type takes one', async () => {
+    it('makes the requests of the row, gives one outcome with the id of the type, and tells a callback that is handed to it nothing', async () => {
       const { fns, tenant } = make();
       tenant.answer({ data: { answered: true } });
       const resultCallback = jest.fn();
@@ -886,12 +875,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       // the request carries the file: the golden object, its escaped `${` text again, the keys in the order of the file
       expect(tenant.bodies()).toEqual([goldenBody(row)]);
       expect(outcomes).toEqual([{ id: row.id }]);
-      expect(resultCallback).toHaveBeenCalledTimes(told);
-      if (row.pushTakesCallback) {
-        expect(resultCallback).toHaveBeenCalledWith(undefined, {
-          answered: true,
-        });
-      }
+      expect(resultCallback).not.toHaveBeenCalled();
     });
 
     it('needs the scope of its api: with a token of another scope the push is an outcome with the error, and nothing is sent', async () => {
@@ -909,7 +893,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(outcomes).toHaveLength(1);
       expect(outcomes[0].id).toBe(row.id);
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
-      expect(resultCallback).toHaveBeenCalledTimes(told);
+      expect(resultCallback).not.toHaveBeenCalled();
     });
 
     it('pushes what a pull gave', async () => {
@@ -949,33 +933,31 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(JSON.parse(String(tenant.bodies()[0])).scriptHook).toEqual(hook);
     });
 
-    if (!row.pushTakesCallback) {
-      it('takes no callback: the outcomes alone say how the push ended, for a success and for a refusal, and a callback that is handed to it is never told', async () => {
-        const { fns, tenant } = make();
-        const resultCallback = jest.fn();
-        tenant.answer({ data: { answered: true } });
+    it('takes no callback: the outcomes alone say how the push ended, for a success and for a refusal, and a callback that is handed to it is never told', async () => {
+      const { fns, tenant } = make();
+      const resultCallback = jest.fn();
+      tenant.answer({ data: { answered: true } });
 
-        const done = await fns.push({
-          reader: golden(),
-          resultCallback,
-          state: tenant.state,
-        });
-        tenant.answer({ status: 500, data: { code: 500, message: 'no' } });
-        const refused = await fns.push({
-          reader: golden(),
-          resultCallback,
-          state: tenant.state,
-        });
-
-        expect(done).toEqual([{ id: row.id }]);
-        expect(refused).toHaveLength(1);
-        expect(refused[0].id).toBe(row.id);
-        expect(refused[0].error).toBeInstanceOf(FrodoError);
-        expect(resultCallback).not.toHaveBeenCalled();
+      const done = await fns.push({
+        reader: golden(),
+        resultCallback,
+        state: tenant.state,
       });
-    }
+      tenant.answer({ status: 500, data: { code: 500, message: 'no' } });
+      const refused = await fns.push({
+        reader: golden(),
+        resultCallback,
+        state: tenant.state,
+      });
 
-    it('is an outcome with the error when the tenant refuses, a callback is told once if the type takes one, and nothing is thrown', async () => {
+      expect(done).toEqual([{ id: row.id }]);
+      expect(refused).toHaveLength(1);
+      expect(refused[0].id).toBe(row.id);
+      expect(refused[0].error).toBeInstanceOf(FrodoError);
+      expect(resultCallback).not.toHaveBeenCalled();
+    });
+
+    it('is an outcome with the error when the tenant refuses, a callback that is handed to the push is not told, and nothing is thrown', async () => {
       const { fns, tenant } = make();
       tenant.answer({ status: 500, data: { code: 500, message: 'no' } });
       const resultCallback = jest.fn();
@@ -989,6 +971,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(outcomes).toHaveLength(1);
       expect(outcomes[0].id).toBe(row.id);
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+      expect(outcomes[0].error?.message).toBe(`Error processing ${row.id}`);
       expect(
         chainOf(outcomes[0].error).some(
           (cause) =>
@@ -996,17 +979,14 @@ describe.each(ROWS)('the single-object type $key', (row) => {
             500
         )
       ).toBe(true);
-      expect(resultCallback).toHaveBeenCalledTimes(told);
-      if (row.pushTakesCallback) {
-        expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
-      }
+      expect(resultCallback).not.toHaveBeenCalled();
     });
 
     it.each([
       ['is not there', {} as Record<string, string>, 'does not exist'],
       ['is not JSON', { __PATH__: '{ not json' }, 'Error parsing JSON'],
     ])(
-      'is an outcome that names the path, nothing is sent and a callback is told once if the type takes one, for a file that %s',
+      'is an outcome that names the path, nothing is sent and a callback that is handed to the push is not told, for a file that %s',
       async (_what, files, text) => {
         const { fns, tenant } = make();
         tenant.answer({ data: {} });
@@ -1027,15 +1007,13 @@ describe.each(ROWS)('the single-object type $key', (row) => {
         expect(tenant.seen()).toEqual([]);
         expect(outcomes).toHaveLength(1);
         expect(outcomes[0].id).toBe(row.path);
+        expect(outcomes[0].error?.message).toBe(`Error processing ${row.path}`);
         expect(
           chainOf(outcomes[0].error)
             .map((error) => (error as Error).message)
             .join(' | ')
         ).toContain(text);
-        expect(resultCallback).toHaveBeenCalledTimes(told);
-        if (row.pushTakesCallback) {
-          expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
-        }
+        expect(resultCallback).not.toHaveBeenCalled();
       }
     );
 
@@ -1069,7 +1047,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
             .join(' | ')
         ).toContain(`The reader did not return text for ${row.path}.`);
         expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
-        expect(resultCallback).toHaveBeenCalledTimes(told);
+        expect(resultCallback).not.toHaveBeenCalled();
       }
     );
 
@@ -1091,6 +1069,9 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           expect(outcomes).toHaveLength(1);
           expect(outcomes[0].id).toBe(row.path);
           expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+          expect(outcomes[0].error?.message).toBe(
+            `Error processing ${row.path}`
+          );
           expect(
             chainOf(outcomes[0].error)
               .map((error) => (error as Error).message)
@@ -1100,11 +1081,11 @@ describe.each(ROWS)('the single-object type $key', (row) => {
               ? `The file ${row.path} holds no _id that is a text.`
               : `The file ${row.path} does not hold the id of this type, ${JSON.stringify(row.id)}.`
           );
-          expect(resultCallback).toHaveBeenCalledTimes(told);
+          expect(resultCallback).not.toHaveBeenCalled();
         }
       );
 
-      it('never shows the value of a placeholder that the id of the file resolves to: not in the outcome, not in what the callback is told, not in the output', async () => {
+      it('never shows the value of a placeholder that the id of the file resolves to: not in the outcome, not in the output, and a callback that is handed to the push is not told', async () => {
         const { fns, tenant } = make();
         tenant.state.setEnv('CANARY_NAME', CANARY);
         tenant.answer({ data: {} });
@@ -1142,9 +1123,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
         expect(outcomes[0].id).toBe(row.path);
         expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
         expect(inspect(outcomes, { depth: null })).not.toContain(CANARY);
-        expect(
-          inspect(resultCallback.mock.calls, { depth: null })
-        ).not.toContain(CANARY);
+        expect(resultCallback).not.toHaveBeenCalled();
         expect(written.join('\n')).not.toContain(CANARY);
       });
     }
@@ -1177,7 +1156,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           expect(outcomes[0].error).toBeInstanceOf(FrodoError);
           expect(
             chainOf(outcomes[0].error).map((error) => (error as Error).message)
-          ).toContain(`Error parsing JSON from ${row.path}`);
+          ).toContain(notOneJsonValue(row.path));
           expect(everythingOf(outcomes[0].error)).not.toContain(
             FILL_SECRET_START
           );
@@ -1187,9 +1166,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
           expect(inspect(outcomes, { depth: null })).not.toContain(
             FILL_SECRET_START
           );
-          expect(
-            inspect(resultCallback.mock.calls, { depth: null })
-          ).not.toContain(FILL_SECRET_START);
+          expect(resultCallback).not.toHaveBeenCalled();
         }
       );
     }
@@ -1200,7 +1177,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
     // or not a complete `${NAME}` is in the text, in the line or anywhere in the file
     it.each(ROUND_TRIP_TEXTS)(
       'sends the text back as it was: $name',
-      async ({ text, state: values, afterImport }) => {
+      async ({ text, state: values }) => {
         const { fns, tenant } = make();
         for (const [name, value] of Object.entries(values ?? {})) {
           tenant.state.setEnv(name, value);
@@ -1223,18 +1200,9 @@ describe.each(ROWS)('the single-object type $key', (row) => {
         const sent = JSON.parse(String(tenant.bodies()[0]));
         const { _rev, ...withoutRev } = given;
         expect(_rev).toBe('1-a');
-        // the import fills `${NAME}` again for a name that the state holds (a write that is not an import does not), which is
-        // all that may differ
-        const after = (value: string): string =>
-          afterImport === undefined || row.writeFillsPlaceholders === false
-            ? value
-            : afterImport;
         expect(sent).toEqual({
           ...(row.keepsRev ? given : withoutRev),
-          note: {
-            en: after(text),
-            [`key ${after(text)}`]: after(text),
-          },
+          note: { en: text, [`key ${text}`]: text },
         });
       }
     );

@@ -17,6 +17,7 @@ import {
 } from '../api/ManagedSystemObjectApi';
 import { State } from '../shared/State';
 import { FrodoError } from './FrodoError';
+import { deleteEveryId, readEveryId } from './internal/PagedResults';
 import {
   addRelationshipImpl,
   readRelationshipImpl,
@@ -120,11 +121,11 @@ export type ManagedSystemObject = {
     id: string
   ): Promise<IdObjectSkeletonInterface>;
   /**
-   * Delete managed system objects by filter
+   * Delete managed system objects by filter. The ids of every matching object are read first (the ids only, one page after the other until the list ends, at most 1,000 pages of 1,000 ids: one million ids), and only then are the objects deleted, one request each, so that a delete never changes the list between two pages, whatever the paged results cookie of the tenant is. The filter is evaluated on that read. An object that cannot be deleted does not stop the others: every object is tried.
    * @param {string} type managed system object type, e.g. alpha_user or user
    * @param {string} filter filter
    * @returns {Promise<number>} a promise that resolves the number of deleted objects
-   * @throws {FrodoError} If the type is not a managed system object type. The query that reads the objects is refused, and nothing is deleted. A matching object that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} If the type is not a managed system object type, or if the ids cannot all be read (a request that fails, an answer that is not a page of objects with an id each, a last page that says that more results remain, a paged results cookie that does not move on, or a list of more than 1,000 pages of 1,000 ids, which is one million ids; a tenant that caps the page size below 1,000 reaches the bound with fewer objects). The query that reads the objects is refused or failed, nothing is deleted, and the error says that 0 objects were deleted. If an object cannot be deleted, the others are deleted all the same, the first 100 failures are listed, one last error counts the failures that are not listed, and the error says how many objects were deleted. An object that is already gone when its turn comes (deleted by someone else, or as a side effect of an earlier delete) counts as one that failed. An id that the tenant lists and that the request path guard refuses (for example one with a `..` segment, a backslash, a `#` or a control character) is not deleted and counts as one that failed, as a delete that fails does.
    */
   deleteManagedSystemObjects(type: string, filter: string): Promise<number>;
   /**
@@ -609,45 +610,35 @@ export async function deleteManagedSystemObjects({
   filter: string;
   state: State;
 }): Promise<number> {
-  let count = 0;
-  const errors = [];
-  let result: PagedResult<IdObjectSkeletonInterface> = {
-    result: [],
-    resultCount: 0,
-    pagedResultsCookie: null,
-    totalPagedResultsPolicy: 'NONE',
-    totalPagedResults: -1,
-    remainingPagedResults: -1,
-  };
-  do {
-    try {
-      result = await _queryManagedSystemObjects({
-        type,
-        filter,
-        fields: ['_id'],
-        pageCookie: result.pagedResultsCookie,
-        state,
-      });
-    } catch (error) {
-      errors.push(error);
-      break;
-    }
-    try {
-      for (const obj of result.result) {
-        await deleteManagedSystemObject({ type, id: obj._id, state });
-        count++;
-      }
-    } catch (error) {
-      errors.push(error);
-    }
-  } while (result.pagedResultsCookie);
-  if (errors.length > 0) {
-    throw new FrodoError(
-      `Error deleting "${type}" objects matching filter "${filter}". Successfully deleted ${count} objects.`,
-      errors
-    );
+  const message = (count: number) =>
+    `Error deleting "${type}" objects matching filter "${filter}". Successfully deleted ${count} objects.`;
+  // every id is read before the first object is deleted: a delete between two pages would move a list that is
+  // read with a cookie that is a position, and the next page would skip as many objects as were deleted
+  let ids: string[];
+  try {
+    ids = await readEveryId({
+      readPage: (pageCookie) =>
+        _queryManagedSystemObjects({
+          type,
+          filter,
+          fields: ['_id'],
+          pageSize: DEFAULT_PAGE_SIZE,
+          pageCookie,
+          state,
+        }),
+      pageSize: DEFAULT_PAGE_SIZE,
+    });
+  } catch (error) {
+    throw new FrodoError(message(0), error);
   }
-  return count;
+  const { deleted, failed, causes } = await deleteEveryId({
+    ids,
+    deleteOne: (id) => deleteManagedSystemObject({ type, id, state }),
+  });
+  if (failed > 0) {
+    throw new FrodoError(message(deleted), causes);
+  }
+  return deleted;
 }
 
 export async function queryManagedSystemObjects({

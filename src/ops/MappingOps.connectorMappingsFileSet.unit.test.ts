@@ -99,9 +99,9 @@ const script = (source: string | string[]) => ({
   source,
 });
 
-/** The golden entity of the first legacy mapping as a push sends it: the scripts of the top level are texts that end with the newline of their files. */
+/** The golden entity of the first legacy mapping as a push sends it: without the derived members, and the scripts of the top level are texts that end with the newline of their files. */
 const zionAsPushed = () => ({
-  ...entities().find(({ name }) => name === ZION),
+  ...stored(entities().find(({ name }) => name === ZION)!),
   correlationQuery: script(
     "var map = {'linkQualifier': 'default', 'expressionTree': {'all': ['userName']}};\nmap;\n"
   ),
@@ -694,8 +694,9 @@ describe('mergeConnectorMappingsConfig', () => {
       [`${FOLDER}/a/a.json`]: jsonText(
         mapping('a', {
           result: { type: 'text/javascript', file: 'script/matrix.js' },
-          other: { type: 'text/javascript', file: '../x.js' },
           third: { type: 'text/javascript', file: 'sub\\x.js' },
+          // a reference that is not a script is not looked at, wherever it points
+          note: { type: 'text/plain', file: '../x.js' },
           // a script that holds its source is not a reference, whatever else it holds
           both: { type: 'text/javascript', source: 'x', file: 'x.js' },
         })
@@ -710,7 +711,8 @@ describe('mergeConnectorMappingsConfig', () => {
     expect(read.error).toBeUndefined();
     expect(read.object).toMatchObject({
       result: { type: 'text/javascript', file: 'script/matrix.js' },
-      other: { file: '../x.js' },
+      third: { type: 'text/javascript', file: 'sub\\x.js' },
+      note: { file: '../x.js' },
       both: { type: 'text/javascript', source: 'x', file: 'x.js' },
     });
     expect(asked.read).toEqual([`${FOLDER}/a/a.json`]);
@@ -872,7 +874,8 @@ describe('pushConnectorMappingsConfig', () => {
         mappings: [
           before.mappings[0],
           null,
-          file,
+          // without the `_id` and the `syncAfter` that the file holds
+          mapping('b', { source: 'new' }),
           before.mappings[3],
           before.mappings[4],
         ],
@@ -1253,19 +1256,21 @@ describe('pushConnectorMappingsConfig', () => {
       expect(bodyOf(tenant.requests()[0])).toEqual({
         _id: 'sync',
         mappings: [
-          entities().find(({ name }) => name === TRINITY),
+          stored(entities().find(({ name }) => name === TRINITY)!),
           zionAsPushed(),
         ],
       });
     });
 
-    it('writes the entries as the files hold them, with no `_id` and no `syncAfter` for a file that has none', async () => {
+    it('writes the entries as the files hold them, without the `_id` and the `syncAfter` of a legacy mapping', async () => {
       const tenant = routedTenant(routes);
 
       await pushConnectorMappingsConfig({
         reader: readerOf({
           [`${FOLDER}/a/a.json`]: jsonText(mapping('a')),
-          [`${FOLDER}/b/b.json`]: jsonText(mapping('b', { _id: 'sync/b' })),
+          [`${FOLDER}/b/b.json`]: jsonText(
+            mapping('b', { _id: 'sync/b', syncAfter: ['a'] })
+          ),
         }),
         replaceAll: true,
         state: tenant.state,
@@ -1273,7 +1278,7 @@ describe('pushConnectorMappingsConfig', () => {
 
       expect(bodyOf(tenant.requests()[0]).mappings).toEqual([
         mapping('a'),
-        mapping('b', { _id: 'sync/b' }),
+        mapping('b'),
       ]);
     });
 
@@ -1501,22 +1506,22 @@ describe('the methods of the facade', () => {
     expect(tenant.seen().slice(1)).toEqual([SYNC, PUT_SYNC, SYNC, PUT_SYNC]);
   });
 
-  it('takes the reader and the option and nothing else, in the code and in the generated help', () => {
+  it('takes the reader, the option and a selection and nothing else, in the code and in the generated help', () => {
     const { library } = instance();
 
-    expect(library.idm.mapping.pushConnectorMappingsConfig.length).toBe(2);
-    expect(library.idm.mapping.pullConnectorMappingsConfig.length).toBe(1);
+    expect(library.idm.mapping.pushConnectorMappingsConfig.length).toBe(3);
+    expect(library.idm.mapping.pullConnectorMappingsConfig.length).toBe(2);
     expect(
       helpOf('pushConnectorMappingsConfig')?.params.map((p) => p.name)
-    ).toEqual(['reader', 'replaceAll']);
+    ).toEqual(['reader', 'replaceAll', 'select']);
     expect(
       helpOf('pullConnectorMappingsConfig')?.params.map((p) => p.name)
-    ).toEqual(['legacyOnly']);
+    ).toEqual(['legacyOnly', 'select']);
     expect(helpOf('pushConnectorMappingsConfig')?.signature).toBe(
-      'pushConnectorMappingsConfig( reader: FileSetReader, replaceAll?: boolean ): Promise<PushOutcome[]>'
+      'pushConnectorMappingsConfig( reader: FileSetReader, replaceAll?: boolean, select?: ObjectSelector ): Promise<PushOutcome[]>'
     );
     expect(helpOf('pullConnectorMappingsConfig')?.signature).toBe(
-      'pullConnectorMappingsConfig(legacyOnly?: boolean): Promise<PullResult>'
+      'pullConnectorMappingsConfig( legacyOnly?: boolean, select?: ObjectSelector ): Promise<PullResult>'
     );
   });
 
@@ -1564,6 +1569,7 @@ describe('the descriptor of the type', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
+      secrets: 'replace',
     });
   });
 });

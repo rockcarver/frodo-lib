@@ -75,12 +75,12 @@ function runtimeForAirGappedState() {
 
 const dispatch = (
   runtime: any,
-  skillId: string,
+  capabilityId: string,
   args: Record<string, unknown>
 ) =>
   runtime.executeTool({
     toolName: 'frodo_dispatch_read_only',
-    arguments: { skillId, ...args },
+    arguments: { capabilityId, ...args },
     context: { auth: { mode: 'state-config', config: {} } } as any,
   });
 
@@ -104,9 +104,9 @@ describe.each([
     'app.template.readTemplate',
     { application: { templateName: 'web', templateVersion: '1.0' } },
   ],
-])('MCP tool %s', (skillId, required) => {
+])('MCP tool %s', (capabilityId, required) => {
   test('1: offers only the channel and the flag that leaves the tenant out, in a closed schema, by name', () => {
-    const d = descriptor(skillId);
+    const d = descriptor(capabilityId);
     expect(d.argumentMode).toBe('named');
     const options = d.parameters.find((p: any) => p.name === 'options');
     expect(Object.keys(options.schema.properties).sort()).toEqual([
@@ -135,7 +135,7 @@ describe.each([
         const given = JSON.parse(
           JSON.stringify(options).replace('HTTP-BASE', base)
         );
-        const error = await dispatch(runtimeForAirGappedState(), skillId, {
+        const error = await dispatch(runtimeForAirGappedState(), capabilityId, {
           namedArgs: { ...required, options: given },
         }).then(
           () => undefined,
@@ -153,13 +153,13 @@ describe.each([
   test('3: the options cannot be passed positionally, around the schema', async () => {
     await withServer(async (base, seen) => {
       const args =
-        skillId === 'app.template.listTemplates'
+        capabilityId === 'app.template.listTemplates'
           ? [{ url: `${base}/anything`, includeOverrides: false }]
           : [
               { templateName: 'web', templateVersion: '1.0' },
               { url: `${base}/anything`, includeOverrides: false },
             ];
-      const error = await dispatch(runtimeForAirGappedState(), skillId, {
+      const error = await dispatch(runtimeForAirGappedState(), capabilityId, {
         positionalArgs: args,
       }).then(
         () => undefined,
@@ -174,7 +174,7 @@ describe.each([
   test.each(['constructor', 'toString', 'staging'])(
     '4: the channel %s is refused',
     async (channel) => {
-      const error = await dispatch(runtimeForAirGappedState(), skillId, {
+      const error = await dispatch(runtimeForAirGappedState(), capabilityId, {
         namedArgs: { ...required, options: { channel } },
       }).then(
         () => undefined,
@@ -187,7 +187,7 @@ describe.each([
 
   test('5: the allowed fields pass, and the library then refuses the public host because air-gapped mode is on', async () => {
     await withServer(async (_base, seen) => {
-      const error = await dispatch(runtimeForAirGappedState(), skillId, {
+      const error = await dispatch(runtimeForAirGappedState(), capabilityId, {
         namedArgs: {
           ...required,
           options: { channel: 'production', includeOverrides: false },

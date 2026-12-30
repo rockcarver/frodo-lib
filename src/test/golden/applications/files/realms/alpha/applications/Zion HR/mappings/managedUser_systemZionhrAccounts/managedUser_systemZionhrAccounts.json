@@ -1,0 +1,13 @@
+{
+  "_id": "mapping/managedUser_systemZionhrAccounts",
+  "name": "managedUser_systemZionhrAccounts",
+  "onUpdate": {
+    "file": "managedUser_systemZionhrAccounts.onUpdate.js",
+    "type": "text/javascript"
+  },
+  "source": "managed/alpha_user",
+  "syncAfter": [
+    "systemZionhrAccounts_managedUser"
+  ],
+  "target": "system/zionhr/account"
+}

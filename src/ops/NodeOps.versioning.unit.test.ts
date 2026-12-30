@@ -20,6 +20,8 @@ jest.unstable_mockModule('../api/NodeApi', () => ({
   getNode: getNodeApiMock,
   getNodes: jest.fn(),
   getNodesByType: getNodesByTypeMock,
+  getNodesByTypeUnversioned: jest.fn(),
+  getNodeUnversioned: jest.fn(),
   getNodeType: jest.fn(),
   getNodeTypes: getNodeTypesMock,
   getNodeSchema: jest.fn(),

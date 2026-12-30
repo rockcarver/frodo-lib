@@ -15,12 +15,22 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
+import {
+  assertAddressableListedId,
+  listedIdOf,
+} from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   AIC_PROTECTED_ENTITIES,
   readConfigEntitiesByType,
 } from './IdmConfigOps';
-import { refusalOfListId, statusWords } from './internal/FileSetEngine';
+import { isBuiltInConfigEntity } from './internal/BuiltInConfigEntity';
+import {
+  nameAfterPrefix,
+  refusalOfListId,
+  selectionOfPush,
+  statusWords,
+} from './internal/FileSetEngine';
 import { assertIdHasPrefix } from './internal/IdPrefix';
 import {
   isJsonObject,
@@ -37,6 +47,7 @@ import {
   ExportMetaData,
   ResultCallback,
   type ConfigTypeDescriptor,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -106,11 +117,14 @@ export type EmailTemplate = {
     resultCallback?: ResultCallback<EmailTemplateSkeleton>
   ): Promise<EmailTemplateSkeleton[]>;
   /**
-   * Delete all email templates
-   * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
-   * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type) is not deleted and counts as one that failed, and the others are tried.
+   * Delete all email templates. In an environment that has or may have Identity Governance the templates that it provides are left, unless `includeBuiltIns` is true (see `frodo.idm.config.isBuiltInConfigEntity`, also for when it is not known): they are not deleted and not returned.
+   * @param {boolean} includeBuiltIns Optional. true to delete the built-in templates too. Only the value true does. Default: false
+   * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects
+   * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type), is empty or blank, or holds a `?` or a `;` is not deleted and counts as one that failed, and the others are tried.
    */
-  deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]>;
+  deleteEmailTemplates(
+    includeBuiltIns?: boolean
+  ): Promise<EmailTemplateSkeleton[]>;
   /**
    * Delete email template
    * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
@@ -126,12 +140,16 @@ export type EmailTemplate = {
    */
   pullEmailTemplatesConfig(select?: string[]): Promise<PullResult>;
   /**
-   * Push the email templates from a file set: list the folders of `email-templates` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). A page, a message and the style sheet are the files that the JSON refers to, `{ "file": "<file name>" }`, below the folder of the template, read as they are, with no placeholder filled and no `${` unescaped. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder and one that is not a text is refused, and so is the reference of a page or a message of a language named `__proto__`. Each template is imported with `importEmailTemplates`, one template at a time (one update request). The id of a template is the `_id` that its JSON holds and never the name of its folder: it has to be `emailTemplate/` and one name and hold no `${`, and the later of two folders that hold one id fails. A template that the tenant protects (PingOne Advanced Identity Cloud refuses an update of some of the templates that it provides) is an outcome with `skipped` and no error. A folder without its JSON or without a file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other templates are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no text. The id of the outcome of a template that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose text is JSON only once its placeholders are filled (a bare `${N}` or `${B}` for a number or a boolean, in the `_id` or anywhere else in the file) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the texts) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the email templates from a file set: list the folders of `email-templates` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). A page, a message and the style sheet are the files that the JSON refers to, `{ "file": "<file name>" }`, below the folder of the template, read as they are, with no placeholder filled and no `${` unescaped. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder and one that is not a text is refused, and so is the reference of a page or a message of a language named `__proto__`. Each template is imported with `importEmailTemplates`, one template at a time (one update request). The id of a template is the `_id` that its JSON holds and never the name of its folder: it has to be `emailTemplate/` and one name and hold no `${`, and the later of two folders that hold one id fails. A template that the tenant protects (PingOne Advanced Identity Cloud refuses an update of some of the templates that it provides) is an outcome with `skipped` and no error. A folder without its JSON or without a file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other templates are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no text. The id of the outcome of a template that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose `_id` is one placeholder without quotes (`"_id": ${ID}`) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the texts) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended. Given `select`, the push writes the selected templates only: the template whose `_id` is an id (`{ id }`), the template with a name (`{ name }`, the part of the id after `emailTemplate/`) or the templates whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. The folders are read as they are for every template up to their JSON, with the placeholders filled, and the object that a JSON holds is matched before anything else of it is checked: the folder of another template is not used, whatever else is wrong with it (it has no outcome, its texts are not read, its ESVs are not checked and nothing is sent for it). A folder whose JSON cannot be read as an object is the error of its outcome, unless a selected template was found in another folder: then its outcome is `skipped` and has no error. A folder that is not there to read its JSON from stays an error. Every folder that holds a selected id which another folder holds too fails, so that none of them is picked without a word (without `select` the later one fails). When no folder holds the template that an id or a name selects, there is one outcome more, the last, whose id is that id or name and whose error says so, also when other folders failed; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) throws before a folder is listed or read, with a message that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
-   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the template (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its text is JSON only once its placeholders are filled, and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `email-templates`
+   * @param {ObjectSelector} select Optional. The templates to push: `{ id }`, `{ name }` or `{ prefixes }`; every folder when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the template (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its `_id` is one placeholder without quotes, and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `email-templates`, or the selection is refused
    */
-  pushEmailTemplatesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushEmailTemplatesConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): EmailTemplate => {
@@ -169,8 +187,10 @@ export default (state: State): EmailTemplate => {
     ): Promise<EmailTemplateSkeleton[]> {
       return importEmailTemplates({ importData, resultCallback, state });
     },
-    async deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]> {
-      return deleteEmailTemplates({ state });
+    async deleteEmailTemplates(
+      includeBuiltIns = false
+    ): Promise<EmailTemplateSkeleton[]> {
+      return deleteEmailTemplates({ includeBuiltIns, state });
     },
     async deleteEmailTemplate(
       templateId: string
@@ -181,9 +201,10 @@ export default (state: State): EmailTemplate => {
       return pullEmailTemplatesConfig({ select, state });
     },
     async pushEmailTemplatesConfig(
-      reader: FileSetReader
+      reader: FileSetReader,
+      select?: ObjectSelector
     ): Promise<PushOutcome[]> {
-      return pushEmailTemplatesConfig({ reader, state });
+      return pushEmailTemplatesConfig({ reader, select, state });
     },
   };
 };
@@ -475,13 +496,16 @@ export async function importEmailTemplates({
 }
 
 /**
- * Delete all email templates
- * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
- * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type) is not deleted and counts as one that failed, and the others are tried.
+ * Delete all email templates. The built-in templates (see `frodo.idm.config.isBuiltInConfigEntity`) are left, unless `includeBuiltIns` is true.
+ * @param {boolean} includeBuiltIns Optional. true to delete the built-in templates too. Default: false
+ * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of the deleted email template objects
+ * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id does not start with the prefix `emailTemplate/` (the list is read with a filter on the start of the id, so it can hold an entity of another type), is empty or blank, or holds a `?` or a `;` is not deleted and counts as one that failed, and the others are tried.
  */
 export async function deleteEmailTemplates({
+  includeBuiltIns = false,
   state,
 }: {
+  includeBuiltIns?: boolean;
   state: State;
 }): Promise<EmailTemplateSkeleton[]> {
   const errors: Error[] = [];
@@ -493,21 +517,31 @@ export async function deleteEmailTemplates({
     const result: EmailTemplateSkeleton[] = [];
     const templates = await readEmailTemplates({ state });
     for (const template of templates) {
+      // the id is read once, as an own data property: what is checked is what is deleted
+      const id = listedIdOf(template) as string;
+      // only the value true deletes the built-in templates
+      if (
+        includeBuiltIns !== true &&
+        isBuiltInConfigEntity({ entity: template, id, state })
+      ) {
+        debugMessage({
+          message: `EmailTemplateOps.deleteEmailTemplates: left the built-in '${id}'`,
+          state,
+        });
+        continue;
+      }
       try {
         // the list is read with a filter on the start of the id, and an entity of another type can start with the same letters: it
         // is not an email template, and it is one failed template, as before, and the others are tried
-        assertIdHasPrefix(
-          template['_id'],
-          `${EMAIL_TEMPLATE_TYPE}/`,
-          'email template id'
-        );
+        assertIdHasPrefix(id, `${EMAIL_TEMPLATE_TYPE}/`, 'email template id');
+        assertAddressableListedId(id, 'email template id');
         debugMessage({
-          message: `EmailTemplateOps.deleteEmailTemplates: '${template['_id']}'`,
+          message: `EmailTemplateOps.deleteEmailTemplates: '${id}'`,
           state,
         });
         result.push(
           (await deleteConfigEntity({
-            entityId: template['_id'],
+            entityId: id,
             state,
           })) as EmailTemplateSkeleton
         );
@@ -632,11 +666,24 @@ function longestEnding(endings: string[]): string {
   );
 }
 
+/** The type of the email templates, which the spec and the descriptor share. */
+const EMAIL_TEMPLATES_TYPE = {
+  key: 'email-templates',
+  secrets: 'none',
+} as const;
+
 /** What the engine for a folder for each object is told about the email templates. */
 const EMAIL_TEMPLATES_SPEC: ObjectFolderSpec = {
+  // a selection of a push names a template by its `_id`, and by the name after the prefix of the ids
+  selection: {
+    noun: 'email template',
+    nameOf: nameAfterPrefix(EMAIL_TEMPLATE_ID_PREFIX),
+    leavesUnreadable: true,
+    refusesEveryDuplicate: true,
+  },
   folder: EMAIL_TEMPLATES_FOLDER,
   idPrefix: EMAIL_TEMPLATE_ID_PREFIX,
-  type: { key: 'email-templates' },
+  type: EMAIL_TEMPLATES_TYPE,
   // the command line kept `_rev` of an email template
   keepRev: true,
   missingFileFails: true,
@@ -882,22 +929,24 @@ export async function pullEmailTemplatesConfig({
 /**
  * Push the email templates: merge the folders, and import each template with `importEmailTemplates` (see
  * `pushEmailTemplatesConfig`).
- * @param {FileSetReader} reader the reader of the file set
- * @param {State} state the state
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The templates to push (see the facade method); every folder when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
- * @throws {FrodoError} if the reader cannot list the folder of the email templates
+ * @throws {FrodoError} if the reader cannot list the folder of the email templates, or the selection is refused
  */
-export async function pushEmailTemplatesConfig({
-  reader,
-  state,
-}: {
+export async function pushEmailTemplatesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
+  const { reader, state } = options;
   return mergeAndWriteObjectFolders({
     spec: EMAIL_TEMPLATES_SPEC,
     reader,
     state,
+    select: selectionOfPush(options),
     write: async (template, id) => {
       // one call for each template, as the command line made it for all of them: the requests are the same, in the same order
       const imported = await importEmailTemplates({
@@ -926,7 +975,7 @@ export async function pushEmailTemplatesConfig({
  * 10th) and in the list of static types that the full static pull and push share (the 11th), in tens.
  */
 export const emailTemplatesConfigType: ConfigTypeDescriptor = {
-  key: 'email-templates',
+  ...EMAIL_TEMPLATES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops'],

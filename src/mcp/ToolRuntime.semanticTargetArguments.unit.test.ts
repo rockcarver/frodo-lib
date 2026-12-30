@@ -83,7 +83,7 @@ async function dispatchByFamily(
         ? 'frodo_dispatch_read_only'
         : 'frodo_dispatch',
       arguments: {
-        skillId: id,
+        capabilityId: id,
         semanticTarget: { family },
         ...(namedArgs ? { namedArgs } : {}),
       },

@@ -34,7 +34,6 @@ const annotations = {
 };
 const descriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',
@@ -116,8 +115,10 @@ function server(settings: {
   cache?: boolean;
   cachePath?: string;
   allowEsv?: boolean;
+  noUserLogin?: boolean;
 }) {
   const root = FrodoLib({ host: HOST, deploymentType: 'classic' });
+  if (settings.noUserLogin) root.state.setAllowUserLoginEscalation(false);
   if (settings.airGapped) root.state.setAirGapped(true);
   if (settings.allowEsv) root.state.setAllowUnresolvedEsvPlaceholders(true);
   if (settings.cache) root.state.setUseTemplateCatalogCache(true);
@@ -149,7 +150,7 @@ async function call(root: any, context: any, resolveFrodoForRequest?: any) {
   try {
     await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: descriptor.id, positionalArgs: ['journey-1'] },
+      arguments: { capabilityId: descriptor.id, positionalArgs: ['journey-1'] },
       context,
     });
   } catch {
@@ -257,6 +258,23 @@ describe('the settings of the process on a request-scoped instance', () => {
           contextOf(refused.root)
         );
         expect(off.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
+      });
+
+      test('4c: keeps its calls from a user login when the root instance does, and only then', async () => {
+        const kept = server({ noUserLogin: true });
+        const off = await scopedFor(
+          kept.root,
+          kept.scoped,
+          contextOf(kept.root)
+        );
+        expect(off.state.getAllowUserLoginEscalation()).toBe(false);
+        const open = server({});
+        const on = await scopedFor(
+          open.root,
+          open.scoped,
+          contextOf(open.root)
+        );
+        expect(on.state.getAllowUserLoginEscalation()).toBe(true);
       });
 
       test('4b: the permission of the root instance is not changed by what the scoped instance does', async () => {
@@ -403,6 +421,16 @@ describe('the settings of the process on a request-scoped instance', () => {
     expect(built.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
   });
 
+  test('11a: a custom resolver that builds an instance without the helper is kept from a user login too', async () => {
+    const { root } = server({ noUserLogin: true });
+    let built: any;
+    await call(root, contexts['admin-account'], () => {
+      built = FrodoLib({ host: HOST, deploymentType: 'classic' });
+      return built;
+    });
+    expect(built.state.getAllowUserLoginEscalation()).toBe(false);
+  });
+
   test('12: no capability of the inventory sets the permission: the state is not a tool', () => {
     const ids = buildCapabilityInventory(frodo, { includeUtils: false }).map(
       (capability) => capability.id
@@ -482,7 +510,7 @@ describe('a call of app.template.listTemplates through the runtime', () => {
     return runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'app.template.listTemplates',
+        capabilityId: 'app.template.listTemplates',
         namedArgs: { options: { includeOverrides: false } },
       },
       context: { auth: { mode: 'state-config', config: {} } },

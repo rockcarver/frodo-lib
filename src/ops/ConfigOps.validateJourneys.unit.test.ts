@@ -5,6 +5,8 @@ const importJourneysMock: any = jest.fn();
 jest.unstable_mockModule('./JourneyOps', () => ({
   exportJourneys: jest.fn(),
   importJourneys: importJourneysMock,
+  // ConfigOps reads the registry of the configuration types, which names this descriptor
+  journeysConfigType: {},
 }));
 jest.unstable_mockModule('./AmConfigOps', () => ({
   exportAmConfigEntities: jest.fn(),

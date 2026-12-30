@@ -1,0 +1,14 @@
+{
+  "_id": "a1000000-0000-4000-8000-000000000001",
+  "context": "OAUTH2_VALIDATE_SCOPE",
+  "createdBy": "id=neo,ou=user,dc=matrix",
+  "default": false,
+  "description": "Checks \\${scope}",
+  "evaluatorVersion": "2.0",
+  "language": "JAVASCRIPT",
+  "lastModifiedDate": 1700086400000,
+  "name": "Zion Scope Check",
+  "script": {
+    "file": "scripts-content/OAUTH2_VALIDATE_SCOPE/Zion Scope Check.js"
+  }
+}

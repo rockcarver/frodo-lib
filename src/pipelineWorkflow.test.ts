@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 
 /*
  * Pins how .github/workflows/pipeline.yml uses the change classifier
@@ -94,6 +95,12 @@ describe('pipeline.yml', () => {
     expect(jobField('test-cross-platform', 'name')).toBe(
       "'Cross-Platform Tests (Credential File Permissions)'"
     );
+    expect(jobField('test-cross-platform-macos-arm', 'name')).toBe(
+      "'Cross-Platform Tests (Credential File Permissions) (macos-latest)'"
+    );
+    expect(jobField('test-cross-platform-macos-intel', 'name')).toBe(
+      "'Cross-Platform Tests (Credential File Permissions) (macos-15-intel)'"
+    );
     expect(jobField('test-cross-platform-gate', 'name')).toBe(
       "'Cross-Platform gate'"
     );
@@ -181,6 +188,8 @@ describe('pipeline.yml with the release type ci-only', () => {
       'build',
       'test',
       'test-cross-platform',
+      'test-cross-platform-macos-arm',
+      'test-cross-platform-macos-intel',
       'test-gate',
       'test-cross-platform-gate',
     ]) {
@@ -256,7 +265,8 @@ describe('the push trigger of pipeline.yml', () => {
 
   // The rest of what the classifier calls non-code: the Markdown files of the
   // root (the agent entry points among them), the licence, the decision
-  // records, skills, instruction files, issue templates and the repository
+  // records, skills, Claude Code rules, instruction files, issue and pull
+  // request templates, the Record Keeper's pin and kit, and the repository
   // settings.
   const OTHER_NON_CODE_FILES = [
     'AGENTS.md',
@@ -269,8 +279,15 @@ describe('the push trigger of pipeline.yml', () => {
     'LICENSE',
     'decisions/core/0005-releases-are-started-by-a-maintainer-through-the-pipeline.md',
     '.claude/skills/release-the-lib/SKILL.md',
+    '.claude/rules/tests.instructions.md',
     '.github/ISSUE_TEMPLATE/issue-report.md',
+    '.github/PULL_REQUEST_TEMPLATE/skill.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+    '.github/pull_request_template.md',
     '.github/instructions/tests.instructions.md',
+    '.github/record-keeper.yml',
+    '.github/record-keeper/record-keeper.mjs',
+    '.github/record-keeper/settings.yml',
     '.github/CODEOWNERS',
     '.github/dependabot.yml',
     '.github/copilot-instructions.md',
@@ -305,6 +322,11 @@ describe('the push trigger of pipeline.yml', () => {
       'src/api/notes.md',
       'tsconfig.json',
       'jest.config.js',
+      // src/test/golden/** -text decides how golden files are checked out
+      '.gitattributes',
+      // look-alikes of the rules folder and of the kit's pin
+      '.claude/rules.json',
+      '.github/record-keeper.mjs',
     ];
     expect(mustRun.filter(ignoredOnPush)).toEqual([]);
   });
@@ -486,7 +508,7 @@ describe('the "Detect code changes" job', () => {
 describe('the "Validate guidance" job', () => {
   const block = job('guidance');
   const listed = (
-    block.match(/^\s+src\/[A-Za-z0-9_.-]+\.test\.ts\s*\\?$/gm) ?? []
+    block.match(/^\s+src\/[A-Za-z0-9_./-]+\.test\.ts\s*\\?$/gm) ?? []
   )
     .map((l) => l.replace(/[\s\\]/g, ''))
     .sort();
@@ -662,6 +684,601 @@ describe('"Test gate"', () => {
 });
 
 /*
+ * macOS runs as two jobs of their own, one per runner label, because the
+ * result of a matrix is one value for all its legs and "Cross-Platform gate"
+ * has to know which macOS job passed. GitHub has at times had too few macOS
+ * arm64 runners: a job that gets none is cancelled after 15 minutes in the
+ * queue. The gate passes when Linux, Windows and at least one macOS job
+ * passed. No job has `continue-on-error`: a macOS job that fails stays red in
+ * the run, and only the gate accepts it, and only while the other one passed.
+ * PIPELINE.md, "Test".
+ */
+describe('the cross-platform jobs', () => {
+  const ARM = 'test-cross-platform-macos-arm';
+  const INTEL = 'test-cross-platform-macos-intel';
+  const GATE = 'test-cross-platform-gate';
+  const LINUX_WINDOWS = 'test-cross-platform';
+  const MACOS = [ARM, INTEL];
+
+  /** The job without its comment lines (the comment above a job belongs to the job before it). */
+  const code = (id: string) =>
+    job(id)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+
+  /** The steps of a job: the name and the text of each. A comment above a step, or above the next job, is not part of the step before it. */
+  function stepsOf(id: string): { name: string; text: string }[] {
+    const lines = job(id).split('\n');
+    const start = lines.findIndex((l) => l === '    steps:');
+    if (start < 0) throw new Error(`job "${id}" has no steps`);
+    const blocks: string[][] = [];
+    let current: string[] | undefined;
+    for (const line of lines.slice(start + 1)) {
+      if (/^ {6}- /.test(line)) {
+        current = [line];
+        blocks.push(current);
+      } else if (/^ {0,6}#/.test(line)) {
+        current = undefined;
+      } else if (current) {
+        current.push(line);
+      }
+    }
+    return blocks.map((b) => ({
+      name: b[0].replace(/^ {6}- name: /, ''),
+      text: b.join('\n').trimEnd(),
+    }));
+  }
+  const step = (id: string, name: string) =>
+    stepsOf(id).find((s) => s.name === name)?.text;
+
+  const SHARED_STEPS = [
+    'Checkout repository',
+    'Use Node.js ${{ env.NODE_VERSION }}',
+    'Install dependencies',
+    'Credential file permission tests',
+  ];
+
+  test('Linux and Windows are a matrix of their own, and macOS is not in it', () => {
+    expect(code(LINUX_WINDOWS)).toContain(
+      'os: [ubuntu-latest, windows-latest]'
+    );
+    expect(code(LINUX_WINDOWS)).not.toMatch(/macos/);
+    expect(code(LINUX_WINDOWS)).toContain('fail-fast: false');
+  });
+
+  test('the two macOS jobs run on an arm64 and on an Intel runner', () => {
+    expect(jobField(ARM, 'runs-on')).toBe('macos-latest');
+    expect(jobField(INTEL, 'runs-on')).toBe('macos-15-intel');
+  });
+
+  test('all three jobs wait for the same jobs and start on the same condition', () => {
+    for (const id of MACOS) {
+      expect(jobField(id, 'needs')).toBe(jobField(LINUX_WINDOWS, 'needs'));
+      expect(jobField(id, 'if')).toBe(jobField(LINUX_WINDOWS, 'if'));
+    }
+    expect(jobField(LINUX_WINDOWS, 'if')).toBe(
+      "needs.changes.outputs.code == 'true'"
+    );
+  });
+
+  test('no cross-platform job and not the gate has continue-on-error', () => {
+    for (const id of [LINUX_WINDOWS, ...MACOS, GATE]) {
+      expect({ id, found: code(id).includes('continue-on-error') }).toEqual({
+        id,
+        found: false,
+      });
+    }
+  });
+
+  test('the macOS jobs run the steps of the matrix job after its Windows step, and nothing else', () => {
+    expect(stepsOf(ARM).map((s) => s.name)).toEqual(SHARED_STEPS);
+    expect(stepsOf(INTEL).map((s) => s.name)).toEqual(SHARED_STEPS);
+    expect(stepsOf(LINUX_WINDOWS).map((s) => s.name)).toEqual([
+      'Enable git long paths (Windows)',
+      ...SHARED_STEPS,
+    ]);
+  });
+
+  test('every shared step reads the same in the three jobs, so the tests cannot drift apart', () => {
+    for (const name of SHARED_STEPS) {
+      const reference = step(LINUX_WINDOWS, name);
+      expect(reference).toBeDefined();
+      for (const id of MACOS) {
+        expect({ id, name, text: step(id, name) }).toEqual({
+          id,
+          name,
+          text: reference,
+        });
+      }
+    }
+  });
+
+  test('every test file the macOS jobs run exists', () => {
+    for (const id of [LINUX_WINDOWS, ...MACOS]) {
+      const files = (
+        step(id, 'Credential file permission tests')?.match(
+          /src\/[A-Za-z0-9_./-]+\.test\.ts/g
+        ) ?? []
+      ).sort();
+      expect(files.length).toBeGreaterThan(1);
+      for (const file of files) {
+        expect({
+          id,
+          file,
+          exists: fs.existsSync(path.join(ROOT, file)),
+        }).toEqual({ id, file, exists: true });
+      }
+    }
+  });
+
+  test('the gate waits for all three jobs, and for the build and the change detection', () => {
+    expect(jobField(GATE, 'needs')).toBe(
+      '[build, changes, test-cross-platform, test-cross-platform-macos-arm, test-cross-platform-macos-intel]'
+    );
+    expect(jobField(GATE, 'if')).toBe('${{ !cancelled() }}');
+  });
+});
+
+describe('"Cross-Platform gate"', () => {
+  const script = stepScript(
+    'test-cross-platform-gate',
+    'Fail unless Linux, Windows and at least one macOS job succeeded'
+  );
+  // 'abandoned' is what `needs` reports for a job that got no runner within
+  // the 15 minutes of the queue (the check run itself says cancelled): it was
+  // seen in the run of the pull request that added this gate. 'unexpected'
+  // stands for any result the gate does not know.
+  const RESULTS = [
+    'success',
+    'failure',
+    'cancelled',
+    'abandoned',
+    'skipped',
+    'unexpected',
+  ];
+  // The two results of a job that never started. Only these are forgiven, and
+  // only while the other macOS job passed: a 'failure' keeps the gate red.
+  const NO_RUNNER = ['cancelled', 'abandoned'];
+  type Case = {
+    build: string;
+    changes: string;
+    code: string;
+    linuxWindows: string;
+    arm: string;
+    intel: string;
+  };
+  const OK: Case = {
+    build: 'success',
+    changes: 'success',
+    code: 'true',
+    linuxWindows: 'success',
+    arm: 'success',
+    intel: 'success',
+  };
+
+  function gate(c: Case): { status: number; stdout: string } {
+    const filled = fill(script, {
+      'needs.build.result': c.build,
+      'needs.changes.result': c.changes,
+      'needs.changes.outputs.code': c.code,
+      'needs.test-cross-platform.result': c.linuxWindows,
+      'needs.test-cross-platform-macos-arm.result': c.arm,
+      'needs.test-cross-platform-macos-intel.result': c.intel,
+    });
+    const run = spawnSync('bash', ['-e', '-c', filled], { encoding: 'utf8' });
+    return { status: run.status ?? -1, stdout: run.stdout };
+  }
+  const passes = (c: Case) => gate(c).status === 0;
+
+  // Code changed: Linux and Windows must pass, and so must at least one macOS
+  // job. The other one may have got no runner (cancelled or abandoned), but
+  // not have failed (a test that fails on one architecture stays red) or been
+  // skipped.
+  const table: [string, Partial<Case>, boolean][] = [
+    ['all four pass', {}, true],
+    ['arm64 passes, Intel fails', { intel: 'failure' }, false],
+    ['arm64 fails, Intel passes', { arm: 'failure' }, false],
+    ['arm64 is cancelled, Intel passes', { arm: 'cancelled' }, true],
+    ['arm64 passes, Intel is cancelled', { intel: 'cancelled' }, true],
+    [
+      'arm64 got no runner (abandoned), Intel passes',
+      { arm: 'abandoned' },
+      true,
+    ],
+    [
+      'arm64 passes, Intel got no runner (abandoned)',
+      { intel: 'abandoned' },
+      true,
+    ],
+    [
+      'both macOS jobs got no runner',
+      { arm: 'abandoned', intel: 'abandoned' },
+      false,
+    ],
+    [
+      'one macOS job got no runner, the other failed',
+      { arm: 'abandoned', intel: 'failure' },
+      false,
+    ],
+    [
+      'arm64 passes, Intel has a result the gate does not know',
+      { intel: 'unexpected' },
+      false,
+    ],
+    [
+      'arm64 has a result the gate does not know, Intel passes',
+      { arm: 'unexpected' },
+      false,
+    ],
+    ['both macOS jobs fail', { arm: 'failure', intel: 'failure' }, false],
+    [
+      'both macOS jobs are cancelled',
+      { arm: 'cancelled', intel: 'cancelled' },
+      false,
+    ],
+    [
+      'one macOS job is cancelled, the other skipped',
+      { arm: 'cancelled', intel: 'skipped' },
+      false,
+    ],
+    [
+      'both macOS jobs are skipped',
+      { arm: 'skipped', intel: 'skipped' },
+      false,
+    ],
+    ['arm64 passes, Intel is skipped', { intel: 'skipped' }, false],
+    ['arm64 is skipped, Intel passes', { arm: 'skipped' }, false],
+    ['Linux and Windows fail', { linuxWindows: 'failure' }, false],
+    ['Linux and Windows are cancelled', { linuxWindows: 'cancelled' }, false],
+    ['Linux and Windows are skipped', { linuxWindows: 'skipped' }, false],
+    [
+      'Linux and Windows fail, both macOS jobs pass',
+      { linuxWindows: 'failure' },
+      false,
+    ],
+    ['change detection fails', { changes: 'failure' }, false],
+    ['change detection is skipped', { changes: 'skipped' }, false],
+    // No code changed: every job is skipped on purpose, and Build passed.
+    [
+      'no code, every job skipped',
+      {
+        code: 'false',
+        linuxWindows: 'skipped',
+        arm: 'skipped',
+        intel: 'skipped',
+      },
+      true,
+    ],
+    [
+      'no code, every job skipped, Build fails',
+      {
+        code: 'false',
+        build: 'failure',
+        linuxWindows: 'skipped',
+        arm: 'skipped',
+        intel: 'skipped',
+      },
+      false,
+    ],
+    [
+      'no code, every job skipped, Build skipped',
+      {
+        code: 'false',
+        build: 'skipped',
+        linuxWindows: 'skipped',
+        arm: 'skipped',
+        intel: 'skipped',
+      },
+      false,
+    ],
+    [
+      'no code, but the macOS arm64 job ran',
+      { code: 'false', linuxWindows: 'skipped', intel: 'skipped' },
+      false,
+    ],
+    [
+      'no code, but the macOS Intel job ran',
+      { code: 'false', linuxWindows: 'skipped', arm: 'skipped' },
+      false,
+    ],
+    [
+      'no code, but Linux and Windows ran',
+      { code: 'false', arm: 'skipped', intel: 'skipped' },
+      false,
+    ],
+    [
+      'an empty code result counts as no code',
+      { code: '', linuxWindows: 'skipped', arm: 'skipped', intel: 'skipped' },
+      true,
+    ],
+    [
+      'an empty code result and a job that ran',
+      { code: '', arm: 'skipped', intel: 'skipped' },
+      false,
+    ],
+  ];
+  bashTest.each(table)('%s', (_what, override, expected) => {
+    expect(passes({ ...OK, ...override })).toBe(expected);
+  });
+
+  bashTest(
+    'with code changed, passes exactly when Linux and Windows passed, one macOS job passed and the other passed or got no runner',
+    () => {
+      const wrong: string[] = [];
+      for (const linuxWindows of RESULTS) {
+        for (const arm of RESULTS) {
+          for (const intel of RESULTS) {
+            const expected =
+              linuxWindows === 'success' &&
+              ((arm === 'success' &&
+                (intel === 'success' || NO_RUNNER.includes(intel))) ||
+                (intel === 'success' &&
+                  (arm === 'success' || NO_RUNNER.includes(arm))));
+            const c = { ...OK, linuxWindows, arm, intel };
+            if (passes(c) !== expected) {
+              wrong.push(
+                `${linuxWindows}/${arm}/${intel} expected ${expected}`
+              );
+            }
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+    }
+  );
+
+  bashTest(
+    'with no code changed, passes only when Build passed and every job was skipped',
+    () => {
+      const wrong: string[] = [];
+      const check = (build: string, jobs: string[]) => {
+        const [linuxWindows, arm, intel] = jobs;
+        const expected =
+          build === 'success' && jobs.every((r) => r === 'skipped');
+        const c = { ...OK, code: 'false', build, linuxWindows, arm, intel };
+        if (passes(c) !== expected) {
+          wrong.push(`${build}/${jobs.join('/')} expected ${expected}`);
+        }
+      };
+      // every result of the three jobs, with Build green
+      for (const linuxWindows of RESULTS) {
+        for (const arm of RESULTS) {
+          for (const intel of RESULTS) {
+            check('success', [linuxWindows, arm, intel]);
+          }
+        }
+      }
+      // every result of Build, with every job skipped
+      for (const build of RESULTS) {
+        check(build, ['skipped', 'skipped', 'skipped']);
+      }
+      expect(wrong).toEqual([]);
+    }
+  );
+
+  bashTest('never passes when change detection did not succeed', () => {
+    for (const changes of RESULTS.filter((r) => r !== 'success')) {
+      for (const code of ['true', 'false']) {
+        const c = { ...OK, changes, code };
+        expect({ changes, code, passes: passes(c) }).toEqual({
+          changes,
+          code,
+          passes: false,
+        });
+      }
+    }
+  });
+
+  bashTest(
+    'says which macOS job got no runner and why the gate still passes',
+    () => {
+      const intelNoRunner = gate({ ...OK, intel: 'abandoned' });
+      expect(intelNoRunner.status).toBe(0);
+      expect(intelNoRunner.stdout).toContain('::warning::');
+      expect(intelNoRunner.stdout).toMatch(
+        /Intel job got no runner \(result 'abandoned'\)/
+      );
+      expect(intelNoRunner.stdout).toContain('arm64 job passed');
+
+      const armCancelled = gate({ ...OK, arm: 'cancelled' });
+      expect(armCancelled.status).toBe(0);
+      expect(armCancelled.stdout).toMatch(
+        /arm64 job got no runner \(result 'cancelled'\)/
+      );
+      expect(armCancelled.stdout).toContain('Intel job passed');
+    }
+  );
+
+  bashTest('says nothing of a warning when every job passed', () => {
+    const green = gate(OK);
+    expect(green.status).toBe(0);
+    expect(green.stdout).not.toContain('::warning::');
+    expect(green.stdout).toContain('both macOS jobs (arm64, Intel) passed');
+  });
+
+  bashTest(
+    'a failed macOS job keeps the gate red, also while the other one passed',
+    () => {
+      for (const [arm, intel] of [
+        ['success', 'failure'],
+        ['failure', 'success'],
+      ]) {
+        const red = gate({ ...OK, arm, intel });
+        expect({ arm, intel, status: red.status }).toEqual({
+          arm,
+          intel,
+          status: 1,
+        });
+        expect(red.stdout).toContain('::error::');
+        expect(red.stdout).toContain('a failure or a skip keeps the gate red');
+        expect(red.stdout).not.toContain('::warning::');
+        expect(red.stdout).toContain(`macos-arm64='${arm}'`);
+        expect(red.stdout).toContain(`macos-intel='${intel}'`);
+      }
+    }
+  );
+
+  bashTest('names both macOS results in the error when neither passed', () => {
+    const red = gate({ ...OK, arm: 'cancelled', intel: 'failure' });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('::error::');
+    expect(red.stdout).toContain("macos-arm64='cancelled'");
+    expect(red.stdout).toContain("macos-intel='failure'");
+  });
+
+  bashTest(
+    'prints every result on its first line, whatever the outcome',
+    () => {
+      const first = gate({
+        ...OK,
+        arm: 'cancelled',
+        intel: 'success',
+      }).stdout.split('\n')[0];
+      expect(first).toBe(
+        'build=success changes=success code=true linux-windows=success macos-arm64=cancelled macos-intel=success'
+      );
+    }
+  );
+});
+
+/*
+ * GitHub skips a job when a job of its chain of `needs` failed, even when the
+ * jobs between them continue (docs: "jobs.<job_id>.needs"). A macOS job that
+ * failed while the gate accepted it would therefore skip the release, which
+ * is a half-done release when the package is already on npm. The three release
+ * jobs decide by the results of the jobs they need, and not by the implicit
+ * `success()`.
+ */
+describe('the release jobs after the cross-platform gate', () => {
+  const RELEASE_JOBS = ['npm-release', 'release', 'doc'];
+  const needsOf = (id: string) =>
+    (jobField(id, 'needs') ?? '')
+      .replace(/^\[|\]$/g, '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+
+  test('npm-release needs the gate, and none of the cross-platform jobs directly', () => {
+    expect(needsOf('npm-release')).toEqual([
+      'build',
+      'test',
+      'test-cross-platform-gate',
+    ]);
+    for (const id of RELEASE_JOBS) {
+      expect(
+        needsOf(id).filter(
+          (n) =>
+            n.startsWith('test-cross-platform') &&
+            n !== 'test-cross-platform-gate'
+        )
+      ).toEqual([]);
+    }
+  });
+
+  test('each release job checks the result of every job it needs, behind !cancelled()', () => {
+    for (const id of RELEASE_JOBS) {
+      const condition = jobField(id, 'if') ?? '';
+      expect(condition).toMatch(/^\$\{\{ !cancelled\(\) && /);
+      for (const need of needsOf(id)) {
+        expect({
+          id,
+          need,
+          checked: condition.includes(`needs.${need}.result == 'success'`),
+        }).toEqual({ id, need, checked: true });
+      }
+      // a status function other than !cancelled() would look at every job of the chain
+      expect(condition).not.toMatch(/success\(\)|failure\(\)|always\(\)/);
+    }
+  });
+
+  /** Evaluates the `if` of a job the way GitHub does for these operators. */
+  function runs(
+    id: string,
+    facts: {
+      cancelled?: boolean;
+      event?: string;
+      ref?: string;
+      releaseType?: string;
+      dryRun?: boolean;
+      needs: Record<string, string>;
+    }
+  ): boolean {
+    const expression = (jobField(id, 'if') ?? '')
+      .replace(/^\$\{\{\s*|\s*\}\}$/g, '')
+      .replace(/inputs\.([a-z]+(?:-[a-z]+)*)/g, "inputs['$1']")
+      .replace(/needs\.([a-z-]+)\.result/g, "needs['$1'].result");
+    return vm.runInNewContext(expression, {
+      cancelled: () => facts.cancelled ?? false,
+      github: {
+        event_name: facts.event ?? 'workflow_dispatch',
+        ref: facts.ref ?? 'refs/heads/main',
+      },
+      inputs: {
+        'release-type': facts.releaseType ?? 'patch',
+        'dry-run': facts.dryRun ?? false,
+      },
+      needs: Object.fromEntries(
+        Object.entries(facts.needs).map(([k, v]) => [k, { result: v }])
+      ),
+    }) as boolean;
+  }
+  const green = (id: string) =>
+    Object.fromEntries(needsOf(id).map((n) => [n, 'success']));
+
+  test('a release run on main with every needed job green starts each of them', () => {
+    for (const id of RELEASE_JOBS) {
+      expect({ id, runs: runs(id, { needs: green(id) }) }).toEqual({
+        id,
+        runs: true,
+      });
+    }
+  });
+
+  test('a needed job that did not succeed stops the job, whatever else is green', () => {
+    for (const id of RELEASE_JOBS) {
+      for (const need of needsOf(id)) {
+        for (const result of ['failure', 'cancelled', 'skipped']) {
+          const needs = { ...green(id), [need]: result };
+          expect({ id, need, result, runs: runs(id, { needs }) }).toEqual({
+            id,
+            need,
+            result,
+            runs: false,
+          });
+        }
+      }
+    }
+  });
+
+  test('a cancelled run, another branch, another event and ci-only start no release job', () => {
+    for (const id of RELEASE_JOBS) {
+      const needs = green(id);
+      const refused = [
+        runs(id, { needs, cancelled: true }),
+        runs(id, { needs, ref: 'refs/heads/other' }),
+        runs(id, { needs, event: 'push' }),
+        runs(id, { needs, releaseType: 'ci-only' }),
+      ];
+      expect({ id, refused }).toEqual({
+        id,
+        refused: [false, false, false, false],
+      });
+    }
+  });
+
+  test('doc does not run for a dry run, and npm-release and release do', () => {
+    expect(runs('doc', { needs: green('doc'), dryRun: true })).toBe(false);
+    expect(
+      runs('npm-release', { needs: green('npm-release'), dryRun: true })
+    ).toBe(true);
+    expect(runs('release', { needs: green('release'), dryRun: true })).toBe(
+      true
+    );
+  });
+});
+
+/*
  * The release publishes to npm first and the "Release" job pushes the version
  * commit afterwards. A push to the branch while the tests ran makes that push
  * fail with the package already published (npm refuses a second publish of the
@@ -742,6 +1359,85 @@ describe('the "npm-release" job', () => {
 });
 
 /*
+ * The publish job has no checkout: it publishes the content of build.zip. From
+ * 1.0.1-1 to 5.0.0-92 the package had no LICENSE, README or CHANGELOG because
+ * the zip line did not hold them. PIPELINE.md, "npm-release".
+ */
+describe('what the published package holds', () => {
+  const CHECK = 'Refuse to publish a package without its documents and notices';
+  const DOCUMENTS = [
+    'LICENSE',
+    'README.md',
+    'CHANGELOG.md',
+    'THIRD-PARTY-NOTICES.txt',
+  ];
+
+  test('everything that package.json publishes is in the zip line of the Build job', () => {
+    const line = job('build')
+      .split('\n')
+      .find((l) => l.includes('zip -r build.zip'))!;
+    const zipped = line.split('zip -r build.zip')[1].trim().split(/\s+/);
+    const published: string[] = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
+    ).files;
+    expect(published).toEqual(expect.arrayContaining(DOCUMENTS));
+    expect(zipped).toEqual(expect.arrayContaining(published));
+  });
+
+  test('the publish job checks for the documents before it publishes, on a release only', () => {
+    const text = job('npm-release');
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeGreaterThan(0);
+    expect(text.indexOf(`- name: ${CHECK}`)).toBeLessThan(
+      text.indexOf('- name: Publish package')
+    );
+    // A pull request build never runs it.
+    expect(jobField('npm-release', 'if')).toContain(
+      "github.event_name == 'workflow_dispatch'"
+    );
+  });
+
+  /** Runs the check in a folder that holds these files of a package. */
+  function runCheck(files: Record<string, string>) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'x', version: '1.0.0', files: DOCUMENTS })
+    );
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    const result = spawnSync('bash', ['-c', stepScript('npm-release', CHECK)], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env },
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return result;
+  }
+
+  const all = Object.fromEntries(DOCUMENTS.map((name) => [name, 'text']));
+
+  bashTest('lets a package with all the documents through', () => {
+    expect(runCheck(all).status).toBe(0);
+  });
+
+  bashTest.each(DOCUMENTS)('stops a release without %s', (name) => {
+    const rest = { ...all };
+    delete rest[name];
+    // npm packs a LICENSE and a README whether package.json names them or not,
+    // so only the missing file can be missing.
+    const result = runCheck(rest);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`without: ${name}.`);
+    expect(result.stdout).toContain('Nothing was published');
+  });
+
+  bashTest('stops a release with an empty document', () => {
+    expect(runCheck({ ...all, LICENSE: '' }).status).toBe(1);
+  });
+});
+
+/*
  * The audit in the Build job only checks. `npm audit fix` rewrote the
  * lockfile inside the build, the artifact carried it, and the Release job
  * committed it to main, so the locked version of a dependency changed from
@@ -795,9 +1491,14 @@ describe('the "Proxy Tests" step of the "test" job', () => {
     expect(job('test')).toContain('- 3128:3128');
   });
 
-  test('switches the live probe on and names the tenant it asks', () => {
+  test('switches the live probe on, except for a pull request from a fork, and names the tenant it asks', () => {
     const step = stepBlock('test', 'Proxy Tests');
-    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe("'1'");
+    // a run of a fork gets no repository variable, so it has no tenant; every
+    // other run of the workflow, a push or a pull request of this repository,
+    // probes and fails when the variable is missing
+    expect(envOf(step, 'FRODO_PROXY_LIVE')).toBe(
+      "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}"
+    );
     expect(envOf(step, 'FRODO_HOST')).toBe('${{ vars.FIDC_TENANT_URL }}');
   });
 
@@ -816,5 +1517,163 @@ describe('the "Proxy Tests" step of the "test" job', () => {
       fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
     ).scripts as Record<string, string>;
     expect(scripts['test:proxy']).toBeDefined();
+  });
+});
+
+/*
+ * A new push to a pull request, or to main, cancels the run still in progress
+ * for the same ref. A release (workflow_dispatch) is never cancelled: its group
+ * holds manual runs only (the event name is in the group), so a push never
+ * meets it, and the group holds no run id, so a second manual run on the same
+ * ref waits behind the running one instead of running beside it. The workflow
+ * is read as text (the repository has no YAML parser among its dependencies);
+ * the two expressions are evaluated for each event.
+ */
+describe('the concurrency of pipeline.yml', () => {
+  /** The keys of the workflow's own `concurrency` block, comments left out. */
+  function concurrency(): Record<string, string> {
+    const lines = WORKFLOW.split('\n');
+    const start = lines.findIndex((l) => l === 'concurrency:');
+    if (start < 0) throw new Error('pipeline.yml has no concurrency block');
+    const keys: Record<string, string> = {};
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('#')) continue;
+      const m = lines[i].match(/^ {2}([a-z-]+):[ \t]*(.*)$/);
+      if (!m) break;
+      keys[m[1]] = m[2].trim();
+    }
+    return keys;
+  }
+
+  /** Fills the `${{ ... }}` expressions of a value for one event. */
+  function evaluate(
+    value: string,
+    event: { event_name: string; ref: string; run_id: string }
+  ): string {
+    return value.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_m, expr: string) =>
+      String(vm.runInNewContext(expr, { github: event }))
+    );
+  }
+
+  const pr = (n: number) => ({
+    event_name: 'pull_request',
+    ref: `refs/pull/${n}/merge`,
+    run_id: `${1000 + n}`,
+  });
+  const push = (runId: number) => ({
+    event_name: 'push',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const dispatch = (runId: number) => ({
+    event_name: 'workflow_dispatch',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const group = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency().group, event);
+  const cancels = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency()['cancel-in-progress'], event);
+
+  test('is a block of the workflow itself with exactly the two keys', () => {
+    expect(Object.keys(concurrency()).sort()).toEqual([
+      'cancel-in-progress',
+      'group',
+    ]);
+  });
+
+  test('a pull request has one group, and a newer run of it cancels the older', () => {
+    expect(group(pr(7))).toBe(group({ ...pr(7), run_id: '99' }));
+    expect(group(pr(7))).not.toBe(group(pr(8)));
+    expect(cancels(pr(7))).toBe('true');
+  });
+
+  test('main has one group, and a newer push cancels the older one', () => {
+    expect(group(push(1))).toBe(group(push(2)));
+    expect(cancels(push(1))).toBe('true');
+  });
+
+  test('a release run is never cancelled', () => {
+    expect(cancels(dispatch(1))).toBe('false');
+  });
+
+  test('two manual runs on one branch share a group, so the second waits and never runs beside the first', () => {
+    expect(group(dispatch(1))).toBe(group(dispatch(2)));
+    // another branch has its own group
+    expect(group(dispatch(1))).not.toBe(
+      group({ ...dispatch(1), ref: 'refs/heads/other' })
+    );
+    // no run id in any group: it would put every run in a group of its own
+    for (const event of [pr(1), push(4711), dispatch(4711)]) {
+      expect(group(event)).not.toContain('4711');
+      expect(group(event)).not.toContain(event.run_id);
+    }
+  });
+
+  test('a push and a manual run on the same branch never share a group, so a push cannot cancel a release', () => {
+    expect(push(5).ref).toBe(dispatch(5).ref);
+    expect(group(push(5))).not.toBe(group(dispatch(5)));
+  });
+
+  test('the groups of the three events never meet', () => {
+    const groups = [group(pr(1)), group(push(3)), group(dispatch(3))];
+    expect(new Set(groups).size).toBe(3);
+  });
+});
+
+/*
+ * The pull request of the lockfile refresh (lockfile-refresh.yml) brings
+ * dependency versions that nobody has looked at yet, and CI runs them. Its run
+ * gets what a Dependabot pull request gets: no secret and a token that only
+ * reads. A secret that a job refers to is sent to its runner whatever the
+ * condition of a step, so no job of a pull request refers to one at all.
+ * PIPELINE.md, "Lockfile refresh".
+ */
+describe('the jobs that run for a pull request', () => {
+  const ids = WORKFLOW.slice(WORKFLOW.indexOf('\njobs:\n'))
+    .split('\n')
+    .filter((l) => /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l))
+    .map((l) => l.trim().slice(0, -1));
+  const forPullRequests = ids.filter(
+    (id) =>
+      !(jobField(id, 'if') ?? '').includes(
+        "github.event_name == 'workflow_dispatch'"
+      )
+  );
+  /** A job without its comment lines: what GitHub reads. */
+  const code = (id: string) =>
+    job(id)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+
+  test('are the checks and no release job', () => {
+    expect(forPullRequests).toEqual([
+      'changes',
+      'guidance',
+      'build',
+      'test',
+      'test-gate',
+      'test-cross-platform',
+      'test-cross-platform-macos-arm',
+      'test-cross-platform-macos-intel',
+      'test-cross-platform-gate',
+    ]);
+  });
+
+  test('refer to no secret', () => {
+    expect(
+      forPullRequests.filter((id) => /\bsecrets\s*[.[]/.test(code(id)))
+    ).toEqual([]);
+  });
+
+  test('run npm only with a token that reads', () => {
+    const npmJobs = forPullRequests.filter((id) =>
+      /\bnpm (ci|i|run|test)\b|\bnpx /.test(code(id))
+    );
+    expect(npmJobs.length).toBeGreaterThan(4);
+    const readsOnly = (id: string) =>
+      /\n {4}permissions:\n {6}contents: read\n(?! {6})/.test(code(id));
+    expect(npmJobs.filter((id) => !readsOnly(id))).toEqual([]);
   });
 });

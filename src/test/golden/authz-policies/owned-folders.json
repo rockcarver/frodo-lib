@@ -1,0 +1,6 @@
+[
+  "realms/alpha/authorization/policy-sets",
+  "realms/alpha/authorization/resource-types",
+  "realms/bravo/authorization/policy-sets",
+  "realms/bravo/authorization/resource-types"
+]

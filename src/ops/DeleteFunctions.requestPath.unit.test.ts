@@ -584,6 +584,12 @@ const ROWS: Row[] = [
     call: (f, id) => f.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer(id),
   },
   {
+    method: 'oauth2oidc.publisher.deleteSoftwarePublisher',
+    idRule: 'segment',
+    foundInList: true,
+    call: (f, id) => f.oauth2oidc.publisher.deleteSoftwarePublisher(id),
+  },
+  {
     method: 'realm.deleteRealm',
     idRule: 'segment',
     call: (f, id) => f.realm.deleteRealm(id),
@@ -713,6 +719,8 @@ const EXEMPT: Record<string, string> = {
     'the whole ui/themerealm entity is read and rewritten: no id goes into a path',
   'idm.staticUserMapping.deleteStaticUserMapping':
     'the static user mapping is changed in memory',
+  'idm.connector.deleteConnectorServer':
+    'the connector info provider configuration is read and rewritten: the name of the server goes into no path',
   'oauth2oidc.provider.deleteOAuth2Provider':
     'the provider of a realm has no id in the path',
   'idm.remoteProxy.deleteRemoteProxy':
@@ -996,7 +1004,7 @@ describe('ids that are one name are sent, as they were', () => {
     ]);
   });
 
-  test.each(['SocialIdentityProviders', 'My Service', 'a:b', 'a;b'])(
+  test.each(['SocialIdentityProviders', 'My Service', 'a:b'])(
     'deleteFullService(%j) reads the descendents, then deletes the service',
     async (id) => {
       await frodo.service.deleteFullService(id);
@@ -1435,7 +1443,7 @@ describe('a list of ids that the tenant gave: a refused id is one failed item, a
 });
 
 describe('the values that the rule accepts are sent', () => {
-  test.each(REQUEST_SEGMENT_ACCEPTED)(
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => !id.includes(';')))(
     'deleteEmailTemplate(%j) sends one request for that template',
     async (id) => {
       await frodo.email.template.deleteEmailTemplate(id);
@@ -1446,12 +1454,36 @@ describe('the values that the rule accepts are sent', () => {
     }
   );
 
-  test.each(REQUEST_SEGMENT_ACCEPTED)(
+  // a server may cut the path parameters off at a `;`, and the delete would be of another template
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => id.includes(';')))(
+    'deleteEmailTemplate(%j) is refused, because a delete sends no `;`: nothing is requested',
+    async (id) => {
+      await expect(
+        frodo.email.template.deleteEmailTemplate(id)
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
+    }
+  );
+
+  // a service id is a plain id: a value that holds a `;` is one segment of a request path, and is refused for a service (below)
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => !id.includes(';')))(
     'deleteFullService(%j) reads the descendents and deletes the service',
     async (id) => {
       await frodo.service.deleteFullService(id);
 
       expect(calls.map(({ method }) => method)).toEqual(['POST', 'DELETE']);
+    }
+  );
+
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => id.includes(';')))(
+    'deleteFullService(%j) is refused, because a service id holds no `;`: nothing is requested',
+    async (id) => {
+      await expect(frodo.service.deleteFullService(id)).rejects.toBeInstanceOf(
+        FrodoError
+      );
+
+      expect(calls).toEqual([]);
     }
   );
 });
@@ -2182,17 +2214,19 @@ describe('the optional arguments that a facade call can leave out', () => {
     ]);
   });
 
+  // the id is checked as it was given or listed, before the version suffix `-1` is added to a service name: the suffix would make
+  // a name of an id that is refused for its end (`x ` is `x -1`, `..` is `..-1`), and a listed id is sent as the tenant listed it
   test.each(['x ', '..', '.', `${MARK} `])(
-    'deleteCustomNode(%j) checks and sends the id with -1 that it adds: an id that is only refused for its end is a name then',
+    'deleteCustomNode(%j) refuses the id as it was given, and does not check the id with the -1 that it would add',
     async (id) => {
       expect(isRequestSegment(id)).toBe(false);
       expect(isRequestSegment(`${id}-1`)).toBe(true);
 
-      await frodo.authn.node.deleteCustomNode(id);
+      await expect(
+        frodo.authn.node.deleteCustomNode(id)
+      ).rejects.toBeInstanceOf(FrodoError);
 
-      expect(deletedUrls()).toEqual([
-        `${HOST}/json/node-designer/node-type/${id}-1`,
-      ]);
+      expect(calls).toEqual([]);
     }
   );
 

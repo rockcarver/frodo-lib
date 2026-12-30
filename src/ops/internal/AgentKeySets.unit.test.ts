@@ -5,18 +5,14 @@
  *
  * Private and secret key material in agent files (a decision record of the command line applies the core record on secrets to
  * key sets): a pull replaces a key set that holds a private or symmetric key by the placeholder of a variable, and a push fills
- * the variable from the key set as it is. This is the port of the tests of the module that the command line keeps for the
- * applications, with the read of a file replaced by the step that a push runs on the text of a file. Hermetic: made-up key sets
- * and a state with made-up values, no tenant, no file.
+ * the variable as it fills every value. This is the port of the tests of the module that the command line keeps for the
+ * applications. The fill of a key set is tested with the pushes of file sets (`FileSetPushes.placeholderEscaping`,
+ * `FileSetPushes.envValues`). Hermetic: made-up key sets, no tenant, no file.
  */
-import { jest } from '@jest/globals';
-import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
-import { FILL_SECRET } from '../../test/utils/FileSetTestKit';
-import { replaceEnvSpecificValues } from '../../utils/ExportImportUtils';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import {
   holdsSecretKeyMaterial,
-  keySetFillValues,
   keySetState,
   keySetStructure,
   keySetVariable,
@@ -262,9 +258,9 @@ describe('keySetState: what a jwkSet is', () => {
     expect(keySetStructure(value)).toBe('secret');
   });
 
-  // each of the eight names of a private or a symmetric member is enough on its own: a key that holds the one member and no other
+  // each of the nine names of a private or a symmetric member is enough on its own: a key that holds the one member and no other
   // (the row of the five members of a private RSA key does not tell which of them is looked for)
-  describe.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])(
+  describe.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv'])(
     'the member %s alone',
     (name) => {
       const key = { kty: 'RSA', n: 'x', e: 'AQAB', [name]: 'CANARY' };
@@ -669,9 +665,11 @@ describe('keySetStructure and the safety net of keySetState', () => {
   describe('a run of backslashes, quotes and the like costs the length of the run, not its square', () => {
     // a value that the structure takes for public, with the shape in a member that is not read: the safety net reads all of it
     const timed = (shape: string, state: KeySetState = 'public') => {
-      const started = Date.now();
-      const result = keySetState({ keys: [], note: shape });
-      return { result, ms: Date.now() - started, expected: state };
+      let result!: KeySetState;
+      const ms = leastCpuMilliseconds(() => {
+        result = keySetState({ keys: [], note: shape });
+      }, 2000);
+      return { result, ms, expected: state };
     };
     const SHAPES: [string, (n: number) => string][] = [
       ['backslashes', (n) => '\\'.repeat(n)],
@@ -729,9 +727,12 @@ describe('keySetStructure and the safety net of keySetState', () => {
       for (const [count, form] of sizes) {
         const object = { keys: [], note: '\\'.repeat(count) };
         const value = form === 'text' ? JSON.stringify(object) : object;
-        const started = Date.now();
-        expect(keySetState(value)).toBe('public');
-        expect(Date.now() - started).toBeLessThan(2000);
+        let state!: KeySetState;
+        const ms = leastCpuMilliseconds(() => {
+          state = keySetState(value);
+        }, 2000);
+        expect(state).toBe('public');
+        expect(ms).toBeLessThan(2000);
       }
     });
   });
@@ -843,18 +844,20 @@ describe('keySetStructure and the safety net of keySetState', () => {
     });
 
     it('reads 5000 levels of lists, of objects and of text in less than a second and says unreadable, never an error', () => {
-      const started = Date.now();
-      for (const value of [
-        nested(5000),
-        nestedKeys(5000),
-        nestedObject(5000),
-        JSON.parse(nestedKeys(1000)) as unknown,
-        '{"jwks":'.repeat(5000) + '{}' + '}'.repeat(5000),
-      ]) {
-        expect(keySetState(value)).toBe('unreadable');
-        expect(keySetStructure(value)).toBe('unreadable');
-      }
-      expect(Date.now() - started).toBeLessThan(1000);
+      const answers: [string, string][] = [];
+      const ms = leastCpuMilliseconds(() => {
+        answers.length = 0;
+        for (const value of [
+          nested(5000),
+          nestedKeys(5000),
+          nestedObject(5000),
+          JSON.parse(nestedKeys(1000)) as unknown,
+          '{"jwks":'.repeat(5000) + '{}' + '}'.repeat(5000),
+        ])
+          answers.push([keySetState(value), keySetStructure(value)]);
+      }, 1000);
+      expect(answers).toEqual(Array(5).fill(['unreadable', 'unreadable']));
+      expect(ms).toBeLessThan(1000);
     });
 
     it('counts the parts that it looks at: 99,999 in a list and the list are the limit, one more is unreadable', () => {
@@ -894,17 +897,19 @@ describe('keySetStructure and the safety net of keySetState', () => {
     });
 
     it('is quick for a value that is wide: 20,000 keys in a set', () => {
-      const started = Date.now();
-      const state = keySetState({
-        keys: Array.from({ length: 20_000 }, (_, i) => ({
-          kty: 'RSA',
-          kid: `k${i}`,
-          n: 'x',
-          e: 'AQAB',
-        })),
-      });
+      let state!: KeySetState;
+      const ms = leastCpuMilliseconds(() => {
+        state = keySetState({
+          keys: Array.from({ length: 20_000 }, (_, i) => ({
+            kty: 'RSA',
+            kid: `k${i}`,
+            n: 'x',
+            e: 'AQAB',
+          })),
+        });
+      }, 1000);
       expect(state).toBe('unreadable'); // 20,000 keys of five parts are more parts than the limit
-      expect(Date.now() - started).toBeLessThan(1000);
+      expect(ms).toBeLessThan(1000);
       void flat;
     });
   });
@@ -1055,14 +1060,16 @@ describe('the sentence for a key set that was not written', () => {
     const data = { jwkSet: secretSet, other: 1 };
     const step = redactKeySetsAfterOverrides();
 
-    expect(step({ id: 'zion-issuer', data })).toEqual([
+    expect(step({ id: 'zion-issuer', data, realm: 'alpha' })).toEqual([
       redactedKeySetNotice({
         field: 'jwkSet',
-        variable: 'ZION_ISSUER_JWKSET',
+        variable: 'APP_ALPHA_ZION_ISSUER_JWKSET',
       }),
     ]);
-    expect(data.jwkSet).toBe('${ZION_ISSUER_JWKSET}');
-    expect(step({ id: 'zion', data: { other: 1 } })).toEqual([]);
+    expect(data.jwkSet).toBe('${APP_ALPHA_ZION_ISSUER_JWKSET}');
+    expect(step({ id: 'zion', data: { other: 1 }, realm: 'alpha' })).toEqual(
+      []
+    );
   });
 
   describe('two objects of one realm that name one variable', () => {
@@ -1073,18 +1080,18 @@ describe('the sentence for a key set that was not written', () => {
       group: 'TrustedJwtIssuer',
     });
 
-    it('get a notice for the second, which says the variable is shared: `zion-issuer`, `zion_issuer` and `zion.issuer` all give one name', () => {
+    it('get a notice for the second, which says the variable is shared: ids that differ only in case give one name', () => {
       const step = redactKeySetsAfterOverrides();
 
       const first = step(shared('zion-issuer'));
-      const second = step(shared('zion_issuer'));
-      const third = step(shared('zion.issuer'));
+      const second = step(shared('Zion-Issuer'));
+      const third = step(shared('ZION-ISSUER'));
 
       expect(first).toHaveLength(1);
       for (const notices of [second, third]) {
         expect(notices).toHaveLength(2);
         expect(notices[1]).toBe(
-          'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+          'the variable APP_ALPHA_ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
         );
       }
     });
@@ -1108,157 +1115,19 @@ describe('the sentence for a key set that was not written', () => {
   });
 });
 
-describe('keySetFillValues: the values for the names that stand for a whole key set', () => {
-  const FILE =
-    '{ "_id": "zion-issuer", "jwkSet": "${ZION_ISSUER_JWKSET}", "other": "${OTHER}" }';
-  const stateWith = (env: Record<string, string>): State => {
-    const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
-    state.setEnvs(env);
-    return state;
-  };
-
-  it('gives the key set as the text of a JSON string: the quotes and the backslashes are escaped', () => {
-    const keySet = jwks({
-      kty: 'RSA',
-      n: 'x',
-      e: 'AQAB',
-      d: 'private-"part"\\n',
-    });
-    const state = stateWith({ ZION_ISSUER_JWKSET: keySet, OTHER: 'plain' });
-
-    const values = keySetFillValues({ text: FILE, state });
-
-    expect({ ...values }).toEqual({
-      ZION_ISSUER_JWKSET: JSON.stringify(keySet).slice(1, -1),
-    });
-    // put into the string of the file, it is the key set again
-    expect(JSON.parse(`"${values.ZION_ISSUER_JWKSET}"`)).toBe(keySet);
-  });
-
-  it('gives nothing for a value that is not a JSON object: one that somebody already escaped by hand is filled as it is', () => {
-    const state = stateWith({ ZION_ISSUER_JWKSET: '{\\"keys\\":[]}' });
-
-    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-  });
-
-  it('gives nothing for a name that has no value, so that the fill fails and names the variable', () => {
-    const state = stateWith({ OTHER: 'plain' });
-
-    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-  });
-
-  it('takes the value from the environment of the process only when the state says so', () => {
-    process.env.ZION_ISSUER_JWKSET = jwks(publicRsa);
-    try {
-      const state = stateWith({ OTHER: 'plain' });
-      expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
-
-      state.setUseProcessEnvironmentForPlaceholders(true);
-      expect(Object.keys(keySetFillValues({ text: FILE, state }))).toEqual([
-        'ZION_ISSUER_JWKSET',
-      ]);
-    } finally {
-      delete process.env.ZION_ISSUER_JWKSET;
-    }
-  });
-
-  it('is asked about a placeholder that stands for the whole key set only: a placeholder inside a longer text, an unset key set and no key set give nothing, and the state is not asked', () => {
-    const state = stateWith({ ZION_ISSUER_JWKSET: jwks(publicRsa) });
-    const asked = jest.spyOn(state, 'getEnv');
-
-    for (const text of [
-      '{ "jwkSet": "keys-${ZION_ISSUER_JWKSET}" }',
-      '{ "jwkSet": null, "other": "${ZION_ISSUER_JWKSET}" }',
-      '{ "other": "${ZION_ISSUER_JWKSET}" }',
-    ]) {
-      expect({ ...keySetFillValues({ text, state }) }).toEqual({});
-    }
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  it('finds the key set of the signing and encryption group too', () => {
-    const state = stateWith({ ZION_CLIENT_JWKSET: jwks(publicRsa) });
-    const text =
-      '{ "signEncOAuth2ClientConfig": { "jwkSet": "${ZION_CLIENT_JWKSET}" } }';
-
-    expect(Object.keys(keySetFillValues({ text, state }))).toEqual([
-      'ZION_CLIENT_JWKSET',
-    ]);
-  });
-
-  it('does not show a value of the state in anything it gives for another name', () => {
-    const state = stateWith({
-      ZION_ISSUER_JWKSET: jwks(publicRsa),
-      OTHER: FILL_SECRET,
-    });
-
-    expect(
-      JSON.stringify(keySetFillValues({ text: FILE, state }))
-    ).not.toContain(FILL_SECRET);
-  });
-});
-
-describe('the value of a name, as the fill of a file takes it', () => {
-  // the fill of a key set takes its value by the rule of the fill of the import (`replaceEnvSpecificValues`): the same value for the
-  // same state, so a push never fills a key set from a variable that the other fill does not see, and the other way round. Not a
-  // case: a name such as `constructor`, for which `state.getEnv` answers the inherited function in both fills; a function is no key set
-  const KEY_SET = JSON.stringify({ keys: [{ kty: 'oct', k: 'x' }] });
-  const cases: [string, string, Record<string, string>, boolean][] = [
-    ['a value of the state', 'KEYS', { KEYS: KEY_SET }, false],
-    ['no value anywhere', 'KEYS', {}, false],
-    [
-      'a name that the process environment holds, the switch off',
-      'ZZ_AGT_ENV',
-      {},
-      false,
-    ],
-    [
-      'a name that the process environment holds, the switch on',
-      'ZZ_AGT_ENV',
-      {},
-      true,
-    ],
-    [
-      'a name that the state and the process both hold',
-      'ZZ_AGT_ENV',
-      { ZZ_AGT_ENV: KEY_SET },
-      true,
-    ],
-  ];
-
-  beforeEach(() => {
-    process.env.ZZ_AGT_ENV = KEY_SET;
-  });
-  afterEach(() => {
-    delete process.env.ZZ_AGT_ENV;
-  });
-
-  it.each(cases)('is the same for %s', (_what, name, env, useProcess) => {
-    const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
-    state.setEnvs(env);
-    state.setUseProcessEnvironmentForPlaceholders(useProcess);
-    const text = `{ "jwkSet": "\${${name}}" }`;
-
-    let filled: string | undefined;
-    try {
-      filled = replaceEnvSpecificValues({ content: `\${${name}}`, state });
-    } catch {
-      filled = undefined;
-    }
-    const values = keySetFillValues({ text, state });
-
-    expect(name in values).toBe(filled !== undefined);
-    if (filled !== undefined) {
-      expect(values[name]).toBe(JSON.stringify(filled).slice(1, -1));
-    }
-  });
-});
-
 describe('the module stays pure', () => {
-  it('imports nothing but the state and the types of the engine: no file system, no output', () => {
+  it('and so does the module of the variable names, which the step uses', () => {
+    expect(importSpecifiersOf('src/ops/internal/AgentVariableName.ts')).toEqual(
+      ['../../utils/secrets/ReplaceSecrets']
+    );
+  });
+
+  it('imports nothing but the rules for secrets and the types of the engine: no state, no file system, no output', () => {
     expect(importSpecifiersOf('src/ops/internal/AgentKeySets.ts')).toEqual([
-      '../../shared/State',
+      '../../utils/secrets/KeySets',
+      './AgentVariableName',
       './FileSetEngine',
+      '../../utils/secrets/KeySets',
     ]);
   });
 });

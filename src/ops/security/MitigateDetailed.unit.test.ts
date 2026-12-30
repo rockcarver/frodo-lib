@@ -190,7 +190,7 @@ describe('the plan of a finding whose simulation does not clear it', () => {
     const changed = structuredClone(loaded);
     (
       changed.checks.find((check) => check.id === TREE_COOKIE) as SecurityCheck
-    ).mitigation.script = [
+    ).mitigation[0].script = [
       { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to: false },
     ] as never;
     const [detail] = await resolveSecurityWritePlansDetailed(
@@ -223,14 +223,17 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       },
       subject: { type: 'oauth2-client', id: '{element._id}' },
       evidence: [grants],
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'Remove the grant.',
-        manual: { console: 'Clients' },
-        reversible: true,
-        preconditions: [],
-        script: [{ op: 'remove-values', path: grants, values: ['bad'] }],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 'Remove the grant.',
+          manual: { console: 'Clients' },
+          reversible: true,
+          preconditions: [],
+          script: [{ op: 'remove-values', path: grants, values: ['bad'] }],
+        },
+      ],
       requires: { lib: SECURITY_CAPABILITIES.baseline },
       tests: [
         {
@@ -247,7 +250,6 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
-      allowAutomatic: true,
       checks: [grantCheck()],
     },
   ];
@@ -273,14 +275,12 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
     const readSource = jest.fn(() => plainClients());
     const findings = await scan(['xx.grant'], readSource, {
       layers,
-      allowCustomAutomatic: true,
     });
     const [plan] = await planMitigation({
       state,
       findings,
       versions,
       layers,
-      allowCustomAutomatic: true,
       readSource,
     });
     expect(plan.status).toBe('ready');
@@ -293,7 +293,6 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       jest.fn(() => cyclicClients()),
       {
         layers,
-        allowCustomAutomatic: true,
       }
     );
     expect(scanned).toHaveLength(1);
@@ -302,7 +301,6 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       findings: scanned,
       versions,
       layers,
-      allowCustomAutomatic: true,
       readSource: jest.fn(() => cyclicClients()),
     }).then(
       (plans) => plans,

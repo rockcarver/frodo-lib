@@ -82,7 +82,7 @@ function idmInstance() {
 
 /** The outcome of one invocation: what the runtime returned, or the error that it threw. */
 async function invoke(
-  skillId: string,
+  capabilityId: string,
   namedArgs: Record<string, unknown>,
   options: { positionalArgs?: unknown[]; toolName?: string } = {}
 ): Promise<{ ok: true; value: unknown } | { ok: false; error: FrodoError }> {
@@ -94,8 +94,8 @@ async function invoke(
     const value = await runtime.executeTool({
       toolName: options.toolName ?? 'frodo_dispatch_read_only',
       arguments: options.positionalArgs
-        ? { skillId, positionalArgs: options.positionalArgs }
-        : { skillId, namedArgs },
+        ? { capabilityId, positionalArgs: options.positionalArgs }
+        : { capabilityId, namedArgs },
       context,
     });
     return { ok: true, value };
@@ -204,9 +204,9 @@ describe('the capabilities that put an id, a property name or a relationship nam
   ];
 
   test.each(
-    CAPABILITIES.flatMap(([skillId, parameter, args]) =>
+    CAPABILITIES.flatMap(([capabilityId, parameter, args]) =>
       VALUES.map(([why, value]) => ({
-        skillId,
+        capabilityId,
         parameter,
         args,
         why,
@@ -214,9 +214,9 @@ describe('the capabilities that put an id, a property name or a relationship nam
       }))
     )
   )(
-    '$skillId refuses $why as $parameter, and the server sees nothing',
-    async ({ skillId, args, value }) => {
-      const outcome = await invoke(skillId, args(value));
+    '$capabilityId refuses $why as $parameter, and the server sees nothing',
+    async ({ capabilityId, args, value }) => {
+      const outcome = await invoke(capabilityId, args(value));
       expect(outcome.ok).toBe(false);
       const error = (outcome as { error: FrodoError }).error;
       expect(error).toBeInstanceOf(FrodoError);
@@ -227,9 +227,9 @@ describe('the capabilities that put an id, a property name or a relationship nam
   );
 
   test.each(
-    CAPABILITIES.flatMap(([skillId, parameter, args]) =>
+    CAPABILITIES.flatMap(([capabilityId, parameter, args]) =>
       NOT_CAUGHT.map(([why, value]) => ({
-        skillId,
+        capabilityId,
         parameter,
         args,
         why,
@@ -237,24 +237,24 @@ describe('the capabilities that put an id, a property name or a relationship nam
       }))
     )
   )(
-    '$skillId does not catch $why as $parameter: one request',
-    async ({ skillId, args, value }) => {
-      const outcome = await invoke(skillId, args(value));
+    '$capabilityId does not catch $why as $parameter: one request',
+    async ({ capabilityId, args, value }) => {
+      const outcome = await invoke(capabilityId, args(value));
       expect(outcome.ok).toBe(true);
       expect(seen).toHaveLength(1);
     }
   );
 
   test.each(
-    CAPABILITIES.map(([skillId, parameter, args]) => ({
-      skillId,
+    CAPABILITIES.map(([capabilityId, parameter, args]) => ({
+      capabilityId,
       parameter,
       args,
     }))
   )(
-    '$skillId lets $parameter through when it is one name: one request',
-    async ({ skillId, args }) => {
-      const outcome = await invoke(skillId, args('ok-1'));
+    '$capabilityId lets $parameter through when it is one name: one request',
+    async ({ capabilityId, args }) => {
+      const outcome = await invoke(capabilityId, args('ok-1'));
       expect(outcome.ok).toBe(true);
       expect(seen).toHaveLength(1);
       expect(seen[0]).toContain('ok-1');
@@ -354,7 +354,7 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
   ];
 
   test.each(
-    CAPABILITIES.flatMap(([skillId, args, toolName]) =>
+    CAPABILITIES.flatMap(([capabilityId, args, toolName]) =>
       [
         ['a path to the managed configuration', '../../config/managed'],
         ['the parent folder', '..'],
@@ -362,12 +362,12 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
         ['an escape of the parent folder', '%2e%2e'],
         ['an escape of a slash', 'a%2fb'],
         ['a fragment', 'a#b'],
-      ].map(([why, id]) => ({ skillId, args, toolName, why, id }))
+      ].map(([why, id]) => ({ capabilityId, args, toolName, why, id }))
     )
   )(
-    '$skillId refuses $why as the id, and the server sees nothing',
-    async ({ skillId, args, toolName, id }) => {
-      const outcome = await invoke(skillId, args(id), { toolName });
+    '$capabilityId refuses $why as the id, and the server sees nothing',
+    async ({ capabilityId, args, toolName, id }) => {
+      const outcome = await invoke(capabilityId, args(id), { toolName });
       expect(outcome.ok).toBe(false);
       const error = (outcome as { error: FrodoError }).error;
       expect(isRefusal(error)).toBe(true);
@@ -378,8 +378,8 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
 
   test.each(CAPABILITIES)(
     '%s does not catch a query as the id: one request (a gap that the record names)',
-    async (skillId, args, toolName) => {
-      const outcome = await invoke(skillId, args('a?b'), { toolName });
+    async (capabilityId, args, toolName) => {
+      const outcome = await invoke(capabilityId, args('a?b'), { toolName });
       expect(outcome.ok).toBe(true);
       expect(seen).toHaveLength(1);
     }
@@ -387,8 +387,8 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
 
   test.each(CAPABILITIES)(
     '%s lets a service account id through: one request',
-    async (skillId, args, toolName) => {
-      const outcome = await invoke(skillId, args('ok-1'), { toolName });
+    async (capabilityId, args, toolName) => {
+      const outcome = await invoke(capabilityId, args('ok-1'), { toolName });
       expect(outcome.ok).toBe(true);
       expect(seen).toHaveLength(1);
       expect(seen[0]).toContain('/openidm/managed/svcacct/ok-1');

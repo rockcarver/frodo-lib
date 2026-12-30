@@ -22,6 +22,7 @@ import {
 } from '../test/exportFileFormat/importsOf';
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
+import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   agentsConfigType,
   aiAgentsConfigType,
@@ -39,6 +40,11 @@ import {
   pushAuthenticationSettingsConfig,
 } from './AuthenticationSettingsOps';
 import {
+  circlesOfTrustConfigType,
+  pullCirclesOfTrustConfig,
+  pushCirclesOfTrustConfig,
+} from './CirclesOfTrustOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -48,6 +54,26 @@ import {
   pullCookieDomainsConfig,
   pushCookieDomainsConfig,
 } from './cloud/EnvCookieDomainsOps';
+import {
+  igaWorkflowsConfigType,
+  pullIgaWorkflowsConfig,
+  pushIgaWorkflowsConfig,
+} from './cloud/iga/IgaWorkflowOps';
+import {
+  pullSecretsConfig,
+  pushSecretsConfig,
+  secretsConfigType,
+} from './cloud/SecretsOps';
+import {
+  pullTelemetryConfig,
+  pushTelemetryConfig,
+  telemetryConfigType,
+} from './cloud/TelemetryOps';
+import {
+  pullVariablesConfig,
+  pushVariablesConfig,
+  variablesConfigType,
+} from './cloud/VariablesOps';
 import {
   ConfigTypeRegistry,
   type ConfigTypeDescriptor,
@@ -108,6 +134,12 @@ import {
   pullInternalRolesConfig,
   pushInternalRolesConfig,
 } from './InternalRoleOps';
+import { journeysConfigType, pullJourneys, pushJourneys } from './JourneyOps';
+import {
+  pullServiceObjectsConfig,
+  pushServiceObjectsConfig,
+  serviceObjectsConfigType,
+} from './ManagedObjectOps';
 import {
   managedObjectsConfigType,
   pullManagedObjectsConfig,
@@ -129,6 +161,11 @@ import {
   pushCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 import {
+  oauth2ClientsConfigType,
+  pullOAuth2ClientsConfig,
+  pushOAuth2ClientsConfig,
+} from './OAuth2ClientOps';
+import {
   pullTrustedJwtIssuersConfig,
   pushTrustedJwtIssuersConfig,
   trustedJwtIssuersConfigType,
@@ -139,10 +176,20 @@ import {
   type PushOutcome,
 } from './OpsTypes';
 import {
+  policySetsConfigType,
+  pullPolicySetsConfig,
+  pushPolicySetsConfig,
+} from './PolicySetOps';
+import {
   pullRemoteProxiesConfig,
   pushRemoteProxiesConfig,
   remoteProxiesConfigType,
 } from './RemoteProxyOps';
+import {
+  pullSaml2ProvidersConfig,
+  pushSaml2ProvidersConfig,
+  saml2ProvidersConfigType,
+} from './Saml2Ops';
 import {
   pullScriptsConfig,
   pushScriptsConfig,
@@ -271,6 +318,7 @@ async function pullOther(): Promise<PullResult> {
 
 const toy = (own: Partial<ConfigTypeDescriptor>): ConfigTypeDescriptor => ({
   key: 'toys',
+  secrets: 'none',
   scope: 'realm',
   isStatic: false,
   deployments: ['cloud', 'forgeops', 'classic'],
@@ -300,6 +348,7 @@ describe('the registry of configuration types', () => {
       'pull',
       'push',
       'scope',
+      'secrets',
     ]);
   });
 
@@ -315,17 +364,51 @@ describe('the registry of configuration types', () => {
       declaration?.members
         .find((m) => m.name?.getText() === member)
         ?.getChildren()
-        .find((child) => ts.isTypeReferenceNode(child))
+        .find(
+          (child) => ts.isTypeReferenceNode(child) || ts.isUnionTypeNode(child)
+        )
         ?.getText();
 
-    expect(typeOf('pull')).toBe('FileSetPull');
+    // a pull gives the whole file set, or, for an unbounded type, its pages
+    expect(typeOf('pull')).toBe('FileSetPull | FileSetPagedPull');
     expect(typeOf('push')).toBe('FileSetPush');
     // the two types say what the owner modules give: the file set and the findings of a pull, the outcomes of a push
     const types = parsedSource('ops/OpsTypes.ts')
       .getText()
       .replace(/\s+/g, ' ');
     expect(types).toContain('}) => Promise<PullResult>');
+    expect(types).toContain('}) => AsyncIterable<PullPage>');
     expect(types).toContain('}) => Promise<PushOutcome[]>');
+  });
+
+  it('types the push of a descriptor with the reader and the state and nothing else: no member of the options of `FileSetPush` is a callback', () => {
+    const push = typeAlias('ops/OpsTypes.ts', 'FileSetPush');
+    const options = ts.isFunctionTypeNode(push.type)
+      ? push.type.parameters[0]?.type
+      : undefined;
+    const members =
+      options && ts.isTypeLiteralNode(options)
+        ? options.members.map((member) => member.name?.getText())
+        : [];
+
+    expect(members).toEqual(['reader', 'state']);
+    expect(push.getText()).not.toMatch(/callback/i);
+  });
+
+  it('gives no push of a file set a parameter that is a callback: no `push` method of the generated help has one', () => {
+    const pushes = getHelpMetadata().filter(({ methodName }) =>
+      /^push[A-Z]/.test(methodName)
+    );
+
+    // a floor, so that a change of the pattern or of the help cannot make this test look at nothing
+    expect(pushes.length).toBeGreaterThanOrEqual(34);
+    expect(
+      pushes.flatMap(({ methodName, params }) =>
+        params
+          .filter(({ name }) => /callback/i.test(name))
+          .map(({ name }) => `${methodName}(${name})`)
+      )
+    ).toEqual([]);
   });
 
   it('types what a pull gives as a file set and a list of findings, and both are required', () => {
@@ -467,6 +550,7 @@ describe('the registry of configuration types', () => {
       importOrder: 130,
       pull: pullKbaConfig,
       push: pushKbaConfig,
+      secrets: 'none',
     });
   });
 
@@ -483,6 +567,7 @@ describe('the registry of configuration types', () => {
       importOrder: 10,
       pull: pullAccessConfig,
       push: pushAccessConfig,
+      secrets: 'none',
     });
   });
 
@@ -499,6 +584,7 @@ describe('the registry of configuration types', () => {
       importOrder: 20,
       pull: pullAuditConfig,
       push: pushAuditConfig,
+      secrets: 'replace',
     });
   });
 
@@ -515,6 +601,7 @@ describe('the registry of configuration types', () => {
       importOrder: 80,
       pull: pullCspConfig,
       push: pushCspConfig,
+      secrets: 'none',
     });
   });
 
@@ -531,6 +618,7 @@ describe('the registry of configuration types', () => {
       importOrder: 100,
       pull: pullEmailProviderConfig,
       push: pushEmailProviderConfig,
+      secrets: 'replace',
     });
   });
 
@@ -547,6 +635,7 @@ describe('the registry of configuration types', () => {
       importOrder: 60,
       pull: pullCookieDomainsConfig,
       push: pushCookieDomainsConfig,
+      secrets: 'none',
     });
   });
 
@@ -563,6 +652,7 @@ describe('the registry of configuration types', () => {
       importOrder: 125,
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig,
+      secrets: 'replace',
     });
   });
 
@@ -579,6 +669,7 @@ describe('the registry of configuration types', () => {
       importOrder: 140,
       pull: pullLocalesConfig,
       push: pushLocalesConfig,
+      secrets: 'none',
     });
   });
 
@@ -595,6 +686,7 @@ describe('the registry of configuration types', () => {
       importOrder: 190,
       pull: pullConnectorServersConfig,
       push: pushConnectorServersConfig,
+      secrets: 'replace',
     });
   });
 
@@ -611,6 +703,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1120,
       pull: pullInternalRolesConfig,
       push: pushInternalRolesConfig,
+      secrets: 'none',
     });
   });
 
@@ -627,6 +720,7 @@ describe('the registry of configuration types', () => {
       importOrder: 210,
       pull: pullTermsAndConditionsConfig,
       push: pushTermsAndConditionsConfig,
+      secrets: 'none',
     });
   });
 
@@ -643,6 +737,7 @@ describe('the registry of configuration types', () => {
       importOrder: 230,
       pull: pullUiConfig,
       push: pushUiConfig,
+      secrets: 'none',
     });
   });
 
@@ -659,6 +754,7 @@ describe('the registry of configuration types', () => {
       importOrder: 160,
       pull: pullOrgPrivilegesConfig,
       push: pushOrgPrivilegesConfig,
+      secrets: 'none',
     });
   });
 
@@ -675,6 +771,7 @@ describe('the registry of configuration types', () => {
       importOrder: 170,
       pull: pullPasswordPolicyConfig,
       push: pushPasswordPolicyConfig,
+      secrets: 'none',
     });
   });
 
@@ -693,6 +790,7 @@ describe('the registry of configuration types', () => {
       importOrder: 260,
       pull: pullAuthenticationSettingsConfig,
       push: pushAuthenticationSettingsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -709,6 +807,7 @@ describe('the registry of configuration types', () => {
       importOrder: 240,
       pull: pullSecretMappingsConfig,
       push: pushSecretMappingsConfig,
+      secrets: 'none',
     });
   });
 
@@ -725,6 +824,7 @@ describe('the registry of configuration types', () => {
       importOrder: 70,
       pull: pullCorsConfig,
       push: pushCorsConfig,
+      secrets: 'none',
     });
   });
 
@@ -742,6 +842,25 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullManagedObjectsConfig,
       push: pushManagedObjectsConfig,
+      secrets: 'replace',
+    });
+  });
+
+  it('lists the journeys, once, with the fields that their owner gave them: a type of every realm, static, offered by every deployment, in the place after the internal roles of a pull and after the services of a push', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === journeysConfigType)
+    ).toHaveLength(1);
+    expect(journeysConfigType).toEqual({
+      key: 'journeys',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 130,
+      importOrder: 280,
+      volume: 'bounded',
+      pull: pullJourneys,
+      push: pushJourneys,
+      secrets: 'replace',
     });
   });
 
@@ -758,6 +877,7 @@ describe('the registry of configuration types', () => {
       importOrder: 270,
       pull: pullServicesConfig,
       push: pushServicesConfig,
+      secrets: 'replace',
     });
   });
 
@@ -774,6 +894,7 @@ describe('the registry of configuration types', () => {
       importOrder: 220,
       pull: pullThemesConfig,
       push: pushThemesConfig,
+      secrets: 'none',
     });
   });
 
@@ -790,6 +911,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1320,
       pull: pullCimdProfilesConfig,
       push: pushCimdProfilesConfig,
+      secrets: 'replace',
     });
   });
 
@@ -806,6 +928,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1330,
       pull: pullTrustedJwtIssuersConfig,
       push: pushTrustedJwtIssuersConfig,
+      secrets: 'replace',
     });
   });
 
@@ -822,6 +945,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1340,
       pull: pullSoftwarePublishersConfig,
       push: pushSoftwarePublishersConfig,
+      secrets: 'replace',
     });
   });
 
@@ -838,6 +962,25 @@ describe('the registry of configuration types', () => {
       importOrder: 1360,
       pull: pullAgentsConfig,
       push: pushAgentsConfig,
+      secrets: 'replace',
+    });
+  });
+
+  it('lists the OAuth2 clients, once, with the fields that their owner gave them: a type of every realm, not static, after the agents, and unbounded', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === oauth2ClientsConfigType)
+    ).toHaveLength(1);
+    expect(oauth2ClientsConfigType).toEqual({
+      key: 'oauth-clients',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 365,
+      importOrder: 1365,
+      pull: pullOAuth2ClientsConfig,
+      push: pushOAuth2ClientsConfig,
+      volume: 'unbounded',
+      secrets: 'replace',
     });
   });
 
@@ -854,6 +997,7 @@ describe('the registry of configuration types', () => {
       importOrder: 1395,
       pull: pullAiAgentsConfig,
       push: pushAiAgentsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -870,6 +1014,7 @@ describe('the registry of configuration types', () => {
       importOrder: 90,
       pull: pullCustomNodesConfig,
       push: pushCustomNodesConfig,
+      secrets: 'replace',
     });
   });
 
@@ -886,6 +1031,7 @@ describe('the registry of configuration types', () => {
       importOrder: 110,
       pull: pullEmailTemplatesConfig,
       push: pushEmailTemplatesConfig,
+      secrets: 'none',
     });
   });
 
@@ -902,6 +1048,7 @@ describe('the registry of configuration types', () => {
       importOrder: 120,
       pull: pullEndpointsConfig,
       push: pushEndpointsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -918,6 +1065,7 @@ describe('the registry of configuration types', () => {
       importOrder: 200,
       pull: pullSchedulesConfig,
       push: pushSchedulesConfig,
+      secrets: 'replace',
     });
   });
 
@@ -937,6 +1085,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorDefinitionsConfig,
       push: pushConnectorDefinitionsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -954,6 +1103,7 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullScriptsConfig,
       push: pushScriptsConfig,
+      secrets: 'replace',
     });
   });
 
@@ -971,7 +1121,196 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullRemoteProxiesConfig,
       push: pushRemoteProxiesConfig,
+      secrets: 'replace',
     });
+  });
+
+  it('lists the secrets, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, after the scripts', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === secretsConfigType)
+    ).toHaveLength(1);
+    expect(secretsConfigType).toEqual({
+      key: 'secrets',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 240,
+      importOrder: 1240,
+      volume: 'bounded',
+      pull: pullSecretsConfig,
+      push: pushSecretsConfig,
+      secrets: 'none',
+    });
+    expect(secretsConfigType.exportOrder).toBeGreaterThan(
+      scriptsConfigType.exportOrder
+    );
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(secretsConfigType.importOrder).toBe(
+      1000 + secretsConfigType.exportOrder
+    );
+  });
+
+  it('lists the variables, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, after the UI configuration', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === variablesConfigType)
+    ).toHaveLength(1);
+    expect(variablesConfigType).toEqual({
+      key: 'variables',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 310,
+      importOrder: 1310,
+      volume: 'bounded',
+      pull: pullVariablesConfig,
+      push: pushVariablesConfig,
+      secrets: 'none',
+    });
+    expect(variablesConfigType.exportOrder).toBeGreaterThan(
+      uiConfigType.exportOrder
+    );
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(variablesConfigType.importOrder).toBe(
+      1000 + variablesConfigType.exportOrder
+    );
+  });
+
+  it('lists the service objects, once, with the fields that their owner gave them: a global type, dynamic, bounded, on Cloud and ForgeOps, whose pull needs a selection', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === serviceObjectsConfigType)
+    ).toHaveLength(1);
+    expect(serviceObjectsConfigType).toEqual({
+      key: 'service-objects',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 260,
+      importOrder: 1260,
+      volume: 'bounded',
+      needsInput: true,
+      pull: pullServiceObjectsConfig,
+      push: pushServiceObjectsConfig,
+      secrets: 'replace',
+    });
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(serviceObjectsConfigType.importOrder).toBe(
+      1000 + serviceObjectsConfigType.exportOrder
+    );
+  });
+
+  it('lists the telemetry exporters, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === telemetryConfigType)
+    ).toHaveLength(1);
+    expect(telemetryConfigType).toEqual({
+      key: 'telemetry',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 400,
+      importOrder: 1400,
+      volume: 'bounded',
+      pull: pullTelemetryConfig,
+      push: pushTelemetryConfig,
+      secrets: 'replace',
+    });
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(telemetryConfigType.importOrder).toBe(
+      1000 + telemetryConfigType.exportOrder
+    );
+  });
+
+  it('lists the SAML2 providers, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === saml2ProvidersConfigType)
+    ).toHaveLength(1);
+    expect(saml2ProvidersConfigType).toEqual({
+      key: 'saml-providers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 380,
+      importOrder: 1380,
+      pull: pullSaml2ProvidersConfig,
+      push: pushSaml2ProvidersConfig,
+      secrets: 'replace',
+      esvNotSubstituted: true,
+    });
+  });
+
+  it('pushes the SAML2 providers before the circles of trust, which take only members that are providers of the realm', () => {
+    const keys = [...ConfigTypeRegistry]
+      .sort((a, b) => a.importOrder - b.importOrder)
+      .map(({ key }) => key);
+
+    expect(keys.indexOf('saml-providers')).toBeGreaterThan(-1);
+    expect(keys.indexOf('saml-providers')).toBeLessThan(
+      keys.indexOf('saml-circles-of-trust')
+    );
+  });
+
+  it('lists the IGA workflows, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, last', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === igaWorkflowsConfigType)
+    ).toHaveLength(1);
+    expect(igaWorkflowsConfigType).toEqual({
+      key: 'iga-workflows',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 410,
+      importOrder: 1410,
+      volume: 'bounded',
+      pull: pullIgaWorkflowsConfig,
+      push: pushIgaWorkflowsConfig,
+      secrets: 'replace',
+    });
+    expect(ConfigTypeRegistry.at(-1)).toBe(igaWorkflowsConfigType);
+    // no export and no import of its own: the workflows are exported with their dependencies by their own module
+    expect(igaWorkflowsConfigType.export).toBeUndefined();
+    expect(igaWorkflowsConfigType.import).toBeUndefined();
+  });
+
+  it('lists the circles of trust, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === circlesOfTrustConfigType)
+    ).toHaveLength(1);
+    expect(circlesOfTrustConfigType).toEqual({
+      key: 'saml-circles-of-trust',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 385,
+      importOrder: 1385,
+      pull: pullCirclesOfTrustConfig,
+      push: pushCirclesOfTrustConfig,
+      secrets: 'none',
+    });
+  });
+
+  it('lists the authorization policies, once, with the fields that their owner gave them: a type of every realm, dynamic, bounded, on every deployment, after the authentication settings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === policySetsConfigType)
+    ).toHaveLength(1);
+    expect(policySetsConfigType).toEqual({
+      key: 'authz-policies',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 40,
+      importOrder: 1040,
+      volume: 'bounded',
+      pull: pullPolicySetsConfig,
+      push: pushPolicySetsConfig,
+      secrets: 'none',
+    });
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(policySetsConfigType.importOrder).toBe(
+      1000 + policySetsConfigType.exportOrder
+    );
+    // no export and no import of its own: the full export of a realm holds the three sorts of object
+    expect(policySetsConfigType.export).toBeUndefined();
+    expect(policySetsConfigType.import).toBeUndefined();
   });
 
   it('lists the connector mappings, once, with the fields that their owner gave them: a global type, static, bounded, after the connector definitions in a push', () => {
@@ -988,13 +1327,14 @@ describe('the registry of configuration types', () => {
       volume: 'bounded',
       pull: pullConnectorMappingsConfig,
       push: pushConnectorMappingsConfig,
+      secrets: 'replace',
     });
     expect(connectorMappingsConfigType.importOrder).toBeGreaterThan(
       connectorDefinitionsConfigType.importOrder
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the OAuth2 clients, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1005,6 +1345,7 @@ describe('the registry of configuration types', () => {
       ['access-config', 10, 10],
       ['audit', 20, 20],
       ['authn', 30, 260],
+      ['authz-policies', 40, 1040],
       ['cookie-domains', 50, 60],
       ['cors', 60, 70],
       ['csp', 70, 80],
@@ -1014,6 +1355,7 @@ describe('the registry of configuration types', () => {
       ['endpoints', 110, 120],
       ['idm-authentication', 115, 125],
       ['internal-roles', 120, 1120],
+      ['journeys', 130, 280],
       ['kba', 140, 130],
       ['locales', 150, 140],
       ['managed-objects', 160, 150],
@@ -1023,18 +1365,27 @@ describe('the registry of configuration types', () => {
       ['connector-servers', 210, 190],
       ['schedules', 220, 200],
       ['scripts', 230, 250],
+      ['secrets', 240, 1240],
       ['secret-mappings', 250, 240],
+      ['service-objects', 260, 1260],
       ['services', 270, 270],
       ['terms-and-conditions', 280, 210],
       ['themes', 290, 220],
       ['ui-config', 300, 230],
+      ['variables', 310, 1310],
       ['oauth-cimd-profiles', 320, 1320],
       ['oauth-issuers', 330, 1330],
       ['oauth-software-publishers', 340, 1340],
       ['connector-definitions', 350, 40],
       ['agents', 360, 1360],
+      ['oauth-clients', 365, 1365],
       ['connector-mappings', 370, 50],
+      ['saml-providers', 380, 1380],
+      ['saml-circles-of-trust', 385, 1385],
+      ['applications', 390, 1390],
       ['aiagents', 395, 1395],
+      ['telemetry', 400, 1400],
+      ['iga-workflows', 410, 1410],
     ]);
   });
 
@@ -1078,6 +1429,12 @@ describe('the registry of configuration types', () => {
         'pushIdmAuthenticationConfig',
         'pullCookieDomainsConfig',
         'pushCookieDomainsConfig',
+        'pullVariablesConfig',
+        'pushVariablesConfig',
+        'pullTelemetryConfig',
+        'pushTelemetryConfig',
+        'pullIgaWorkflowsConfig',
+        'pushIgaWorkflowsConfig',
         'pullCspConfig',
         'pushCspConfig',
         'pullTermsAndConditionsConfig',
@@ -1092,6 +1449,8 @@ describe('the registry of configuration types', () => {
         'pushSoftwarePublishersConfig',
         'pullAgentsConfig',
         'pushAgentsConfig',
+        'pullOAuth2ClientsConfig',
+        'pushOAuth2ClientsConfig',
         'pullAiAgentsConfig',
         'pushAiAgentsConfig',
         'pullSecretMappingsConfig',
@@ -1108,6 +1467,10 @@ describe('the registry of configuration types', () => {
         'pushRemoteProxiesConfig',
         'pullConnectorMappingsConfig',
         'pushConnectorMappingsConfig',
+        'pullPolicySetsConfig',
+        'pushPolicySetsConfig',
+        'pullServiceObjectsConfig',
+        'pushServiceObjectsConfig',
       ])
     );
   });
@@ -1218,45 +1581,67 @@ describe('the module stays pure', () => {
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
       './AgentOps',
+      './ApplicationOps',
       './AuthenticationSettingsOps',
+      './CirclesOfTrustOps',
       './ConnectorOps',
       './EmailTemplateOps',
       './IdmConfigOps',
       './InternalRoleOps',
+      './JourneyOps',
+      './ManagedObjectOps',
       './ManagedObjectSchemaOps',
       './MappingOps',
       './NodeOps',
       './OAuth2CIMDProfileOps',
+      './OAuth2ClientOps',
       './OAuth2TrustedJwtIssuerOps',
+      './PolicySetOps',
       './RemoteProxyOps',
+      './Saml2Ops',
       './ScriptOps',
       './SecretStoreOps',
       './ServiceOps',
       './ThemeOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
+      './cloud/SecretsOps',
+      './cloud/VariablesOps',
+      './cloud/TelemetryOps',
+      './cloud/iga/IgaWorkflowOps',
     ];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./AgentOps');
+    expect(imports).toContain('./ApplicationOps');
     expect(imports).toContain('./AuthenticationSettingsOps');
+    expect(imports).toContain('./CirclesOfTrustOps');
     expect(imports).toContain('./ConnectorOps');
     expect(imports).toContain('./EmailTemplateOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./JourneyOps');
+    expect(imports).toContain('./ManagedObjectOps');
     expect(imports).toContain('./ManagedObjectSchemaOps');
     expect(imports).toContain('./MappingOps');
     expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
+    expect(imports).toContain('./OAuth2ClientOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
+    expect(imports).toContain('./PolicySetOps');
     expect(imports).toContain('./RemoteProxyOps');
+    expect(imports).toContain('./Saml2Ops');
     expect(imports).toContain('./ScriptOps');
     expect(imports).toContain('./SecretStoreOps');
     expect(imports).toContain('./ServiceOps');
     expect(imports).toContain('./ThemeOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
+    expect(imports).toContain('./cloud/SecretsOps');
+    expect(imports).toContain('./cloud/VariablesOps');
+    expect(imports).toContain('./cloud/TelemetryOps');
+    expect(imports).toContain('./cloud/iga/IgaWorkflowOps');
     expect(
       imports.filter((s) => !OWNER_MODULES.includes(s) && s !== TYPES_MODULE)
     ).toEqual([]);

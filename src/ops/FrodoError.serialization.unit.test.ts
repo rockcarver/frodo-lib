@@ -262,10 +262,11 @@ describe('a FrodoError that wraps the error of a failed request', () => {
         },
       })
     );
-    // the text of the error is what it was, byte for byte: it says the detail as it is
+    // the text of the error leaves out the value at the secret member and the answer to the password callback
     const text = error.getCombinedMessage();
-    expect(text).toContain(`"password":"${MARKER_C}"`);
-    expect(text).toContain(MARKER_D);
+    expect(text).toContain('Detail: {"password":"<redacted>"');
+    expect(text).not.toContain(MARKER_C);
+    expect(text).not.toContain(MARKER_D);
     const view = JSON.parse(JSON.stringify(error));
     expect(view.combinedMessage).toContain('Detail: {"password":"<redacted>"');
     expect(view.combinedMessage).toContain('"value":"<redacted>"');
@@ -342,15 +343,16 @@ describe('a FrodoError that wraps the error of a failed request', () => {
     expect(view.combinedMessage.length).toBeLessThan(4100);
   });
 
-  test('13e: a URL without a scheme in the combined message is written with its user info replaced; the text of the error is what it was', () => {
+  test('13e: a URL without a scheme in the combined message is written without its user info, in the text of the error and in its view', () => {
     const url = `//admin:${MARKER_C}@host.example.com/path`;
     const error = new FrodoError('Error', failure({ url }));
-    // the text of the error says the URL as it is
-    expect(error.getCombinedMessage()).toContain(`URL: ${url}`);
-    const view = JSON.parse(JSON.stringify(error));
-    expect(view.combinedMessage).toContain(
-      'URL: //admin:<redacted>@host.example.com/path'
+    // the text of the error is printed and passed on: no user name and no password
+    expect(error.getCombinedMessage()).toContain(
+      'URL: //host.example.com/path'
     );
+    expect(error.getCombinedMessage()).not.toContain(MARKER_C);
+    const view = JSON.parse(JSON.stringify(error));
+    expect(view.combinedMessage).toContain('URL: //host.example.com/path');
     expect(view.combinedMessage).not.toContain(MARKER_C);
     expectNoMarker(error, [MARKER_C], TEXT_FORMS);
   });
@@ -849,12 +851,12 @@ describe('a FrodoError that wraps the error of a failed request', () => {
       }
     });
 
-    test('13j: the text of the error is what it was, the view is the detail written without the value', () => {
+    test('13j: the text of the error and the view are the detail written without the value', () => {
       const error = detail({
         echoed: JSON.stringify({ password: V }),
         note: 'kept',
       });
-      expect(error.getCombinedMessage()).toContain(V);
+      expect(error.getCombinedMessage()).not.toContain(V);
       const view = JSON.parse(JSON.stringify(error));
       expect(view.combinedMessage).toContain('kept');
       expect(view.combinedMessage).toContain('<redacted>');

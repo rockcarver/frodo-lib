@@ -6,7 +6,8 @@
 //   node check-pull-request.mjs --repo <owner/name> --pr <number>
 //
 // It also asks `record-keeper needs` what the change cites or waits for, looks the issues and pull requests up, and finds when the
-// first run of the check on the head commit began (docs/errata-and-deviations.md).
+// first run of the check on the head commit began and, with `approval-covers: change`, on the commits of the pull request that have the
+// same change as the head (docs/errata-and-deviations.md).
 //
 // The token is read from GITHUB_TOKEN and the address of the API from GITHUB_API_URL (default https://api.github.com). The working
 // directory is a clone whose `origin` is the repository. Exit status: that of `check-pr` (0, 1 or 2), or 2 when the check could not run.
@@ -17,9 +18,16 @@ import { Unreadable, printable, run, runGit } from './record-keeper.mjs';
 const DEFAULT_API = 'https://api.github.com';
 const MAX_PAGES = 200;
 const TIMEOUT_MS = 30_000;
+// How many times a read is made in all (the first time and the times it is asked again), and how long the check waits before the next time: 1000 milliseconds times the attempt that has just failed.
+const ATTEMPTS = 3;
+// A connection that the server closed while the program was computing, and that the program then used again.
+const RESET = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
+// The longest wait that GitHub may ask for with `retry-after` (a 403 or a 429) that the program makes.
+const MAX_WAIT_SECONDS = 60;
 const REVIEWS_FILE = 'reviews.json';
 const CASES_FILE = 'cases.json';
 const MAX_CASES = 50;
+const MAX_SAME_CHANGE = 100;
 const CHECK_NAME = 'Records integrity';
 const CHECK_APP = 'github-actions';
 const UTC_TIME = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/;
@@ -50,40 +58,80 @@ function apiBase(address) {
   return url.origin + url.pathname.replace(/\/+$/, '');
 }
 
-/** One GET. A redirect is never followed, so the token cannot be sent to another place. */
+/**
+ * How many milliseconds to wait before a GET is asked again after this answer, or null when it is not asked again. A status from 500 to 599 is asked
+ * again after 1000 milliseconds times the number of the attempt that failed. A 403 or a 429 that carries `retry-after` (the secondary limit) is asked
+ * again after that many seconds when it is a number above 0 and up to `MAX_WAIT_SECONDS`, unless `x-ratelimit-remaining` is 0: the primary limit is
+ * used up, and a wait that is short enough to make would not help. Any other answer is not asked again. This is the rule of the updater.
+ */
+function waitBefore(response, attempt) {
+  if (response.status >= 500 && response.status <= 599) return 1000 * attempt;
+  if (response.status !== 403 && response.status !== 429) return null;
+  if (response.headers.get('x-ratelimit-remaining') === '0') return null;
+  const after = Number(response.headers.get('retry-after'));
+  return Number.isFinite(after) && after > 0 && after <= MAX_WAIT_SECONDS ? after * 1000 : null;
+}
+
+/**
+ * One GET. A redirect is never followed, so the token cannot be sent to another place. A GET is asked again, at most `ATTEMPTS` times in all, when its
+ * connection was reset, when GitHub answered it with a status from 500 to 599 or when GitHub asked it to wait (`waitBefore`); the wait before a new attempt
+ * after a reset or a 5xx is 1000 milliseconds times the number of the attempt that failed. The status of the last answer is the one that is reported.
+ */
 async function get(context, url, absent = []) {
   const where = printable(url.slice(context.base.length));
-  let response;
-  try {
-    response = await context.fetch(url, {
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${context.token}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'record-keeper' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(context.timeout),
-    });
-  } catch (error) {
-    throw new CannotRun(`GET ${where} failed: ${printable(error.cause?.message || error.cause?.code || error.message).slice(0, 200)}`);
-  }
-  if (absent.includes(response.status)) return { body: null, link: null, absent: true };
-  if (response.status !== 200) throw new CannotRun(`GET ${where} answered ${response.status}`);
-  try {
-    return { body: await response.json(), link: response.headers.get('link') };
-  } catch {
-    throw new CannotRun(`the answer to ${where} is not what the check needs`);
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await context.fetch(url, {
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${context.token}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'record-keeper' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(context.timeout),
+      });
+    } catch (error) {
+      if (attempt < ATTEMPTS && RESET.has(error.cause?.code)) {
+        await context.sleep(1000 * attempt);
+        continue;
+      }
+      throw new CannotRun(`GET ${where} failed: ${printable(error.cause?.message || error.cause?.code || error.message).slice(0, 200)}`);
+    }
+    if (absent.includes(response.status)) return { body: null, link: null, absent: true };
+    if (response.status !== 200) {
+      const wait = attempt < ATTEMPTS ? waitBefore(response, attempt) : null;
+      if (wait !== null) {
+        // The answer is not read: the connection is let go, and the check asks again.
+        await response.body?.cancel();
+        await context.sleep(wait);
+        continue;
+      }
+      throw new CannotRun(`GET ${where} answered ${response.status}`);
+    }
+    try {
+      return { body: await response.json(), link: response.headers.get('link') };
+    } catch {
+      throw new CannotRun(`the answer to ${where} is not what the check needs`);
+    }
   }
 }
 
-/** What `record-keeper needs` printed: the issues and pull requests to look up, and whether the clock is wanted. */
+/**
+ * What `record-keeper needs` printed: the issues and pull requests to look up, whether the clock is wanted, and the commits of the pull request
+ * that have the same change as the head (`same-change`, only with `approval-covers: change` and an erratum), whose first run the 48 hours may count from.
+ */
 export function readNeeds(text) {
   const cited = [];
+  const sameChange = [];
   let clock = false;
   for (const line of text.split('\n').filter((l) => l !== '')) {
     const found = /^case (issue|pull) ([1-9][0-9]{0,8})$/.exec(line);
+    const same = /^same-change ([0-9a-f]{40}|[0-9a-f]{64})$/.exec(line);
     if (found) cited.push({ kind: found[1], number: Number(found[2]) });
+    else if (same) sameChange.push(same[1]);
     else if (line === 'clock') clock = true;
     else throw new CannotRun('record-keeper needs printed something that is not a need');
   }
   if (cited.length > MAX_CASES) throw new CannotRun(`more than ${MAX_CASES} cases to look up`);
-  return { cited, clock };
+  if (sameChange.length > MAX_SAME_CHANGE) throw new CannotRun(`more than ${MAX_SAME_CHANGE} commits with the same change to look up`);
+  return { cited, clock, ...(sameChange.length === 0 ? {} : { sameChange }) };
 }
 
 /** The pull request as it is now: its head commit, its base branch and its author. */
@@ -149,8 +197,8 @@ async function readCases(context, cited) {
   return found;
 }
 
-/** When the first run of the check on the head commit began, as `check-pr --since` takes it (the time given by `now` when none is listed). */
-async function readSince(context, head, now) {
+/** When the first run of the check on a commit began: the earliest start of a run of it by the app, or null when there is none. */
+async function readStart(context, head) {
   const url = `${context.base}/repos/${context.repo}/commits/${head}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}&filter=all&per_page=100`;
   const pages = await readPages(context, url, 'check runs', (body) => (isObject(body) ? body.check_runs : null));
   const starts = [];
@@ -159,7 +207,22 @@ async function readSince(context, head, now) {
     if (!fits) throw new CannotRun(`the answer to ${printable(url.slice(context.base.length))} is not what the check needs`);
     if (run.name === CHECK_NAME && run.app?.slug === CHECK_APP && run.started_at !== null) starts.push(run.started_at);
   }
-  return starts.length > 0 ? starts.sort()[0] : new Date(now()).toISOString().replace(/\.\d+Z$/, 'Z');
+  return starts.length > 0 ? starts.sort()[0] : null;
+}
+
+/** When the first run of the check on the head commit began, as `check-pr --since` takes it (the time given by `now` when none is listed). */
+async function readSince(context, head, now) {
+  return (await readStart(context, head)) ?? new Date(now()).toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
+/** The earliest first run of the check on any of the commits that have the same change as the head, or null when none of them has one. */
+async function readSinceChange(context, commits) {
+  const starts = [];
+  for (const commit of commits) {
+    const start = await readStart(context, commit);
+    if (start !== null) starts.push(start);
+  }
+  return starts.length > 0 ? starts.sort()[0] : null;
 }
 
 function git(cwd, args) {
@@ -173,9 +236,9 @@ function git(cwd, args) {
 
 /**
  * Judges a pull request. Returns { code, stdout, stderr } like the command line of record-keeper.mjs.
- * `fetch` is the one of Node and `timeout` the milliseconds for one request; the tests replace them.
+ * `fetch` is the one of Node, `timeout` the milliseconds for one request and `sleep` how to wait before a read is asked again; the tests replace them.
  */
-export async function checkPullRequest({ repo, number, token, api = DEFAULT_API, cwd = '.', fetch = globalThis.fetch, timeout = TIMEOUT_MS, now = Date.now }) {
+export async function checkPullRequest({ repo, number, token, api = DEFAULT_API, cwd = '.', fetch = globalThis.fetch, timeout = TIMEOUT_MS, now = Date.now, sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) }) {
   try {
     if (typeof token !== 'string' || !/^\S+$/.test(token)) throw new CannotRun('no token');
     const parts = typeof repo === 'string' ? repo.split('/') : [];
@@ -185,7 +248,7 @@ export async function checkPullRequest({ repo, number, token, api = DEFAULT_API,
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || number > 999_999_999) {
       throw new CannotRun('pull request number: must be a positive integer of at most 9 digits');
     }
-    const context = { base: apiBase(api), repo, token, fetch, timeout };
+    const context = { base: apiBase(api), repo, token, fetch, timeout, sleep };
     const first = await readPullRequest(context, number);
     const pages = await readReviewPages(context, number);
     const second = await readPullRequest(context, number);
@@ -196,7 +259,7 @@ export async function checkPullRequest({ repo, number, token, api = DEFAULT_API,
     if (head !== first.head) throw new CannotRun('the head moved');
     const needs = run(['needs', '--repo', cwd, '--base', base, '--head', head]);
     if (needs.code !== 0) return needs;
-    const { cited, clock } = readNeeds(needs.stdout);
+    const { cited, clock, sameChange = [] } = readNeeds(needs.stdout);
     const files = new Map([[REVIEWS_FILE, Buffer.from(JSON.stringify(pages))]]);
     const extra = [];
     if (cited.length > 0) {
@@ -204,6 +267,10 @@ export async function checkPullRequest({ repo, number, token, api = DEFAULT_API,
       extra.push('--cases', CASES_FILE);
     }
     if (clock) extra.push('--since', await readSince(context, head, now));
+    if (sameChange.length > 0) {
+      const sinceChange = await readSinceChange(context, sameChange);
+      if (sinceChange !== null) extra.push('--since-change', sinceChange);
+    }
     const readFile = (file) => files.get(file) ?? fs.readFileSync(file);
     return run(['check-pr', '--repo', cwd, '--base', base, '--head', head, '--reviews', REVIEWS_FILE, '--author', String(first.author), ...extra], { readFile, now });
   } catch (error) {

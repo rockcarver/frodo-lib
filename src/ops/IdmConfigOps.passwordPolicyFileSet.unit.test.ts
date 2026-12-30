@@ -90,6 +90,7 @@ describe('the descriptor', () => {
       importOrder: 170,
       pull: pullPasswordPolicyConfig,
       push: pushPasswordPolicyConfig,
+      secrets: 'none',
     });
   });
 });
@@ -887,8 +888,7 @@ describe('a pull then a push of the texts that hold `${`', () => {
       const sent = pushing.requests()[0].body as {
         validator: { description: string }[];
       };
-      const expected = ROUND_TRIP_TEXTS.find((t) => t.text === text);
-      expect(sent.validator[0].description).toBe(expected?.afterImport ?? text);
+      expect(sent.validator[0].description).toBe(text);
     }
   );
 });

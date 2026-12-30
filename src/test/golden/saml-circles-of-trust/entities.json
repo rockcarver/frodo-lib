@@ -1,0 +1,45 @@
+{
+  "alpha": [
+    {
+      "_id": "zion-circle",
+      "_rev": "1119518363",
+      "_type": {
+        "_id": "circlesoftrust",
+        "name": "Circle of Trust",
+        "collection": true
+      },
+      "status": "active",
+      "trustedProviders": [
+        "https://matrix.example.com/saml2|saml2",
+        "urn:zion:sp|saml2"
+      ],
+      "lastModifiedBy": "neo",
+      "lastModifiedDate": "2026-01-01T00:00:00.000Z",
+      "description": "Zion – naïve círculo ☃, not a placeholder: ${oracle}"
+    },
+    {
+      "_id": "ABC:matrix",
+      "_rev": "-443270862",
+      "_type": {
+        "_id": "circlesoftrust",
+        "name": "Circle of Trust",
+        "collection": true
+      },
+      "status": "inactive",
+      "trustedProviders": []
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "Matrix Partners",
+      "_rev": "1091112919",
+      "_type": {
+        "_id": "circlesoftrust",
+        "name": "Circle of Trust",
+        "collection": true
+      },
+      "status": "active",
+      "trustedProviders": ["https://zion.example.com/saml2|saml2"]
+    }
+  ]
+}

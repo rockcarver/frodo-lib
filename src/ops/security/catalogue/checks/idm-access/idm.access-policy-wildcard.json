@@ -1,0 +1,204 @@
+{
+  "id": "idm.access-policy-wildcard",
+  "family": "IDM",
+  "title": "Access rule {element._id} allows read and action on every policy resource",
+  "name": "Policy endpoint open to ordinary users",
+  "risk": "critical",
+  "explanation": "An access rule of Identity Management grants read and action requests on every resource of the policy endpoint (policy/*) to a role that users who are not administrators hold; openidm-authorized is given to every authenticated user. The vendor's advisory names this default rule and recommends narrowing it to policy/managed/*, which is what the validation of managed objects needs.",
+  "riskRationale": "The vendor rates the advisory that names this rule as critical. The check reads the rule; it does not test whether the flaw can be exploited.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "ping:PingIDM-SECADV202607",
+    "idm:changed-functionality",
+    "idm:authorization-and-roles"
+  ],
+  "claims": [],
+  "read": "idm-access",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "pattern",
+          "op": "eq",
+          "value": "policy/*"
+        },
+        {
+          "path": "roles",
+          "op": "containsAny",
+          "value": [
+            "internal/role/openidm-authorized",
+            "internal/role/platform-provisioning"
+          ]
+        },
+        {
+          "path": "methods",
+          "op": "containsAny",
+          "value": [
+            "read"
+          ]
+        },
+        {
+          "path": "methods",
+          "op": "containsAny",
+          "value": [
+            "action"
+          ]
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "idm-access-rule",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "pattern",
+    "roles",
+    "methods",
+    "actions",
+    "hasCustomAuthz"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "In the access configuration, narrow the rules named in PingIDM-SECADV202607 from policy/* to policy/managed/*, for both roles. Give an integration that needs other policy resources a role of its own.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Back up the access configuration and try the change in a development environment first: a wrong access configuration can lock out administrators or open more than it closes."
+        },
+        {
+          "kind": "references",
+          "message": "Callers that use other policy resources with these roles lose access to them."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "rest": "GET /openidm/config/access, change the pattern policy/* to policy/managed/* in the rules of the two roles, then PUT /openidm/config/access with the whole entity",
+        "docs": [
+          "ping:PingIDM-SECADV202607",
+          "idm:authorization-and-roles"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "the default rule of every authenticated user",
+      "data": [
+        {
+          "_id": "[\"policy/*\",[\"internal/role/openidm-authorized\"],[\"action\",\"read\"],[\"*\"],\"\",[]]",
+          "pattern": "policy/*",
+          "roles": [
+            "internal/role/openidm-authorized"
+          ],
+          "methods": [
+            "action",
+            "read"
+          ],
+          "actions": [
+            "*"
+          ],
+          "hasCustomAuthz": false
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "the default rule of the provisioning role",
+      "data": [
+        {
+          "_id": "[\"policy/*\",[\"internal/role/platform-provisioning\"],[\"action\",\"read\"],[\"*\"],\"\",[]]",
+          "pattern": "policy/*",
+          "roles": [
+            "internal/role/platform-provisioning"
+          ],
+          "methods": [
+            "action",
+            "read"
+          ],
+          "actions": [
+            "*"
+          ],
+          "hasCustomAuthz": false
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "narrowed to managed objects",
+      "data": [
+        {
+          "_id": "[\"policy/managed/*\",[\"internal/role/openidm-authorized\"],[\"action\",\"read\"],[\"*\"],\"\",[]]",
+          "pattern": "policy/managed/*",
+          "roles": [
+            "internal/role/openidm-authorized"
+          ],
+          "methods": [
+            "action",
+            "read"
+          ],
+          "actions": [
+            "*"
+          ],
+          "hasCustomAuthz": false
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "the rule of the administrator",
+      "data": [
+        {
+          "_id": "[\"policy/*\",[\"internal/role/openidm-admin\"],[\"action\",\"read\"],[\"*\"],\"\",[]]",
+          "pattern": "policy/*",
+          "roles": [
+            "internal/role/openidm-admin"
+          ],
+          "methods": [
+            "action",
+            "read"
+          ],
+          "actions": [
+            "*"
+          ],
+          "hasCustomAuthz": false
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "read only",
+      "data": [
+        {
+          "_id": "[\"policy/*\",[\"internal/role/openidm-authorized\"],[\"read\"],[\"*\"],\"\",[]]",
+          "pattern": "policy/*",
+          "roles": [
+            "internal/role/openidm-authorized"
+          ],
+          "methods": [
+            "read"
+          ],
+          "actions": [
+            "*"
+          ],
+          "hasCustomAuthz": false
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "basis": "The same advisory names a second flaw that only an upgrade fixes; no configuration test is made for it. Releases that narrow these rules do so for new installations: an existing access configuration keeps the old rules until it is changed.",
+  "requires": {
+    "lib": "5.0.0-78"
+  }
+}

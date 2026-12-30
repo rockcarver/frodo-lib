@@ -1,0 +1,15 @@
+{
+  "_id": "neo-public",
+  "_type": {
+    "_id": "OAuth2Client",
+    "collection": true,
+    "name": "OAuth2 Clients"
+  },
+  "advancedOAuth2ClientConfig": {
+    "tokenEndpointAuthMethod": "none"
+  },
+  "coreOAuth2ClientConfig": {
+    "clientName": [],
+    "clientType": "Public"
+  }
+}

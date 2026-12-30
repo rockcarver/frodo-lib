@@ -9,6 +9,10 @@ import {
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import { resolveSecurityDocumentation } from './Documentation';
 import { securityFamilyLabel } from './Family';
+import {
+  securityMitigationEntries,
+  securityMitigationListProblems,
+} from './Levels';
 import type { SecurityCheck } from './SecurityTypes';
 import { securityVersionAtLeast } from './Version';
 
@@ -49,25 +53,82 @@ describe('bundled per-check catalogue structure', () => {
     expect(manifest.checks).toBe(fileChecks.length);
   });
 
+  it('holds the mitigation of every bundled check file as a list of levels, never as a single object', () => {
+    expect(checkFiles.length).toBeGreaterThan(0);
+    for (const name of checkFiles) {
+      const { mitigation } = JSON.parse(
+        readFileSync(join(directory, name), 'utf8')
+      ) as { mitigation: unknown };
+      // the file itself, before the loader has read it
+      expect({ file: name, isList: Array.isArray(mitigation) }).toEqual({
+        file: name,
+        isList: true,
+      });
+      const entries = securityMitigationEntries(mitigation);
+      expect({ file: name, readable: entries !== undefined }).toEqual({
+        file: name,
+        readable: true,
+      });
+      expect(securityMitigationListProblems(entries ?? [])).toEqual([]);
+    }
+    // and the loaded checks hold the lists as their files do
+    for (const check of BUILTIN_SECURITY_CATALOGUE.checks)
+      expect(Array.isArray(check.mitigation)).toBe(true);
+  });
+
   it('resolves every bundled guide to a readable offline URL', () => {
     const references = new Set(
       fileChecks.flatMap((check) => [
         ...(check.guide ?? []),
-        ...(check.mitigation.manual?.docs ?? []),
+        ...check.mitigation.flatMap((entry) => entry.manual?.docs ?? []),
       ])
     );
     for (const reference of references) {
       expect(resolveSecurityDocumentation(reference)).toMatchObject({
         reference,
         title: expect.stringMatching(/\S/),
+        // the documentation, and the article of a vendor advisory
         url: expect.stringMatching(
-          /^https:\/\/docs\.pingidentity\.com\/.+\.html(?:#.+)?$/
+          /^https:\/\/(?:docs\.pingidentity\.com\/.+\.html(?:#.+)?|support\.pingidentity\.com\/s\/article\/[A-Za-z0-9-]+)$/
         ),
       });
     }
     expect(resolveSecurityDocumentation('acme:internal-guide')).toEqual({
       reference: 'acme:internal-guide',
     });
+  });
+
+  it('gives no menu route in a bundled check and lists documentation for every mitigation', () => {
+    const mitigations = fileChecks.flatMap((check) =>
+      check.mitigation.map((entry) => ({ check: check.id, entry }))
+    );
+    // a guard against a loop that checks nothing
+    expect(mitigations.length).toBeGreaterThanOrEqual(fileChecks.length);
+    for (const { check, entry } of mitigations) {
+      // menus change: the summary names the setting and the documentation shows where it is; a customer layer may
+      // give a route of its own
+      expect({ check, console: entry.manual?.console }).toEqual({ check });
+      expect({ check, summary: entry.summary }).toEqual({
+        check,
+        summary: expect.not.stringMatching(/ > |<[a-z-]+>|Edit Details/),
+      });
+      expect({ check, docs: entry.manual?.docs?.length ?? 0 }).not.toEqual({
+        check,
+        docs: 0,
+      });
+      if (entry.manual?.rest !== undefined)
+        expect(entry.manual.rest).toMatch(/^(?:GET|POST|PUT|PATCH|DELETE) \S/);
+    }
+  });
+
+  it('lists each page of the documentation of a check once', () => {
+    for (const check of BUILTIN_SECURITY_CATALOGUE.checks) {
+      const urls = (check.documentation ?? []).map((guide) => guide.url);
+      expect({ check: check.id, urls }).toEqual({
+        check: check.id,
+        urls: [...new Set(urls)],
+      });
+    }
   });
 
   it('names catalogued families without losing their codes', () => {
@@ -118,5 +179,18 @@ describe('bundled per-check catalogue structure', () => {
     expect(
       Object.keys(manifest.files).filter((name) => name.startsWith('checks/'))
     ).toHaveLength(checkFiles.length);
+  });
+
+  it('hashes every file that the manifest lists, the catalogue file and the data files next to the checks included', () => {
+    const listed = Object.keys(manifest.files);
+    expect(listed).toContain('catalogue.json');
+    expect(listed.length).toBeGreaterThan(checkFiles.length);
+    for (const [name, hash] of Object.entries(manifest.files))
+      expect({ name, hash }).toEqual({
+        name,
+        hash: createHash('sha256')
+          .update(readFileSync(join(__dirname, 'catalogue', name)))
+          .digest('hex'),
+      });
   });
 });

@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-04
+status: accepted
+date: 2026-12-16
 decision-makers:
   - maintainers
 applies-to:
@@ -8,13 +8,14 @@ applies-to:
 issues:
   - rockcarver/frodo-lib#1114
   - rockcarver/frodo-cli#1264
+seal: sha256-g1:072b1a7eb6854e25a9e266be8571b84b953b443492a62137be4fac0659862afc
 ---
 
 # A read does not hide a refusal, and the export skips it
 
 ## Context and problem statement
 
-PingOne Advanced Identity Cloud answers some requests with HTTP 403 and the text "This operation is not available in PingOne Advanced Identity Cloud.": the deployment does not offer the thing (for example the SAML2 providers, the agents or the OAuth2 clients of the root realm of a tenant), which is not the same as having none. The rule was written down only as text, in the TSDoc of `getResult` (`src/utils/ExportImportUtils.ts`) and in `MIGRATION.md`: an export of everything skips what the deployment does not offer. Several reads carried that skip themselves and answered an empty list or `null`, so a caller that decides on the list (a delete of the circles of trust that name no provider, a reference that is reported as missing, a picker) could not tell "refused" from "none". The same reads returned an odd value for an answer that is not a page at all, and the first page of a list that says it is cut. The newer reads (the circles of trust, the read of one CIMD profile) already throw, and the exports skip; the list of CIMD profiles first asks whether the realm offers the type, and answers an empty list if it does not.
+PingOne Advanced Identity Cloud answers some requests with HTTP 403 and the text "This operation is not available in PingOne Advanced Identity Cloud.": the deployment does not offer the thing (for example the SAML2 providers, the agents or the OAuth2 clients of the root realm of a tenant), which is not the same as having none. The rule was written down only as text, in the TSDoc of `getResult` (`src/utils/ExportImportUtils.ts`) and in `MIGRATION.md`: an export of everything skips what the deployment does not offer. Several reads carried that skip themselves and answered an empty list or `null`, so a caller that decides on the list (a delete of the circles of trust that name no provider, a reference that is reported as missing, a picker) could not tell "refused" from "none". The same reads returned an odd value for an answer that is not a page at all, and the first page of a list that says it is cut. When this was decided, on 2026-12-04, the newer reads (the circles of trust, the read of one CIMD profile) already threw, and the exports skip; the list of CIMD profiles first asks whether the realm offers the type, and answers an empty list if it does not.
 
 ## Decision
 
@@ -31,7 +32,7 @@ PingOne Advanced Identity Cloud answers some requests with HTTP 403 and the text
 - A new read needs no check of the status: it wraps its failure and the code follows. A new export that wants the skip goes through the same helper, and a reviewer rejects a copy of the comparison.
 - The command line tells "not offered" from "none" and chooses what to show; the library only states the fact. The command line has to know the new code (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0001-library-is-the-brain-cli-is-a-thin-wrapper.md, the library is the brain).
 - Changing a function from the swallow to the throw is a `MIGRATION.md` item. This record supersedes nothing: the text in the TSDoc of `getResult` and in `MIGRATION.md` stays true.
-- A read that fails now where it used to answer an empty list may surprise a caller that relied on it; the TSDoc of every such read says so.
+- A read that fails where it used to answer an empty list may surprise a caller that relied on it; the TSDoc of every such read says so.
 
 ## Alternatives considered
 

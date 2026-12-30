@@ -62,6 +62,10 @@ const withCookie = (settings: Record<string, any>, to = true) => {
 };
 const putsOf = () =>
   tenant.requests.filter((request) => request.method === 'PUT');
+/** The settings as a write sends them: without their revision. */
+const sent = ({ _rev, ...settings }: Record<string, any>) => settings;
+/** The revision that the tenant gives the object when it stores it. */
+const NEXT_REVISION = '1+';
 
 /** Everything that a call of apply needs, for the realm alpha. */
 async function ready(check = TREE_COOKIE, extra: Record<string, unknown> = {}) {
@@ -88,16 +92,19 @@ describe('an approved finding of the tree cookie flag', () => {
     expect(result).toMatchObject({ findingId: finding.id, status: 'applied' });
     expect(result.reason).toBeUndefined();
     expect(putsOf()).toHaveLength(1);
-    // every member goes back as it was read: the secret reference, the other sections, the identity of the object
-    expect(putsOf()[0].body).toEqual(withCookie(before));
+    // every member goes back as it was read, the revision excepted, which the platform refuses: the secret reference, the other sections, the identity of the object
+    expect(before._rev).toBe('1');
     expect(putsOf()[0].body).toEqual({
-      ...before,
+      ...sent(before),
       trees: { ...before.trees, authenticationTreeCookieHttpOnly: true },
     });
     expect((putsOf()[0].body as any).security.sharedSecret).toEqual({
       $string: '&{am.authentication.shared.secret}',
     });
-    expect(tenant.held.alpha).toEqual(withCookie(before));
+    expect(tenant.held.alpha).toEqual({
+      ...withCookie(before),
+      _rev: NEXT_REVISION,
+    });
     // the request goes to the settings of the realm, never the global ones
     expect(putsOf()[0].path).toBe(
       '/am/json/realms/root/realms/alpha/realm-config/authentication'
@@ -235,7 +242,7 @@ describe('an approved finding of the tree cookie flag', () => {
       fingerprint: finding.fingerprint,
       subject: { type: 'authn-settings', id: '/bravo' },
       mitigation: {
-        strategy: 'automatic',
+        strategy: 'assisted',
         script: [
           { op: 'set', path: 'accountlockout.loginFailureCount', to: 0 },
         ],
@@ -251,7 +258,7 @@ describe('an approved finding of the tree cookie flag', () => {
     });
     expect(result.status).toBe('applied');
     expect(putsOf()).toHaveLength(1);
-    expect(putsOf()[0].body).toEqual(withCookie(before));
+    expect(putsOf()[0].body).toEqual(sent(withCookie(before)));
   });
 
   it('overwrites a change that someone else makes between the read and the request, and does not see it', async () => {
@@ -436,7 +443,7 @@ describe('what is refused with no request that writes', () => {
         });
         expect(result.status).toBe('refused');
         expect(result.reason).toBe(
-          'Direct changes are made to a Cloud tenant only'
+          'The change has not been shown to work on this type of deployment'
         );
         expect(sinceMark(tenant, mark)).toEqual([]);
         expect(probe.calls).toHaveLength(0);
@@ -580,7 +587,6 @@ describe('what is refused with no request that writes', () => {
       const layers = [customCookieLayer()];
       const setup = await ready('xx.cookie', {
         layers,
-        allowCustomAutomatic: true,
       });
       expect(setup.plan.status).toBe('ready');
       const [result] = await setup.apply();
@@ -596,7 +602,6 @@ describe('what is refused with no request that writes', () => {
       const layers = [customCookieLayer()];
       const setup = await ready('xx.cookie', {
         layers,
-        allowCustomAutomatic: true,
       });
       const [result] = await setup.frodo.security.mitigate.apply(
         [setup.finding],
@@ -857,7 +862,9 @@ describe('what the read-back says', () => {
         'get',
       ]);
       expect(tenant.held.alpha).toEqual(
-        what === 'ignores the write' ? before : stored(withCookie(before))
+        what === 'ignores the write'
+          ? before
+          : { ...stored(sent(withCookie(before))), _rev: NEXT_REVISION }
       );
       // paths only: no value of the object is in the result
       expect(JSON.stringify(result)).not.toContain(CHANGED);
@@ -871,7 +878,7 @@ describe('what the read-back says', () => {
     const [result] = await setup.apply();
     expect(result).toMatchObject({
       status: 'failed',
-      reason: 'The platform did not take the change',
+      reason: 'The platform did not take the change (HTTP 500: No)',
     });
     expect(result.entry?.status).toBe('failed');
     expect(
@@ -879,6 +886,25 @@ describe('what the read-back says', () => {
     ).toEqual(['pending', 'failed']);
     expect(tenant.held.alpha).toEqual(before);
     expect(putsOf()).toHaveLength(1);
+  });
+
+  it('gives what the platform said in the reason, on one line, cut and masked', async () => {
+    const setup = await ready();
+    tenant.writes.push({
+      status: 400,
+      message:
+        'Invalid attribute specified.\n\u001b[31mred password=placeholder-secret-0007 ' +
+        'x'.repeat(2000),
+    });
+    const [result] = await setup.apply();
+    expect(result.status).toBe('failed');
+    expect(result.reason).toMatch(
+      /^The platform did not take the change \(HTTP 400: Invalid attribute specified\. \[31mred password=\*\*\* x+\)$/
+    );
+    expect(result.reason!.length).toBeLessThan(4200);
+    expect(result.reason).not.toContain('placeholder-secret-0007');
+    // the journal holds no text of the platform
+    expect(JSON.stringify(result.entry)).not.toContain('Invalid attribute');
   });
 
   it('is applied, with the reason, when the request failed and the read-back shows the change', async () => {
@@ -991,12 +1017,13 @@ describe('two findings of one object', () => {
       'get',
     ]);
     const [first, second] = putsOf();
-    expect(first.body).toEqual(withCookie(before));
+    expect(first.body).toEqual(sent(withCookie(before)));
     // the second request holds the change of the first and its own, and nothing else
     const expected = withCookie(before);
     expected.accountlockout.loginFailureLockoutMode = true;
-    expect(second.body).toEqual(expected);
-    expect(tenant.held.alpha).toEqual(expected);
+    expect(second.body).toEqual(sent(expected));
+    // two writes, and the tenant gave the object a new revision at each
+    expect(tenant.held.alpha).toEqual({ ...expected, _rev: '1++' });
     // the entries of one call share the run, and have an id each
     const entries = setup.probe.calls.at(-1)!.journal.entries;
     expect(entries.map((entry) => entry.status)).toEqual([
@@ -1035,7 +1062,11 @@ describe('two findings of one object', () => {
     expect(tenant.held.alpha.accountlockout.loginFailureLockoutMode).toBe(
       false
     );
-    expect(tenant.held.alpha).toEqual({ ...withCookie(before), added: 1 });
+    expect(tenant.held.alpha).toEqual({
+      ...withCookie(before),
+      _rev: NEXT_REVISION,
+      added: 1,
+    });
     expect(setup.probe.calls.at(-1)!.journal.entries).toHaveLength(1);
   });
 
@@ -1210,7 +1241,7 @@ describe('what a caller hands over is read once', () => {
         enumerable: true,
         get: params.get,
       }),
-      policy: Object.defineProperty({}, 'unrelated', {
+      policy: Object.defineProperty({}, 'session', {
         enumerable: true,
         get: policy.get,
       }),
@@ -1474,7 +1505,6 @@ describe('a polluted Object.prototype: the answers of the library', () => {
     ['versions', 5],
     ['policy', { session: { maxIdleMinutes: 'x' } }],
     ['policy', 5],
-    ['allowCustomAutomatic', true],
   ] as [string, unknown][])(
     'does not read the option %s of the preparation from the prototype when the call has none',
     async (name, value) => {
@@ -1906,20 +1936,23 @@ function customCookieLayer(): SecurityCatalogueDocument {
     evaluate: { type: 'property', path: COOKIE_PATH, op: 'eq', value: false },
     subject: { type: 'authn-settings', id: '{realm}' },
     evidence: [COOKIE_PATH],
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'Enable the flag.',
-      preconditions: [{ kind: 'confirm', message: 'Scripts stop working.' }],
-      reversible: true,
-      manual: { console: 'Settings' },
-      script: [
-        { op: 'set', path: COOKIE_PATH, to: true },
-        {
-          op: 'assert',
-          that: { path: COOKIE_PATH, op: 'eq', value: true },
-        },
-      ],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'assisted',
+        summary: 'Enable the flag.',
+        preconditions: [{ kind: 'confirm', message: 'Scripts stop working.' }],
+        reversible: true,
+        manual: { console: 'Settings' },
+        script: [
+          { op: 'set', path: COOKIE_PATH, to: true },
+          {
+            op: 'assert',
+            that: { path: COOKIE_PATH, op: 'eq', value: true },
+          },
+        ],
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     tests: [
       {
@@ -1933,7 +1966,6 @@ function customCookieLayer(): SecurityCatalogueDocument {
     schema: 1,
     catalogue: 'cust',
     namespace: 'xx',
-    allowAutomatic: true,
     checks: [check],
   };
 }
@@ -1975,7 +2007,6 @@ describe('hostile input to apply', () => {
       policy: {},
       layers: [],
       realm: 'alpha',
-      allowCustomAutomatic: false,
     } as Record<string, unknown>,
   });
 
@@ -2003,7 +2034,6 @@ describe('hostile input to apply', () => {
         'policy',
         'layers',
         ['realm', 'text'],
-        ['allowCustomAutomatic', 'json'],
       ],
     },
     { path: ['options', 'approvals'], kind: 'list' },
@@ -2086,12 +2116,8 @@ describe('hostile input to apply', () => {
       'a getter of data that is copied is read once, and the copy is used',
     ],
     [
-      /^options: (journal|layers|params|policy|versions|realm|allowCustomAutomatic) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
+      /^options: (journal|layers|params|policy|versions|realm) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
       'an option that the options do not have themselves is an option that was not given',
-    ],
-    [
-      /^options: allowCustomAutomatic (?!as a getter that throws)/,
-      'a flag that only a check of a customer layer reads, and no such check is ever written',
     ],
     [
       /^options: (journal|versions) that is null$|^options\.(journal|versions): null as the object$/,
@@ -2106,7 +2132,8 @@ describe('hostile input to apply', () => {
       'the version of the command line is optional',
     ],
     [
-      /^options\.(params|policy): (an object that only inherits its members|an instance of a class that has the members as getters|an object as the object)$|^options: (params|policy) that is an object$|^options\.params: an object that holds itself as the object$|^options: params that is an object that holds itself$/,
+      // a policy takes no key that is not its own, so an object with a member of the caller is refused there
+      /^options\.(params|policy): (an object that only inherits its members|an instance of a class that has the members as getters)$|^options\.params: an object as the object$|^options: params that is an object$|^options\.params: an object that holds itself as the object$|^options: params that is an object that holds itself$/,
       'a record that holds no member of its own, or members that nothing reads',
     ],
     [

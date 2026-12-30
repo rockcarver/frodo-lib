@@ -58,18 +58,19 @@ describe('NodeApi versioning unit coverage', () => {
     expect(NodeApi.requireVersion(makeState('8.1.1'))).toBe(true);
   });
 
-  test('getNodeVersionPathSegment covers explicit and default version paths', () => {
+  test('getNodeVersionPathSegment covers explicit version paths and has no default', () => {
     expect(
       NodeApi.getNodeVersionPathSegment({
         nodeTypeVersion: '2.0',
         state: makeState('8.1.0'),
       })
     ).toBe('/2.0');
-    expect(
+    // the api layer has no default version: with AM 8.1.0 or later a call without one is refused
+    expect(() =>
       NodeApi.getNodeVersionPathSegment({
         state: makeState('8.1.0'),
       })
-    ).toBe('/1.0');
+    ).toThrow(expect.objectContaining({ code: 'NODE_VERSION_INVALID' }));
     expect(
       NodeApi.getNodeVersionPathSegment({
         nodeTypeVersion: '2.0',
@@ -102,26 +103,23 @@ describe('NodeApi versioning unit coverage', () => {
     );
   });
 
-  test('getNodeType covers explicit and default nodeTypeVersion path', async () => {
+  test('getNodeType covers the explicit nodeTypeVersion path and has no default', async () => {
     await NodeApi.getNodeType({
       nodeType,
       nodeTypeVersion: '2.0',
       state: makeState('8.1.0'),
     });
-    await NodeApi.getNodeType({
-      nodeType,
-      state: makeState('8.1.0'),
-    });
+    await expect(
+      NodeApi.getNodeType({
+        nodeType,
+        state: makeState('8.1.0'),
+      })
+    ).rejects.toMatchObject({ code: 'NODE_VERSION_INVALID' });
 
+    expect(postMock).toHaveBeenCalledTimes(1);
     expect(postMock).toHaveBeenNthCalledWith(
       1,
       'https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/PageNode/2.0?_action=getType',
-      {},
-      expect.any(Object)
-    );
-    expect(postMock).toHaveBeenNthCalledWith(
-      2,
-      'https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/PageNode/1.0?_action=getType',
       {},
       expect.any(Object)
     );
@@ -295,6 +293,215 @@ describe('NodeApi versioning unit coverage', () => {
 
     expect(postMock).toHaveBeenCalledWith(
       'https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/designer-my-service/1.0?_action=schema',
+      {},
+      expect.any(Object)
+    );
+  });
+});
+
+/**
+ * The seven functions of this file that put a node type version into the path, each called the way a caller calls it, with the
+ * version as the one thing that changes. `send` says which mock receives the request.
+ */
+const VERSIONED_CALLS: {
+  name: string;
+  call: (nodeTypeVersion: unknown, state: any) => Promise<unknown>;
+  send: () => any;
+}[] = [
+  {
+    name: 'getNodeType',
+    call: (v, state) =>
+      NodeApi.getNodeType({ nodeType, nodeTypeVersion: v as string, state }),
+    send: () => postMock,
+  },
+  {
+    name: 'getNodesByType',
+    call: (v, state) =>
+      NodeApi.getNodesByType({ nodeType, nodeTypeVersion: v as string, state }),
+    send: () => getMock,
+  },
+  {
+    name: 'getNode',
+    call: (v, state) =>
+      NodeApi.getNode({
+        nodeId,
+        nodeType,
+        nodeTypeVersion: v as string,
+        state,
+      }),
+    send: () => getMock,
+  },
+  {
+    name: 'createNode',
+    call: (v, state) =>
+      NodeApi.createNode({
+        nodeType,
+        nodeTypeVersion: v as string,
+        nodeData,
+        state,
+      }),
+    send: () => postMock,
+  },
+  {
+    name: 'getNodeSchema',
+    call: (v, state) =>
+      NodeApi.getNodeSchema({ nodeType, nodeTypeVersion: v as string, state }),
+    send: () => postMock,
+  },
+  {
+    name: 'putNode',
+    call: (v, state) =>
+      NodeApi.putNode({
+        nodeId,
+        nodeType,
+        nodeTypeVersion: v as string,
+        nodeData,
+        state,
+      }),
+    send: () => putMock,
+  },
+  {
+    name: 'deleteNode',
+    call: (v, state) =>
+      NodeApi.deleteNode({
+        nodeId,
+        nodeType,
+        nodeTypeVersion: v as string,
+        state,
+      }),
+    send: () => deleteMock,
+  },
+];
+
+describe.each(VERSIONED_CALLS)(
+  'NodeApi.$name and the node type version',
+  ({ call, send }) => {
+    test('1: AM 8.1.0 or later and no version: refused with NODE_VERSION_INVALID, nothing is sent', async () => {
+      for (const amVersion of ['8.1.0', '8.1.1', '9.0.0']) {
+        await expect(
+          call(undefined, makeState(amVersion))
+        ).rejects.toMatchObject({
+          code: 'NODE_VERSION_INVALID',
+        });
+      }
+      expect(generateAmApiMock).not.toHaveBeenCalled();
+      expect(send()).not.toHaveBeenCalled();
+    });
+
+    test('2: AM 8.1.0 or later and the word latest: refused, this layer has nothing to resolve it with', async () => {
+      await expect(call('latest', makeState('9.0.0'))).rejects.toMatchObject({
+        code: 'NODE_VERSION_INVALID',
+      });
+      expect(send()).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['an empty text', ''],
+      ['a number', 2],
+      ['null', null],
+      ['an object', { toString: () => '2.0' }],
+      ['a path', '1.0/../x'],
+      ['an escaped path', '%2e%2e'],
+      ['a newline', '2.0\n'],
+      ['a NUL character', '2.0\u0000'],
+      ['a text of a million characters', '1.'.repeat(500000)],
+    ])(
+      '3: AM 8.1.0 or later and %s: refused before the request, with a text that does not hold it',
+      async (_label, value) => {
+        const failure: any = await call(value, makeState('9.0.0')).catch(
+          (e) => e
+        );
+        expect(failure.code).toBe('NODE_VERSION_INVALID');
+        expect(failure.message).not.toContain('..');
+        expect(generateAmApiMock).not.toHaveBeenCalled();
+        expect(send()).not.toHaveBeenCalled();
+      }
+    );
+
+    test('4: a revoked proxy is refused with the code, not with the error of the engine', async () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      await expect(call(proxy, makeState('9.0.0'))).rejects.toMatchObject({
+        code: 'NODE_VERSION_INVALID',
+      });
+      expect(send()).not.toHaveBeenCalled();
+    });
+
+    test.each([undefined, 'latest', '2.0', 2, '1.0/../x', { any: 'thing' }])(
+      '5: below AM 8.1.0 the version is not read and not checked: %p sends the request without a version',
+      async (value) => {
+        for (const amVersion of ['8.0.9', '7.5.0', undefined]) {
+          send().mockClear();
+          await call(value, makeState(amVersion));
+          expect(send()).toHaveBeenCalledTimes(1);
+          const url: string = send().mock.calls[0][0];
+          expect(url).toContain('/nodes/PageNode');
+          expect(url).not.toMatch(/\/nodes\/PageNode\/[0-9]/);
+          expect(url).not.toContain('..');
+        }
+      }
+    );
+
+    test.each(['1.0', '2.0', '1.1.0', '1234.5678.90'])(
+      '6: AM 8.1.0 or later and %s: the version is the one in the path',
+      async (version) => {
+        await call(version, makeState('8.1.0'));
+        expect(send()).toHaveBeenCalledTimes(1);
+        expect(send().mock.calls[0][0]).toContain(`/nodes/PageNode/${version}`);
+      }
+    );
+  }
+);
+
+describe('NodeApi and a node type or a node id that is a name of Object.prototype', () => {
+  test.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty'])(
+    '1: %s is only text in the path of the request',
+    async (name) => {
+      await NodeApi.getNode({
+        nodeId: name,
+        nodeType: name,
+        nodeTypeVersion: '2.0',
+        state: makeState('8.1.0'),
+      });
+      expect(getMock).toHaveBeenCalledWith(
+        `https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/${name}/2.0/${name}`,
+        expect.any(Object)
+      );
+      expect(Object.keys({})).toEqual([]);
+      expect(({} as any).polluted).toBeUndefined();
+    }
+  );
+});
+
+describe('NodeApi: the calls that never take a version from a caller', () => {
+  test('1: getNodeTypes and getNodes send no version, at any AM version', async () => {
+    for (const amVersion of ['7.5.0', '9.0.0']) {
+      await NodeApi.getNodeTypes({ state: makeState(amVersion) });
+      await NodeApi.getNodes({ state: makeState(amVersion) });
+    }
+    for (const call of postMock.mock.calls) {
+      expect(call[0]).toMatch(/nodes\?_action=(getAllTypes|nextdescendents)$/);
+    }
+  });
+
+  test('2: a custom node (node designer) schema asks for 1.0 on its own at AM 8.1.0 or later, and for no version below', async () => {
+    await NodeApi.getCustomNodeSchema({
+      serviceName: 'my-service',
+      state: makeState('9.0.0'),
+    });
+    await NodeApi.getCustomNodeSchema({
+      serviceName: 'my-service',
+      state: makeState('7.5.0'),
+    });
+    expect(postMock).toHaveBeenNthCalledWith(
+      1,
+      'https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/designer-my-service/1.0?_action=schema',
+      {},
+      expect.any(Object)
+    );
+    expect(postMock).toHaveBeenNthCalledWith(
+      2,
+      'https://example.com/am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/nodes/designer-my-service?_action=schema',
       {},
       expect.any(Object)
     );

@@ -1,4 +1,5 @@
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
+import { holdsKeptSecret, keepBeforeDelete } from '../api/KeptSecretWrite';
 import {
   deleteServiceNextDescendent as _deleteServiceNextDescendent,
   getListOfServices as _getListOfServices,
@@ -31,6 +32,9 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
+import { listedIdOf, ownValueOf } from '../utils/RequestPathUtils';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { importConfigEntities, readConfigEntity } from './IdmConfigOps';
 import {
@@ -44,7 +48,11 @@ import {
   isCloudRootRealm,
   isSelected,
   isSelectedEntry,
+  listedRealm,
+  listFolderAsSpelled,
   mergeSingleton,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   readFileSetJson,
@@ -60,6 +68,7 @@ import {
   settleSelectionOfRealm,
   skippedOf,
   splitSingleton,
+  splitSingletonWithFindings,
   statusWords,
   withoutRequest,
   type RealmOrder,
@@ -70,6 +79,7 @@ import {
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -108,7 +118,7 @@ export type Service = {
    * @param {string} serviceId The service to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} The deleted service
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent.
    */
   deleteFullService(
     serviceId: string,
@@ -120,7 +130,7 @@ export type Service = {
    * @param {string} nextDescendentName The id (the name) of the next descendent to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused, and nothing is sent for it.
    */
   deleteServiceNextDescendent(
     serviceId: string,
@@ -133,7 +143,7 @@ export type Service = {
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused: it is not deleted and counts as one that could not be.
    */
   deleteServiceNextDescendents(
     serviceId: string,
@@ -141,7 +151,7 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
+   * Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted, no request is sent for it, and it counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns Promise resolving to an array of deleted services
    * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services (it is not an empty realm: nothing is deleted). After all services are attempted, names each failed service. Successful deletes are reported, and services unavailable in PingOne Advanced Identity Cloud are skipped.
@@ -191,7 +201,7 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the service that this names: the service whose `_type._id` is an id (`{ id }`); every service when it is left out. The services take an id only, so a selection by name or by prefix is refused. The pull reads the list of realms when no realm was asked for and the list of the services of each realm, as the pull of every service does, and then, in each realm, only the service that the selection names (one read of the service and one of its descendents): the list holds the id of every service, which is the id that a service is read by. The files and the findings are those that the pull of every service gives for that service. Only the selected service is read, so the pull does not see that its file name is, on a file system that ignores case, the file name of another service: that finding is made by the pull of every service. No finding has a `name`: a service is named by its id. A realm that was read and lists no service with the selected id is one `unreadable` finding, `<realm folder>/<id>`; a realm that does not offer services is the `notice` of the pull of every service. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every service.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -216,13 +226,13 @@ export type Service = {
     realmOrder?: 'realm-name' | 'folder-name'
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the global CORS configuration as a file set: one file, `cors/cors-config.json`, and the folder `cors`, which the file set owns. The file holds three members: `corsServiceGlobal`, the entry of the global service `CorsService` (its `enabled` switch and its `_rev` as the tenant gave them; `location` and the next descendents are left out), `corsServices`, the configurations of that service in the order that the tenant gives them, and `idmCorsConfig`, the IDM configuration `servletfilter/cors`, which is the CORS filter of IDM. The JSON has the keys in order, every `${` escaped so that a push reads it as text (a `${NAME}` that the file holds escaped stays text in the service part; in the IDM part it stays text unless the state holds a value for `NAME`, because the import of the IDM configuration fills it in again, see `pushCorsConfig`), and a newline at the end. A pull reads only the one service `CorsService` with `readFullService`, as the entry and its next descendents (two requests), and then, on every deployment that has IDM, the IDM configuration `servletfilter/cors` with `readConfigEntity` (one request, as the tenant has it): a classic deployment has no IDM, so nothing is requested from it and `idmCorsConfig` is `{}`. An unset deployment type is not a classic one. The service is read before the IDM configuration. A part that cannot be read (the service is not there or is not available in PingOne Advanced Identity Cloud, the IDM configuration is not there, either read fails, the entry is not of the service type `CorsService`, or a configuration is one that a push would refuse: it holds no `_id` or `_type._id` that is one name, or its `_id` is the one of another configuration, see `pushCorsConfig`) ends the pull with an error that names the part and never holds the request that failed: no file set is made from half of the parts, because it would be written over a whole file. A `nextDescendents` member of the entry is not refused: the configurations are the list `corsServices`. The findings are always empty: the type has one file. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the global CORS configuration as a file set: one file, `cors/cors-config.json`, and the folder `cors`, which the file set owns. The file holds three members: `corsServiceGlobal`, the entry of the global service `CorsService` (its `enabled` switch and its `_rev` as the tenant gave them; `location` and the next descendents are left out), `corsServices`, the configurations of that service in the order that the tenant gives them, and `idmCorsConfig`, the IDM configuration `servletfilter/cors`, which is the CORS filter of IDM. The JSON has the keys in order, every `${` escaped so that a push reads it as text (a `${NAME}` that the file holds escaped stays text in both parts, see `pushCorsConfig`), and a newline at the end. A pull reads only the one service `CorsService` with `readFullService`, as the entry and its next descendents (two requests), and then, on every deployment that has IDM, the IDM configuration `servletfilter/cors` with `readConfigEntity` (one request, as the tenant has it): a classic deployment has no IDM, so nothing is requested from it and `idmCorsConfig` is `{}`. An unset deployment type is not a classic one. The service is read before the IDM configuration. A part that cannot be read (the service is not there or is not available in PingOne Advanced Identity Cloud, the IDM configuration is not there, either read fails, the entry is not of the service type `CorsService`, or a configuration is one that a push would refuse: it holds no `_id` or `_type._id` that is one name, or its `_id` is the one of another configuration, see `pushCorsConfig`) ends the pull with an error that names the part and never holds the request that failed: no file set is made from half of the parts, because it would be written over a whole file. A `nextDescendents` member of the entry is not refused: the configurations are the list `corsServices`. The findings are always empty: the type has one file. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type
    * @throws {FrodoError} if a part cannot be read, or the service holds an entry or a configuration that a push would refuse; nothing is returned then, and the IDM configuration is not asked for after the service failed
    */
   pullCorsConfig(): Promise<PullResult>;
   /**
-   * Push the global CORS configuration from a file set: read the file `cors/cors-config.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write its two parts, the IDM part first: the IDM configuration `servletfilter/cors` (member `idmCorsConfig`) with one request through `importConfigEntities`, then the entry of the global service `CorsService` (member `corsServiceGlobal`), and then each configuration of the service (the list `corsServices`), each with its own request, as the file holds it, through `putFullService`. Nothing is deleted and each part is replaced whole: the filter and each configuration that the file holds are written as the file holds them (a member that the file lacks is gone from the copy of the tenant, and an `acceptedOrigins` that is empty empties it), and a configuration of the tenant that the file lacks is left as it is. A `${NAME}` that the file holds escaped stays text in the service part; in the IDM part it stays text unless the state holds a value for `NAME`, because the import of the IDM configuration fills it in again. The name of the file is never read and no other file of the reader is read or listed. Every part is one object of the run, with an outcome of its own, and a part that fails does not stop the other: the service is written although the IDM part failed. The ids are those of the type and never those of the file: the IDM configuration has to hold the `_id` `servletfilter/cors`, and the entry the `_type._id` `CorsService`. The service is checked whole before its first request: the entry is a JSON object without a `nextDescendents` member (the configurations are the list `corsServices`), `corsServices` is a list (a file that has none, or `null`, an object or a text in its place, is refused for the service part, and the IDM part is still written), the list holds JSON objects, each with an `_id` and a `_type._id` that are one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, `${`, control character or lone surrogate, not starting with `;`, `.;` or `..;` (blanks before the `;` count), and no blank at either end: a space or another Unicode separator, the no-break space too), and no `_id` twice; one configuration that is refused keeps the entry and the other configurations from being written. The entry and each configuration are sent as the file holds them: `enabled` is sent as it is (`false` too, and none is added to a file that has none), and nothing is retried without it, so a tenant that refuses an entry that is disabled (the PingOne Advanced Identity Cloud answers with 400 for this service) gives a failed outcome for the service, and the configurations after the entry are then not written. The entry is not sent with its `_rev`. A deployment that has no IDM (a classic one) is never sent the IDM part: when the file holds a filter, one outcome with `skipped` says so, and a file with `{}` or no filter has no outcome for it. On every other deployment an IDM part that is not a JSON object, is `{}` (what a file pulled from a classic deployment holds: pushed to Cloud it gives an error for the IDM part and writes the service), holds another `_id`, or holds no `initParams` that is an object (the filter is written whole, and without `initParams` it would lose its allowed origins; an object that is empty counts as one, and so does one that holds other members only) is the error of the IDM outcome and nothing is sent to IDM, and the service is written. A part that names an ESV that the tenant does not hold is refused alone and nothing is written for it. The push changes who may call the tenant from a browser: read the file before pushing it. Whatever fails (a file that is not there, is not JSON or is not a JSON object, a placeholder that has no value, a part that is refused, a refusal of the tenant) is the error of an outcome, without the request that failed, and the push does not throw for it. The id of an outcome is `servletfilter/cors` for the IDM part and `CorsService` for the service; the path of the file, `cors/cors-config.json`, when the file could not be used.
+   * Push the global CORS configuration from a file set: read the file `cors/cors-config.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write its two parts, the IDM part first: the IDM configuration `servletfilter/cors` (member `idmCorsConfig`) with one request through `importConfigEntities`, then the entry of the global service `CorsService` (member `corsServiceGlobal`), and then each configuration of the service (the list `corsServices`), each with its own request, as the file holds it, through `putFullService`. Nothing is deleted and each part is replaced whole: the filter and each configuration that the file holds are written as the file holds them (a member that the file lacks is gone from the copy of the tenant, and an `acceptedOrigins` that is empty empties it), and a configuration of the tenant that the file lacks is left as it is. A `${NAME}` that the file holds escaped stays text in both parts. The name of the file is never read and no other file of the reader is read or listed. Every part is one object of the run, with an outcome of its own, and a part that fails does not stop the other: the service is written although the IDM part failed. The ids are those of the type and never those of the file: the IDM configuration has to hold the `_id` `servletfilter/cors`, and the entry the `_type._id` `CorsService`. The service is checked whole before its first request: the entry is a JSON object without a `nextDescendents` member (the configurations are the list `corsServices`), `corsServices` is a list (a file that has none, or `null`, an object or a text in its place, is refused for the service part, and the IDM part is still written), the list holds JSON objects, each with an `_id` and a `_type._id` that are one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, `${`, control character or lone surrogate, not starting with `;`, `.;` or `..;` (blanks before the `;` count), and no blank at either end: a space or another Unicode separator, the no-break space too), and no `_id` twice; one configuration that is refused keeps the entry and the other configurations from being written. The entry and each configuration are sent as the file holds them: `enabled` is sent as it is (`false` too, and none is added to a file that has none), and nothing is retried without it, so a tenant that refuses an entry that is disabled (the PingOne Advanced Identity Cloud answers with 400 for this service) gives a failed outcome for the service, and the configurations after the entry are then not written. The entry is not sent with its `_rev`. A deployment that has no IDM (a classic one) is never sent the IDM part: when the file holds a filter, one outcome with `skipped` says so, and a file with `{}` or no filter has no outcome for it. On every other deployment an IDM part that is not a JSON object, is `{}` (what a file pulled from a classic deployment holds: pushed to Cloud it gives an error for the IDM part and writes the service), holds another `_id`, or holds no `initParams` that is an object (the filter is written whole, and without `initParams` it would lose its allowed origins; an object that is empty counts as one, and so does one that holds other members only) is the error of the IDM outcome and nothing is sent to IDM, and the service is written. A part that names an ESV that the tenant does not hold is refused alone and nothing is written for it. The push changes who may call the tenant from a browser: read the file before pushing it. Whatever fails (a file that is not there, is not JSON or is not a JSON object, a placeholder that has no value, a part that is refused, a refusal of the tenant) is the error of an outcome, without the request that failed, and the push does not throw for it. The id of an outcome is `servletfilter/cors` for the IDM part and `CorsService` for the service; the path of the file, `cors/cors-config.json`, when the file could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each part that was written, the IDM part first, or one outcome with the path of the file when it could not be used; a part that a classic deployment skips has an outcome with `skipped` when the file holds a filter
    */
@@ -275,7 +285,7 @@ export default (state: State): Service => {
      * @param {string} nextDescendentName The id (the name) of the next descendent to delete
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-     * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+     * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused, and nothing is sent for it.
      */
     async deleteServiceNextDescendent(
       serviceId: string,
@@ -296,7 +306,7 @@ export default (state: State): Service => {
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
      * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-     * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+     * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused: it is not deleted and counts as one that could not be.
      */
     async deleteServiceNextDescendents(
       serviceId: string,
@@ -616,9 +626,11 @@ export async function getFullServices({
 
     fullServiceData = await Promise.all(
       serviceList.map(async (listItem) => {
+        // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+        const listedId = listedIdOf(listItem) as string;
         try {
           const fullService = await readFullService({
-            serviceId: listItem._id,
+            serviceId: listedId,
             globalConfig,
             state,
           });
@@ -629,7 +641,7 @@ export async function getFullServices({
         } catch (error) {
           if (!isUnavailableServiceError(error)) {
             const failure = new FrodoError(
-              `Unable to retrieve data for service '${listItem._id}'`,
+              `Unable to retrieve data for service '${typeof listedId === 'string' ? listedId : '(not text)'}'`,
               error
             );
             if (resultCallback) resultCallback(failure);
@@ -652,6 +664,31 @@ export async function getFullServices({
   }
   debugMessage({ message: `ServiceOps.getFullServices: end`, state });
   return fullServiceData.filter((data) => !!data); // make sure to filter out any undefined objects
+}
+
+/** A service as the tenant holds it, with its descendents, or undefined when it holds none. */
+async function readStoredService({
+  serviceId,
+  globalConfig,
+  state,
+}: {
+  serviceId: string;
+  globalConfig: boolean;
+  state: State;
+}): Promise<FullService | undefined> {
+  let service: AmServiceSkeleton;
+  try {
+    service = await getService({ serviceId, globalConfig, state });
+  } catch (error) {
+    if (getFailedResponse(error)?.status === 404) return undefined;
+    throw error;
+  }
+  const nextDescendents = await getServiceDescendents({
+    serviceId,
+    globalConfig,
+    state,
+  });
+  return { ...service, nextDescendents };
 }
 
 /**
@@ -679,14 +716,35 @@ export async function putFullService({
       message: `ServiceOps.putFullService: start, serviceId=${serviceId}, globalConfig=${globalConfig}`,
       state,
     });
-    const fullServiceDataCopy = cloneDeep(fullServiceData);
-    const nextDescendents = fullServiceDataCopy.nextDescendents;
-    const transportType = fullServiceDataCopy.transportType;
+    let fullServiceDataCopy = cloneDeep(fullServiceData);
+    let nextDescendents = fullServiceDataCopy.nextDescendents;
 
     // the entry keeps its own `enabled` switch when it has one (frodo-lib#1152);
     // each next descendent is written with its own PUT below, the revision is the server's
     delete fullServiceDataCopy.nextDescendents;
     delete fullServiceDataCopy._rev;
+
+    // a clean import deletes the service before it writes it, so the stored values of secrets of an export that could not be
+    // opened are taken first
+    if (clean && holdsKeptSecret({ ...fullServiceDataCopy, nextDescendents })) {
+      const stored = await readStoredService({
+        serviceId,
+        globalConfig,
+        state,
+      });
+      const kept = keepBeforeDelete(
+        { ...fullServiceDataCopy, nextDescendents },
+        stored,
+        `service ${serviceId}`,
+        state
+      ) as FullService | undefined;
+      // left as it is: the file changes where a secret of the tenant would be sent
+      if (kept === undefined) return stored;
+      nextDescendents = kept.nextDescendents;
+      delete kept.nextDescendents;
+      fullServiceDataCopy = kept;
+    }
+    const transportType = fullServiceDataCopy.transportType;
 
     if (clean) {
       try {
@@ -890,7 +948,7 @@ export async function putFullServices({
  * @param {string} nextDescendentName The id (the name) of the next descendent to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused, and nothing is sent for it.
  */
 export async function deleteServiceNextDescendent({
   serviceId,
@@ -914,15 +972,16 @@ export async function deleteServiceNextDescendent({
       state,
     });
     const descendent = descendents.find(
-      (item) => item._id === nextDescendentName
+      (item) => listedIdOf(item) === nextDescendentName
     );
     if (!descendent) {
       throw new FrodoError(`Descendent '${nextDescendentName}' not found`);
     }
+    // read as own data properties: the api layer refuses a type or an id that names nothing
     const result = await _deleteServiceNextDescendent({
       serviceId,
-      serviceType: descendent._type._id,
-      serviceNextDescendentId: descendent._id,
+      serviceType: listedIdOf(ownValueOf(descendent, '_type')) as string,
+      serviceNextDescendentId: listedIdOf(descendent) as string,
       globalConfig,
       state,
     });
@@ -945,7 +1004,7 @@ export async function deleteServiceNextDescendent({
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..`, is not a text, is empty or is blank is refused: it is not deleted and counts as one that could not be.
  */
 export async function deleteServiceNextDescendents({
   serviceId,
@@ -975,17 +1034,18 @@ export async function deleteServiceNextDescendents({
     outcomes = await Promise.all(
       descendents.map(async (descendent, index) => {
         let result: AmServiceSkeleton;
+        const descendentId = listedIdOf(descendent) as string;
         try {
           result = await _deleteServiceNextDescendent({
             serviceId,
-            serviceType: descendent._type._id,
-            serviceNextDescendentId: descendent._id,
+            serviceType: listedIdOf(ownValueOf(descendent, '_type')) as string,
+            serviceNextDescendentId: descendentId,
             globalConfig,
             state,
           });
         } catch (error) {
           const failure = new FrodoError(
-            `Error deleting descendent '${descendent._id}' of service '${serviceId}'`,
+            `Error deleting descendent '${typeof descendentId === 'string' ? descendentId : '(not text)'}' of service '${serviceId}'`,
             error
           );
           if (resultCallback) resultCallback(failure);
@@ -1023,7 +1083,7 @@ export async function deleteServiceNextDescendents({
  * @param {string} serviceId The service to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} The deleted service
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent.
  */
 export async function deleteFullService({
   serviceId,
@@ -1053,7 +1113,7 @@ export async function deleteFullService({
 }
 
 /**
- * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted (its request is refused): it counts as one service that could not be deleted, and the others are still tried. A realm that the deployment does not offer services in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
+ * Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted and no request is sent for it: it counts as one service that could not be deleted, and the others are still tried. A realm that the deployment does not offer services in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @return {Promise<AmServiceSkeleton[]>} a promise resolving to an array of deleted service objects
  */
@@ -1077,25 +1137,25 @@ export async function deleteFullServices({
     // one after the other, in the order of the list: the requests, the messages and the errors come in that order, and no delete
     // runs while another one is still on its way (a service may depend on the configuration of another)
     for (const serviceListItem of serviceList) {
+      // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+      const serviceId = listedIdOf(serviceListItem) as string;
+      const label = typeof serviceId === 'string' ? serviceId : '(not text)';
       try {
-        // refuses an id that leaves the route of the request before it sends a request: a refused service is one failed service
+        // refuses an id that is not a plain id before it sends a request: a refused service is one failed service
         const service = await deleteFullService({
-          serviceId: serviceListItem._id,
+          serviceId,
           globalConfig,
           state,
         });
         printMessage({
-          message: `Deleted service '${serviceListItem._id}'.`,
+          message: `Deleted service '${label}'.`,
           state,
         });
         deleted.push(service);
       } catch (error) {
         if (!isUnavailableServiceError(error)) {
           errors.push(
-            new FrodoError(
-              `Error deleting service '${serviceListItem._id}'`,
-              error
-            )
+            new FrodoError(`Error deleting service '${label}'`, error)
           );
         }
       }
@@ -1351,6 +1411,7 @@ export const servicesConfigType: ConfigTypeDescriptor = {
   importOrder: 270,
   pull: pullServicesConfig,
   push: pushServicesConfig,
+  secrets: 'replace',
 };
 
 /** The services that a pull never writes: the tenant keeps what they hold in the realm itself. */
@@ -1434,10 +1495,12 @@ function splitServicesOfRealm({
   realmFolder,
   services,
   failed,
+  names: variables,
 }: {
   realmFolder: string;
   services: unknown[];
   failed: ServiceFailure[];
+  names: ReferenceNamer;
 }): ServicesSplit {
   const folder = `realms/${realmFolder}/services`;
   const files: VirtualFile[] = [];
@@ -1506,6 +1569,35 @@ function splitServicesOfRealm({
       message: 'its id does not give a name that a file can have',
     });
   }
+  // a file of a service or of a next descendent, with the notices of the rule for secrets about it
+  const serviceFile = ({
+    path,
+    object,
+    id,
+    name,
+  }: {
+    path: string;
+    object: object;
+    id: string;
+    name: string;
+  }): VirtualFile => {
+    const told: string[] = [];
+    const file = fileOfObject({
+      path,
+      object,
+      keepRev: true,
+      keepModifiedProperties: false,
+      type: servicesConfigType,
+      realm: realmFolder,
+      name,
+      names: variables,
+      tell: (message) => told.push(message),
+    });
+    for (const message of told) {
+      findings.push({ kind: 'notice', id, message });
+    }
+    return file;
+  };
   // the file of one service and the folder of the descendents of another are one path on a file system that ignores case
   const fileKeys = new Map<string, string>();
   const folderKeys = new Map<string, string>();
@@ -1535,18 +1627,21 @@ function splitServicesOfRealm({
     delete object.location;
     try {
       files.push(
-        fileOfObject({
+        serviceFile({
           path: `${folder}/${name}.json`,
           object,
-          keepRev: true,
-          keepModifiedProperties: false,
+          id: `${realmFolder}/${id}`,
+          name: id,
         })
       );
-    } catch {
+    } catch (error) {
       missing({
         kind: 'refused',
         id: `${realmFolder}/${id}`,
-        message: 'the service cannot be turned into a file',
+        message:
+          error instanceof SecretRefusal
+            ? error.message
+            : 'the service cannot be turned into a file',
       });
       continue;
     }
@@ -1617,18 +1712,21 @@ function splitServicesOfRealm({
       if (descendentName === undefined) continue;
       try {
         files.push(
-          fileOfObject({
+          serviceFile({
             path: `${folder}/${name}/${descendentName}.json`,
             object: descendent,
-            keepRev: true,
-            keepModifiedProperties: false,
+            id: `${realmFolder}/${id}/${descendentId}`,
+            name: `${id}.${descendentId}`,
           })
         );
-      } catch {
+      } catch (error) {
         missing({
           kind: 'refused',
           id: `${realmFolder}/${id}/${descendentId}`,
-          message: 'the next descendent cannot be turned into a file',
+          message:
+            error instanceof SecretRefusal
+              ? error.message
+              : 'the next descendent cannot be turned into a file',
         });
       }
     }
@@ -1661,14 +1759,15 @@ function splitServicesOfRealms(
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -1705,6 +1804,7 @@ function splitServicesOfRealms(
       realmFolder,
       services: answer.services,
       failed: answer.failed ?? [],
+      names: variables,
     });
     files.push(...result.files);
     if (result.complete && select === undefined) {
@@ -1833,7 +1933,7 @@ async function readServicesOfRealmFolder({
   const folder = `realms/${realmFolder}/services`;
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
-    entries = await reader.listDirectory(folder);
+    entries = await listFolderAsSpelled(reader, folder);
   } catch (error) {
     // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
     throw withoutRequest(error);
@@ -2015,7 +2115,7 @@ async function readServiceRealms({
   const results: ServiceRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader, order),
+    realmNames: () => realmsOfTree(reader, order, state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -2023,9 +2123,7 @@ async function readServiceRealms({
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }
@@ -2148,7 +2246,8 @@ export async function pullServicesConfig(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -2349,6 +2448,7 @@ export const corsConfigType: ConfigTypeDescriptor = {
   importOrder: 70,
   pull: pullCorsConfig,
   push: pushCorsConfig,
+  secrets: 'none',
 };
 
 /** Whether the deployment of the state has no IDM: a classic deployment is Access Management only, and any other type has it. */
@@ -2453,6 +2553,30 @@ export function splitCorsConfig({
   corsServices: Record<string, unknown>[];
   idmCorsConfig: Record<string, unknown>;
 }): VirtualFileSet {
+  return splitSingleton({
+    object: corsObjectOf({ corsServiceGlobal, corsServices, idmCorsConfig }),
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
+}
+
+/**
+ * The object of the file of the CORS configuration: the entry of the service, its configurations and the IDM configuration.
+ * @param {object} parts what the tenant answered
+ * @returns {Record<string, unknown>} the object
+ * @throws {FrodoError} if a part holds what a push would refuse
+ */
+function corsObjectOf({
+  corsServiceGlobal,
+  corsServices,
+  idmCorsConfig,
+}: {
+  corsServiceGlobal: Record<string, unknown>;
+  corsServices: Record<string, unknown>[];
+  idmCorsConfig: Record<string, unknown>;
+}): Record<string, unknown> {
   const { entry, configurations } = corsServiceChecked(
     corsServiceGlobal,
     corsServices,
@@ -2467,16 +2591,11 @@ export function splitCorsConfig({
   const own: Record<string, unknown> = { ...entry };
   delete own.nextDescendents;
   delete own.location;
-  return splitSingleton({
-    object: {
-      corsServiceGlobal: own,
-      corsServices: configurations,
-      idmCorsConfig,
-    },
-    path: CORS_PATH,
-    keepRev: true,
-    keepModifiedProperties: false,
-  });
+  return {
+    corsServiceGlobal: own,
+    corsServices: configurations,
+    idmCorsConfig,
+  };
 }
 
 /**
@@ -2509,9 +2628,9 @@ export async function mergeCorsConfig({
  * Pull the global CORS configuration: read the service `CorsService` (the entry and its next descendents, two requests), then,
  * unless the deployment is a classic one, the IDM configuration `servletfilter/cors` (one request), and split them (see the
  * facade method `pullCorsConfig`). A part that cannot be read ends the pull: a file set with one part of two would be written over a
- * file that holds both. The findings are empty: the type has one file.
+ * file that holds both. The type has one file: there are no findings but what the rule for secrets says.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set, and the findings
  * @throws {FrodoError} if a part cannot be read or holds what a push would refuse; the error names the part and holds no request
  */
 export async function pullCorsConfig({
@@ -2553,14 +2672,18 @@ export async function pullCorsConfig({
     }
   }
   const { nextDescendents, ...entry } = service;
-  return {
-    fileSet: splitCorsConfig({
+  return splitSingletonWithFindings({
+    id: CORS_SERVICE_ID,
+    object: corsObjectOf({
       corsServiceGlobal: entry,
       corsServices: nextDescendents as Record<string, unknown>[],
       idmCorsConfig,
     }),
-    findings: [],
-  };
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+    type: corsConfigType,
+  });
 }
 
 /**
@@ -2667,6 +2790,7 @@ export async function pushCorsConfig({
                 idm: { [CORS_IDM_ID]: filter as IdObjectSkeletonInterface },
               },
               options: { validate: false },
+              placeholders: 'filled',
               state,
             });
           }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Agent as HttpAgent } from 'http';
 import axios, {
+  AxiosAdapter,
   AxiosError,
   AxiosInstance,
   AxiosProxyConfig,
@@ -8,7 +9,6 @@ import axios, {
   InternalAxiosRequestConfig,
 } from 'axios';
 import axiosRetry from 'axios-retry';
-import { ProxyAgentOptions } from 'proxy-agent';
 import {
   curlirizeRequests as _curlirizeRequests,
   curlirizeResponses as _curlirizeResponses,
@@ -21,21 +21,39 @@ import {
   InsufficientScopeError,
 } from '../ops/RequiredScopesOps';
 import Constants from '../shared/Constants';
+import { isPqcRequired } from '../shared/PqcPolicy';
 import StateImpl, { AmCredentialOverride, State } from '../shared/State';
 import { getUserAgent } from '../shared/Version';
 import { curlirizeMessage, printMessage } from '../utils/Console';
 import { attachSafeSerialization } from '../utils/ErrorSerializationUtils';
 import { sleep } from '../utils/FrodoUtils';
+import { createHttpsAgent, tlsOptions } from '../utils/HttpsAgentUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
-import { ProxyAgent } from '../utils/ProxyAgentUtils';
+import {
+  assertPqcTarget,
+  enforcePqcRequirement,
+  pqcRefusalOf,
+} from '../utils/PqcUtils';
+import { ProxyAgent, withRequestTimeout } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
+import { redirectGuard } from '../utils/RedirectGuard';
+import {
+  answerWithoutRequestValues,
+  maskAnswer,
+  maskPrintedError,
+  maskRequestBody,
+  maskRequestUrl,
+  printableAnswerOf,
+} from '../utils/RequestOutputUtils';
 import {
   isSensitiveHeaderName,
-  redactBody,
   redactHeaderValue,
 } from '../utils/SensitiveDataUtils';
+import { attachDirectConfigurationControlHeader } from './DirectConfigurationControlHeader';
+import { attachKeptSecretWrite } from './KeptSecretWrite';
+import { attachMaskedWrite } from './MaskedWrite';
 import { assertRequestPath } from './RequestPathRefusal';
 
 export type ResourceConfig = { apiVersion?: string };
@@ -93,14 +111,14 @@ const scheduling: 'fifo' | 'lifo' = 'lifo';
 
 const userAgent = getUserAgent();
 const transactionId = `frodo-${randomUUID()}`;
-let httpAgent, httpsAgent, httpsInsecureAgent;
+let httpAgent, httpsAgent, httpsInsecureAgent, httpsPqcAgent;
 
 /**
  * Helper method to create the shared agent for requests to http: targets
  *
  * A request that goes through a forward proxy must carry the whole URL in its
  * request line and the proxy credentials in `Proxy-Authorization`.
- * http-proxy-agent (under proxy-agent) rewrites both when it opens a connection
+ * http-proxy-agent (which ProxyAgent uses) rewrites both when it opens a connection
  * to the proxy, and not when a request reuses a kept-alive one: the second and
  * every later request on a connection goes out with a path only and without
  * credentials, and the proxy answers 400 or 407 (lib#985). So a request for an
@@ -128,9 +146,26 @@ function getHttpAgent(): ProxyAgent {
     ...agentOptions,
     keepAlive: false,
     httpAgent: new HttpAgent(agentOptions),
+    // the requirement for post-quantum TLS refuses plain HTTP: here, where
+    // every request is decided, a redirect to an http: address included
+    checkRequest: (url, proxy) => {
+      if (isPqcRequired()) assertPqcTarget(url, proxy);
+    },
   });
   return httpAgent;
 }
+
+/**
+ * The shared pool settings of the agents for https: targets
+ */
+const httpsPoolOptions = {
+  maxSockets,
+  maxFreeSockets,
+  timeout,
+  keepAlive,
+  keepAliveMsecs,
+  scheduling,
+};
 
 /**
  * Helper method to create properly configured httpsAgent
@@ -145,31 +180,10 @@ function getHttpsAgent(
   } else {
     if (httpsAgent && shareAgent) return httpsAgent;
   }
-  const options: ProxyAgentOptions = {
-    rejectUnauthorized: !allowInsecureConnection,
-  };
-  const agent = new ProxyAgent({
-    ...options,
-    maxSockets,
-    maxFreeSockets,
-    timeout,
-    keepAlive,
-    keepAliveMsecs,
-    scheduling,
+  const agent = createHttpsAgent({
+    ...tlsOptions(allowInsecureConnection, false),
+    ...httpsPoolOptions,
   });
-  if (allowInsecureConnection) {
-    // Also inject rejectUnauthorized:false into the per-connection options that
-    // agent-base passes through addRequest. This is required when routing via a
-    // proxy (HTTPS_PROXY): https-proxy-agent creates the TLS tunnel to the
-    // target using tls.connect({...opts, socket}) where opts are the
-    // per-request connection options — NOT the agent constructor options.
-    // Without this, the target TLS still enforces certificate validation even
-    // when rejectUnauthorized:false is set on the ProxyAgent constructor.
-    const agentAny = agent as any;
-    const origAddRequest = agentAny.addRequest.bind(agentAny);
-    agentAny.addRequest = (req: any, opts: any) =>
-      origAddRequest(req, { ...opts, rejectUnauthorized: false });
-  }
   if (shareAgent) {
     if (allowInsecureConnection) httpsInsecureAgent = agent;
     else httpsAgent = agent;
@@ -178,11 +192,48 @@ function getHttpsAgent(
 }
 
 /**
+ * The shared agent of the requests that are made while post-quantum TLS is
+ * required. It is a pool of its own, so that no connection that was made
+ * without the requirement is used again while it holds.
+ * @returns {ProxyAgent} the agent
+ */
+function getPqcHttpsAgent(): ProxyAgent {
+  httpsPqcAgent ??= createHttpsAgent({
+    ...tlsOptions(false, true),
+    ...httpsPoolOptions,
+  });
+  return httpsPqcAgent;
+}
+
+/**
  * Get Proxy config
  * @returns {AxiosProxyConfig | false} axios proxy config or false
  */
 function getProxy(): AxiosProxyConfig | false {
   return false;
+}
+
+/** The adapters that already tell the proxy agent the timeout of their request. */
+const timingAdapters = new WeakSet<object>();
+
+/**
+ * Have the request sent with its timeout known to the proxy agent (see
+ * `withRequestTimeout`).
+ * @param {InternalAxiosRequestConfig} config the request
+ * @returns {InternalAxiosRequestConfig} the request
+ */
+function tellProxyAgentTheTimeout(
+  config: InternalAxiosRequestConfig
+): InternalAxiosRequestConfig {
+  // a request that is sent again (retry, renewal of a credential) holds the adapter of the first one
+  if (timingAdapters.has(config.adapter as object)) return config;
+  // as axios chooses it when it sends a request
+  const adapter = axios.getAdapter(config.adapter || axios.defaults.adapter);
+  const timed: AxiosAdapter = (sent) =>
+    withRequestTimeout(sent.timeout, () => adapter(sent));
+  timingAdapters.add(timed);
+  config.adapter = timed;
+  return config;
 }
 
 /**
@@ -197,7 +248,11 @@ function createAxiosInstance(
   state: State,
   requestConfig: AxiosRequestConfig
 ): AxiosInstance {
-  const axiosInstance = axios.create(requestConfig);
+  const axiosInstance = axios.create({
+    ...requestConfig,
+    // a redirect takes no credential and no body of a write to another server
+    beforeRedirect: redirectGuard(requestConfig.beforeRedirect),
+  });
 
   // The request side of curlirize is registered before any other request
   // interceptor of this instance. axios runs request interceptors in the reverse
@@ -207,6 +262,18 @@ function createAxiosInstance(
     curlirizeRequests(axiosInstance, state);
   }
 
+  // A request to static configuration carries the header of a Direct
+  // Configuration Control session when the state says so. Registered right after
+  // curlirize, so that it judges the request as the others leave it (also the one
+  // a renewed credential or a read of a stored value sends) and the curl command
+  // shows the header.
+  attachDirectConfigurationControlHeader(axiosInstance, state);
+
+  // A request that waits for its proxy has no socket yet, so its own timeout is
+  // not running: the proxy agent is told the timeout, and gives up with it.
+  // Registered early, so that it runs after what chooses or replaces the adapter.
+  axiosInstance.interceptors.request.use(tellProxyAgentTheTimeout);
+
   // Record and replay must be set up before the first request of this instance
   // goes out (see mockReady above). Without FRODO_MOCK there is nothing to wait for.
   if (mockReady) {
@@ -215,6 +282,32 @@ function createAxiosInstance(
       return config;
     });
   }
+
+  // While post-quantum TLS is required, every request is refused when the
+  // connection cannot meet it, and goes out through the HTTP adapter of Node.js
+  // over the agents of the library: an instance that was made before the
+  // requirement, or with a configuration of the caller, is held to it too.
+  // Another adapter, the proxy setting of axios (which sends a request for an
+  // https: target to the proxy as it is), a transport of the caller and HTTP/2
+  // would each send the request past those agents.
+  axiosInstance.interceptors.request.use((config) => {
+    if (!state.getRequirePqc()) return config;
+    enforcePqcRequirement(state);
+    const held = config as typeof config & { transport?: unknown };
+    held.adapter = 'http';
+    held.proxy = false;
+    held.transport = undefined;
+    held.httpVersion = 1;
+    held.httpAgent = getHttpAgent();
+    held.httpsAgent = getPqcHttpsAgent();
+    return held;
+  });
+
+  // a write that carries the mask of a hidden secret keeps the stored value, or is not sent. It is registered here, so that
+  // it runs after the path guard and the credential, which the generators register later
+  attachMaskedWrite(axiosInstance);
+  // and one that holds a secret of an export that could not be opened, in the same place
+  attachKeptSecretWrite(axiosInstance, state);
 
   const globalRetryConfig = state.getAxiosRetryConfig();
   const requestRetryConfig = requestConfig['axios-retry'];
@@ -234,12 +327,26 @@ function createAxiosInstance(
       // interceptor that is registered later can hand it on (axios-retry is
       // registered ahead of it and only rejects the same error or sends the
       // request again through the instance): it writes itself as a view and not
-      // as the configuration of the request, see ErrorSerializationUtils
-      attachSafeSerialization(error, headerOverrideNames(state));
+      // as the configuration of the request, see ErrorSerializationUtils. A
+      // message that says the answer leaves out the values of the request that
+      // it repeats, see RequestOutputUtils
+      const headerNames = headerOverrideNames(state);
+      let answer: { body: unknown } | undefined;
+      attachSafeSerialization(
+        error,
+        headerNames,
+        () =>
+          (answer ??= {
+            body: answerWithoutRequestValues(error, headerNames),
+          }).body
+      );
       // the proxy the agent chose for this very request, see ProxyFailureUtils
       attachProxyFailure(error);
       await attachNameResolutionDiagnosis(error);
-      return Promise.reject(error);
+      // a request that the requirement for post-quantum TLS ended says so
+      return Promise.reject(
+        state.getRequirePqc() ? pqcRefusalOf(error) : error
+      );
     }
   );
 
@@ -522,7 +629,7 @@ function attachCredentialInterceptor(
           throw error;
         }
         const escalate = state.getPrivilegeEscalationHandler();
-        const escalated = escalate ? await escalate() : false;
+        const escalated = escalate ? await escalate(error) : false;
         if (!escalated) {
           throw error;
         }
@@ -767,12 +874,14 @@ function warnCurlirizeSecrets(state: State) {
 
 /**
  * Decides, for every curl command, which values are printed. By default the
- * value of every credential header and every credential field of a body is
- * replaced by a placeholder, and the names stay. The header names to hide are
- * the shared list of sensitive names plus the names in the authentication and
- * configuration header overrides of the state and the name of the session
- * cookie, which are user-defined and read for every command. With `state.getCurlirizeSecrets()` the values are printed
- * as they are and `revealed` records that the command holds a credential.
+ * value of every credential header, of every credential in the URL and of every
+ * credential in the body is replaced by a placeholder, and the names stay; what
+ * holds no credential is printed as it is (see `RequestOutputUtils.ts`). The
+ * header names to hide are the shared list of sensitive names plus the names in
+ * the authentication and configuration header overrides of the state and the
+ * name of the session cookie, which are user-defined and read for every
+ * command. With `state.getCurlirizeSecrets()` the values are printed as they
+ * are and `revealed` records that the command holds a credential.
  * @param {State} state State object
  * @param {{ secrets: boolean }} revealed set to true when a real credential went into the command
  * @returns {CurlRedactor} the redactor for the curl command builder
@@ -792,14 +901,47 @@ function curlRedactor(
       }
       return redactHeaderValue(name, value);
     },
-    body: (data) => {
-      const redacted = redactBody(data);
+    body: (data, request) => {
+      const masked = maskRequestBody(
+        data,
+        `${request?.baseURL ?? ''}${request?.url ?? ''}`
+      );
       if (state.getCurlirizeSecrets()) {
-        if (redacted.found) revealed.secrets = true;
+        if (masked.found) revealed.secrets = true;
         return data;
       }
-      return redacted.data;
+      return masked.data;
     },
+    url: (url) => {
+      const masked = maskRequestUrl(url);
+      if (state.getCurlirizeSecrets()) {
+        if (masked.values.length) revealed.secrets = true;
+        return url;
+      }
+      return masked.url;
+    },
+  };
+}
+
+/**
+ * How the answer to a failed request, and an error that is not one, are printed:
+ * masked like the command (see `RequestOutputUtils.ts`), and as they are with
+ * `state.getCurlirizeSecrets()`.
+ * @param {State} state State object
+ * @param {unknown} config the configuration of the request that failed
+ */
+function curlOutput(state: State, config?: unknown) {
+  if (state.getCurlirizeSecrets()) {
+    return {
+      text: (value: unknown) => value,
+      headers: (headers: unknown) => headers,
+      error: (error: unknown) => error,
+    };
+  }
+  const names = headerOverrideNames(state);
+  return {
+    ...maskAnswer(config, names),
+    error: (error: unknown) => maskPrintedError(error, names),
   };
 }
 
@@ -813,35 +955,40 @@ function curlirizeCallback(state: State, revealed: { secrets: boolean }) {
     if (err) {
       if (axios.isAxiosError(err)) {
         // Access to config, request, and response
+        const output = curlOutput(state, err.config);
+        // the body as any message may say it; the switch that shows secrets shows it as it came
+        const data = (
+          state.getCurlirizeSecrets()
+            ? err.response?.data
+            : printableAnswerOf(err)
+        ) as Record<string, unknown> | undefined;
         printMessage({
           message: `${err.response?.status}${
-            err.response?.data?.['reason']
-              ? ' ' + err.response?.data['reason']
-              : ''
+            data?.['reason'] ? ' ' + output.text(data['reason']) : ''
+          }${data?.['message'] ? ' - ' + output.text(data['message']) : ''}${
+            data?.['error'] ? ' - ' + output.text(data['error']) : ''
           }${
-            err.response?.data?.['message']
-              ? ' - ' + err.response?.data['message']
-              : ''
-          }${
-            err.response?.data?.['error']
-              ? ' - ' + err.response?.data['error']
-              : ''
-          }${
-            err.response?.data?.['error_description']
-              ? ' - ' + err.response?.data['error_description']
+            data?.['error_description']
+              ? ' - ' + output.text(data['error_description'])
               : ''
           }`,
           type: 'error',
           state,
         });
         printMessage({
-          message: err.response?.headers ? err.response.headers : '',
+          message: (err.response?.headers
+            ? output.headers(err.response.headers)
+            : '') as object,
           type: 'error',
           state,
         });
       } else {
         // Just a stock error
-        printMessage({ message: err, type: 'error', state });
+        printMessage({
+          message: curlOutput(state).error(err) as object,
+          type: 'error',
+          state,
+        });
       }
     } else if (result.command) {
       if (revealed.secrets) {

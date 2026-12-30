@@ -1,0 +1,12 @@
+{
+  "_id": "zion-app",
+  "_type": {
+    "_id": "OAuth2Client",
+    "collection": true,
+    "name": "OAuth2 Clients"
+  },
+  "coreOAuth2ClientConfig": {
+    "clientType": "Confidential"
+  },
+  "userpassword": "${APP_BRAVO_ZION_APP_CLIENT_SECRET}"
+}

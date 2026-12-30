@@ -10,10 +10,16 @@ import {
   checkSecurityDeployment,
   checkSecurityEnvInfo,
   checkSecurityEnvironment,
+  checkSecurityUnreportedEnvInfo,
+  SECURITY_UNREPORTED_WRITABILITY_SENTENCE,
+  securityDeploymentIsUnreported,
 } from './Environment';
 import type { SecurityDeployment } from './SecurityTypes';
 
-const NOT_CLOUD = 'Direct changes are made to a Cloud tenant only';
+const NOT_SUPPORTED =
+  'The library makes direct changes to a Cloud, ForgeOps or Classic deployment only';
+const CLOUD_ANSWER =
+  'The deployment answers as a Cloud tenant but is connected as another type: connect again';
 const NO_ANSWER =
   'The environment did not say whether it accepts direct changes';
 const NO_IMMUTABLE = 'The environment did not say whether it is immutable';
@@ -25,21 +31,112 @@ const refused = (reason: string) => ({ writable: false, reason });
 const OPEN = { writable: true };
 
 describe('the deployment', () => {
-  it('is writable for a Cloud tenant', () => {
-    expect(checkSecurityDeployment('cloud')).toEqual(OPEN);
-  });
+  it.each(['cloud', 'forgeops', 'classic'] as const)(
+    'is one that the library changes: %s',
+    (deployment) => {
+      expect(checkSecurityDeployment(deployment)).toEqual(OPEN);
+    }
+  );
 
   it.each([
-    ['forgeops', 'forgeops'],
-    ['classic', 'classic'],
     ['nothing', undefined],
+    ['null', null],
     ['an unknown deployment', 'cloud-ish'],
     ['the wrong case', 'Cloud'],
+    ['the wrong case of another type', 'ForgeOps'],
+    ['a text with a blank', 'classic '],
     ['a number', 1],
+    ['a list that holds a type', ['cloud']],
+    ['an object that reads as a type', { toString: () => 'cloud' }],
+    ['a name of Object.prototype', '__proto__'],
   ])('is refused for %s', (_name, deployment) => {
     expect(
       checkSecurityDeployment(deployment as SecurityDeployment | undefined)
-    ).toEqual(refused(NOT_CLOUD));
+    ).toEqual(refused(NOT_SUPPORTED));
+  });
+
+  it('says of a ForgeOps or Classic deployment, and of nothing else, that it cannot say whether it takes a change', () => {
+    expect(securityDeploymentIsUnreported('forgeops')).toBe(true);
+    expect(securityDeploymentIsUnreported('classic')).toBe(true);
+    for (const deployment of ['cloud', 'Classic', 'other', undefined])
+      expect(
+        securityDeploymentIsUnreported(deployment as SecurityDeployment)
+      ).toBe(false);
+  });
+
+  it('words what such a deployment cannot say without a claim about what it does', () => {
+    expect(SECURITY_UNREPORTED_WRITABILITY_SENTENCE).toBe(
+      'This deployment does not report whether it accepts direct changes. The change can be lost if its configuration is deployed again from another source.'
+    );
+  });
+});
+
+describe('the answer of a ForgeOps or Classic deployment', () => {
+  it.each([
+    ['nothing (the request failed or was refused)', undefined],
+    ['null', null],
+    ['a page of a web server', '<html>login</html>'],
+    ['a number', 404],
+    ['a list', []],
+    ['an object of its own', { code: 404, message: 'Not found' }],
+    ['an empty object', {}],
+    [
+      'members that are only inherited',
+      Object.create({ immutable: true, locked: true }),
+    ],
+    ['a member of another case', { Immutable: true }],
+  ])('does not stand against a change: %s', (_name, info) => {
+    expect(checkSecurityUnreportedEnvInfo(info)).toEqual(OPEN);
+  });
+
+  it.each([
+    ['an open Cloud tenant', { immutable: false, locked: false }],
+    ['an immutable Cloud tenant', { immutable: true, locked: false }],
+    ['immutable alone', { immutable: false }],
+    ['locked alone', { locked: true }],
+    ['immutable as a text', { immutable: 'false' }],
+    ['immutable as undefined', { immutable: undefined }],
+  ])('stands against it when it answers as %s', (_name, info) => {
+    expect(checkSecurityUnreportedEnvInfo(info)).toEqual(refused(CLOUD_ANSWER));
+  });
+
+  it('asks only whether the answer has the members, and calls no getter of it', () => {
+    let read = 0;
+    const info = {
+      get immutable(): boolean {
+        read++;
+        throw new Error('placeholder-getter-0009');
+      },
+    };
+    expect(checkSecurityUnreportedEnvInfo(info)).toEqual(refused(CLOUD_ANSWER));
+    expect(read).toBe(0);
+  });
+
+  it('is refused when it cannot be asked about its members, and says so without its text', () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const trapped = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor: () => {
+          throw new Error('placeholder-trap-0010');
+        },
+      }
+    );
+    for (const info of [revoked.proxy, trapped])
+      expect(checkSecurityUnreportedEnvInfo(info)).toEqual(refused(NO_ANSWER));
+  });
+
+  it('is not moved by a polluted Object.prototype', () => {
+    Object.defineProperty(Object.prototype, 'immutable', {
+      value: true,
+      configurable: true,
+    });
+    try {
+      expect(checkSecurityUnreportedEnvInfo({})).toEqual(OPEN);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).immutable;
+    }
   });
 });
 
@@ -156,25 +253,33 @@ describe('the deployment and the answer together', () => {
   });
 
   it.each(['forgeops', 'classic'] as const)(
-    'refuses %s even when the information says that it is open, and does not look at it',
+    'refuses %s when the information is the one of a Cloud tenant, even an open one, and takes it when there is none',
     (deployment) => {
-      const info = {
-        get immutable(): boolean {
-          throw new Error('the information was read');
-        },
-        locked: false,
-      };
-      expect(checkSecurityEnvironment({ deployment, info })).toEqual(
-        refused(NOT_CLOUD)
-      );
       expect(
         checkSecurityEnvironment({
           deployment,
           info: { immutable: false, locked: false },
         })
-      ).toEqual(refused(NOT_CLOUD));
+      ).toEqual(refused(CLOUD_ANSWER));
+      expect(checkSecurityEnvironment({ deployment, info: undefined })).toEqual(
+        OPEN
+      );
     }
   );
+
+  it('refuses another type of deployment without looking at the information', () => {
+    const info = {
+      get immutable(): boolean {
+        throw new Error('the information was read');
+      },
+    };
+    expect(
+      checkSecurityEnvironment({
+        deployment: 'other' as SecurityDeployment,
+        info,
+      })
+    ).toEqual(refused(NOT_SUPPORTED));
+  });
 
   it('refuses a Cloud tenant on every answer that is not exactly open', () => {
     for (const info of [

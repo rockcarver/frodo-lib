@@ -1,0 +1,30 @@
+{
+  "otlp": [
+    {
+      "id": "zion-otlp",
+      "type": "HTTP",
+      "endpoint": "https://siem.zion.example.com:4317",
+      "encoding": "JSON",
+      "headers": {
+        "api-key": "",
+        "X-Trace.Id": "sample-clear-value"
+      },
+      "basicAuth": {
+        "username": "zion-service",
+        "password": ""
+      },
+      "sources": ["am-activity", "idm-activity"],
+      "_rev": "2",
+      "lastModifiedDate": "2026-01-02T03:04:05.123456Z"
+    }
+  ],
+  "splunk": [
+    {
+      "id": "matrix-splunk",
+      "endpoint": "https://splunk.matrix.example.com:8088",
+      "index": "Grüße ${INDEX} main",
+      "token": "&{esv.matrix.splunk.token}",
+      "sources": ["am-access"]
+    }
+  ]
+}

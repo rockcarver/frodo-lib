@@ -281,22 +281,25 @@ describe('a source or a check that cannot be evaluated', () => {
       evidence: [{ name: 'validators', list: 'validator', path: 'type' }],
       read: 'password-policy',
       evaluate: { type: 'property', path: 'type', op: 'present' },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 's',
-        manual: { console: 'x' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'set-in-element',
-            from: 'validator',
-            where: { path: 'type', op: 'eq', value: 'x' },
-            path: 'enabled',
-            to: true,
-          },
-        ],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 's',
+          manual: { console: 'x' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'set-in-element',
+              from: 'validator',
+              where: { path: 'type', op: 'eq', value: 'x' },
+              path: 'enabled',
+              to: true,
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -780,7 +783,9 @@ describe('evidence and fingerprints', () => {
             op: 'containsAny',
             value: ['implicit'],
           },
-          mitigation: { strategy: 'manual', summary: 's', reversible: false },
+          mitigation: [
+            { level: 1, strategy: 'manual', summary: 's', reversible: false },
+          ],
           requires: { lib: BASELINE },
         } as unknown as SecurityCheck,
       ],
@@ -1082,10 +1087,10 @@ describe('evidence lists and deployment gates', () => {
       readSource: () => ({ security: { keyAlias: 'test' } }),
     });
     expect(result.findings[0]).toMatchObject({ origin: 'custom' });
-    expect(result.findings[0].mitigation.warning).toBe(
+    expect(result.findings[0].mitigation[0].warning).toBe(
       'Custom mitigation: review the definition before applying it.'
     );
-    expect(result.findings[0].mitigation.warning).not.toMatch(
+    expect(result.findings[0].mitigation[0].warning).not.toMatch(
       /frodo security|mitigate/
     );
   });
@@ -1114,20 +1119,23 @@ describe('failOn and a failing check on a source with several elements', () => {
         type: 'each',
         where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'remove the admin scope',
-        manual: { console: 'Applications' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values: ['admin'],
-          },
-        ],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 'remove the admin scope',
+          manual: { console: 'Applications' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.scopes',
+              values: ['admin'],
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1269,29 +1277,32 @@ describe('the user info of a URL never reaches a scan result', () => {
           op: 'present',
         },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'remove the unsafe addresses',
-        manual: { console: 'Applications' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.redirectionUris',
-            matching,
-          },
-          {
-            op: 'add-element',
-            to: 'coreOAuth2ClientConfig.redirectionUris',
-            value: {
-              [url('http', 'k', 'h.example/')]: [
-                url('http', 'v', 'h.example/'),
-              ],
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 'remove the unsafe addresses',
+          manual: { console: 'Applications' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.redirectionUris',
+              matching,
             },
-          },
-        ],
-      },
+            {
+              op: 'add-element',
+              to: 'coreOAuth2ClientConfig.redirectionUris',
+              value: {
+                [url('http', 'k', 'h.example/')]: [
+                  url('http', 'v', 'h.example/'),
+                ],
+              },
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1322,7 +1333,7 @@ describe('the user info of a URL never reaches a scan result', () => {
     });
     expect(result.findings).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain('S3CRET');
-    const steps = result.findings[0].mitigation.steps;
+    const steps = result.findings[0].mitigation[0].steps;
     expect((steps[0].to as string[]).length).toBeGreaterThan(0);
     for (const uri of steps[0].to as string[]) expect(uri).toContain('***@');
     expect(JSON.stringify(steps[1].to)).toContain('***@');
@@ -1347,14 +1358,17 @@ describe('a regular expression is run on the first characters of a value whereve
         type: 'each',
         where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
       },
-      mitigation: {
-        strategy: script.length ? 'guarded' : 'manual',
-        summary: 'cut',
-        manual: { console: 'Applications' },
-        reversible: script.length > 0,
-        preconditions: [],
-        script,
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: script.length ? 'assisted' : 'manual',
+          summary: 'cut',
+          manual: { console: 'Applications' },
+          reversible: script.length > 0,
+          preconditions: [],
+          script,
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1412,7 +1426,10 @@ describe('a regular expression is run on the first characters of a value whereve
       },
     ]);
     const result = await run(custom, [inside, beyond, 'ab', 'keep']);
-    expect(result.findings[0].mitigation.steps[0].to).toEqual([beyond, 'keep']);
+    expect(result.findings[0].mitigation[0].steps[0].to).toEqual([
+      beyond,
+      'keep',
+    ]);
   });
 });
 
@@ -1435,14 +1452,17 @@ describe('a scan limited to families', () => {
     evidence: ['coreOAuth2ClientConfig.scopes'],
     read: 'oauth2-clients',
     evaluate: { type: 'each', where: { path: '_id', op: 'present' } },
-    mitigation: {
-      strategy: 'manual',
-      summary: 'probe',
-      manual: { console: 'Applications' },
-      reversible: false,
-      preconditions: [],
-      script: [],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'manual',
+        summary: 'probe',
+        manual: { console: 'Applications' },
+        reversible: false,
+        preconditions: [],
+        script: [],
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [{ name: 'finding', data: [{ _id: 'c' }], expect: 'finding' }],
   } as unknown as SecurityCheck;
