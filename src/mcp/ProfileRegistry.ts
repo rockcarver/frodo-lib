@@ -179,13 +179,13 @@ const DISABLED_PROFILE_DEFINITION: McpProfileDefinition = {
  * which still applies on top of this for a browser-login caller regardless
  * of profile. Every capability defaults to `'full-trust'` unless a
  * maintainer deliberately marks it `'delegated'`/`'both'` in
- * `CAPABILITY_META`, so this profile's manifest is empty until that
- * classification work happens.
+ * `CAPABILITY_META`, so this profile holds the capabilities that were so
+ * marked and nothing else.
  */
 const SELF_SERVICE_PROFILE_DEFINITION: McpProfileDefinition = {
   name: 'self-service',
   description:
-    'Capabilities safe to expose to a non-admin, delegated-user caller (e.g. a browser-login session resolved to a non-admin identity). Empty until specific capabilities are marked delegated-safe.',
+    'Capabilities safe to expose to a non-admin, delegated-user caller (e.g. a browser-login session resolved to a non-admin identity): only those marked as safe for such a caller.',
   policyOverride: { denyTrustTiers: ['full-trust'] },
 };
 
