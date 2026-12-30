@@ -40,6 +40,10 @@
  * plan moved, and the table of before held for every case with the old word
  * put back (one of them also for the word "cautious" in the reason of its
  * risk).
+ *
+ * The digests of the lockout, PKCE and access token signature cases moved when
+ * those checks were put on the list of writes: their confirmations, summaries
+ * and scripts changed, and no finding id or fingerprint did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -684,7 +688,7 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': '6ff3fb7c6ed726ee0cbe',
+  'authn.lockout-disabled: lockout off is a finding': '997336f7c54fabb20ac0',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     '125972fcda15f04e25e5',
