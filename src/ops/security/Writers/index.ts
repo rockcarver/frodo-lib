@@ -25,6 +25,10 @@ export interface SecuritySourceWriter {
   read(): Promise<unknown>;
   /** Why the object may not be sent, as a fixed text that names no value, or `undefined` when it may. Asked before the journal is written, so that no entry says "not known" for a request that was never made. */
   refuse(whole: unknown): string | undefined;
+  /** What the deployment must hold for these changes to be made, asked with its own requests right before the journal is written: why it does not, or `undefined` when it does. A writer without one needs nothing. */
+  requirement?(
+    changes: readonly { path: string; to: unknown }[]
+  ): Promise<string | undefined>;
   /** Replace the whole object of the source; the answer of the platform is not trusted, a read follows. Refuses what `refuse` refuses, without a request. */
   write(whole: unknown): Promise<void>;
 }
