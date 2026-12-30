@@ -263,6 +263,8 @@ const ADDED_LATER: Record<string, string> = {
     'the post-quantum checks of OAuth 2.0 came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
     'the post-quantum checks of OAuth 2.0 came after the table was written',
+  'oauth2.access-token-signing-quantum-vulnerable: server-side tokens, but a client overrides to client-side tokens':
+    'the client overrides were counted after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
     'the post-quantum checks of OAuth 2.0 came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':

@@ -7,6 +7,10 @@ import { readSecretStoreMapping } from '../../SecretStoreOps';
 import { securityOwnMember } from '../Safety';
 import { securityReadCause } from '../Sources/Cause';
 import { readProviderSecuritySource } from '../Sources/OAuth2Provider';
+import {
+  readStoredProviderSecuritySource,
+  SECURITY_PROVIDER_CLIENT_OVERRIDES,
+} from '../Sources/OAuth2ProviderStored';
 import type { SecuritySourceWriter } from './index';
 
 const NOT_AN_OBJECT = 'The OAuth2 provider is not an object';
@@ -112,7 +116,17 @@ export function createOAuth2ProviderWriter({
       ? NOT_AN_OBJECT
       : undefined;
   return {
+    // what the plan is made from, as a scan reads it
     read: () => readProviderSecuritySource({ state }),
+    // the stored object alone: the read-back and a revert need no read of the clients
+    readStored: () => readStoredProviderSecuritySource({ state }),
+    // what the source derived from the clients is no part of the stored object
+    storedOf: (data) => {
+      if (refuse(data)) return data;
+      const provider = { ...(data as Record<string, unknown>) };
+      delete provider[SECURITY_PROVIDER_CLIENT_OVERRIDES];
+      return provider;
+    },
     refuse,
     requirement: async (changes) =>
       changes.some(

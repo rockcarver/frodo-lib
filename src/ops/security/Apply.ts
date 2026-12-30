@@ -294,7 +294,13 @@ export async function readWhole(
   writer: SecuritySourceWriter
 ): Promise<{ ok: true; value: unknown } | { ok: false }> {
   try {
-    return { ok: true, value: await writer.read() };
+    // the stored object, when the source answers more than that
+    return {
+      ok: true,
+      value: writer.readStored
+        ? await writer.readStored()
+        : await writer.read(),
+    };
   } catch {
     return { ok: false };
   }
@@ -624,7 +630,7 @@ async function applyOne(
   // the object that is written: the data that was read, or the one object that its element names, read now
   let target: SecuritySourceWriter;
   let element: SecurityElementWriter | undefined;
-  let current = whole;
+  let current: unknown;
   if (elements) {
     element = elements.locate(resolvedData);
     if (!element) return refuse(NOT_LOCATED);
@@ -641,7 +647,10 @@ async function applyOne(
     current = stored.value;
     const unfitRead = target.refuse(current);
     if (unfitRead) return refuse(unfitRead);
-  } else target = writer as SecuritySourceWriter;
+  } else {
+    target = writer as SecuritySourceWriter;
+    current = target.storedOf?.(whole) ?? whole;
+  }
 
   // the object to write: the object that was read, with exactly the planned change
   const changing = plan.writes.filter((write) => write.writes);

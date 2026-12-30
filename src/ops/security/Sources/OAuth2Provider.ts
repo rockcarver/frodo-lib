@@ -1,51 +1,67 @@
 import type { State } from '../../../shared/State';
-import { FrodoError } from '../../FrodoError';
 import type { readOAuth2Provider } from '../../OAuth2ProviderOps';
-import { readOAuth2Provider as readProvider } from '../../OAuth2ProviderOps';
-import { securityReadFailure } from './Cause';
-import { securityNotApplicable } from './NotApplicable';
-import { hasSecuritySection } from './Shape';
+import { securityOwnMember } from '../Safety';
+import {
+  providerReadFailure,
+  readStoredProviderSecuritySource,
+  SECURITY_PROVIDER_CLIENT_OVERRIDES,
+} from './OAuth2ProviderStored';
 
-/** The sections of an OAuth2 provider; a real answer has all of them. */
-const PROVIDER_SECTIONS = [
-  'advancedOAuth2Config',
-  'advancedOIDCConfig',
-  'cibaConfig',
-  'clientDynamicRegistrationConfig',
-  'consent',
-  'coreOAuth2Config',
-  'coreOIDCConfig',
-  'deviceCodeConfig',
-  'pluginsConfig',
-];
+export { SECURITY_PROVIDER_CLIENT_OVERRIDES };
+
+const isOn = (value: unknown): boolean => value === true || value === 'true';
+
+/** Whether a client overrides the provider and asks for client-side tokens that are signed, not encrypted. */
+const asksForSignedClientSideTokens = (client: unknown): boolean => {
+  const overrides = securityOwnMember(client, 'overrideOAuth2ClientConfig');
+  return (
+    isOn(securityOwnMember(overrides, 'providerOverridesEnabled')) &&
+    isOn(securityOwnMember(overrides, 'statelessTokensEnabled')) &&
+    !isOn(securityOwnMember(overrides, 'tokenEncryptionEnabled'))
+  );
+};
 
 /**
- * Read the realm OAuth2 provider security source. A realm that has no OAuth2
- * provider (the deployment answers 404) answers null and the checks that read
- * the provider count as run on an empty configuration; every other failure,
- * including an answer that the provider is not offered and an answer that is
- * not a provider (an empty body, a login page, a list, an empty object, an
- * object without any of its sections), is an unreadable source. The one
- * exception is a refusal (HTTP 403 or OPERATION_NOT_AVAILABLE) in the root realm
- * of a Cloud deployment, which does not offer the provider there: the source is
- * not applicable, and the scan lists it as such.
+ * Whether some client of the realm gets signed client-side tokens by its own
+ * override, which the provider alone does not tell. The clients are read only
+ * when the provider says that it does not issue client-side tokens. It does not
+ * depend on the signing algorithm, so that a read before and after a write of
+ * the algorithm answers the same. A client read that fails, fails the source:
+ * an answer that is not known is not a "no".
+ */
+async function hasClientSideTokenOverride(
+  provider: unknown,
+  state: State
+): Promise<boolean> {
+  const core = securityOwnMember(provider, 'coreOAuth2Config');
+  const stateless = securityOwnMember(core, 'statelessTokensEnabled');
+  if (stateless !== false && stateless !== 'false') return false;
+  // loaded when it is needed: the writers, which the catalogue loads, import this file
+  const { readOAuth2ClientPages } = await import('./OAuth2Clients');
+  for await (const page of readOAuth2ClientPages({ state }))
+    if (page.some(asksForSignedClientSideTokens)) return true;
+  return false;
+}
+
+/**
+ * Read the realm OAuth2 provider security source: the stored provider (see
+ * {@link readStoredProviderSecuritySource}), which is given the member
+ * {@link SECURITY_PROVIDER_CLIENT_OVERRIDES} when the provider does not issue
+ * client-side tokens and a client of the realm does so by its own override.
  */
 export async function readProviderSecuritySource(
   { state }: { state: State },
-  reader: typeof readOAuth2Provider = readProvider
+  reader?: typeof readOAuth2Provider
 ): Promise<unknown> {
+  const answer = await readStoredProviderSecuritySource({ state }, reader);
+  if (answer === null) return answer;
   try {
-    const answer = (await reader({ state })) as unknown;
-    if (answer === null) return answer;
-    if (!hasSecuritySection(answer, PROVIDER_SECTIONS))
-      throw new FrodoError(
-        'The answer is not an OAuth2 provider: it has none of its sections'
-      );
-    return answer;
+    if (!(await hasClientSideTokenOverride(answer, state))) return answer;
   } catch (error) {
-    throw (
-      securityNotApplicable(error, state) ??
-      securityReadFailure('Error reading security OAuth2 provider', error)
-    );
+    throw providerReadFailure(error, state);
   }
+  return {
+    ...(answer as object),
+    [SECURITY_PROVIDER_CLIENT_OVERRIDES]: { statelessTokensEnabled: true },
+  };
 }
