@@ -8,6 +8,7 @@ import { PQC_TLS_GROUP } from '../shared/PqcPolicy';
 import type { State } from '../shared/State';
 import { getUserAgent } from '../shared/Version';
 import { createHttpsAgent, tlsOptions } from './HttpsAgentUtils';
+import { mockGate } from './MockGate';
 import { attachNameResolutionDiagnosis } from './NetworkDiagnosisUtils';
 import { enforcePqcRequirement, pqcRefusalOf } from './PqcUtils';
 import { attachProxyFailure } from './ProxyFailureUtils';
@@ -31,6 +32,8 @@ export async function readTlsInfo({
   const url = new URL(removeUserInfo(state.getHost()));
   enforcePqcRequirement(state);
   if (url.protocol !== 'https:') return null;
+  // the request below goes past axios, which waits for this by itself
+  await mockGate.ready;
   const requirePqc = state.getRequirePqc();
   const agent = createHttpsAgent({
     ...tlsOptions(state.getAllowInsecureConnection(), requirePqc),

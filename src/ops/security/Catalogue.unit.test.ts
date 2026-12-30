@@ -829,6 +829,26 @@ describe('customer layers cannot silently weaken the catalogue', () => {
     }
   );
 
+  it.each(['authn.custom', 'journey.session-not-gated'])(
+    'refuses the namespace %s, which stands under a bundled one',
+    (namespace) => {
+      const check = clientCheck({ id: `${namespace}.mine` });
+      const result = runtime(layer([check], { namespace }));
+      expect(loadedIds(result)).not.toContain(`${namespace}.mine`);
+      expect(result.problems.join('\n')).toContain(
+        `the namespace "${namespace}" belongs to the bundled catalogue`
+      );
+      expect(result.layers).toHaveLength(1);
+    }
+  );
+
+  it('accepts a dotted namespace whose first part is your own', () => {
+    const check = clientCheck({ id: 'xx.authn.mine' });
+    const result = runtime(layer([check], { namespace: 'xx.authn' }));
+    expect(loadedIds(result)).toContain('xx.authn.mine');
+    expect(result.problems).toEqual([]);
+  });
+
   it('refuses a standalone check in a bundled namespace', () => {
     const result = loadSecurityCatalogue({
       layers: [clientCheck({ id: 'authn.mine' })],

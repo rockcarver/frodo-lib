@@ -40,13 +40,19 @@ export function mergePolicy(
   override: Record<string, unknown> | undefined,
   profilePolicy: Record<string, unknown> = {}
 ): Record<string, unknown> {
-  // a number or an empty list would be ignored without a word, and the positions
-  // of a list or of a text would be read as keys
-  if (
-    override !== undefined &&
-    override !== null &&
-    (typeof override !== 'object' || Array.isArray(override))
-  )
+  let notAnObject: boolean;
+  try {
+    // a number or an empty list would be ignored without a word, and the
+    // positions of a list or of a text would be read as keys. In the `try`:
+    // `Array.isArray` throws on a revoked proxy
+    notAnObject =
+      override !== undefined &&
+      override !== null &&
+      (typeof override !== 'object' || Array.isArray(override));
+  } catch (error) {
+    throw new FrodoError('Invalid security policy', error);
+  }
+  if (notAnObject)
     throw new FrodoError(
       'Invalid security policy: the policy must be an object'
     );

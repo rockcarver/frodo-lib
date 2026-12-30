@@ -30,6 +30,7 @@ import { sleep } from '../utils/FrodoUtils';
 import { createHttpsAgent, tlsOptions } from '../utils/HttpsAgentUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { getRateLimitWaitMs } from '../utils/LogApiRateLimitUtils';
+import { mockGate } from '../utils/MockGate';
 import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
 import {
   assertPqcTarget,
@@ -86,6 +87,7 @@ if (process.env.FRODO_MOCK) {
   // request nobody awaits the promise: this keeps that from being an unhandled
   // rejection that ends the process.
   mockReady.catch(() => {});
+  mockGate.ready = mockReady;
 }
 
 // all agents

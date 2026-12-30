@@ -125,8 +125,6 @@ export type EnvFeatureActionResult = {
  * no id in common, and an IDM install cannot be undone while an environment feature can be uninstalled. Reading needs the
  * scope `fr:idc:feature:read` and installing and uninstalling need `fr:idc:feature:*`; only a service account can carry
  * them. `frodo.cloud.feature` lists and installs the features of both frameworks through one facade.
- *
- * Experimental: the shape of the results may change before the first stable release.
  */
 export type EnvFeature = {
   /**
@@ -136,14 +134,12 @@ export type EnvFeature = {
    * that was granted the read scope only): an
    * empty list means that the environment has no features. Each entry holds only what the platform sent as its own
    * fields: `_id`, `availableVersions`, `status` and, when installed, `installedVersion`.
-   * @experimental
    * @returns {Promise<EnvFeatureInterface[]>} a promise that resolves to an array of feature objects
    */
   readEnvFeatures(): Promise<EnvFeatureInterface[]>;
   /**
    * Read one feature of the environment and its status. The platform has no read of a single feature, so this reads the
    * list and picks the entry: a feature that is not listed is an error, not an empty answer.
-   * @experimental
    * @param {string} featureId feature id, one name, for example `remote-mcp`
    * @returns {Promise<EnvFeatureInterface>} a promise that resolves to the feature object
    */
@@ -158,7 +154,6 @@ export type EnvFeature = {
    * action: the `status` of the result shows it. The id is one name: an id that holds a slash, a `?`, a `#`, a `;`, a
    * `%` or a blank is refused before a request is sent. With `wait` the status is polled until the feature is
    * `installed`, the timeout is over (`timedOut`) or the signal is aborted (`aborted`); none of the three is an error.
-   * @experimental
    * @param {string} featureId feature id, one name, for example `remote-mcp`
    * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds), `signal`
    * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the install
@@ -177,7 +172,6 @@ export type EnvFeature = {
    * it. The id is one name: an id that holds a slash, a `?`, a `#`, a `;`, a `%` or a blank is refused before a request
    * is sent. With `wait` the status is polled until the feature is `uninstalled`, the timeout is over (`timedOut`) or
    * the signal is aborted (`aborted`); none of the three is an error.
-   * @experimental
    * @param {string} featureId feature id, one name, for example `remote-mcp`
    * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds), `signal`
    * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the uninstall
