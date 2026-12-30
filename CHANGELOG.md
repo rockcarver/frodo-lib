@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-110] - 2026-12-30
+
+### Fixed
+- Corrected the detection of X25519 and X448 algorithms for ID token encryption and client-side tokens by allowing client overrides. This resolves post-quantum detection issues based on Ping Identity's documentation. (#1548)
+
+### Security
+- Introduced security checks for account lockout, PKCE enforcement, and HS256 access token signing. These checks can be applied and reverted on a Cloud tenant. The `authn.lockout-disabled` check includes a confirmation that a revert does not unlock already locked accounts. The `oauth2.pkce-not-enforced` check involves a writer for the OAuth2 provider, changing the condition from `"false"` to `"true"`. (#1547)
+- Updated the library to only indicate "assisted" for security mitigations that it can actually perform. Previously, 13 bundled security checks incorrectly indicated assistance due to the presence of scripts, leading to unnecessary user approvals. Now, the library accurately reflects its capabilities in `checks.load`, findings, plans, and MCP results. (#1546)
+
 ## [v5.0.0-109] - 2026-12-30
 
 ### Fixed
@@ -3683,6 +3692,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-110]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-109...v5.0.0-110
 [v5.0.0-109]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-108...v5.0.0-109
 [v5.0.0-108]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-107...v5.0.0-108
 [v5.0.0-107]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-106...v5.0.0-107
