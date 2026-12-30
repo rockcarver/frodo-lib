@@ -33,10 +33,41 @@ const devDeps = [
   'typescript',
 ];
 
+// The declarations of axios-retry add 'axios-retry' to the request config of
+// 'axios' with a `declare module 'axios'` block. axios is bundled into our
+// declarations, and rolldown-plugin-dts 0.31.3 and later refuses such a block.
+// The block still counts for a program that has axios itself, so it is hidden
+// from the plugin under a name that resolves to nothing and put back.
+const HIDDEN = 'virtual:axios';
+const keepAxiosRetryAugmentation = {
+  name: 'keep-axios-retry-augmentation',
+  transform: {
+    order: 'pre' as const,
+    handler: (code: string, id: string) =>
+      /[\\/]axios-retry[\\/].*\.d\.ts$/.test(id)
+        ? {
+            code: code.replaceAll(
+              "declare module 'axios'",
+              `declare module '${HIDDEN}'`
+            ),
+            map: null,
+          }
+        : null,
+  },
+  renderChunk: {
+    order: 'post' as const,
+    handler: (code: string) =>
+      code.includes(HIDDEN)
+        ? { code: code.replaceAll(HIDDEN, 'axios'), map: null }
+        : null,
+  },
+};
+
 const baseConfig = {
   entry: ['src/index.ts'],
   target: 'es2022',
   dts: { resolver: "oxc" },
+  plugins: [keepAxiosRetryAugmentation],
   sourcemap: true,
   clean: true,
   platform: 'node',
@@ -50,7 +81,9 @@ const baseConfig = {
   // of dist/, and https://github.com/rockcarver/frodo-lib/blob/main/decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md
   // (one ES module build) ships exactly one: the imported module stays in
   // dist/index.mjs, evaluated when the import() runs and not when the file loads.
-  outputOptions: { codeSplitting: false },
+  // The source map keeps the line and column mapping and embeds no source text: the text was about half of the
+  // published package, and a stack trace names the file, line and column without it.
+  outputOptions: { codeSplitting: false, sourcemapExcludeSources: true },
   // Silence the INEFFECTIVE_DYNAMIC_IMPORT warning: FrodoLib.ts is both
   // statically imported (index.ts, mcp/*) and dynamically imported
   // (SecretsOps.ts). That split is intentional (the lazy SecretsOps import

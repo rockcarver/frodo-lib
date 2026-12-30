@@ -710,6 +710,7 @@ describe('writing an answer that holds a JSON text of megabytes inside a string'
           const text = piece.repeat(Math.ceil(size / piece.length));
           // the first call flattens the text: not measured
           describeBody(text);
+          globalThis.gc();
           return { name, length: text.length, ms: leastCpuMilliseconds(() => describeBody(text), bound) };
         });
         process.stdout.write(JSON.stringify(rows));
@@ -717,6 +718,10 @@ describe('writing an answer that holds a JSON text of megabytes inside a string'
       const child = spawn(
         process.execPath,
         [
+          // the CPU time of a process counts the threads of the garbage collector too: it collects on the thread of the
+          // timed code instead, and what the texts and the first calls left is collected before the timing
+          '--expose-gc',
+          '--single-threaded-gc',
           '-r',
           resolve('.', 'test', 'support', 'register-ts.cjs'),
           '-e',

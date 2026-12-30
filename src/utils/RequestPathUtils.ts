@@ -65,6 +65,74 @@ export function isPlainId(value: unknown): value is string {
 }
 
 /**
+ * Write an id as the one name of the path of a request that it is: every `%` as `%25`, as a server would read `a%41` as `aA`,
+ * another object, and every `/` as `%2F`, as `a/b` would be a path below the object `a`. The request path guard refuses a `%2F`
+ * on a route that does not take one, so nothing is sent for such an id there. Every other character stays as it is, so the
+ * request for an id without a `%` and a `/` is the one that was always sent. A request that changes or deletes an object uses
+ * `encodeTargetName`, which refuses more.
+ * @param {string} value the id; a value that is not text is returned as it is
+ * @returns {string} the id as the path of the request holds it
+ */
+export function encodePathName(value: string): string {
+  return typeof value === 'string'
+    ? value.replace(/%/g, '%25').replace(/\//g, '%2F')
+    : value;
+}
+
+/**
+ * Whether the path of a request can name the object that an id names, so that a request that changes or deletes it cannot reach
+ * another one. No writing makes a `?` safe, which starts the query (`a?b` addresses `a`), a `;`, at which a server may cut the
+ * path parameters off, or a lone surrogate, which is sent as another character. A `#` and what else leaves the route are refused
+ * by the request path guard, and so are `..;x` and `.;x`, which are left to it and its error.
+ * @param {unknown} value the id
+ * @returns {boolean} false if the value is text that holds one of these
+ */
+export function isAddressableTarget(value: unknown): boolean {
+  return (
+    typeof value !== 'string' ||
+    /^\.{1,2};/.test(value) ||
+    (!/[?;]/.test(value) && value.isWellFormed())
+  );
+}
+
+/**
+ * Refuse an id that the path of a request cannot name (see `isAddressableTarget`), before anything is sent.
+ * @param {unknown} value the id
+ * @throws {Error} if the id cannot be addressed; the message never holds it
+ */
+export function assertAddressableTarget(value: unknown): void {
+  if (!isAddressableTarget(value)) {
+    throw new Error(
+      'The id is not one that a request can address (it holds `?` or `;`, or is not well formed text).'
+    );
+  }
+}
+
+/**
+ * Write the id of the object that a request changes or deletes: it is refused if the path cannot name it (see
+ * `isAddressableTarget`), and written as `encodePathName` writes it otherwise.
+ * @param {string} value the id; a value that is not text is returned as it is
+ * @returns {string} the id as the path of the request holds it
+ * @throws {Error} if the id cannot be addressed
+ */
+export function encodeTargetName(value: string): string {
+  assertAddressableTarget(value);
+  return encodePathName(value);
+}
+
+/**
+ * Write the path of names of the object that a request changes or deletes, such as the id of a config entity
+ * (`schedule/<name>`): as `encodeTargetName` does, but its slashes are part of the path and stay.
+ * @param {string} value the path of names; a value that is not text is returned as it is
+ * @returns {string} the path of names as the path of the request holds it
+ * @throws {Error} if the path cannot be addressed
+ */
+export function encodeTargetPath(value: string): string {
+  assertAddressableTarget(value);
+  return typeof value === 'string' ? value.replace(/%/g, '%25') : value;
+}
+
+/**
  * Read one member of an object that a list of the tenant, or a caller, gave: the value of the own data property `key`, read once,
  * and `undefined` for everything else. The list is parsed JSON, so every entry has its members as own data properties; a member
  * that is inherited, a getter (it may answer another value the next time) or absent, a value that is not an object, and an object

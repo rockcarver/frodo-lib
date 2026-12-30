@@ -70,7 +70,30 @@ const runFixture = async (
   ).findings;
 
 describe('what a scan makes of the mitigation of a finding', () => {
-  it.each(fixturesWithFindings)(
+  it.each(
+    fixturesWithFindings.filter(([, check]) => check.mitigation.length > 1)
+  )(
+    'lists the levels that apply, the third as the hard stop, for %s',
+    async (_name, check, fixture) => {
+      const findings = await runFixture(check, fixture);
+      expect(findings.length).toBeGreaterThan(0);
+      for (const finding of findings) {
+        const levels = finding.mitigation.map((plan) => plan.level);
+        expect([
+          [1, 2, 3],
+          [2, 3],
+        ]).toContainEqual(levels);
+        expect(
+          finding.mitigation.map((plan) => plan.hardStop === true)
+        ).toEqual(levels.map((level) => level === 3));
+        expect(securityMitigationPlansOf(finding)).toBe(finding.mitigation);
+      }
+    }
+  );
+
+  it.each(
+    fixturesWithFindings.filter(([, check]) => check.mitigation.length === 1)
+  )(
     'lists one plan, at level 1 and not a hard stop, for %s',
     async (_name, check, fixture) => {
       const findings = await runFixture(check, fixture);
@@ -134,8 +157,7 @@ const implicitGrantFixture = (implicitGrant.tests ?? []).find(
 const richCheck = (origin?: 'custom'): SecurityCheck => {
   const check = structuredClone(lockout);
   check.mitigation[0].degraded = {
-    was: 'guarded',
-    customAutomaticDisabled: false,
+    was: 'assisted',
     need: '9.9.9',
     have: '1.0.0',
   };

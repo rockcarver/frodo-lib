@@ -31,19 +31,31 @@ function refusal(value: unknown): string | undefined {
 
 describe('the components that a caller selects', () => {
   it('select every component when the selector is left out, in the order of the registry', () => {
-    expect(resolveSecurityComponents(undefined)).toEqual(['am', 'idm']);
-    expect(securityComponents()).toEqual(['am', 'idm']);
+    expect(resolveSecurityComponents(undefined)).toEqual([
+      'am',
+      'idm',
+      'cloud',
+    ]);
+    expect(securityComponents()).toEqual(['am', 'idm', 'cloud']);
   });
 
   it('hands out a new list each time, so that a caller cannot change what the next call gets', () => {
     resolveSecurityComponents(undefined).push('am');
     securityComponents().pop();
-    expect(resolveSecurityComponents(undefined)).toEqual(['am', 'idm']);
+    expect(resolveSecurityComponents(undefined)).toEqual([
+      'am',
+      'idm',
+      'cloud',
+    ]);
   });
 
   it.each([
     [['am'], ['am']],
     [['idm'], ['idm']],
+    [
+      ['cloud', 'am'],
+      ['am', 'cloud'],
+    ],
     [
       ['am', 'idm'],
       ['am', 'idm'],

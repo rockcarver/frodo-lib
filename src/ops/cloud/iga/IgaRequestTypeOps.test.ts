@@ -45,6 +45,7 @@
 import { state } from '../../../index';
 import * as TestData from '../../../test/setup/IgaRequestTypeSetup';
 import { snapshotResultCallback } from '../../../test/utils/TestUtils';
+import { cloneDeep } from '../../../utils/JsonUtils';
 import * as IgaRequestTypeOps from './IgaRequestTypeOps';
 
 describe('IgaRequestTypeOps', () => {
@@ -76,7 +77,7 @@ describe('IgaRequestTypeOps', () => {
         expect(IgaRequestTypeOps.createRequestType).toBeDefined();
       });
 
-      test('1: Create Glossary Schema Export Template', async () => {
+      test('1: Create Request Type', async () => {
         const response = await IgaRequestTypeOps.createRequestType({
           typeData: TestData.requestType1,
           state,
@@ -154,7 +155,7 @@ describe('IgaRequestTypeOps', () => {
       test(`1: Export existing request type by ID with string arrays`, async () => {
         const response = await IgaRequestTypeOps.exportRequestType({
           typeId: TestData.requestType2.id,
-          options: { onlyCustom: false, useStringArrays: true },
+          options: { deps: false, onlyCustom: false, useStringArrays: true },
           state,
         });
         expect(response).toMatchSnapshot({
@@ -167,10 +168,25 @@ describe('IgaRequestTypeOps', () => {
         await expect(
           IgaRequestTypeOps.exportRequestType({
             typeId: unknownId,
-            options: { onlyCustom: false, useStringArrays: false },
+            options: { deps: false, onlyCustom: false, useStringArrays: false },
             state,
           })
         ).rejects.toThrow('Error exporting request type ' + unknownId);
+      });
+
+      test('3: Export existing request type by ID with dependencies', async () => {
+        const response = await IgaRequestTypeOps.exportRequestType({
+          typeId: TestData.requestType7.id,
+          options: {
+            deps: true,
+            onlyCustom: false,
+            useStringArrays: true,
+          },
+          state,
+        });
+        expect(response).toMatchSnapshot({
+          meta: expect.any(Object),
+        });
       });
     });
 
@@ -182,7 +198,7 @@ describe('IgaRequestTypeOps', () => {
       test(`1: Export existing request type by name without string arrays`, async () => {
         const response = await IgaRequestTypeOps.exportRequestTypeByName({
           typeName: TestData.requestType2.displayName,
-          options: { onlyCustom: true, useStringArrays: false },
+          options: { deps: false, onlyCustom: true, useStringArrays: false },
           state,
         });
         expect(response).toMatchSnapshot({
@@ -195,10 +211,25 @@ describe('IgaRequestTypeOps', () => {
         await expect(
           IgaRequestTypeOps.exportRequestTypeByName({
             typeName: unknownName,
-            options: { onlyCustom: true, useStringArrays: false },
+            options: { deps: false, onlyCustom: true, useStringArrays: false },
             state,
           })
         ).rejects.toThrow('Error exporting request type ' + unknownName);
+      });
+
+      test('3: Export existing request type by name with dependencies', async () => {
+        const response = await IgaRequestTypeOps.exportRequestTypeByName({
+          typeName: TestData.requestType7.displayName,
+          options: {
+            deps: true,
+            onlyCustom: false,
+            useStringArrays: true,
+          },
+          state,
+        });
+        expect(response).toMatchSnapshot({
+          meta: expect.any(Object),
+        });
       });
     });
 
@@ -209,7 +240,8 @@ describe('IgaRequestTypeOps', () => {
 
       test(`1: Export existing custom request types, including non-custom, using string arrays`, async () => {
         const response = await IgaRequestTypeOps.exportRequestTypes({
-          options: { onlyCustom: false, useStringArrays: true },
+          options: { deps: false, onlyCustom: false, useStringArrays: true },
+          resultCallback: snapshotResultCallback,
           state,
         });
         expect(response).toMatchSnapshot({
@@ -219,7 +251,23 @@ describe('IgaRequestTypeOps', () => {
 
       test(`2: Export existing request types, excluding non-custom, without string arrays`, async () => {
         const response = await IgaRequestTypeOps.exportRequestTypes({
-          options: { onlyCustom: true, useStringArrays: false },
+          options: { deps: false, onlyCustom: true, useStringArrays: false },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        expect(response).toMatchSnapshot({
+          meta: expect.any(Object),
+        });
+      });
+
+      test('3: Export all request types with dependencies', async () => {
+        const response = await IgaRequestTypeOps.exportRequestTypes({
+          options: {
+            deps: true,
+            onlyCustom: false,
+            useStringArrays: true,
+          },
+          resultCallback: snapshotResultCallback,
           state,
         });
         expect(response).toMatchSnapshot({
@@ -252,6 +300,27 @@ describe('IgaRequestTypeOps', () => {
           })
         ).rejects.toThrow(`Error updating request type '${unknownId}'`);
       });
+
+      test(`3: Do not update request type if no changes`, async () => {
+        state.setForceUpdate(false);
+        let response = await IgaRequestTypeOps.updateRequestType({
+          typeId: TestData.requestType10.id,
+          typeData: TestData.requestType10,
+          state,
+        });
+        expect(response).toBeNull();
+        response = await IgaRequestTypeOps.updateRequestType({
+          typeId: TestData.requestType10.id,
+          typeData: {
+            ...TestData.requestType10,
+            description: 'test new description',
+          },
+          state,
+        });
+        expect(response).not.toBeNull();
+        expect(response.description).toBe('test new description');
+        expect(response).toMatchSnapshot();
+      });
     });
 
     describe('importRequestTypes()', () => {
@@ -261,6 +330,15 @@ describe('IgaRequestTypeOps', () => {
       importData.requestType = {
         [TestData.requestType2.id]: TestData.requestType2,
         [TestData.requestType3.id]: TestData.requestType3,
+        [TestData.requestType4.id]: TestData.requestType4,
+      };
+      // Tests 4 to 6 import every type of their data. The built-in type createEntitlement (requestType3) is not in it, so that
+      // a recording run of these tests does not write it.
+      const testTypes = IgaRequestTypeOps.createRequestTypeExportTemplate({
+        state,
+      });
+      testTypes.requestType = {
+        [TestData.requestType2.id]: TestData.requestType2,
         [TestData.requestType4.id]: TestData.requestType4,
       };
 
@@ -274,6 +352,7 @@ describe('IgaRequestTypeOps', () => {
             state,
           }),
           options: {
+            deps: false,
             onlyCustom: false,
           },
           resultCallback: snapshotResultCallback,
@@ -287,6 +366,7 @@ describe('IgaRequestTypeOps', () => {
           typeId: TestData.requestType3.id,
           importData,
           options: {
+            deps: false,
             onlyCustom: false,
           },
           resultCallback: snapshotResultCallback,
@@ -300,6 +380,7 @@ describe('IgaRequestTypeOps', () => {
           typeName: TestData.requestType3.displayName,
           importData,
           options: {
+            deps: false,
             onlyCustom: true,
           },
           resultCallback: snapshotResultCallback,
@@ -310,8 +391,9 @@ describe('IgaRequestTypeOps', () => {
 
       test('4: Import all excluding custom', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
-          importData,
+          importData: testTypes,
           options: {
+            deps: false,
             onlyCustom: false,
           },
           resultCallback: snapshotResultCallback,
@@ -322,13 +404,88 @@ describe('IgaRequestTypeOps', () => {
 
       test('5: Import all including custom', async () => {
         const response = await IgaRequestTypeOps.importRequestTypes({
-          importData,
+          importData: testTypes,
           options: {
+            deps: false,
             onlyCustom: true,
           },
           resultCallback: snapshotResultCallback,
           state,
         });
+        expect(response).toMatchSnapshot();
+      });
+
+      test('6: Import request types with dependencies', async () => {
+        // a recorded request that is no longer sent does not fail a replay: collect what the import sends
+        const sent: string[] = [];
+        state.setCurlirizeHandler((command) => sent.push(command));
+        state.setCurlirize(true);
+        const response = await IgaRequestTypeOps.importRequestTypes({
+          importData: {
+            ...testTypes,
+            requestForm: {
+              [TestData.requestTypeImportForm.id]:
+                TestData.requestTypeImportForm,
+            },
+          },
+          options: {
+            deps: true,
+            onlyCustom: false,
+          },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        state.setCurlirize(false);
+        expect(response).toMatchSnapshot();
+        // the form of the file was written
+        expect(
+          sent.filter(
+            (command) =>
+              command.startsWith('curl -X PUT') &&
+              command.includes(
+                `/iga/governance/requestForms/${TestData.requestTypeImportForm.id}"`
+              )
+          )
+        ).toHaveLength(1);
+      });
+
+      test('7: Import all changed request types', async () => {
+        state.setForceUpdate(false);
+        const importData = IgaRequestTypeOps.createRequestTypeExportTemplate({
+          state,
+        });
+        importData.requestType = {
+          [TestData.requestType2.id]: TestData.requestType2,
+        };
+        let response = await IgaRequestTypeOps.importRequestTypes({
+          importData,
+          options: {
+            deps: false,
+            onlyCustom: false,
+          },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        // Should have no changes
+        expect(response.length).toBe(0);
+        expect(response).toMatchSnapshot();
+        // Make a change to the request type
+        const updatedImportData = cloneDeep(importData);
+        updatedImportData.requestType[TestData.requestType2.id].description =
+          'test new description';
+        response = await IgaRequestTypeOps.importRequestTypes({
+          importData: updatedImportData,
+          options: {
+            deps: false,
+            onlyCustom: false,
+          },
+          resultCallback: snapshotResultCallback,
+          state,
+        });
+        // Only 1 change for the new description that was added
+        expect(response.length).toBe(1);
+        expect(response[0].displayName).toBe(TestData.requestType2.displayName);
+        expect(response[0].description).toBe('test new description');
         expect(response).toMatchSnapshot();
       });
     });

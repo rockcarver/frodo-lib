@@ -1,10 +1,7 @@
 import { jest } from '@jest/globals';
 import Constants from '../shared/Constants';
 import StateImpl from '../shared/State';
-import {
-  expectWrappedFailure,
-  failedRequest,
-} from '../test/utils/ErrorWrapping';
+import { failedRequest } from '../test/utils/ErrorWrapping';
 import { FrodoError } from './FrodoError';
 
 /**
@@ -12,9 +9,8 @@ import { FrodoError } from './FrodoError';
  *
  * `readOrganizations` caught the error of every page request and went on with the cookie of the last page that had
  * been read, so a request that fails from the second page on was sent again and again and never ended. Now the
- * first failed request ends the loop and the call throws its error with that one cause. `listOrganizationsTopDown`
- * dropped every page that it read and always returned an empty array. A failed request for a page cannot be recorded,
- * so these tests replace ManagedObjectApi.
+ * first failed request ends the loop and the call throws its error with that one cause. A failed request for a page
+ * cannot be recorded, so these tests replace ManagedObjectApi.
  * Mocked unit test: there are no recordings and no network.
  *
  * Every answer is scripted. The mock ends any loop that asks more than MAX_REQUESTS times with an empty page, so a
@@ -141,47 +137,5 @@ describe('readOrganizations', () => {
     expect((error as FrodoError).message).toBe('Error reading organizations');
     expect((error as FrodoError).originalErrors).toEqual([cause]);
     expect(request).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('listOrganizationsTopDown', () => {
-  test('returns the organizations of every page it read, each request carrying the cookie of the page before', async () => {
-    request.mockImplementation(
-      scripted([page(['o1', 'o2'], 'c1'), page(['o3'])])
-    );
-
-    const organizations = await ops.listOrganizationsTopDown({ state });
-
-    expect(organizations.map((organization) => organization._id)).toEqual([
-      'o1',
-      'o2',
-      'o3',
-    ]);
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(cookiesOf()).toEqual([null, 'c1']);
-  });
-
-  test('returns the organizations of a single page', async () => {
-    request.mockResolvedValueOnce(page(['o1']));
-
-    const organizations = await ops.listOrganizationsTopDown({ state });
-
-    expect(organizations.map((organization) => organization._id)).toEqual([
-      'o1',
-    ]);
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  test('a page that cannot be read ends the loop with the error of the call, after two requests', async () => {
-    const cause = failedRequest(500);
-    request.mockImplementation(scripted([page(['o1'], 'c1'), cause]));
-
-    await expectWrappedFailure(
-      ops.listOrganizationsTopDown({ state }),
-      'Error querying organizations',
-      cause
-    );
-
-    expect(request).toHaveBeenCalledTimes(2);
   });
 });

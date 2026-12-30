@@ -3,6 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { encodeTargetName } from '../utils/RequestPathUtils';
 import {
   type AmConfigEntityInterface,
   type NoIdObjectSkeletonInterface,
@@ -69,12 +70,18 @@ export type OAuth2ClientSkeleton = AmConfigEntityInterface & {
 export async function getOAuth2Clients({
   pageSize,
   pageCookie,
+  resourceVersion = '1.0',
   state,
 }: {
   /** Maximum number of entries to request, from 1 to 1000. */
   pageSize?: number;
   /** Opaque continuation returned by the preceding page. */
   pageCookie?: string;
+  /**
+   * The resource version that is asked for. `2.0` is the one that a deployment with scalable OAuth2 clients needs
+   * (https://docs.pingidentity.com/pingam/8.1/am-oauth2/oauth2-scalable-clients.html). Default: `1.0`.
+   */
+  resourceVersion?: '1.0' | '2.0';
   state: State;
 }): Promise<PagedResult<OAuth2ClientSkeleton>> {
   if (
@@ -90,7 +97,7 @@ export async function getOAuth2Clients({
     getCurrentRealmPath(state)
   );
   const { data } = await generateAmApi({
-    resource: getApiConfig(),
+    resource: { apiVersion: `protocol=2.1,resource=${resourceVersion}` },
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
   }).get(urlString, {
@@ -187,7 +194,7 @@ export async function deleteOAuth2Client({
     oauth2ClientURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    id
+    encodeTargetName(id)
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

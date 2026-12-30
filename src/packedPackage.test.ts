@@ -39,6 +39,7 @@ const EXPECTED_IDS = [
   'T10-polly-lazy',
   'T10-polly-lazy-esm',
   'T11-mock-roundtrip',
+  'T12-source-lines',
 ];
 
 interface CheckResult {
@@ -249,6 +250,47 @@ describe('the exit code of scripts/pack-smoke.mjs', () => {
   );
 
   test(
+    'fails T1 for a source map that embeds source text or maps nothing',
+    () => {
+      const tarball = (map: object, extra: Record<string, string> = {}) => {
+        fs.rmSync(path.join(folder, 'package'), {
+          recursive: true,
+          force: true,
+        });
+        return fakeTarball(
+          folder,
+          FAKE_BUNDLE(HARDENED_LINE),
+          {},
+          { 'index.mjs.map': JSON.stringify(map) },
+          extra
+        );
+      };
+      const detail = (made: string) =>
+        String(runOn(made, 'T1-tarball').report.results[0].detail);
+      const map = { version: 3, sources: ['../src/a.ts'], mappings: 'AAAA' };
+
+      expect(detail(tarball({ ...map, sourcesContent: ['code'] }))).toContain(
+        '1 source map(s) embed source text: dist/index.mjs.map'
+      );
+      expect(
+        detail(
+          tarball(map, {
+            'types/a.d.ts.map': JSON.stringify({ sourcesContent: ['code'] }),
+          })
+        )
+      ).toContain('1 source map(s) embed source text: types/a.d.ts.map');
+      expect(detail(tarball({ ...map, mappings: '' }))).toContain(
+        'dist/index.mjs.map maps nothing'
+      );
+      // a map that lists its sources and embeds none of their text is as it has to be
+      const clean = detail(tarball({ ...map, sourcesContent: [null] }));
+      expect(clean).not.toContain('source text');
+      expect(clean).not.toContain('maps nothing');
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
+
+  test(
     'names a dependency of the package in T1, which runs before the install that cannot fetch it',
     () => {
       const withDependency = runOn(
@@ -443,6 +485,41 @@ describe('the exit code of scripts/pack-smoke.mjs', () => {
       expect(String(r.report.results[0].detail)).toContain(
         'index.d.mts names module.exports'
       );
+    },
+    WHOLE_RUN_TIMEOUT_MS
+  );
+
+  test(
+    'fails T9 for a bundle that holds a package that runs PAC scripts',
+    () => {
+      const withSources = (sources: string[]) =>
+        runOn(
+          fakeTarball(
+            folder,
+            FAKE_BUNDLE(HARDENED_LINE),
+            {},
+            {
+              'index.mjs.map': JSON.stringify({ version: 3, sources }),
+            }
+          ),
+          'T9-static'
+        );
+      const bundled = withSources([
+        '../src/index.ts',
+        '../node_modules/basic-ftp/dist/Client.js',
+        '../node_modules/http-proxy-agent/node_modules/get-uri/dist/index.js',
+      ]);
+      expect(bundled.status).toBe(1);
+      expect(String(bundled.report.results[0].detail)).toContain(
+        'dist/index.mjs bundles basic-ftp, get-uri'
+      );
+      fs.rmSync(path.join(folder, 'package'), { recursive: true, force: true });
+      // a package whose name only starts the same is not one of them
+      const others = withSources([
+        '../node_modules/http-proxy-agent/dist/index.js',
+        '../node_modules/basic-ftp-like/index.js',
+      ]);
+      expect(others.status).toBe(0);
     },
     WHOLE_RUN_TIMEOUT_MS
   );

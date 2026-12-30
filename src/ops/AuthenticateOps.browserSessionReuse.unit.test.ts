@@ -726,6 +726,71 @@ describe('a cached browser-login session is found whatever the command line name
     expect(runInteractiveAuthorizationCodeFlow).not.toHaveBeenCalled();
   });
 
+  const OTHER_HOST = 'https://openam-other.example.com/am';
+
+  test.each([
+    [
+      'that a saved profile gave',
+      async () => {
+        await saveProfile('cloud', 'reuse-alias');
+        return laterState('reuse-alias', 'interactive');
+      },
+    ],
+    [
+      'that a probe found for a browser login',
+      async () => {
+        probeAsCloud();
+        return laterState(URL_HOST, 'interactive');
+      },
+    ],
+    [
+      'that a probe found for a cached session',
+      async () => {
+        await saveProfile(undefined);
+        probeAsCloud();
+        return laterState(URL_HOST);
+      },
+    ],
+  ])(
+    '11: a type %s is not the type of another host',
+    async (_name, arrange) => {
+      await seedSession();
+      const state = await arrange();
+
+      await getTokens({ state, autoRefresh: false, promptHandler });
+      expect(state.getDeploymentType()).toBe('cloud');
+      state.setHost(OTHER_HOST);
+
+      expect(state.getDeploymentType()).toBeUndefined();
+    }
+  );
+
+  test('12: a type that the caller set holds on every host after a browser login', async () => {
+    await seedSession();
+    const state = laterState(URL_HOST, 'interactive');
+    state.setDeploymentType('cloud');
+
+    await getTokens({ state, autoRefresh: false, promptHandler });
+    state.setHost(OTHER_HOST);
+
+    expect(state.getDeploymentType()).toBe('cloud');
+  });
+
+  test('13: so does the type that the caller passes to an interactive login', async () => {
+    const { getTokensInteractive } = await import('./AuthenticateOps');
+    runInteractiveAuthorizationCodeFlow.mockResolvedValueOnce(loginResult());
+    const state = laterState(URL_HOST);
+
+    await getTokensInteractive({
+      state,
+      deploymentType: 'cloud',
+      promptHandler,
+    });
+    state.setHost(OTHER_HOST);
+
+    expect(state.getDeploymentType()).toBe('cloud');
+  });
+
   describe('hasCachedBrowserSession()', () => {
     const check = (host: string, state = laterState('unused')) =>
       AuthenticateOpsFacade(state).hasCachedBrowserSession(host);

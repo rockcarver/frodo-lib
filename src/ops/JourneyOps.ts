@@ -99,8 +99,13 @@ import { findInArray } from '../utils/JsonUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   assertAddressableListedId,
+  isAddressableTarget,
   listedIdOf,
 } from '../utils/RequestPathUtils';
+import { isUnopened } from '../utils/secrets/FrodoSecret';
+import { labelledValuesOfNode } from '../utils/secrets/LabelSupplied';
+import { createVariableNames } from '../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../utils/secrets/ReplaceSecrets';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -127,6 +132,10 @@ import {
   inRealm,
   isCloudRootRealm,
   isSelected,
+  listedRealm,
+  listFolderAsSpelled,
+  noFolderSentence,
+  noFolderWords,
   notFoundInRealm,
   ownMemberOf,
   ownPlainMember,
@@ -153,6 +162,12 @@ import {
   type ReferenceReads,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
+import { assertMetadataNamesEntity } from './internal/SamlMetadata';
+import {
+  mappedSecretLabelsForPull,
+  takeOutSuppliedValues,
+} from './internal/SecretLabelSupply';
+import { SecretRefusal } from './internal/SecretRuleStep';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -547,7 +562,7 @@ export type Journey = {
    */
   disableJourney(journeyId: string): Promise<TreeSkeleton>;
   /**
-   * EXPERIMENTAL: pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the command line wrote for the journeys.
+   * Pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the command line wrote for the journeys.
    *
    * The journeys are read as `exportJourneys` reads them, with none of the dependencies that the export follows by itself (themes, e-mail templates, SAML entities, social identity providers, custom nodes), the coordinates of the nodes kept and no scripts as lists of lines: for each realm that is visited, the list of the journeys, and for each journey its tree and its nodes. The export prints what it prints (a count of the journeys with validation findings, a progress indicator) through the console of the library. The dependencies that this pull follows are its own, and are told below.
    *
@@ -555,10 +570,9 @@ export type Journey = {
    *
    * The dependencies (`dependencies`) are the keys of the types whose objects a journey needs and that are written with it: `journeys` and `scripts`, both when the list is left out. `scripts`: the scripts that the nodes of the journeys name (a scripted node whose script is not `[Empty]` and that uses it) are read, each once for each realm, with the request for that script and not with the list of the scripts, and written as a pull of the scripts writes them, whatever journeys name them: the configuration in `realms/<realm folder>/scripts/scripts-config/<script id>.json` and the text in `scripts-content/<context>/<name>.js`, or in `<name>.groovy` for a script whose language is `GROOVY`. A script of any language is written, and the folders of the scripts are never owned by this pull. `journeys`: when a selection is given, the journeys that the selected ones need (the tree of an inner journey node and of a back channel initialization node), and those that they need in turn, to any depth, each once, so that a circle ends; they are read with the requests for that journey and written like the selected ones. Without a selection every journey is pulled, so that none is added. A journey or a script that is needed and cannot be read is one `unreadable` finding that has its own id, `<realm folder>/<id>`, and the others are still pulled; a script whose id is not one name is a `refused` finding and no request is sent for it. An empty list pulls the journeys that are selected, and no other object. A key that is none of these, a list with a hole or an entry that is not a text, or a list that is a getter, is one `refused` finding that names the keys that are allowed, and nothing is sent.
    *
-   * Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Everything is written as the tenant holds it: a journey that holds a secret in a node is not changed.
+   * Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Apart from a secret, which gets a variable (see below), everything is written as the tenant holds it.
    *
-   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`.
-   * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
+   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. A value that a secret label replaces gets no variable and is not written, where the realm maps the label: the `secretKey` of a CAPTCHA node (`product-CaptchaNode`), the `password` of the OTP Email and OTP SMS Sender nodes and the `hmacSigningKey` of the persistent cookie nodes, each when the node has a Secret Label Identifier and a secret store of the realm maps the label that AM makes of it (such as `am.authentication.nodes.captcha.<identifier>.secret`); a `notice` finding names the node and the label, and a realm that the journey is pushed to has to map the label too. The mappings of a realm are read only when a node of it has such a value; when they cannot be read, the variable is written and a `notice` finding of the realm says so.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. Pull only the journeys that this names (see above); every journey when it is left out
    * @param {ConfigType[]} dependencies Optional. The keys of the types whose objects a journey needs and that are pulled with it, `journeys` and `scripts`; both when it is left out, and none when it is an empty list
@@ -570,7 +584,7 @@ export type Journey = {
     dependencies?: ConfigType[]
   ): Promise<PullResult>;
   /**
-   * EXPERIMENTAL: push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated (unless `validate` is `false`). The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
+   * Push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated (unless `validate` is `false`). The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
    *
    * The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first.
    *
@@ -580,8 +594,7 @@ export type Journey = {
    *
    * A journey that names an ESV placeholder, in the tree, in a node or in a script that it needs, for an ESV that the tenant does not hold is refused alone, unless the state allows unresolved ESV placeholders, and the others are written. A journey that does not validate (a node that its tree names is missing, a connection leads nowhere) is a failed outcome whose error is the validation error of the import. A failed write is the error of its journey, without its request (the request holds the bearer token and the body). A folder that cannot be used (its file is missing, is not JSON, holds no `_id`, or a node file cannot be used) is the failed outcome of that folder; the other folders are still written. A realm folder that holds no folder of a journey is left alone: no request is sent for it and it gives no outcome.
    *
-   * The validation of the journeys is a step of its own, and `validate` switches it off: with `false` the import writes the journeys without it, so that a journey that does not validate is written as the files hold it, and no outcome says anything of a validation. Left out, `undefined` or `true`, the journeys are validated, as described above. The switch turns off the validation and nothing else: the check of the ESVs, the order of what the journeys need, a journey that needs one that is neither installed nor in the file set, and the check of the ids work as they do with the validation on. The switch is part of what is experimental. Only a member that the options hold themselves counts: one that only the prototype chain holds is left out. A value that is neither `true` nor `false`, and a member that is not a plain value (a getter, one that is not enumerable), is refused as the selection and the dependencies are, before a folder is listed or a file is read, with a sentence that holds nothing of what the caller gave.
-   * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
+   * The validation of the journeys is a step of its own, and `validate` switches it off: with `false` the import writes the journeys without it, so that a journey that does not validate is written as the files hold it, and no outcome says anything of a validation. Left out, `undefined` or `true`, the journeys are validated, as described above. The switch turns off the validation and nothing else: the check of the ESVs, the order of what the journeys need, a journey that needs one that is neither installed nor in the file set, and the check of the ids work as they do with the validation on. Only a member that the options hold themselves counts: one that only the prototype chain holds is left out. A value that is neither `true` nor `false`, and a member that is not a plain value (a getter, one that is not enumerable), is refused as the selection and the dependencies are, before a folder is listed or a file is read, with a sentence that holds nothing of what the caller gave.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @param {ObjectSelector} select Optional. Push only the journeys that this names (see above); every journey when it is left out
@@ -1356,6 +1369,24 @@ async function settleWithoutMissingNodes<T>(reads: Promise<T>[]): Promise<T[]> {
 }
 
 /**
+ * Waits for the reads of the nodes of a journey, all of them, and fails when one or more of them failed: with the error of
+ * the one read, or with an error that holds all of them, in the order of the reads. What the error says does not depend on
+ * which answer arrived first.
+ * @param {Promise<unknown>[]} reads the node reads
+ * @param {string} title what the error is called when more than one read failed
+ */
+async function failWithEveryUnreadNode(
+  reads: Promise<unknown>[],
+  title: string
+): Promise<void> {
+  const failures: Error[] = (await Promise.allSettled(reads)).flatMap(
+    (result) => (result.status === 'rejected' ? [result.reason] : [])
+  );
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new FrodoError(title, failures);
+}
+
+/**
  * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is.
  * @param {string} journeyId journey id/name
  * @param {TreeExportOptions} options export options
@@ -1458,6 +1489,12 @@ async function exportSingleJourney({
     }
     if (verbose && nodePromises.length > 0)
       printMessage({ message: '\n  - Nodes:', newline: false, state });
+    if (!tolerateMissingNodes) {
+      await failWithEveryUnreadNode(
+        nodePromises,
+        `Error reading ${getCurrentRealmName(state) + ' realm'} nodes`
+      );
+    }
     const nodeObjects = tolerateMissingNodes
       ? await settleWithoutMissingNodes(nodePromises)
       : await Promise.all(nodePromises);
@@ -3531,7 +3568,11 @@ export async function importJourney({
           scriptObject['script'] = convertTextArrayToBase64(
             scriptObject['script']
           );
-        } else if (!isBase64Encoded(scriptObject['script'])) {
+        } else if (
+          // a source that is encrypted and could not be opened is no text of a script
+          !isUnopened(scriptObject['script']) &&
+          !isBase64Encoded(scriptObject['script'])
+        ) {
           // JSON.parse is necessary to import scripts, otherwise it imports them as a single string
           try {
             scriptObject['script'] = encode(JSON.parse(scriptObject['script']));
@@ -3733,6 +3774,10 @@ export async function importJourney({
           ).resultCount === 0
         ) {
           try {
+            // the server creates the provider of the metadata: it has to be the provider of the data
+            if (entityLocation === 'remote' && metaData) {
+              assertMetadataNamesEntity(metaData, entityId);
+            }
             await createProvider({
               location: entityLocation,
               providerData,
@@ -4935,8 +4980,12 @@ export async function deleteJourney({
       for (const [nodeId, nodeObject] of Object.entries(
         deleteTreeResponse.nodes
       )) {
-        // delete inner nodes (nodes inside container nodes)
-        if (JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType'])) {
+        // delete inner nodes (nodes inside container nodes). What a container holds says which nodes are deleted, so it is not
+        // read by an id that a delete refuses: it is deleted like any node, which fails for that id
+        if (
+          JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType']) &&
+          isAddressableTarget(nodeId)
+        ) {
           try {
             const containerNode = await readNode({
               nodeId,
@@ -5387,6 +5436,7 @@ export const journeysConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullJourneys,
   push: pushJourneys,
+  secrets: 'replace',
 };
 
 /** What a pull of the journeys asks the export for: no dependencies, the coordinates of the nodes kept, no scripts as lists of lines. */
@@ -5421,6 +5471,8 @@ type JourneysOfRealm =
       failed?: JourneyFailure[];
       scripts?: unknown[];
       findings?: PullFinding[];
+      /** The secret labels that the realm maps; read only when a node has a value that a label could supply. */
+      mappedLabels?: ReadonlySet<string>;
     }
   | { realm: string; error: unknown };
 
@@ -5548,12 +5600,23 @@ function journeyNodeTypeOf(node: unknown, id: string): string {
  * @returns {VirtualFile[]} the files
  * @throws {JourneyRefused} if the export cannot be turned into files; the message never holds an id
  */
-function filesOfJourney(
-  realmFolder: string,
-  id: string,
-  name: string,
-  journey: unknown
-): VirtualFile[] {
+function filesOfJourney({
+  realmFolder,
+  id,
+  name,
+  journey,
+  names,
+  tell,
+  mapped,
+}: {
+  realmFolder: string;
+  id: string;
+  name: string;
+  journey: unknown;
+  names: ReferenceNamer;
+  tell: (notice: string) => void;
+  mapped?: ReadonlySet<string>;
+}): VirtualFile[] {
   if (!isJsonObject(journey)) {
     throw new JourneyRefused('its export is not an object');
   }
@@ -5574,14 +5637,35 @@ function filesOfJourney(
     }
   }
   const folder = `realms/${realmFolder}/journeys/${name}`;
-  const fileOf = (path: string, object: object): VirtualFile =>
+  // the variables of the secrets are named after the tree or the node of the file, which is the same in every journey
+  const fileOf = (
+    path: string,
+    object: object,
+    objectName: string
+  ): VirtualFile =>
     fileOfObject({
       path,
       object,
       keepRev: true,
       keepModifiedProperties: true,
+      type: journeysConfigType,
+      realm: realmFolder,
+      name: objectName,
+      names,
+      tell,
     });
-  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree)];
+  // a node without the value that a secret label supplies where the realm maps it, so that no variable is written for it
+  const written = (node: object, nodeId: string): object => {
+    const values = labelledValuesOfNode(node);
+    if (!values.some(({ label }) => mapped?.has(label))) return node;
+    const copy: Record<string, unknown> = { ...node };
+    const of = `of the node ${shownInMessage(nodeId)}`;
+    for (const notice of takeOutSuppliedValues(copy, values, mapped, of)) {
+      tell(notice);
+    }
+    return copy;
+  };
+  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree, id)];
   for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
     compareOrdinal(a, b)
   )) {
@@ -5592,7 +5676,13 @@ function filesOfJourney(
         journeyTextOf(treeNodes.get(nodeId), 'displayName')
       )
     );
-    files.push(fileOf(`${folder}/nodes/${nodeName}.json`, node as object));
+    files.push(
+      fileOf(
+        `${folder}/nodes/${nodeName}.json`,
+        written(node as object, nodeId),
+        nodeId
+      )
+    );
     if (!JOURNEY_CONTAINER_NODE_TYPES.includes(type)) continue;
     const references = journeyMemberOf(node, 'nodes');
     if (!Array.isArray(references)) {
@@ -5620,7 +5710,11 @@ function filesOfJourney(
         journeyNodeStem(innerId, journeyTextOf(reference, 'displayName'))
       );
       files.push(
-        fileOf(`${folder}/nodes/${nodeName}/${innerName}.json`, inner as object)
+        fileOf(
+          `${folder}/nodes/${nodeName}/${innerName}.json`,
+          written(inner as object, innerId),
+          innerId
+        )
       );
     }
   }
@@ -5772,10 +5866,14 @@ function splitJourneysOfRealm({
   realmFolder,
   trees,
   failed,
+  names: variables,
+  mapped,
 }: {
   realmFolder: string;
   trees: unknown;
   failed: JourneyFailure[];
+  names: ReferenceNamer;
+  mapped?: ReadonlySet<string>;
 }): JourneysSplit {
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = failed.map((failure) =>
@@ -5841,19 +5939,33 @@ function splitJourneysOfRealm({
       complete = false;
       continue;
     }
+    const told: string[] = [];
     try {
-      files.push(...filesOfJourney(realmFolder, id, name, journey));
+      files.push(
+        ...filesOfJourney({
+          realmFolder,
+          id,
+          name,
+          journey,
+          names: variables,
+          tell: (message) => told.push(message),
+          mapped,
+        })
+      );
     } catch (error) {
       findings.push({
         kind: 'refused',
         id: `${realmFolder}/${id}`,
         message:
-          error instanceof JourneyRefused
+          error instanceof JourneyRefused || error instanceof SecretRefusal
             ? error.message
             : 'its export cannot be read',
       });
       complete = false;
       continue;
+    }
+    for (const message of told) {
+      findings.push({ kind: 'notice', id: `${realmFolder}/${id}`, message });
     }
     const notice = validationNoticeOfJourney(realmFolder, id, journey);
     if (notice) findings.push(notice);
@@ -5882,14 +5994,15 @@ function splitJourneysOfRealms(
   const findings: PullFinding[] = [];
   const firstOfFolder = new Map<string, string>();
   const scriptsOfRealms = new Map<string, unknown[]>();
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
       findings.push({
         kind: 'refused',
         id: answer.realm,
-        message:
-          'it is not the name of a realm: a request is never sent for it',
+        message: noFolderWords(answer.realm),
       });
       continue;
     }
@@ -5918,12 +6031,15 @@ function splitJourneysOfRealms(
       failed?: JourneyFailure[];
       scripts?: unknown[];
       findings?: PullFinding[];
+      mappedLabels?: ReadonlySet<string>;
     };
     const failed = ownOf(read, 'failed');
     const result = splitJourneysOfRealm({
       realmFolder,
       trees: read.trees,
       failed: Array.isArray(failed) ? failed : [],
+      names: variables,
+      mapped: ownOf(read, 'mappedLabels'),
     });
     files.push(...result.files);
     // a pull that was given a selection owns no folder: the journeys that it left out are still there
@@ -6405,13 +6521,42 @@ async function readJourneysOfRealm({
       }
     }
   }
+  // the mappings are read only when a node has a value that a secret label could supply
+  let mappedLabels: ReadonlySet<string> | undefined;
+  if (hasLabelledValue(trees)) {
+    const mapped = await mappedSecretLabelsForPull(state);
+    mappedLabels = mapped.labels;
+    if (mapped.notice) {
+      findings.push({
+        kind: 'notice',
+        id: realmFolder,
+        message: mapped.notice,
+      });
+    }
+  }
   return {
     realm,
     trees,
     failed,
+    ...(mappedLabels ? { mappedLabels } : {}),
     ...(scripts.length > 0 ? { scripts } : {}),
     ...(findings.length > 0 ? { findings } : {}),
   };
+}
+
+/** Whether a node of a journey, also one inside a page node, has a value that a secret label could supply. */
+function hasLabelledValue(trees: Record<string, unknown>): boolean {
+  return Object.values(trees).some((journey) =>
+    ['nodes', 'innerNodes'].some((key) => {
+      const nodes = journeyMemberOf(journey, key);
+      return (
+        isJsonObject(nodes) &&
+        Object.values(nodes).some(
+          (node) => labelledValuesOfNode(node).length > 0
+        )
+      );
+    })
+  );
 }
 
 /**
@@ -6420,7 +6565,6 @@ async function readJourneysOfRealm({
  * `pullJourneys`), and split them. A realm whose read fails is the finding of that realm and gives no file set for it: an empty
  * file set would own the folder, and a caller that cleans an owned folder would remove every journey that it holds. A journey that
  * cannot be read is the finding of that journey, and the others of its realm are still pulled.
- * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
  * @param {object} options the options
  * @param {string} options.realm Optional. The one realm to pull; every realm of the deployment when it is left out
  * @param {ObjectSelector} options.select Optional. The journey or journeys to pull (see the facade method `pullJourneys`); every journey when it is left out. It counts only when the options hold it themselves
@@ -6474,7 +6618,8 @@ export async function pullJourneys(options: {
   try {
     visits = await realmsToVisit({
       realm,
-      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      realmNames: async () =>
+        (await getRealms({ state })).map((r) => listedRealm(r) as string),
       state,
     });
   } catch (error) {
@@ -6598,7 +6743,7 @@ async function listJourneyFolder(
   reader: FileSetReader,
   path: string
 ): Promise<{ files: string[]; folders: string[] }> {
-  const entries = (await reader.listDirectory(path)) ?? [];
+  const entries = (await listFolderAsSpelled(reader, path)) ?? [];
   const named = entries.map((entry) => ({
     name: entry.name,
     isDirectory: entry.isDirectory,
@@ -7114,7 +7259,6 @@ function blockJourneysThatNeedBlocked(reads: JourneyRead[]): void {
  *   lines of its text, in its `scripts`; one that names a script that no file holds is blocked, and says which. When `journeys` is a
  *   dependency and a selection was given, a journey that needs a journey that no usable folder holds, or one that is blocked, is
  *   blocked too.
- * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {string} options.realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out. The root realm of a Cloud deployment is never visited
@@ -7145,7 +7289,7 @@ export async function mergeJourneys(options: {
   const results: JourneyRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, 'realm-name', state),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -7153,9 +7297,7 @@ export async function mergeJourneys(options: {
       results.push({
         realm: visit,
         reads: [],
-        error: new FrodoError(
-          'It is not the name of a realm: a request is never sent for it.'
-        ),
+        error: new FrodoError(noFolderSentence(visit)),
       });
       continue;
     }
@@ -7204,7 +7346,6 @@ export async function mergeJourneys(options: {
  * scripts that they carry and validates them (unless `validate` is `false`). A journey that cannot be written is the error of its own outcome, a realm that cannot be
  * read as a whole and a folder that cannot be used are the error of theirs. Nothing is thrown for them, and the other journeys and
  * realms are written.
- * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {string} options.realm Optional. The one realm to push; every realm folder of the file set when it is left out

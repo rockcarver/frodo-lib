@@ -24,19 +24,32 @@ import {
 } from './Base64Utils';
 import {
   debugMessage,
+  printMessage,
   updateProgressIndicator,
   verboseMessage,
 } from './Console';
 import {
+  isCredentialEnvironmentVariable,
+  isPlatformCredentialEnvironmentVariable,
+  readProcessEnvironment,
+} from './CredentialVariables';
+import {
   buildExportEnvelope,
   escapePlaceholders,
+  fillHeldNames,
   getTypedFilename,
+  isOneJsonValue,
   joinWorkingDirectory,
+  nameHeldValues,
   normalizeFilePath,
+  NOT_ONE_JSON_VALUE,
   parseExportJson,
+  placeholderRefusal,
+  readValue,
   resolvePlaceholders as resolvePlaceholdersInText,
   serializeExportJson,
   unescapePlaceholders,
+  valueLeftAsWritten,
   withTrailingNewline,
 } from './ExportFileFormatUtils';
 import { isEqualJson } from './JsonUtils';
@@ -44,6 +57,7 @@ import {
   findFailedRequest,
   isOperationNotAvailable,
 } from './OperationNotAvailableUtils';
+import { holdsSecretContent } from './SecretContent';
 import { removeUserInfo } from './SensitiveDataUtils';
 
 export { findFailedRequest };
@@ -66,6 +80,13 @@ export type ExportImport = {
   getTypedFilename(name: string, type: string, suffix?: string): string;
   getWorkingDirectory(mkdirs?: boolean): string;
   getFilePath(fileName: string, mkdirs?: boolean): string;
+  /**
+   * Read a JSON file and fill its `${NAME}` placeholders with the values of the state (`setEnv`, `setEnvs`) and, when the switch of the state for it is on, with the variables of the process. A value whose placeholder stands inside a string is put in as the content of that string: a value that is the content of a JSON string is read as escaped (`ab\\"cd`, `line1\\nline2`), and every other value is taken as it is (`ab"cd`, a line break). A placeholder without quotes stands for a whole value: its value is one JSON value, put in as it is, where a value stands. No member name may hold a placeholder. `\\${NAME}` is read as the text `${NAME}`.
+   * @param {string | number} filePath path or file descriptor of the file
+   * @param {boolean} resolvePlaceholders Optional. False reads the file as it is written. Default: true
+   * @returns {object} the parsed JSON
+   * @throws {FrodoError} if the file cannot be read, a placeholder has no value, the value of a placeholder without quotes is not one JSON value or does not stand where a value stands, a member name holds a placeholder, or the text is not JSON
+   */
   readJsonFile(
     filePath: string | number,
     resolvePlaceholders?: boolean
@@ -107,7 +128,7 @@ export type ExportImport = {
     keepModifiedProperties?: boolean
   ): void;
   /**
-   * Save text data to file
+   * Save text data to file. A file whose text holds private key material or a secret value is made readable by its owner only (mode 0600), also when it was there before; the same is true of `saveJsonToFile` and `saveToFile`, which write through it.
    * @param data text data
    * @param filename file name
    * @returns {void}
@@ -141,8 +162,20 @@ export type ExportImport = {
     }[]
   >;
 
+  /**
+   * Put `${KEY}` in the place of the values of the reader in a text, the longer values first. In a JSON text a value inside a string is looked for in what the string holds, as the text that the value stands for: a value that is the content of a JSON string is read as escaped (`line1\\nline2`), every other value is taken as it is, so a quote, a backslash or a line break is found. A value that is read as escaped and that a string holds as it is written is left, with a warning that names it. Outside a string of a JSON text every value is looked for as it is written, also a number and a part of a number, so a short value can leave a text that is no JSON. In a text that is not JSON every value is looked for as it is written.
+   * @param {string} input the text
+   * @param {Reader} reader the values by key
+   * @returns {string} the text with the placeholders
+   */
   substituteEnvParams(input: string, reader: Reader): string;
 
+  /**
+   * Fill the `${KEY}` of the keys of the reader into a text, once; every other `${...}` stays, and a value is not read again. In a JSON text a value whose placeholder stands inside a string is put in as the content of that string (a value that is the content of a JSON string is read as escaped, every other value is taken as it is), and a value for a whole value as it is; in a text that is not JSON every value is put in as it is.
+   * @param {string} input the text
+   * @param {Reader} reader the values by key
+   * @returns {string} the filled text
+   */
   unSubstituteEnvParams(input: string, reader: Reader): string;
   /*
    * Parse a URL into its components and make them easily accessible by name
@@ -267,7 +300,18 @@ export default (state: State): ExportImport => {
       return readFiles(directory);
     },
     substituteEnvParams(input: string, reader: Reader): string {
-      return substituteEnvParams(input, reader);
+      const left = new Set<string>();
+      const named = substituteEnvParams(input, reader, (name) =>
+        left.add(name)
+      );
+      for (const name of left) {
+        printMessage({
+          message: valueLeftAsWritten(name),
+          type: 'warn',
+          state,
+        });
+      }
+      return named;
     },
     unSubstituteEnvParams(input: string, reader: Reader): string {
       return unSubstituteEnvParams(input, reader);
@@ -752,7 +796,30 @@ export function secureExistingFileSync(filename: string): void {
 }
 
 /**
- * Save text data to file
+ * Open a file for writing, make it readable by its owner only and write to it. The mode is set before the data is
+ * written, also on a file that was there before. A file system that knows no modes keeps the file as it is.
+ * @param {string} filename file name
+ * @param {'w' | 'a'} flag `w` to replace what the file holds, `a` to append to it
+ * @param {string} data the text
+ */
+function writeForOwnerOnly(filename: string, flag: 'w' | 'a', data: string) {
+  const descriptor = fs.openSync(filename, flag, 0o600);
+  try {
+    try {
+      fs.fchmodSync(descriptor, 0o600);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    } catch (error) {
+      // best effort
+    }
+    fs.writeFileSync(descriptor, data);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+/**
+ * Save text data to file. A file whose text holds private key material or a secret value (see `holdsSecretContent`)
+ * is made readable by its owner only; the mode of its directory is not changed, because it is a directory of the user.
  * @param data text data
  * @param filename file name
  * @returns {void}
@@ -770,19 +837,23 @@ export function saveTextToFile({
     // create the directory portion of the path if it doesn't exist so bare
     // library consumers don't fail with ENOENT when they never called init*
     ensureDirectoryForFile(filename);
-    fs.writeFileSync(filename, withTrailingNewline(data));
+    const text = withTrailingNewline(data);
+    if (holdsSecretContent(text)) writeForOwnerOnly(filename, 'w', text);
+    else fs.writeFileSync(filename, text);
   } catch (error) {
     throw new FrodoError(`Error saving ${filename}`, error);
   }
 }
 
 /**
- * Append text data to file
+ * Append text data to file. When the appended text holds private key material or a secret value, the file is made
+ * readable by its owner only.
  * @param {string} data text data
  * @param {string} filename file name
  */
 export function appendTextToFile(data: string, filename: string) {
-  fs.appendFileSync(filename, data);
+  if (holdsSecretContent(data)) writeForOwnerOnly(filename, 'a', data);
+  else fs.appendFileSync(filename, data);
 }
 
 /**
@@ -887,11 +958,15 @@ export function notJson(error: unknown): FrodoError {
 }
 
 /**
- * Reads a JSON file and resolves any environment placeholders.
+ * Reads a JSON file and resolves any environment placeholders. A value whose placeholder stands inside a string is put in as
+ * the content of that string by the one rule of the imports (`readValue`): a value that is the content of a JSON string is
+ * read as escaped, and every other value is taken as it is. A placeholder without quotes stands for a whole value: its value
+ * is one JSON value, put in as it is, where a value stands. No member name may hold a placeholder. A push of a file set
+ * reads its files by the same rules.
  * @param {string | number} filePath path or file descriptor to the JSON file
  * @param {boolean} resolvePlaceholders optional boolen to ignore placeholders
  * @returns {object} the parsed JSON with placeholders resolved
- * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
+ * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, the value of a placeholder without quotes is not one JSON value, such a placeholder does not stand where a value stands, a member name holds a placeholder, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
  */
 export function readJsonFile({
   filePath,
@@ -908,11 +983,23 @@ export function readJsonFile({
   } catch (error) {
     throw new FrodoError(`Error reading file ${filePath}`, error);
   }
+  const written = content;
   if (resolvePlaceholders) {
-    content = replaceEnvSpecificValues({ content, state });
+    content = replaceEnvSpecificValues({
+      content,
+      state,
+      formatInString: (value) => readValue(value).content,
+      formatOutsideString: (value) => {
+        if (!isOneJsonValue(value)) {
+          throw new FrodoError(`The file ${filePath} ${NOT_ONE_JSON_VALUE}`);
+        }
+        return value;
+      },
+    });
   }
+  let data: object;
   try {
-    return parseExportJson(content);
+    data = parseExportJson(content);
   } catch (error) {
     // the error of the parser holds a window of the text. After the fill the text holds the values of the placeholders, so the
     // window is never kept; a file that was not filled holds what a person wrote into it, and the window is what helps them
@@ -921,14 +1008,19 @@ export function readJsonFile({
       resolvePlaceholders ? notJson(error) : error
     );
   }
+  const refusal = resolvePlaceholders ? placeholderRefusal(written) : undefined;
+  if (refusal !== undefined) {
+    throw new FrodoError(`The file ${filePath} ${refusal}`);
+  }
+  return data;
 }
 
 /**
  * The value for the name of a placeholder: the value that the state holds for the name (`setEnv`, `setEnvs`) and,
  * only when the state holds none and the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the
- * variable of that name in the environment of the process. The process environment is an object that inherits from
- * `Object.prototype`, so only the variables the process itself has count: a name such as `constructor` is no variable.
- * The value of a variable is never put into a message.
+ * variable of that name in the environment of the process (`readProcessEnvironment`, which never gives a credential
+ * variable). The name of a variable that was taken is noted on the state. The value of a variable is never put into a
+ * message.
  * @param {string} name the name of the placeholder, without `${` and `}`
  * @param {State} state the state that holds the values (and the switch)
  * @returns {string | undefined} the value (an empty string is a value), or undefined if there is none
@@ -942,9 +1034,29 @@ function placeholderValue(name: string, state: State): string | undefined {
   if (!state.getUseProcessEnvironmentForPlaceholders?.()) {
     return undefined;
   }
-  return Object.prototype.hasOwnProperty.call(process.env, name)
-    ? process.env[name]
-    : undefined;
+  const fromEnvironment = readProcessEnvironment(name);
+  if (fromEnvironment !== undefined) {
+    state.noteNameTakenFromProcessEnvironment?.(name);
+  }
+  return fromEnvironment;
+}
+
+/**
+ * What the error for a placeholder without a value says. A name of a credential variable, of Frodo or of a platform, is
+ * told apart, because the variable may well be set in the process.
+ * @param {string} name the name of the placeholder
+ * @param {State} state the state that holds the values (and the switch)
+ * @returns {string} the message
+ */
+function noValueFor(name: string, state: State): string {
+  const message = `No value found for placeholder "${name}"`;
+  if (!state.getUseProcessEnvironmentForPlaceholders?.()) return message;
+  if (isCredentialEnvironmentVariable(name)) {
+    return `${message}: it is one of Frodo's own credential variables, which are never read from the environment of the process to fill a placeholder`;
+  }
+  return isPlatformCredentialEnvironmentVariable(name)
+    ? `${message}: it is a credential variable of a CI system, a cloud provider or a package registry, which is never read from the environment of the process to fill a placeholder. A value that is given for the name is used`
+    : message;
 }
 
 /**
@@ -952,7 +1064,7 @@ function placeholderValue(name: string, state: State): string | undefined {
  * (`setEnv`, `setEnvs`); with `setUseProcessEnvironmentForPlaceholders(true)` a name that the state holds no value for is
  * filled from the environment of the process. A name with no value anywhere fails with an error that names it.
  * @param {string} content the raw file content to resolve placeholders in
- * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets have it. Default: none, and every value is put in as it is, as `readJsonFile` does
+ * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets and `readJsonFile` have it. Default: none, and every value is put in as it is
  * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. The same for a placeholder outside a string (see `resolvePlaceholders`). Default: none
  * @returns {string} the content with all placeholders resolved and escaped placeholders unescaped
  */
@@ -974,30 +1086,36 @@ export function replaceEnvSpecificValues({
     lookup: (name) => {
       const value = placeholderValue(name, state);
       if (value === undefined) {
-        throw new FrodoError(`No value found for placeholder "${name}"`);
+        throw new FrodoError(noValueFor(name, state));
       }
       return value;
     },
   });
 }
 
-export function substituteEnvParams(input: string, reader: Reader): string {
-  Object.entries(reader).forEach(([key, value]) => {
-    // replaceall(value, `${key}`, input) semantics: on export, the env VALUE
-    // is replaced by its `${KEY}` placeholder.
-    input = input.replaceAll(value, `\${${key}}`);
-  });
-  return input;
+export function substituteEnvParams(
+  input: string,
+  reader: Reader,
+  onLeft?: (name: string) => void
+): string {
+  // replaceall(value, `${key}`, input) semantics: on export, the env VALUE is
+  // replaced by its `${KEY}` placeholder, in a JSON text as the text that the
+  // value stands for (see `nameHeldValues`)
+  return nameHeldValues(
+    input,
+    Object.fromEntries(Object.entries(reader)) as Record<string, string>,
+    onLeft
+  );
 }
 
 export function unSubstituteEnvParams(input: string, reader: Reader): string {
-  Object.entries(reader).forEach(([key, value]) => {
-    // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
-    // placeholder is replaced by the env VALUE, as it is: a function gives the
-    // replacement, so that `$$`, `$&` and `$1` of a value are not patterns.
-    input = input.replaceAll(`\${${key}}`, () => value);
-  });
-  return input;
+  // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
+  // placeholder is replaced by the env VALUE, once, and in a JSON text as the
+  // content of the string that it stands in (see `fillHeldNames`)
+  return fillHeldNames(
+    input,
+    Object.fromEntries(Object.entries(reader)) as Record<string, string>
+  );
 }
 
 /*
@@ -1517,6 +1635,7 @@ export function objectRecurse(
  * @param {() => Promise<T>} createFn optional function that creates the remote entity if update fails; if not provided, will just throw the update error
  * @param {(e: any) => boolean} notFoundCheck function that checks whether the error thrown during an update is a "not found" error (true if so, false for any other error); defaults to {@link isNotFoundError}, which recognizes a plain HTTP 404 as well as one wrapped inside a `FrodoError` chain. Only a confirmed "not found" falls through to createFn (if provided) -- any other error (a validation failure, a permission error, a network error, ...) is thrown as-is rather than papered over with a create attempt that would itself fail confusingly (e.g. a 409 "already exists" that hides the real cause).
  * @param {string[]} ignoreAttributes attributes to ignore during remote comparison in addition to the usual ones (e.g. _rev, _id) that automatically get ignored
+ * @param {(remoteData: T, data: T) => boolean} isDifferent optional check for a difference that the comparison cannot see, which leaves out ignored attributes such as `id` at every depth; true means that the update is made
  * @param {State} state The library state
  * @returns {T | null} the updated object, or null if no update was made
  */
@@ -1528,6 +1647,7 @@ export async function updateRemote<T extends object>({
   createFn,
   notFoundCheck = isNotFoundError,
   ignoreAttributes = [],
+  isDifferent,
   state,
 }: {
   type: string;
@@ -1537,6 +1657,7 @@ export async function updateRemote<T extends object>({
   createFn?: () => Promise<T>;
   notFoundCheck?: (e: any) => boolean;
   ignoreAttributes?: string[];
+  isDifferent?: (remoteData: T, data: T) => boolean;
   state: State;
 }): Promise<T | null> {
   if (!state.getForceUpdate() && readFn) {
@@ -1546,20 +1667,22 @@ export async function updateRemote<T extends object>({
     });
     try {
       const remoteData = await readFn();
-      const isEqual = await isEqualJson(remoteData, data, [
-        '_id',
-        'id',
-        '_rev',
-        'createdBy',
-        'creationDate',
-        'lastModifiedBy',
-        'lastModifiedDate',
-        'lastChangeDate',
-        'lastChangedBy',
-        'modifiedDate',
-        'createdDate',
-        ...ignoreAttributes,
-      ]);
+      const isEqual =
+        !isDifferent?.(remoteData, data) &&
+        isEqualJson(remoteData, data, [
+          '_id',
+          'id',
+          '_rev',
+          'createdBy',
+          'creationDate',
+          'lastModifiedBy',
+          'lastModifiedDate',
+          'lastChangeDate',
+          'lastChangedBy',
+          'modifiedDate',
+          'createdDate',
+          ...ignoreAttributes,
+        ]);
       if (isEqual) {
         verboseMessage({
           message: `Identical ${type} already exists in remote. Update skipped.`,

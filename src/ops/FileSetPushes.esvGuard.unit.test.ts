@@ -534,6 +534,20 @@ const ROWS: Row[] = [
     ),
   },
   {
+    key: 'oauth-clients',
+    engine: 'list in every realm',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      // a public client has no secret, so its push needs nothing of the tenant for one
+      [`realms/alpha/realm-config/agents/OAuth2Client/${name}.json`]: json({
+        _id: name,
+        coreOAuth2ClientConfig: { clientType: 'Public' },
+        ...members,
+      }),
+    }),
+  },
+  {
     key: 'agents',
     engine: 'list in every realm',
     names: ['a', 'b'],

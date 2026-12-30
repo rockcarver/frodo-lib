@@ -41,6 +41,10 @@ export type FileSetEntry = {
  *
  * Anything else is an error that rejects: a path that is not a path of a file set, a file asked for as a directory, a
  * directory asked for as a file, and a failure to read.
+ *
+ * A push lists the folder above a folder that is not there as well, and reports one that is there under another spelling (a
+ * name that a file system that ignores case or Unicode form takes for the one that was asked for). The first folder of a
+ * path cannot be looked up that way, because the root cannot be listed.
  */
 export interface FileSetReader {
   listDirectory(path: string): Promise<FileSetEntry[] | undefined>;

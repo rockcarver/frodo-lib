@@ -21,10 +21,10 @@ const NOT_AN_OBJECT = 'The authentication settings are not an object';
  * caller asks about first (see `refuse`) and which `write` checks again before
  * it sends anything.
  *
- * Whether the tenant keeps a revision of these settings and what it does with
- * the one in a body is not known here: the body is sent as it was read, and no
- * `If-Match` is sent, so a change that someone else makes between the read and
- * the write is not seen.
+ * The revision of the object (`_rev`) is left out of what is sent, as a push of
+ * the settings does: Access Management was seen to refuse a body that holds it
+ * (HTTP 400, "Invalid attribute specified"). No `If-Match` is sent, so a change
+ * that someone else makes between the read and the write is not seen.
  *
  * @internal
  * @param options - The state, already set to the realm.
@@ -46,9 +46,11 @@ export function createAuthenticationSettingsWriter({
     async write(whole: unknown): Promise<void> {
       const problem = refuse(whole);
       if (problem) throw new FrodoError(problem);
+      const settings = { ...(whole as Record<string, unknown>) };
+      delete settings._rev;
       // the answer of the platform is not trusted: a read follows
       await updateAuthenticationSettings({
-        settings: whole as AuthenticationSettingsSkeleton,
+        settings: settings as AuthenticationSettingsSkeleton,
         globalConfig: false,
         state,
       });

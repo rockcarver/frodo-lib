@@ -14,6 +14,7 @@
 import { frodo } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
 import {
+  amRealm,
   listAnswer,
   routedTenant,
   type Route,
@@ -129,6 +130,7 @@ describe('the applications on the registry', () => {
       importOrder: 1390,
       pull: pullApplicationsConfig,
       push: pushApplicationsConfig,
+      secrets: 'replace',
     });
     expect(ConfigTypeRegistry).toContain(applicationsConfigType);
     const keys = ConfigTypeRegistry.map(({ key }) => key);
@@ -220,9 +222,7 @@ describe('the split of the applications', () => {
     }
     expect(
       textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`]
-    ).toContain(
-      '"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E}"'
-    );
+    ).toContain('"userpassword": "${APP_ALPHA_ZION_PORTAL_CLIENT_SECRET}"');
   });
 
   it.each([
@@ -277,7 +277,7 @@ describe('the split of the applications', () => {
     const keySetOf = (result: PullResult) =>
       JSON.parse(textsOf(result)[`${ALPHA}/Zion Portal/oauth2-client.json`])
         .signEncOAuth2ClientConfig.jwkSet;
-    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E}');
+    expect(keySetOf(held)).toBe('${APP_ALPHA_ZION_PORTAL_JWKSET}');
     expect(everythingIn(held)).not.toContain('sample-private-part');
     expect(keySetOf(kept)).toContain('sample-modulus');
   });
@@ -310,10 +310,11 @@ describe('the split of the applications', () => {
       .filter((text) => text.includes('userpassword'))
       .map((text) => JSON.parse(text).userpassword)
       .sort();
+    // the client id names the variable, not the name of the application
     expect(clients).toEqual([
-      '${APP_ALPHA_ZION_APP_CLIENT_SECRET}',
-      '${APP_BRAVO_ZION_APP_CLIENT_SECRET}',
-      '${APP_ROOT_ZION_APP_CLIENT_SECRET}',
+      '${APP_ALPHA_ZION_CLIENT_SECRET}',
+      '${APP_BRAVO_ZION_CLIENT_SECRET}',
+      '${APP_ROOT_ZION_CLIENT_SECRET}',
     ]);
     expect(
       result.findings.filter(({ message }) =>
@@ -1140,5 +1141,212 @@ describe('the pull of the applications', () => {
       'application.json',
       'oauth2-client.json',
     ]);
+  });
+});
+
+describe('the OAuth2 client of an application that uses no secret', () => {
+  const keyed = (tokenEndpointAuthMethod: unknown) => ({
+    advancedOAuth2ClientConfig: { tokenEndpointAuthMethod },
+  });
+  const application = (client: Record<string, unknown>) => ({
+    record: record('Zion', { ssoEntities: { oidcId: 'zion' } }),
+    client: confidential('zion', client),
+  });
+  const passwordOf = (result: PullResult) =>
+    JSON.parse(textsOf(result)[`${ALPHA}/Zion/oauth2-client.json`])
+      .userpassword;
+  const inGroup = {
+    coreOAuth2ClientConfig: {
+      agentgroup: 'keys',
+      clientType: { inherited: true, value: 'Confidential' },
+    },
+    ...keyed({ inherited: true, value: 'private_key_jwt' }),
+  };
+  const group = {
+    _id: 'keys',
+    _type: { _id: 'OAuth2Client' },
+    ...keyed('private_key_jwt'),
+  };
+  const VARIABLE = '${APP_ALPHA_ZION_CLIENT_SECRET}';
+
+  it('has no variable for a secret, unless it signs with the secret', () => {
+    expect(
+      passwordOf(split([application(keyed('private_key_jwt'))]))
+    ).toBeUndefined();
+    expect(
+      passwordOf(
+        split([
+          application({
+            ...keyed('private_key_jwt'),
+            signEncOAuth2ClientConfig: { idTokenSignedResponseAlg: 'HS256' },
+          }),
+        ])
+      )
+    ).toBe(VARIABLE);
+  });
+
+  it('is told the agent group of the client, and keeps the variable without it', () => {
+    expect(passwordOf(split([application(inGroup)]))).toBe(VARIABLE);
+    expect(
+      passwordOf(split([{ ...application(inGroup), clientGroup: group }]))
+    ).toBeUndefined();
+  });
+
+  const GROUPS = `POST ${amRealm('alpha')}/realm-config/agents/groups?_action=nextdescendents`;
+  const pullOf = async (answer: Route) => {
+    const tenant = tenantOf([application(inGroup)], { [GROUPS]: answer });
+    const result = await pullApplicationsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+    return { tenant, result };
+  };
+
+  it('is pulled with the agent group that it names, which decides', async () => {
+    const { tenant, result } = await pullOf({ data: { result: [group] } });
+
+    expect(tenant.seen().filter((line) => line === GROUPS)).toHaveLength(1);
+    expect(passwordOf(result)).toBeUndefined();
+    expect(failures(result)).toEqual([]);
+  });
+
+  it('keeps the variable when the agent groups cannot be read, and says so', async () => {
+    const { result } = await pullOf({
+      status: 500,
+      data: { code: 500, message: 'no' },
+    });
+
+    expect(passwordOf(result)).toBe(VARIABLE);
+    expect(failures(result)).toEqual([]);
+    expect(result.findings).toContainEqual({
+      kind: 'notice',
+      id: 'alpha',
+      message:
+        'the agent groups of the realm could not be read (HTTP 500), so each confidential client that names one has a variable for a secret',
+    });
+  });
+});
+
+describe('the client of an application whose secret a secret label supplies', () => {
+  const LABEL = 'am.applications.oauth2.client.zion.secret';
+  const client = confidential('zion', {
+    coreOAuth2ClientConfig: {
+      clientType: { inherited: false, value: 'Confidential' },
+      secretLabelIdentifier: { inherited: false, value: 'zion' },
+    },
+    advancedOAuth2ClientConfig: {
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    },
+  });
+  const application = {
+    record: record('Zion', { ssoEntities: { oidcId: 'zion' } }),
+    client,
+  };
+  const fileOfClient = (result: PullResult) =>
+    JSON.parse(textsOf(result)[`${ALPHA}/Zion/oauth2-client.json`]);
+  const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  const pullWith = async (...labels: string[]) => {
+    const tenant = tenantOf([application], {
+      [`GET ${STORE}`]: {
+        data: {
+          _id: 'ESV',
+          _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+        },
+      },
+      [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+        ...labels.map((secretId) => ({ _id: secretId, secretId }))
+      ),
+    });
+    return pullApplicationsConfig({ realm: 'alpha', state: tenant.state });
+  };
+
+  it('has no variable for a secret', () => {
+    const result = split([application]);
+
+    expect(fileOfClient(result)).not.toHaveProperty('userpassword');
+    expect(failures(result)).toEqual([]);
+  });
+
+  it('is told of by the pull when no secret store of the realm maps its label, and not when one does', async () => {
+    const unmapped = await pullWith();
+    const mapped = await pullWith(LABEL);
+    const notice = {
+      kind: 'notice',
+      id: 'alpha/Zion',
+      message: `no secret store of the realm maps the secret label ${LABEL}: until one does, AM takes the password that the tenant holds for the client, and a new client has none`,
+    };
+
+    expect(fileOfClient(unmapped)).not.toHaveProperty('userpassword');
+    expect(unmapped.findings).toContainEqual(notice);
+    expect(mapped.findings).not.toContainEqual(notice);
+  });
+});
+
+describe('a password of basic authentication of an application provider that a secret label supplies', () => {
+  const LABEL =
+    'am.applications.federation.entity.providers.saml2.zion.basicauth';
+  const STORE = `${amRealm('alpha')}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  /**
+   * The sample application with a single sign-on, whose hosted identity provider and remote service provider both name a label
+   * and hold a password.
+   */
+  const application = (): ApplicationContents => {
+    const [, sso] = sampleInput().applications.alpha as any[];
+    const basicAuthentication = { enabled: true, password: 'sample-value' };
+    sso.identityProvider.config.identityProvider.assertionContent = {
+      basicAuthentication: { ...basicAuthentication },
+      signingAndEncryption: {
+        secretIdAndAlgorithms: { secretIdIdentifier: 'zion' },
+      },
+    };
+    sso.serviceProvider.config.serviceProvider.assertionContent = {
+      basicAuthentication: { ...basicAuthentication },
+      secrets: { secretIdIdentifier: 'zion' },
+    };
+    return sso;
+  };
+  const pullWith = async (...labels: string[]) => {
+    const tenant = tenantOf([application()], {
+      [`GET ${STORE}`]: {
+        data: {
+          _id: 'ESV',
+          _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+        },
+      },
+      [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+        ...labels.map((secretId) => ({ _id: secretId, secretId }))
+      ),
+    });
+    const result = await pullApplicationsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+    const authenticationOf = (file: string, role: string) => {
+      const [path] = Object.keys(textsOf(result)).filter((name) =>
+        name.endsWith(`/saml/${file}.json`)
+      );
+      return JSON.parse(textsOf(result)[path]).config[role].assertionContent
+        .basicAuthentication;
+    };
+    return {
+      result,
+      hosted: authenticationOf('idp', 'identityProvider'),
+      remote: authenticationOf('sp', 'serviceProvider'),
+    };
+  };
+  const VARIABLE = /^\$\{SAML_PROVIDERS_ALPHA_[A-Z0-9_]+\}$/;
+
+  it('is not written for the remote provider where the realm maps the label, and the hosted one keeps its variable', async () => {
+    const mapped = await pullWith(LABEL);
+    const unmapped = await pullWith();
+
+    expect(mapped.remote).toEqual({ enabled: true });
+    expect(mapped.hosted.password).toMatch(VARIABLE);
+    expect(unmapped.remote.password).toMatch(VARIABLE);
+    expect(everythingIn(mapped.result)).toContain(
+      `the secret label ${LABEL}, which the realm maps, supplies it`
+    );
+    expect(everythingIn(mapped.result)).not.toContain('sample-value');
+    expect(everythingIn(unmapped.result)).not.toContain('sample-value');
   });
 });

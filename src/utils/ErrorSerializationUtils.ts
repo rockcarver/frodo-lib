@@ -1,4 +1,16 @@
 import { inspect, type InspectOptions } from 'util';
+import { SECRET_JWK_MEMBERS } from './secrets/KeySets';
+import {
+  PLAIN_REQUEST_HEADERS,
+  SECRET_HEADER_WORD,
+} from './secrets/SecretNames';
+import {
+  CALLBACK_INPUT_NAME,
+  HEADER_PLACEHOLDER,
+  MARKUP_SECRET,
+  PASSWORD_CALLBACK_TYPE,
+  PRESENCE_MARKER,
+} from './secrets/SecretShapes';
 import {
   hideByPlace,
   holdsSecretKeySet,
@@ -10,7 +22,7 @@ import {
   REDACTED,
   redactHeaderValue,
   redactUrl,
-  SECRET_NAME_ENDINGS,
+  removeUserInfo,
 } from './SensitiveDataUtils';
 
 /**
@@ -216,16 +228,6 @@ function decodeEncodings(text: string): string {
 }
 
 /**
- * An XML element or an HTML field that holds a credential: `<password>`, `<dbPassword>`,
- * `<input type="password">`. The names of the elements are read as the names of a text: a word
- * that ends in a word of a secret, or one of the other names.
- */
-const MARKUP_SECRET = new RegExp(
-  `<\\s*(?:[\\w:.-]*?(?:${SECRET_NAME_ENDINGS.join('|')})|pass|passphrase|api_?key|(?:access_?|refresh_?|id_?)token|token|credentials?)(?=[\\s/>])|\\btype\\s*=\\s*["']?password\\b`,
-  'i'
-);
-
-/**
  * A text that starts like JSON: after blanks (and a byte order mark), an opening
  * brace, or an opening bracket and then a quote, an opening, a closing bracket,
  * or a number or `true`, `false` or `null` and a comma or a closing bracket,
@@ -321,26 +323,39 @@ const MAX_KNOWN_HEADER_NAMES = 256;
 const answerReaders = new WeakMap<object, () => unknown>();
 
 /**
- * The body of the answer to a failed request as a message of the library may say
- * it: for an error of the request layer, without the values of the request that
- * the server repeats in it; otherwise the body as it is. Whatever writes the
- * answer reads it here; code that decides on the answer reads
- * `error.response.data`, which stays as the server sent it.
+ * Gives an error that the request layer did not make what reads its answer for a
+ * message, so that {@link answerBodyOf} and with it every view of the error say
+ * the answer the same way. An error of the request layer keeps its own reader,
+ * and the error itself is not changed.
  * @param {unknown} error the error of a request
- * @param {() => unknown} otherwise reads the answer of an error that the request
- * layer did not make and that holds the request it answers
+ * @param {() => unknown} reader reads the answer for a message
+ */
+export function readAnswerWith(error: unknown, reader: () => unknown): void {
+  if (isObject(error) && !answerReaders.has(error)) {
+    answerReaders.set(error, reader);
+  }
+}
+
+/**
+ * The body of the answer to a failed request as a message of the library may say
+ * it: for an error of the request layer, or with `otherwise`, without the values
+ * of the request that the server repeats in it and without the values at members
+ * that hold a secret; otherwise the body as it is. Whatever writes the answer
+ * reads it here; code that decides on the answer reads `error.response.data`,
+ * which stays as the server sent it.
+ * @param {unknown} error the error of a request
+ * @param {(body: unknown) => unknown} otherwise reads the answer, whose body it
+ * is given, of an error that the request layer did not make
  * @returns {unknown} the body, the same value when nothing is left out of it
  */
 export function answerBodyOf(
   error: unknown,
-  otherwise?: () => unknown
+  otherwise?: (body: unknown) => unknown
 ): unknown {
   const reader = isObject(error) ? answerReaders.get(error) : undefined;
   if (reader) return reader();
   const body = read(read(error, 'response'), 'data');
-  return body !== undefined && otherwise && isObject(read(error, 'config'))
-    ? otherwise()
-    : body;
+  return body !== undefined && otherwise ? otherwise(body) : body;
 }
 
 type Context = {
@@ -790,10 +805,14 @@ export type StructureRules = {
   prepare: (value: unknown) => unknown;
   /** what stands for the value of the sensitive name `name`, or (no name) for a value that a name beside it says is a secret */
   replace: (value: unknown, name?: string) => unknown;
+  /** whether a name is a sensitive one besides the names of fields and headers */
+  alsoSensitive?: (name: string) => boolean;
   /** whether the member of a list after `previous` is its value */
   namesNext: (previous: unknown, list: unknown[]) => boolean;
   /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
   alsoNamed: (value: Record<string, unknown>) => boolean;
+  /** told when an object is deeper than is walked, so that it is not written */
+  truncated?: () => void;
   /** what stands for a key set that holds private or secret key material; without it, what `replace` says */
   replaceKeySet?: (value: unknown) => unknown;
   /** what stands for a string that no name says is a secret */
@@ -808,6 +827,59 @@ const VIEW_RULES: StructureRules = {
   text: (value) => value,
 };
 
+/** Whether a value is a map of header names to values. */
+function isHeaderMap(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && !Array.isArray(value);
+}
+
+/**
+ * The headers of an exporter as they may be written: every name stays, and every
+ * value is replaced but an empty one and the name of a value that is filled in later.
+ */
+function hideHeaderValues(
+  headers: Record<string, unknown>,
+  rules: StructureRules
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    setOwn(
+      result,
+      name,
+      isSomething(value) &&
+        value !== '' &&
+        !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value))
+        ? rules.replace(value)
+        : value
+    );
+  }
+  return result;
+}
+
+/**
+ * The headers that a member `headers` of a configuration holds, which the receiver of a request is sent: a value is hidden when
+ * the name of its header says that it holds a credential (`x-team-token`) and the library does not set that header itself. An
+ * empty value and the name of a value that is filled in later stay.
+ */
+function hideSettingHeaders(
+  headers: Record<string, unknown>,
+  written: unknown,
+  rules: StructureRules
+): unknown {
+  if (!isHeaderMap(written)) return written;
+  const result: Record<string, unknown> = { ...written };
+  for (const [name, value] of Object.entries(headers)) {
+    if (
+      isSomething(value) &&
+      !(typeof value === 'string' && HEADER_PLACEHOLDER.test(value)) &&
+      !PLAIN_REQUEST_HEADERS.has(normalizeName(name)) &&
+      SECRET_HEADER_WORD.test(name)
+    ) {
+      setOwn(result, name, rules.replace(value));
+    }
+  }
+  return result;
+}
+
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
  * name is replaced whatever it is (a string, a number, a list, an object, also a
@@ -815,7 +887,11 @@ const VIEW_RULES: StructureRules = {
  * key material (see `holdsSecretKeySet`), and the value that stands beside a name
  * that is a sensitive name (`{"name":"x-api-key","value":"..."}`, the member of a
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
- * name of the input of a callback that is a key included).
+ * name of the input of a callback that is a key included), and every header of an
+ * object that has an `endpoint` beside its `headers`, such as a log exporter: the
+ * receiver chooses the names of those headers, so no list knows them. In any other
+ * `headers` object a header whose name says that it holds a credential is replaced, and so is every private member of a JSON
+ * Web Key (an object with a `kty`), wherever the key stands.
  * @param {unknown} value a value read from JSON
  * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
@@ -830,7 +906,10 @@ export function redactStructure(
   if (!isObject(redacted)) {
     return typeof redacted === 'string' ? rules.text(redacted) : redacted;
   }
-  if (depth > 64) return TRUNCATED;
+  if (depth > 64) {
+    rules.truncated?.();
+    return TRUNCATED;
+  }
   if (Array.isArray(redacted)) {
     // a name of a sensitive field in a list is followed by its value: `["Cookie", "sid=..."]`, also
     // in a longer list (`["Cookie", "sid=...", "Path=/"]`, the flat `rawHeaders` of a request)
@@ -844,7 +923,7 @@ export function redactStructure(
   }
   const callback =
     typeof redacted.type === 'string' &&
-    /passwordcallback$/i.test(redacted.type);
+    PASSWORD_CALLBACK_TYPE.test(redacted.type);
   const keys = Object.keys(redacted);
   // an object that names a sensitive field and holds its value: `{"name":"x-api-key","value":"..."}`
   const named =
@@ -854,17 +933,33 @@ export function redactStructure(
         NAME_KEYS.has(normalizeName(key)) && isNameOfSecret(redacted[key])
     ) ||
       rules.alsoNamed(redacted));
+  const sendsTo = typeof redacted.endpoint === 'string';
+  const isJsonWebKey = typeof redacted.kty === 'string';
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
-    if (isSomething(item) && isSensitiveKey(key)) {
+    if (sendsTo && normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      setOwn(result, key, hideHeaderValues(item, rules));
+    } else if (normalizeName(key) === 'headers' && isHeaderMap(item)) {
+      const written = redactStructure(item, rules, depth + 1);
+      setOwn(result, key, hideSettingHeaders(item, written, rules));
+    } else if (
+      isJsonWebKey &&
+      isSomething(item) &&
+      SECRET_JWK_MEMBERS.includes(key)
+    ) {
+      setOwn(result, key, rules.replace(item));
+    } else if (
+      isSomething(item) &&
+      (isSensitiveKey(key) || rules.alsoSensitive?.(key))
+    ) {
       setOwn(result, key, rules.replace(item, key));
     } else if (holdsSecretKeySet(key, item)) {
       // a key set is replaced whole: no name of a member says which of it is secret
       setOwn(result, key, (rules.replaceKeySet ?? rules.replace)(item));
     } else if (
       isSomething(item) &&
-      ((callback && /^idtoken\d+$/i.test(key)) ||
+      ((callback && CALLBACK_INPUT_NAME.test(key)) ||
         (named && VALUE_KEYS.has(normalizeName(key))))
     ) {
       setOwn(result, key, rules.replace(item));
@@ -889,6 +984,78 @@ export function redactStructure(
     }
   }
   return result;
+}
+
+/**
+ * How a debug message is read as structure: like the view of an error, but a
+ * marker that stands at a sensitive name stays, and every other string is read
+ * as a text for the names of credentials.
+ */
+const DEBUG_RULES: StructureRules = {
+  ...VIEW_RULES,
+  prepare: (value) => value,
+  replace: (value) =>
+    typeof value === 'string' && PRESENCE_MARKER.test(value) ? value : REDACTED,
+  text: redactCredentials,
+};
+
+/** A value without its credentials, and whether it held none. */
+function redactDebugValue(plain: unknown): { value: unknown; same: boolean } {
+  const written = redactStructure(plain, DEBUG_RULES);
+  return {
+    value: written,
+    same: JSON.stringify(written) === JSON.stringify(plain),
+  };
+}
+
+/**
+ * A line that ends in a JSON object has that object read as structure, so that
+ * it stays JSON and keeps what holds nothing (`null`, a marker); any other line
+ * is read as a text.
+ */
+function redactDebugText(text: string): string {
+  const at = text.indexOf('{');
+  if (at !== -1) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.slice(at));
+    } catch {
+      return redactCredentials(text);
+    }
+    const written = redactDebugValue(parsed);
+    return (
+      redactCredentials(text.slice(0, at)) +
+      (written.same
+        ? text.slice(at)
+        : JSON.stringify(
+            written.value,
+            null,
+            text.includes('\n', at) ? 2 : undefined
+          ))
+    );
+  }
+  return redactCredentials(text);
+}
+
+/**
+ * A debug message as it may be written: the values of sensitive names and what
+ * is a credential by its shape are replaced, in a text as in an object, and an
+ * error is written as its view (see {@link describeError}). A message that
+ * holds no credential is handed on as it is, the same text or object.
+ * @param {string | object} message the message
+ * @returns {string | object} what may be written; {@link REDACTED} when it cannot be read
+ */
+export function redactDebugMessage(message: string | object): string | object {
+  try {
+    if (typeof message === 'string') return redactDebugText(message);
+    if (message === null || typeof message !== 'object') return message;
+    if (message instanceof Error) return describeError(message) as object;
+    const written = redactDebugValue(JSON.parse(JSON.stringify(message)));
+    return written.same ? message : (written.value as object);
+  } catch {
+    // what cannot be read, a text too large or an object that holds itself, is not written
+    return REDACTED;
+  }
 }
 
 /**
@@ -1047,6 +1214,9 @@ export function describeResponseHeaders(
   return result;
 }
 
+/** A URL whose user info `redactUrl` reads: behind two slashes, with or without a scheme. */
+const USER_INFO_BEHIND_SLASHES = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*@/i;
+
 function describeUrl(config: unknown): string | undefined {
   const url = read(config, 'url');
   const base = read(config, 'baseURL');
@@ -1054,8 +1224,12 @@ function describeUrl(config: unknown): string | undefined {
   const target = typeof url === 'string' ? url : '';
   // a URL that starts with `//` is absolute as well: the client takes its host from it
   const absolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(target);
+  const text =
+    absolute || typeof base !== 'string' ? target : `${base}${target}`;
+  // `redactUrl` reads the user info behind two slashes and replaces its password; a typed host can
+  // hold it behind one slash or none, which a URL parser reads all the same, and there it goes whole
   return cutAfterRedaction(
-    absolute || typeof base !== 'string' ? target : `${base}${target}`,
+    USER_INFO_BEHIND_SLASHES.test(text) ? text : removeUserInfo(text),
     redactUrl
   );
 }

@@ -1311,7 +1311,7 @@ describe('a plan is data that somebody can have edited', () => {
       fakeClock().clock
     ).catch((e) => e);
     expect(error.getCombinedMessage()).toContain(
-      'the realm root, which the feature is not installed for'
+      'the realm root, which is not a realm of the feature'
     );
     expect(writes).toEqual([]);
   });

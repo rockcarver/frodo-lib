@@ -50,7 +50,7 @@ afterEach(restoreAdapter);
 
 /** The values that fill the placeholders of the client, which must be in the request that writes it and nowhere else. */
 const SECRET = 'canary-client-secret-7f3a19';
-const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+const VARIABLE = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET';
 
 const FILES = join(APPLICATIONS_GOLDEN, 'files');
 
@@ -105,10 +105,29 @@ const ESV_IDS = Object.values(goldenFiles()).flatMap((text) =>
 
 const PROVIDER_LIST = `GET ${amRealm('alpha')}/realm-config/saml2?_queryFilter=true`;
 
+/** The names of the variables that the SAML2 providers of a set of files name. */
+const providerVariablesOf = (files: Record<string, string>): string[] =>
+  Object.values(files).flatMap((text) =>
+    [...text.matchAll(/(?<!\\)\$\{(SAML_PROVIDERS_[A-Z0-9_]+)\}/g)].map(
+      ([, name]) => name
+    )
+  );
+
+/** The value that fills a variable of a provider of the files. */
+const providerValueOf = (name: string): string =>
+  `sample-value-of-${name.toLowerCase()}`;
+
+/** Give the state of a tenant a value for each variable of the providers of the golden files. */
+const holdProviderValues = (tenant: RoutedTenant): void => {
+  for (const name of providerVariablesOf(goldenFiles())) {
+    tenant.state.setEnv(name, providerValueOf(name));
+  }
+};
+
 /**
  * A tenant that has no application, holds every ESV that the files name, and takes every write.
  * @param {Record<string, Route>} routes what it answers besides, or instead
- * @returns {RoutedTenant} the tenant, whose state holds the value of the secret of the client
+ * @returns {RoutedTenant} the tenant, whose state holds the value of the secret of the client and those of the providers
  */
 function pushTenant(
   routes: Record<string, Route | undefined> = {}
@@ -131,6 +150,7 @@ function pushTenant(
     { scope: SCOPE_WITH_ESV_READ }
   );
   tenant.state.setEnv(VARIABLE, SECRET);
+  holdProviderValues(tenant);
   return tenant;
 }
 
@@ -256,13 +276,37 @@ describe('what a push writes', () => {
     ]);
   });
 
+  it('sends the secret and the key set of a file that a pull wrote earlier, whose variables are named after the application', async () => {
+    const earlier = 'APP_ALPHA_ZION_PORTAL_CLIENT_SECRET_91544D4E';
+    const earlierKeys = 'APP_ALPHA_ZION_PORTAL_JWKSET_91544D4E';
+    const keys = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
+    const tenant = pushTenant();
+    tenant.state.setEnv(earlier, `${SECRET}-earlier`);
+    tenant.state.setEnv(earlierKeys, keys);
+
+    const outcomes = await push(
+      tenant,
+      changed(`${PORTAL}/oauth2-client.json`, (client) => {
+        client.userpassword = `\${${earlier}}`;
+        client.signEncOAuth2ClientConfig.jwkSet = `\${${earlierKeys}}`;
+      }),
+      only('Zion Portal')
+    );
+
+    expect(failed(outcomes)).toEqual([]);
+    const [body] = bodies(tenant, 'OAuth2Client/zion-portal');
+    expect(body.coreOAuth2ClientConfig.userpassword).toBe(`${SECRET}-earlier`);
+    expect(body.signEncOAuth2ClientConfig.jwkSet).toBe(keys);
+  });
+
   it('adds no secret to a client whose file holds none', async () => {
     const tenant = pushTenant();
 
     await push(tenant, goldenFiles(), { realm: 'bravo' });
 
     const [body] = bodies(tenant, 'OAuth2Client/matrix-spa');
-    expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+    // `null` keeps the secret that the tenant holds, as a write of an export does
+    expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
     expect(body).not.toHaveProperty('userpassword');
   });
 
@@ -327,6 +371,34 @@ describe('what a push writes', () => {
       expect(
         bodies(tenant, 'OAuth2Client')[0].signEncOAuth2ClientConfig.jwkSet
       ).toBe(KEYS);
+    }
+  );
+
+  it.each([
+    ['the secret of the client', VARIABLE],
+    ['a key set', 'APP_ALPHA_ZION_PORTAL_JWKSET'],
+  ])(
+    'sends nothing for an application when the value for %s is empty',
+    async (_words, variable) => {
+      const tenant = pushTenant();
+      tenant.state.setEnv('APP_ALPHA_ZION_PORTAL_JWKSET', '{"keys":[]}');
+      tenant.state.setEnv(variable, '');
+
+      const outcomes = await push(
+        tenant,
+        changed(`${PORTAL}/oauth2-client.json`, (client) => {
+          client.signEncOAuth2ClientConfig = {
+            jwkSet: '${APP_ALPHA_ZION_PORTAL_JWKSET}',
+          };
+        }),
+        only('Zion Portal')
+      );
+
+      // the value of the other variable is there, so the empty one is what refuses the file
+      expect(failureOf(outcomes)).toContain(
+        'holds a placeholder at a member that holds a secret, and the value for it is empty'
+      );
+      expect(tenant.requests()).toEqual([]);
     }
   );
 
@@ -936,6 +1008,7 @@ describe('what refuses an application, with no request at all', () => {
   it('a placeholder without a value: the message names it, and the other applications are pushed', async () => {
     const tenant = pushTenant();
     tenant.state.setEnvs({}, true);
+    holdProviderValues(tenant);
 
     const outcomes = await push(tenant, goldenFiles(), { realm: 'alpha' });
 
@@ -1016,25 +1089,45 @@ describe('what refuses an application, with no request at all', () => {
     ]);
   });
 
-  it.each([
-    ['Matrix SSO', 0],
-    ['Zion HR', 1],
-  ])(
-    'an ESV that %s names and the tenant does not hold: nothing of the application is written',
-    async (name, index) => {
-      const missing = ESV_IDS.filter((id) =>
-        index === 0 ? id.includes('saml') : id.includes('connector')
-      );
-      const tenant = pushTenant(
-        esvListRoutes(ESV_IDS.filter((id) => !missing.includes(id)))
-      );
+  it('an ESV that Zion HR names and the tenant does not hold: nothing of the application is written', async () => {
+    const tenant = pushTenant(
+      esvListRoutes(ESV_IDS.filter((id) => !id.includes('connector')))
+    );
 
-      const outcomes = await push(tenant, goldenFiles(), only(name));
+    const outcomes = await push(tenant, goldenFiles(), only('Zion HR'));
 
-      expect(failureOf(outcomes)).toContain('do not exist');
-      expect(writes(tenant)).toEqual([]);
-    }
-  );
+    expect(failureOf(outcomes)).toContain('do not exist');
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('an ESV that a provider of Matrix SSO names and the tenant does not hold: nothing of the application is written', async () => {
+    const tenant = pushTenant();
+    const files = changed(`${SSO}/saml/idp.json`, (provider) => {
+      provider.config.identityProvider.advanced.note = '&{esv.zion.nowhere}';
+    });
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(failureOf(outcomes)).toContain('does not exist');
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('a reference to an ESV at a secret of a provider: nothing of the application is written, and the variable is named', async () => {
+    const tenant = pushTenant();
+    const files = changed(`${SSO}/saml/sp.json`, (provider) => {
+      provider.config.serviceProvider.assertionContent.basicAuthentication.password =
+        '&{esv.zion.scope}';
+    });
+    const [variable] = providerVariablesOf({
+      sp: goldenFiles()[`${SSO}/saml/sp.json`],
+    });
+
+    const outcomes = await push(tenant, files, only('Matrix SSO'));
+
+    expect(failureOf(outcomes)).toContain(`${SSO}/saml/sp.json`);
+    expect(failureOf(outcomes)).toContain(`write \${${variable}}`);
+    expect(writes(tenant)).toEqual([]);
+  });
 
   it('an ESV that only a circle of trust of a provider names', async () => {
     const tenant = pushTenant();
@@ -1171,7 +1264,7 @@ function expectPushedWithoutSecret({
   expect(failed(outcomes)).toEqual([]);
   const [body] = bodies(tenant, 'OAuth2Client');
   expect(body).not.toHaveProperty('userpassword');
-  expect(body.coreOAuth2ClientConfig).not.toHaveProperty('userpassword');
+  expect(body.coreOAuth2ClientConfig.userpassword).toBeNull();
 }
 
 /** Refused with nothing written, for the reason given. */
@@ -1480,6 +1573,11 @@ describe('a confidential client whose file holds no secret', () => {
       ['tokenIntrospectionEncryptedResponseAlg', 'A128KW'],
       ['authorizationResponseEncryptionAlgorithm', 'A256KW'],
       ['requestParameterEncryptedAlg', 'A192GCMKW'],
+      // AM takes no other algorithm from the client then, so its assertion is signed with the secret
+      ['tokenEndpointAuthSigningAlgorithm', 'HS256'],
+      // what a reference stands for cannot be told
+      ['idTokenSignedResponseAlg', '&{esv.zion.alg}'],
+      ['userinfoEncryptedResponseAlg', '&{esv.zion.alg}'],
     ])('is refused for %s %s', async (property, value) => {
       const pushed = await pushPortal([KEY, algorithm(property, value)]);
 
@@ -1528,8 +1626,11 @@ describe('a confidential client whose file holds no secret', () => {
     it.each<[string, Change[]]>([
       ['signs with RS256', [algorithm('idTokenSignedResponseAlg', 'RS256')]],
       [
-        'names HS256 for the token endpoint only, which its method does not use',
-        [algorithm('tokenEndpointAuthSigningAlgorithm', 'HS256')],
+        'names HS256 for the token endpoint, which its method does not use',
+        [
+          method('tls_client_auth'),
+          algorithm('tokenEndpointAuthSigningAlgorithm', 'HS256'),
+        ],
       ],
       [
         'encrypts with a public key',
@@ -1961,7 +2062,7 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
   const written = (tenant: RoutedTenant) =>
     JSON.stringify(writeRequests(tenant).map(({ body }) => body));
 
-  it('has a reference in the place of each of them, and no value in any file', () => {
+  it('has a reference or a variable in the place of each of them, and no value in any file', () => {
     const files = pulled();
 
     const all = JSON.stringify(files);
@@ -1976,12 +2077,16 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
     expect(
       provider.config.identityProvider.assertionContent.signingAndEncryption
         .keyPassword
-    ).toMatch(/^&\{esv\.saml\.provider\..*\.[0-9a-f]{8}\}$/);
+    ).toMatch(/^\$\{SAML_PROVIDERS_ALPHA_HOSTED_[A-Z0-9_]+\}$/);
   });
 
-  it('writes the references as they are, with no value, and deletes nothing', async () => {
+  it('writes the references as they are and the providers with the values of their variables, and deletes nothing', async () => {
     const files = pulled();
     const tenant = pushTenant(esvListRoutes(esvIdsOf(files)));
+    const variables = providerVariablesOf(files);
+    for (const name of variables) {
+      tenant.state.setEnv(name, providerValueOf(name));
+    }
 
     const outcomes = await push(tenant, files, { realm: 'alpha' });
 
@@ -1993,28 +2098,24 @@ describe('the secret members of a connector and of a SAML2 provider, pulled and 
       proxyPassword: '&{esv.connector.zionhr.proxypassword}',
       trustStorePassword: '&{esv.connector.zionhr.truststorepassword}',
     });
-    expect(written(tenant)).toContain('"keyPassword":"&{esv.saml.provider.');
+    expect(written(tenant)).toMatch(
+      /"keyPassword":"sample-value-of-saml_providers_alpha_hosted_/
+    );
+    expect(written(tenant)).not.toContain('&{esv.saml');
     expect(
       tenant.requests().filter(({ method }) => method === 'DELETE')
     ).toEqual([]);
   });
 
-  it.each([
-    ['Zion HR', 'openidm/config/provisioner.openicf'],
-    ['Matrix SSO', 'realm-config/saml2/hosted'],
-  ])(
-    'writes nothing of the application %s when the tenant holds no ESV for its reference',
-    async (name, part) => {
-      const files = pulled();
-      const tenant = pushTenant(esvListRoutes([]));
+  it('writes nothing of the application Zion HR when the tenant holds no ESV for its reference', async () => {
+    const files = pulled();
+    const tenant = pushTenant(esvListRoutes([]));
 
-      const outcomes = await push(tenant, files, only(name));
+    const outcomes = await push(tenant, files, only('Zion HR'));
 
-      expect(failureOf(outcomes)).toContain('&{esv.');
-      expect(bodies(tenant, part)).toEqual([]);
-      expect(writes(tenant)).toEqual([]);
-    }
-  );
+    expect(failureOf(outcomes)).toContain('&{esv.');
+    expect(writes(tenant)).toEqual([]);
+  });
 });
 
 describe('the key set of a client, filled from its variable, with curlirize on', () => {
@@ -2061,4 +2162,151 @@ describe('the key set of a client, filled from its variable, with curlirize on',
       expect(all).not.toContain(PRIVATE);
     }
   );
+});
+
+describe('the secrets that a pull writes a variable for', () => {
+  const CANARIES = {
+    record: 'canary-record-password-4a1c',
+    client: 'canary-client-password-9b2e',
+  };
+
+  /** The id that the single sign-on of a SAML application holds as its `key`, which is no secret. */
+  const SSO_KEY = 'made-up-sso-id-7d3f';
+
+  /** What a pull writes for the sample applications with made-up secrets on two of them, and the variables that it names. */
+  function pulled() {
+    const input = sampleInput();
+    const applications = input.applications.alpha as any[];
+    const portal = applications.find(
+      ({ record }) => record.name === 'Zion Portal'
+    );
+    const matrix = applications.find(
+      ({ record }) => record.name === 'Matrix SSO'
+    );
+    portal.record.password = CANARIES.record;
+    portal.client.password = { inherited: false, value: CANARIES.client };
+    matrix.record.ssoEntities.key = SSO_KEY;
+    const { fileSet, findings } = splitApplicationsConfig(input);
+    const text = fileSet.files.map(({ content }) => content).join('');
+    const variables = [
+      ...text.matchAll(/\$\{(APPLICATIONS_[A-Z0-9_]+)\}/g),
+    ].map(([, name]) => name);
+    const files = Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content as string])
+    );
+    return { files, findings, text, variables };
+  }
+
+  it('gives the record and the client of an application a variable each, never one for two places', () => {
+    const { text, variables, findings } = pulled();
+
+    for (const canary of Object.values(CANARIES)) {
+      expect(text).not.toContain(canary);
+      expect(JSON.stringify(findings)).not.toContain(canary);
+    }
+    expect(variables.sort()).toEqual([
+      expect.stringMatching(
+        /^APPLICATIONS_ALPHA_ZION_PORTAL_OAUTH2_CLIENT_PASSWORD_/
+      ),
+      expect.stringMatching(/^APPLICATIONS_ALPHA_ZION_PORTAL_PASSWORD_/),
+    ]);
+  });
+
+  it('writes the `key` of the single sign-on as it is: it is an id and no secret', () => {
+    const { files, findings } = pulled();
+    const record = JSON.parse(
+      files['realms/alpha/applications/Matrix SSO/application.json']
+    );
+
+    expect(record.ssoEntities.key).toBe(SSO_KEY);
+    expect(JSON.stringify(findings)).not.toContain('SSOENTITIES');
+  });
+
+  it('is filled by a push from the value of each variable, and the id of the single sign-on goes as the file holds it', async () => {
+    const { files, variables } = pulled();
+    const [client, record] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(record, CANARIES.record);
+    tenant.state.setEnv(client, CANARIES.client);
+
+    const outcomes = await push(tenant, files);
+
+    expect(failed(outcomes)).toEqual([]);
+    const sent = JSON.stringify(writeRequests(tenant).map(({ body }) => body));
+    for (const value of [...Object.values(CANARIES), SSO_KEY]) {
+      expect(sent).toContain(value);
+    }
+  });
+
+  it('sends nothing for an application whose variable has no value', async () => {
+    const { files, variables } = pulled();
+    const [client, record] = variables.sort();
+    const tenant = pushTenant();
+    tenant.state.setEnv(client, CANARIES.client);
+
+    const outcomes = await push(tenant, files, only('Zion Portal'));
+
+    expect(
+      failureOf(
+        outcomes,
+        'realms/alpha/applications/Zion Portal/application.json'
+      )
+    ).toContain(record);
+    expect(writes(tenant)).toEqual([]);
+  });
+});
+
+describe('the client of an application whose secret a secret label supplies', () => {
+  const LABEL = 'am.applications.oauth2.client.zion.portal.secret';
+  const STORE = `${ALPHA}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV`;
+  const store = (...labels: string[]): Record<string, Route> => ({
+    [`GET ${STORE}`]: {
+      data: {
+        _id: 'ESV',
+        _type: { _id: 'GoogleSecretManagerSecretStoreProvider' },
+      },
+    },
+    [`GET ${STORE}/mappings?_queryFilter=true`]: listAnswer(
+      ...labels.map((secretId) => ({ _id: secretId, secretId }))
+    ),
+  });
+  const labelled: Change[] = [
+    method('client_secret_basic'),
+    (client) => {
+      client.coreOAuth2ClientConfig.secretLabelIdentifier = 'zion.portal';
+    },
+  ];
+
+  it('is written with a userpassword that is null, and nothing is told when a store maps its label', async () => {
+    const pushed = await pushPortal(labelled, store(LABEL));
+
+    expectPushedWithoutSecret(pushed);
+    expect(pushed.outcomes).toEqual([{ id: 'alpha/Zion Portal' }]);
+  });
+
+  it('is told of when no store of the realm maps its label', async () => {
+    const pushed = await pushPortal(labelled, store());
+
+    expectPushedWithoutSecret(pushed);
+    expect(pushed.outcomes).toEqual([
+      {
+        id: 'alpha/Zion Portal',
+        notices: [
+          `no secret store of the realm maps the secret label ${LABEL}: until one does, AM takes the password that the tenant holds for the client, and a new client has none`,
+        ],
+      },
+    ]);
+  });
+
+  it('is refused without a secret when it signs with it too', async () => {
+    const pushed = await pushPortal(
+      [...labelled, algorithm('idTokenSignedResponseAlg', 'HS256')],
+      store(LABEL)
+    );
+
+    expectRefused(
+      pushed,
+      'signs or encrypts with its secret (idTokenSignedResponseAlg), which its secret label does not supply'
+    );
+  });
 });

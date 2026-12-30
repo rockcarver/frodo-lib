@@ -8,9 +8,11 @@ import {
   getNode as _getNode,
   getNodes as _getNodes,
   getNodesByType as _getNodesByType,
+  getNodesByTypeUnversioned as _getNodesByTypeUnversioned,
   getNodeSchema as _getNodeSchema,
   getNodeType as _getNodeType,
   getNodeTypes as _getNodeTypes,
+  getNodeUnversioned as _getNodeUnversioned,
   putNode as _putNode,
   createCustomNode,
   CustomNodeSkeleton,
@@ -45,6 +47,7 @@ import {
   listedIdOf,
   ownValueOf,
 } from '../utils/RequestPathUtils';
+import { isUnopened } from '../utils/secrets/FrodoSecret';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -330,7 +333,7 @@ export type Node = {
    */
   getCustomNodeUsage(nodeId: string): Promise<CustomNodeUsage>;
   /**
-   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected custom nodes only: the node whose `_id` is an id (`{ id }`), the node with a display name (`{ name }`) or the nodes whose display name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the same one request and splits the whole list, so that the names of the folders and the collisions are decided as they are for every custom node, and keeps the folders and the findings of the selected nodes (a `collision` that names a selected node as the one that has the folder name among them); a finding has the `name` of the node when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no custom node with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
+   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. A secret is not written: where an object holds one (a member that is named like a secret, a header that carries a credential, a private key or an address with a password), the file has the placeholder of a variable, `${TYPE_REALM_OBJECT_MEMBER}`, in its place and a `notice` finding says so, and a push fills it from the variable of that name; a secret that no variable can stand for, such as a private key inside a script, gives the object no file and a `refused` finding. Nothing is written: the caller writes the file set where it wants it. Given `select`, the pull keeps the selected custom nodes only: the node whose `_id` is an id (`{ id }`), the node with a display name (`{ name }`) or the nodes whose display name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. It sends the same one request and splits the whole list, so that the names of the folders and the collisions are decided as they are for every custom node, and keeps the folders and the findings of the selected nodes (a `collision` that names a selected node as the one that has the folder name among them); a finding has the `name` of the node when it has one. The file set then owns no folder, so that a caller that cleans owned folders removes nothing. A list that holds no custom node with the id or the name is one `unreadable` finding that has the `id` or the `name`; a selection by prefix that matches nothing has none. A selection that is refused (see `ObjectSelector`) is one `refused` finding, and no request is sent.
    * @param {ObjectSelector} select Optional. The custom nodes to pull: `{ id }`, `{ name }` (the display name) or `{ prefixes }` (of the display name); every custom node when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
@@ -962,6 +965,50 @@ export async function readNode({
 }
 
 /**
+ * Read a node the way the read of all nodes reads, see `getNodeUnversioned`. For a reader that reads some nodes in place
+ * of the read of all nodes; it is not part of the facade.
+ * @param {String} nodeId node uuid
+ * @param {String} nodeType node type
+ * @returns {Promise} a promise that resolves to a node object
+ */
+export async function readNodeUnversioned({
+  nodeId,
+  nodeType,
+  state,
+}: {
+  nodeId: string;
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton> {
+  try {
+    return await _getNodeUnversioned({ nodeId, nodeType, state });
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
+  }
+}
+
+/**
+ * Read the nodes of one type the way the read of all nodes reads, see `getNodesByTypeUnversioned`. It is not part of the
+ * facade.
+ * @param {String} nodeType node type
+ * @returns {Promise<NodeSkeleton[]>} a promise that resolves to the nodes of the type
+ */
+export async function readNodesByTypeUnversioned({
+  nodeType,
+  state,
+}: {
+  nodeType: string;
+  state: State;
+}): Promise<NodeSkeleton[]> {
+  try {
+    const { result } = await _getNodesByTypeUnversioned({ nodeType, state });
+    return result;
+  } catch (error) {
+    throw new FrodoError(`Error reading ${nodeType} nodes`, error);
+  }
+}
+
+/**
  * Export all nodes
  * @returns {Promise<NodeExportInterface>} a promise that resolves to an array of node objects
  */
@@ -1425,7 +1472,10 @@ export async function importCustomNodes({
       // First attempt to create the node. If it fails, try updating it
       let result;
       try {
-        result = await createCustomNode({ nodeData, state });
+        // a script that is encrypted and cannot be opened is none for a new node: only an update can keep the tenant's
+        result = isUnopened(nodeData.script)
+          ? await updateCustomNode({ nodeId: newId, nodeData, state })
+          : await createCustomNode({ nodeData, state });
       } catch (error) {
         debugMessage({
           message: `NodeOps.importCustomNodes: Custom node ${nodeData.displayName} (${existingId}) already exists, attempting to update...`,
@@ -1927,6 +1977,9 @@ export async function removeOrphanedNodes({
 /** The folder of the custom nodes in a file set: a folder for each node is below it. */
 const CUSTOM_NODES_FOLDER = 'custom-nodes/nodes';
 
+/** The type of the custom nodes, which the spec and the descriptor share. */
+const CUSTOM_NODES_TYPE = { key: 'custom-nodes', secrets: 'replace' } as const;
+
 /** What the engine for a folder for each object is told about the custom nodes. */
 const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
   // a selection names a custom node by its `_id`, and by its display name
@@ -1937,7 +1990,7 @@ const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
   folder: CUSTOM_NODES_FOLDER,
   // the id of a custom node is made by the tenant (`<uuid>-1`): any one name
   idPrefix: '',
-  type: { key: 'custom-nodes' },
+  type: CUSTOM_NODES_TYPE,
   // the command line never kept `_rev` of a custom node
   keepRev: false,
   missingFileFails: true,
@@ -2068,7 +2121,7 @@ export async function pushCustomNodesConfig(options: {
  * the list of static types that the full static pull and push share (the 9th), in tens.
  */
 export const customNodesConfigType: ConfigTypeDescriptor = {
-  key: 'custom-nodes',
+  ...CUSTOM_NODES_TYPE,
   scope: 'global',
   isStatic: true,
   deployments: ['cloud', 'forgeops', 'classic'],

@@ -8,7 +8,7 @@
  *
  * The proxy URL of the environment (`http://user:made-up-pass@127.0.0.1:<port>`)
  * is the only place the library can receive the credentials of a proxy from, so
- * the agents that proxy-agent makes for the proxy keep it. The config of a
+ * the agents that ProxyAgent makes for the proxy keep it. The config of a
  * request (`error.config`) refers to the shared agents of BaseApi.ts, and axios
  * puts that config on the error of a failed request. The tests start the
  * proxies and the targets in the test process, on the loopback interface, drive
@@ -34,11 +34,11 @@ import {
   SubjectAlternativeNameExtension,
   X509CertificateGenerator,
 } from '@peculiar/x509';
-import { ProxyAgent } from 'proxy-agent';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
 import { closedPort, listen } from '../test/utils/ClosedPort';
 import { getPrivateKey, getPublicKey } from '../test/utils/TestUtils';
+import { ProxyAgent } from '../utils/ProxyAgentUtils';
 import { getServerInfo } from './ServerInfoApi';
 
 const USER = 'user';

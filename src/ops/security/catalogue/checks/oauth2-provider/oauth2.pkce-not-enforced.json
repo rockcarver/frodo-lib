@@ -37,8 +37,8 @@
   "mitigation": [
     {
       "level": 1,
-      "strategy": "guarded",
-      "summary": "Enforce PKCE for authorization code grant clients.",
+      "strategy": "assisted",
+      "summary": "Turn on Code Verifier Parameter Required in the realm's OAuth 2.0 provider, so that authorization code grant clients must use PKCE.",
       "preconditions": [
         {
           "kind": "references",
@@ -62,9 +62,8 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Realm > Services > OAuth2 Provider > Advanced",
         "docs": [
-          "am:am-oauth2/oauth2-authz-grant-pkce"
+          "am:oauth2-authz-grant-pkce"
         ]
       }
     }
@@ -93,5 +92,5 @@
       "expect": "none"
     }
   ],
-  "basis": "am:am-oauth2/oauth2-authz-grant-pkce says AM honours a code exchange when the client sends code_challenge regardless of the Code Verifier Parameter Required setting, and does not recommend enforcing it. Enforcing breaks clients that send no verifier. Maintainers approve this as a medium, guarded check. The script uses the exported string form; Q14 must verify the live writer's accepted payload type before release 2."
+  "basis": "am:am-oauth2/oauth2-authz-grant-pkce says AM honours a code exchange when the client sends code_challenge regardless of the Code Verifier Parameter Required setting, and does not recommend enforcing it. Enforcing breaks clients that send no verifier. Maintainers approve this as a medium check with an assisted mitigation. The script uses the exported string form; Q14 must verify the live writer's accepted payload type before release 2."
 }

@@ -54,7 +54,7 @@ function toySpec(realm: string): ListSpec {
   return {
     folder: `realms/${realmFolderOf(realm)}/toys`,
     idPrefix: null,
-    type: { key: 'toys' },
+    type: { key: 'toys', secrets: 'none' as const },
     nameOf: encodedName,
   };
 }

@@ -10,6 +10,182 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-106] - 2026-12-30
+
+### Added
+- Introduced default gateway scopes for service accounts, specifically `fr:idc:gateway:*`, to enhance scope management when saving connections. This ensures that service accounts have necessary permissions by default (#1540).
+
+### Fixed
+- Resolved an issue where saving a connection failed to request the default scopes of its service account, which could lead to insufficient permissions errors. The save operation now correctly asks for these default scopes again, ensuring proper access rights are maintained (#1540).
+
+## [v5.0.0-105] - 2026-12-29
+
+### Added
+- Introduced new mitigation strategies named `assisted` and `manual`. The previous strategies `guarded` and `automatic` are no longer available. This change affects types, bundled check files, results, tests, and documentation. The catalogue version is updated to `2026-12-29` (#1537).
+
+### Fixed
+- Corrected the merging of partial security policies to ensure consistent behavior across different paths. Previously, policies with only differing values were misread as complete policies, causing incorrect status reports for checks (#1535).
+
+## [v5.0.0-104] - 2026-12-28
+
+### Added
+- Introduced the ability to send the Direct Configuration Control header with requests to static configuration, allowing session-specific configuration changes using `state.setDirectConfigurationControl(true)` (#1529).
+
+### Fixed
+- Resolved an issue where no user login occurred on the second environment during a secret export or import if the run did not allow one (#1534).
+- Corrected the behavior where a sign-in would incorrectly save values provided only by environment variables, preventing unintended persistence across runs (#1533).
+- Ensured that a missing service account key remains unset, avoiding the creation of an empty object when `undefined` or `null` is encountered (#1533).
+- Fixed the issue where settings of a connection profile were incorrectly retained across different hosts, ensuring each profile maintains its distinct settings (#1532).
+- Addressed a problem where header overrides of a connection profile were incorrectly applied to other profiles, ensuring headers are specific to their respective hosts (#1531).
+- Prevented the saving of header overrides from environment variables into connection profiles, ensuring they are not persistently applied across runs (#1530).
+
+## [v5.0.0-103] - 2026-12-28
+
+### Added
+- Introduced a dedicated module for handling software publishers, `frodo.oauth2oidc.publisher`, separating it from generic agent functions. This aligns with the handling of trusted JWT issuers, CIMD profiles, and AI agents (#1526).
+- `pullJourneys` and `pushJourneys` are now stable features as of version 5.0.0, removing their previous experimental status. Corresponding `frodo-cli` commands (`config pull|push journeys`, and the journeys steps of `pull all` and `all-static`) are also stable (#1527).
+
+### Removed
+- Removed the software publisher export template from being offered to MCP callers, ensuring correct functionality (#1526).
+
+## [v5.0.0-102] - 2026-12-28
+
+### Added
+- Introduced variables for the secrets of a raw configuration, allowing for more flexible secret management (#1520).
+
+### Changed
+- Diagnosis and repair texts for the `aiagent` feature now use "uninstalled" instead of "not installed" to align with `frodo-cli` terminology (#1519).
+
+### Fixed
+- Corrected the handling of secret labels for OAuth2 clients. A confidential client with a Secret Label Identifier now correctly sources its secret from the realm's secret mapping, avoiding unnecessary variable creation and push refusals (#1521).
+- Resolved an issue where secret mappings that were refused were not properly reported. Now, each refused mapping is named by its secret label, and the store is not reported as imported if any mapping is refused (#1523).
+- Adjusted the handling of SAML provider secrets to ensure that all secrets are written as variables during pull operations, aligning with other dynamic configuration secrets (#1522).
+- Fixed an issue where encrypted secrets of an export (`$frodoSecret`) were not correctly bound to their original location, ensuring that imports only open them in the correct context (#1518).
+
+### Security
+- The `frodo.security.mitigate.revert` function now restores only what a mitigation could have journaled, improving the accuracy of state restoration (#1520).
+
+## [v5.0.0-101] - 2026-12-27
+
+### Changed
+- OAuth2 clients that do not use a client secret for authentication no longer have a `userpassword` variable set during pull and push operations. This prevents failures for clients using `private_key_jwt` or certificates (#1516).
+- Service accounts with only the `fr:idc:feature:read` scope can now successfully read environment features. Previously, the library failed to request the correct scope, resulting in features being reported as `not-applicable` (#1515).
+
+### Removed
+- Removed the old service account feature check, including the deprecated `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` and related methods. This streamlines feature availability checks and removes unused code paths (#1514).
+
+## [v5.0.0-100] - 2026-12-27
+
+### Added
+- Introduced the capability to manage OAuth2 clients as a file set, with client secrets handled as variables. This includes the use of `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET` and `APP_<REALM>_<CLIENT ID>_JWKSET` variables, and supports reading clients page by page (#1506).
+- Enabled journeys to be configured as "inner tree only" or "disabled," with the ability to revert these settings. This feature is applicable to specific journey checks on Cloud tenants only (#1513).
+
+### Fixed
+- Corrected the naming of key set variables for OAuth2 clients, ensuring they are named after the realm and client ID for consistency and clarity (commit 93e1ac3e0, 1a210ec1f, 48549343d).
+
+### Security
+- Enhanced journey security by allowing configurations to be set to "inner tree only" or "disabled," providing more control over security settings for specific journey checks (#1513).
+
+## [v5.0.0-99] - 2026-12-27
+
+### Fixed
+- Resolved issues with export and import of request forms and request types, ensuring dependencies are correctly handled and imports are supported for force imports (#1510, #1338).
+- Corrected the import process to ensure that request forms are found by their categories, even after failed assignments (#1510).
+
+### Security
+- Introduced a journey writer with three levels for journey checks, enhancing the security framework. This feature remains experimental and is not yet active (#1509).
+- Implemented a gate for security changes based on deployment type, providing additional safety steps for applying security mitigations. This feature is also experimental (#1508).
+- Enhanced security by gating changes based on deployment type, providing a more robust framework for applying security mitigations (#1508).
+
+## [v5.0.0-98] - 2026-12-27
+
+### Added
+- Post-quantum TLS can now be required using `state.setRequirePqc(true)`, `getRequirePqc()`, or the `FRODO_REQUIRE_PQC` environment variable. This enforces TLS 1.3 with the hybrid group X25519MLKEM768 (#1492).
+
+### Changed
+- The exports of the facade now encrypt secrets, and imports decrypt them, ensuring that secrets are not written in the clear (#1493).
+
+### Fixed
+- Corrected the exact ESV alias match and validation with a profile, addressing issues with browser-login notes (commit c9b3ae99e).
+- Resolved issues with post-quantum key handling, ensuring private members are hidden and requirements are met (commit 088d44e31).
+- Fixed the encryption of secrets in sections of different shapes, ensuring they are encrypted in place (commit 31ed856a4).
+- Addressed a field check issue in partial updates, ensuring fields without members are excluded from checks (commit 7b1a40a56).
+
+### Security
+- Introduced security profiles to manage checks, fixed risks, policy values, and dates. Profiles include `nist` and `pqc-strict`, with varying risk levels over time (#1494).
+- Implemented security checks for published keys, SAML 2.0 entities, and secret mappings. These features extend the security framework while remaining experimental (#1504).
+- Added a security check for secret mappings to a missing ESV secret, which can cause HTTP 500 errors when accessing published keys (#1507).
+- Exports now encrypt secrets with Frodo's key, and imports decrypt them, enhancing security during data transfer (#1493).
+- Enhanced security by implementing checks for expired and expiring Cloud Environment certificates (#1494).
+- Improved security by ensuring that no MCP runtime calls encrypt or open secrets of an export (#1493).
+
+## [v5.0.0-97] - 2026-12-26
+
+### Changed
+- Pulls and pushes now handle secrets consistently by replacing them with variables, following a unified rule across all configuration types (#1490, #1489).
+- The handling of escaped values in pushes has been aligned with imports, ensuring that JSON string content is read as escaped, while other values are taken literally (#1491).
+
+### Fixed
+- Corrected the handling of escaped values in pushes to match the behavior of imports, ensuring consistent processing of placeholder values (#1491).
+- The key of the single sign-on for a SAML application is now correctly identified as an ID rather than a secret, improving metadata accuracy (commit da1d18014).
+- The rule for secrets now reads only the data an object holds itself, improving the accuracy of secret handling (commit 2c7c2e163).
+- Enhanced the naming of variables for list entries to ensure they are distinct and identifiable (commit 3e4c7b58d).
+- Improved the handling of secrets in the pull rule and result mask for nodes and services, ensuring comprehensive secret management (commit 6ed26d707).
+
+### Security
+- Pull operations for various configuration types now replace secrets with variables, enhancing security and consistency. This applies to applications, AI agents, CIMD profiles, software publishers, trusted JWT issuers, telemetry exporters, connector servers, IDM authentication, service objects, SAML providers, remote proxies, and connector definitions (#1490, #1489).
+- Secrets in MCP results and security reports are now masked, and they are retained securely on writes, preventing unauthorized access (#1487).
+
+## [v5.0.0-96] - 2026-12-26
+
+### Changed
+- Enhanced secret management by consolidating secret definitions into a single module, `src/utils/secrets`, which now handles secret names, shapes, places, and path exceptions. This module is publicly available as `frodo.utils.secrets` (#1486).
+- Improved handling of credentials by ensuring they are excluded from output and recordings. This includes preventing the exchange of a chosen sign-in for another credential and keeping user information from hosts out of token caches and error messages (#1484).
+- Updated the handling of sub-realms to address them by their path during pulls and pushes, ensuring consistent theme function behavior across realms (#1474).
+
+### Fixed
+- Resolved multiple data bugs affecting push, import, and export paths, addressing issues where operations could fail or produce incorrect results (#1485).
+- Corrected the reading and naming of placeholder values to align with file-set push operations, ensuring consistent behavior across import paths (#1485).
+- Ensured that all secrets, including tokens, session values, passwords, client secrets, API keys, and private keys, are excluded from recordings and debug output (#1482).
+- Fixed the handling of SAML2 metadata to reject entries with incorrect entity IDs, ensuring accurate metadata processing (#1485).
+- Addressed issues with journey node readability by naming unreadable nodes and removing flaky tests from the pipeline (#1479).
+- Improved the handling of escaped placeholder values, ensuring they are correctly read and written in both directions (#1485).
+- Ensured that credentials are not included in pushed files and remain securely on their own server (#1484).
+
+## [v5.0.0-95] - 2026-12-25
+
+### Added
+- Published license notices for bundled code, including `THIRD-PARTY-NOTICES.txt` with details on third-party packages used in the distribution. This ensures compliance with licensing requirements (#1461).
+
+### Security
+- Enhanced security findings for journeys by listing up to four additional unguarded paths, providing a more comprehensive view of potential security issues (#1471).
+- Improved recording security by ensuring that tokens, session values, and passwords are not included in any recordings. This applies to headers, cookies, URLs, and request/response bodies, including compressed data (#1473).
+- Optimized the `frodo.security.find` function to avoid unnecessary requests for listing every journey node in a realm, significantly improving performance in large realms (#1472).
+
+## [v5.0.0-94] - 2026-12-25
+
+### Fixed
+- Ensured the Identity Governance status remains unknown unless explicitly determined during a login, preventing incorrect status assumptions and related deletion issues (#1468).
+- Corrected delete-by-id operations to ensure the ID is accurately addressed in the request path, avoiding unintended interpretations of special characters like slashes or query markers (#1469).
+- Enhanced error handling by redacting sensitive information in error messages, ensuring that secret data is not exposed in logs or error outputs (#1466).
+
+## [v5.0.0-93] - 2026-12-24
+
+### Added
+- Introduced `frodo.idm.connector.deleteConnectorServer(serverName, options?)` to delete a connector server, mirroring the command line's delete process with the same request sequence (read, write, read) (#1453).
+- Enabled selection by name in file-set pull and push operations for additional types: organization privileges, secret mappings, remote proxies, connector definitions, connector mappings, and managed objects. This uses `select?: ObjectSelector` (`{ id }`, `{ name }`, or `{ prefixes }`) as an optional parameter (#1454).
+
+### Removed
+- Removed support for proxy auto-config (PAC) scripts. Proxy settings naming a PAC script are now refused, and related packages are no longer included. All other proxy settings remain unchanged (#1462).
+
+### Fixed
+- Corrected handling of unknown Identity Governance status in connection profiles, ensuring it remains unknown until explicitly determined (#1464).
+- Bulk delete operations now preserve built-in IDM configurations and refuse IDs that do not match the intended targets. The functions `frodo.idm.config.deleteConfigEntities`, `frodo.idm.config.deleteConfigEntitiesByType`, and `frodo.email.template.deleteEmailTemplates` now include an `includeBuiltIns` argument to control this behavior (#1452).
+
+### Security
+- Security checks now link directly to documentation pages instead of console routes, providing more stable and actionable guidance (#1456).
+- Updated `basic-ftp` dependency from version 6.2.1 to 6.2.6 to address security vulnerabilities GHSA-5pm8-86m8-9m6r and GHSA-7v6x-2p2j-9w2m. This update is bundled into `dist/index.mjs` and affects frodo-cli (#1455).
+
 ## [v5.0.0-92] - 2026-12-24
 
 ### Added
@@ -3487,6 +3663,20 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-106]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-105...v5.0.0-106
+[v5.0.0-105]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-104...v5.0.0-105
+[v5.0.0-104]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-103...v5.0.0-104
+[v5.0.0-103]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-102...v5.0.0-103
+[v5.0.0-102]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-101...v5.0.0-102
+[v5.0.0-101]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-100...v5.0.0-101
+[v5.0.0-100]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-99...v5.0.0-100
+[v5.0.0-99]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-98...v5.0.0-99
+[v5.0.0-98]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-97...v5.0.0-98
+[v5.0.0-97]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-96...v5.0.0-97
+[v5.0.0-96]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-95...v5.0.0-96
+[v5.0.0-95]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-94...v5.0.0-95
+[v5.0.0-94]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-93...v5.0.0-94
+[v5.0.0-93]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-92...v5.0.0-93
 [v5.0.0-92]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-91...v5.0.0-92
 [v5.0.0-91]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-90...v5.0.0-91
 [v5.0.0-90]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-89...v5.0.0-90

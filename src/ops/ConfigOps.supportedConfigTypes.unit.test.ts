@@ -69,6 +69,7 @@ const ROWS: Row[] = [
   ['oauth-software-publishers', 'realm', false, ALL, 340, 1340, false],
   ['connector-definitions', 'global', true, CF, 350, 40, false],
   ['agents', 'realm', false, ALL, 360, 1360, false],
+  ['oauth-clients', 'realm', false, ALL, 365, 1365, false],
   ['connector-mappings', 'global', true, CF, 370, 50, false],
   ['saml-providers', 'realm', false, ALL, 380, 1380, false],
   ['saml-circles-of-trust', 'realm', false, ALL, 385, 1385, false],

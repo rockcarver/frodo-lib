@@ -38,8 +38,9 @@
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > <journey>",
-        "docs": []
+        "docs": [
+          "node:identity-store"
+        ]
       },
       "script": []
     }

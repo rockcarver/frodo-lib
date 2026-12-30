@@ -27,9 +27,456 @@ releases missed):
 - `frodo.cloud.variable`: `getVariable`, `getVariables`, `putVariable`, `setVariableDescription` — replaced by `readVariable`, `readVariables`, `createVariable`/`updateVariable`, `updateVariableDescription` (same module)
 - `frodo.authn.journey`: `isCustomJourney`, `isPremiumJourney`, `isCloudOnlyJourney`, `getJourneyClassification` — removed without replacement; Frodo no longer classifies journeys as custom/standard/cloud-only/premium (deprecated since 4.0.0). The `JourneyClassificationType` type and `JourneyClassification` enum were removed with them
 - `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
+- `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` — removed without replacement. It answered from the tenant's feature list, which the admin UI does not consult before it shows service accounts, and a list that could not be read looked the same as a missing feature. Create the service account (`createServiceAccount`) and handle the error
+- `frodo.cloud.feature.hasFeature` — removed; it had no other use than the check above. To ask whether the environment has a feature, read the list (`frodo.cloud.env.readEnvFeatures()`, or `frodo.cloud.feature.readFeatures()` and the rows with `source: 'cloud'`): a refused read is then an error or an outcome, not `false`
+- `state.getFeatures` and `state.setFeatures`, and the `features` option of `createInstance`, which only held the list that `hasFeature` read — removed without replacement
 
 **Behavior changes**:
 
+- **A service account that was granted only `fr:idc:feature:read` can read the
+  features of the environment.** A login asks for `fr:idc:feature:*`, which the
+  platform refuses such an account, and never asked for the read scope, so the
+  features of the environment were reported `not-applicable`. When the token of a
+  service account session has neither scope, the read now asks once for a token
+  with `fr:idc:feature:read` alone and reads with it (`readEnvFeatures`,
+  `readEnvFeature`, and the reads of `frodo.cloud.feature`). Such a session makes
+  one more token request for each of these reads, also when the account has no
+  feature scope at all and the request is refused; the outcome is then
+  `not-applicable` as before. Installing and uninstalling still need
+  `fr:idc:feature:*`.
+- **The gateway scopes are known scopes.** `fr:idc:gateway:*` and
+  `fr:idc:gateway:read` are in the available scopes of a service account, and
+  `fr:idc:gateway:*` is in its default scopes: a new service account gets it
+  where the tenant offers it. A login with the default list asks for it, and an
+  account that was not granted it costs one more token request for every fresh
+  token, as for any default scope that an account lacks (a cached token costs
+  none, and a connection with a saved scope list is not affected).
+- **A refused call to the features API no longer logs in with the user name and
+  password of the connection.** When a session lacked a scope, the library went
+  on to the next credential that it holds, a user name and password included.
+  Such a login asks for no scope of the features API, so it ended at the same
+  refusal, after it had asked for a second factor where the account has one. It
+  is left out now for these scopes. A service account is still tried, and every
+  other scope behaves as before.
+- **An export encrypts the secrets that the tenant answers in the clear.**
+  Every `export*` function of the library (the facade), and what it hands to a
+  result callback, holds `{ "$frodoSecret": { "version": 2, "algorithm":
+  "scrypt-aes-256-gcm", "keyId": "...", "value": "..." } }` in place of a secret
+  (with `"list": true` for a list, such as the lines of a script). What is
+  encrypted is what a pull would replace with a variable, and whole values that
+  no variable can stand for, such as a script that holds a private key. ESV
+  secret values (encrypted by the tenant), ESV variables, `$crypto` values,
+  references, empty values, themes, e-mail templates, policy sets, internal
+  roles and circles of trust stay as they were; so does
+  `rawConfig.exportRawConfig`. The key is `FRODO_EXPORT_KEY` when it is set,
+  else frodo's master key, which the export creates when there is none; without
+  a key the export fails. What to change:
+  - A caller that reads what an export returns calls
+    `frodo.utils.secrets.decryptSecrets(result)`. `encryptSecrets` encrypts
+    data that was read and is written to a file.
+  - Every `import*` function of the library opens the entries, with whichever of
+    `FRODO_EXPORT_KEY`, `FRODO_MASTER_KEY` and the master key file matches. It
+    creates no key. Where none matches, everything else is written and the
+    tenant's values are kept: a value that the tenant does not have is left out,
+    a new object is created without it (a new script or configuration whose
+    source is encrypted is not created), an object whose file changes where a
+    kept value would be sent (a host, URL, port and the like) is left
+    unchanged, and a partial update drops the operations that hold one. Each is
+    a warning. A write that cannot be made safely sends nothing, with the new
+    error code `ENCRYPTED_SECRET_NOT_KEPT`.
+  - Move files between machines with the same `FRODO_EXPORT_KEY`.
+  - Do not import an export of this version with an earlier version of frodo:
+    where an object has no schema, such as IDM configuration, it stores the
+    entry itself as the value.
+  - Other tools that read export files see an object where a secret was.
+  - An MCP tool call neither encrypts nor opens: exports answer as before (with
+    secrets shown as `<frodo:masked>`), and an entry in an argument is taken as
+    the mask.
+
+  See
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
+  secrets are never exported in the clear.
+- **An encrypted entry of an export opens only where the export wrote it.** Its
+  value is tied to the kind of object, the id the object stands under and the
+  path to the value, with the ids, names and types of the object and of every
+  object on the way. It is not tied to the realm or the host. The entries are of
+  `"version": 2`.
+  - **Exports that an earlier 5.0.0 prerelease encrypted (`"version": 1`) no
+    longer open.** An import of one writes everything else, keeps the tenant's
+    values and warns. Export again from the tenant. Where the tenant no longer
+    has the values, open the old file with the version that wrote it
+    (`frodo.utils.secrets.decryptSecrets`) and encrypt it with this one
+    (`frodo.utils.secrets.encryptSecrets`), or put the secret itself in the
+    place of the entry.
+  - `import*` functions and `decryptSecrets` refuse the whole data, with nothing
+    imported, when an entry stands where an export did not write it or was
+    changed. These edits of an export now do that: moving or copying an entry to
+    another member or object, such as to make a second client or connector from
+    one; changing the `_id`, `id`, `name`, `uuid`, `entityId`,
+    `entityLocation`, `serviceName`, `secretId`, `aiAgentIdentityUid` or `_type`
+    of the object that holds a secret or of an object on the way to it; moving a
+    SAML provider between hosted and remote; changing what tells an entry of a
+    list apart (its `_id`, `id`, `name`, `kid`, `config.name`, `target`,
+    `header` or `key`), or adding a second entry with the same one; reordering
+    entries that have none; and putting an entry inside a JSON text. Put the
+    secret itself in the place of the entry instead.
+  - `rawConfig.importRawConfig` (and so a push of raw configuration) opens no
+    entry: no export writes one there. `idm.config.importSubConfigEntity` opens
+    entries of a managed object definition only.
+  - A caller that takes a part of an export and merges it into another object,
+    such as a property definition into a managed object, opens it with
+    `decryptSecrets` first.
+  - An import refuses data whose entries have more than 1000 different salts.
+    Each export run adds one, so only a very large collection of files from
+    separate runs can reach that: import it in parts.
+  - An object that an `export*` function hands to its result callback opens in
+    the export document that holds it, for example
+    `decryptSecrets({ application: { [client._id]: client } })`. A SAML provider
+    that is handed to a callback opens on its own only.
+  - The address fields of an object, such as a host or a URL, are not tied to
+    its secrets. Someone who can edit an export can change where a secret is
+    used, so review changes to hosts and URLs before an import.
+- **A pull to a file set writes a variable in place of a secret.** For the types
+  below, a pull no longer writes a secret as the tenant answers it. Where an
+  object holds one (see how a secret is told, below), the file holds
+  `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
+  finding that names the place and the variable, never the value. A push fills the
+  variable with the value of that name, and fails for that object, with nothing
+  sent for it, when there is none. A reference (`&{...}`, `${...}`, also behind
+  `Bearer` or `Basic`), an empty value, a boolean and an encrypted value
+  (`$crypto`) stay as they are. A secret
+  that no variable can stand for (a number, or a private key or an address with a
+  password inside a script) gives the object no file and a `refused` finding. The
+  variable is named after the object and the place alone; a realm or an object
+  name that is not lower-case letters and digits ends it with a checksum. An
+  entry of a list is named by its `_id`, `id`, `name`, `kid`, `config.name`,
+  `target`, `header` or `key`, and else by a checksum of what it holds besides
+  its secrets, never by where it stands, so that a value kept for a variable
+  does not go to another entry; an object with two secrets in entries that
+  nothing tells apart gets no file. An entry that is a text is named by where it
+  stands. What counts as a secret is in `frodo.utils.secrets`
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
+  secrets are never exported in the clear).
+
+  How a secret is told. The name of a member is compared whole, in any case,
+  with or without `_` and `-`, with a list of names (`password`, `secret`,
+  `clientSecret`, `apiKey`, `privateKey`, `userpassword` and the others in
+  `src/utils/secrets/SecretNames.ts`); a member whose name ends in `password`,
+  `passwd`, `pwd`, `secret`, `passphrase`, `credentials`, `apiKey`,
+  `privateKey`, `secretKey` or `secretAccessKey`, also numbered (`dbPassword`,
+  `ssl.keystore.password`, `dvAPIKey`), is one when it holds a text that is not
+  `true` or `false`. A name that only contains such a word (`passwordAttribute`,
+  `secretLabelIdentifier`) is not. Below a member whose name ends in `headers`
+  or `headersMap` a header is a credential when its name holds `token`, `secret`, `key`, `auth`, `password`,
+  `cookie` or `credential`. Whatever its name, a value that is a private key or
+  an address with a password is a secret. Not seen, and so written as before: a
+  secret under any other name, inside a text that is JSON or lines of
+  `name=value`, or written into the code of a script. A member called `key` or
+  `token` in a list of free settings gets a variable although it may hold none.
+
+  The types:
+  - `authn` (the authentication settings of a realm): a shared secret in the
+    clear, or a member named like a secret, gets a variable
+    (`${AUTHN_ALPHA_SECURITY_SHAREDSECRET}`), where the pull wrote no file for the
+    realm. A push still takes no secret that was written into a file as it is.
+  - `email-provider`: a password, a client secret or another secret of the
+    provider that the tenant answers in the clear gets a variable; an encrypted
+    one (`$crypto`) stays as it was.
+  - `audit`: a password or a token of an event handler (`password`,
+    `authzToken`) that the tenant answers in the clear gets a variable.
+  - `custom-nodes`: the default value of a property that is named like a secret
+    gets a variable; a node type whose script holds a private key or an address
+    with a password gets no file.
+  - `scripts`: a script whose text holds a private key or an address with a
+    password gets no file and a `refused` finding (no variable can stand inside a
+    script). This also applies to the scripts that the journeys and the
+    applications pull.
+  - `agents`: the password of an agent (`userpassword`) that the tenant answers
+    in the clear gets a variable. A private key set keeps a variable of its own
+    (see the entry on the variables of key sets).
+  - `schedules`: a secret in the configuration of a schedule (the globals or the
+    context of its script) gets a variable; a schedule whose script holds a
+    private key or an address with a password gets no file.
+  - `endpoints`: a secret in the configuration of a custom endpoint gets a
+    variable; an endpoint whose script holds a private key or an address with a
+    password gets no file.
+  - `iga-workflows`: a secret of a workflow or of a step (a header such as
+    `Authorization`, a password) gets a variable; a workflow with a script that
+    holds a private key or an address with a password gets no file.
+  - `managed-objects`: the default value of a property that is named like a
+    secret gets a variable; the definitions of password properties and the key of
+    an encryption stay. A type whose script holds a private key or an address
+    with a password gets no file.
+  - `connector-mappings`: the `default` of a property of a mapping whose target
+    is a password gets a variable; a mapping whose script holds a private key or
+    an address with a password gets no file. The mappings of an application
+    (`pullApplicationsConfig`) follow the same rule.
+  - `journeys`: a secret of a node that the tenant answers in the clear (an API
+    key, a client secret, a private or a signing key, and the like, as many
+    partner nodes answer them) gets a variable. A member that the platform marks
+    as a password is answered as `null` and stays. A journey with a node that
+    holds a secret that no variable can stand for gets no file.
+  - `services`: a secret of a service or of one of its next descendents that the
+    tenant answers in the clear gets a variable. A member that the platform marks
+    as a password is not answered, or as `null`, and stays.
+  - `connector-definitions`: the references `&{esv.connector...}` that the pull
+    writes for the secrets of a connector stay as they were, with the same names.
+    A secret that no reference stands for, such as a member `dbPassword` or
+    `adminPassword` of the properties of a connector, or an address with a
+    password, gets a variable (`${CONNECTOR_DEFINITIONS_...}`). The connectors
+    of an application (`pullApplicationsConfig`) follow the same rule.
+  - `remote-proxies`: the references `&{esv.remote.proxy...}` stay as they were,
+    with the same names. A secret that no reference stands for, such as a member
+    `adminPassword` or an address with a password, gets a variable
+    (`${REMOTE_PROXIES_...}`).
+  - `saml-providers`: every secret of a provider gets a variable
+    (`${SAML_PROVIDERS_...}`), also where a prerelease of 5.0.0 wrote a reference
+    `&{esv.saml.provider...}` (see the entry on the SAML2 providers below). The
+    providers of an application follow the same rule.
+  - `service-objects`: a secret of a found object gets a variable
+    (`${SERVICE_OBJECTS_...}`) and a `notice` finding, where the object got no
+    file and a `refused` finding before. So does an override that holds a value
+    in the clear. A boolean at such a property is written as it is. An encrypted
+    value of the tenant (`$crypto`) and a number at such a property still give no
+    file.
+  - `connector-servers` and `idm-authentication`: a secret in the clear, such as
+    the `key` of a remote connector server or `rsFilter.clientSecret`, gets a
+    variable (`${CONNECTOR_SERVERS_...}`, `${IDM_AUTHENTICATION_...}`) and a
+    `notice` finding, where the pull wrote no file and a `refused` finding
+    before. So does a reference with a default. A boolean at such a member is
+    written as it is. A number at such a member still gives no file, and so does
+    a list of the connector servers that is not a list of objects. The connector
+    servers keep the stock reference of ForgeOps as it is.
+  - `telemetry`: the headers keep their placeholders
+    (`${TELEMETRY_HEADER_...}`). A `token`, a `basicAuth.password`, another
+    secret in the clear and an endpoint with a user name or a password get a
+    variable (`${TELEMETRY_...}`) and a `notice` finding, where the exporter got
+    no file and a `refused` finding before. A boolean at a member called like a
+    secret is written as it is; a number there and a `basicAuth` that is not an
+    object still give no file.
+  - `oauth-issuers`: a private key set keeps a variable of its own. Any other
+    secret in the clear gets a variable (`${OAUTH_ISSUERS_...}`).
+  - `oauth-software-publishers`: a private key set keeps a variable of its own. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_SOFTWARE_PUBLISHERS_...}`).
+  - `oauth-cimd-profiles`: a private key set keeps a variable of its own. A
+    `userpassword` or another secret in the clear gets a variable
+    (`${OAUTH_CIMD_PROFILES_...}`).
+  - `aiagents`: a private key set keeps a variable of its own. A `userpassword` or another
+    secret in the clear gets a variable (`${AIAGENTS_...}`).
+  - `applications`: this does not change the variables of the client secret and
+    of the key set (`${APP_...}`). Another secret of the record or of the
+    client, such as a `password`, gets a variable (`${APPLICATIONS_...}`). The
+    `key` of the single sign-on of a SAML application (`ssoEntities.key`) is an
+    id and stays as it is. The settings of the user interface of an application
+    (`uiConfig`) that are about a property called like a secret are not a secret.
+
+- **The themes of a sub-realm are not supported.** The
+  themes of a realm are under its name in the theme document of the tenant
+  (`ui/themerealm`), and a sub-realm can have the name of another realm. So
+  `createTheme`, `updateTheme`, `updateThemeByName`, `updateThemes`,
+  `importThemes`, `deleteTheme`, `deleteThemeByName` and `deleteThemes` of
+  `frodo.theme` refuse a sub-realm, a journey import and a full import report
+  themes that they cannot write there, `pullThemesConfig` leaves a sub-realm
+  out with a finding, and `pushThemesConfig` fails a sub-realm that the file
+  set holds themes for. Before, these wrote and deleted under the name of the
+  sub-realm, or under its whole path. The password policy and the organization
+  privileges of a sub-realm are refused in the same way.
+  Identity Cloud has no sub-realms: there too the writes, the deletes and the
+  push of themes refuse a realm written as a path of more than one name
+  (`alpha/x`), which would be the key of the realm `x`. Slashes before and
+  after a name are no path: `/alpha` is `alpha`.
+- **The theme functions take the last name of a realm as its key.** A realm
+  written `/alpha` or `alpha/` is the key `alpha`. Before, `readTheme`,
+  `readThemeByName`, `updateTheme`, `updateThemeByName`, `deleteTheme`,
+  `deleteThemeByName`, `deleteThemes` and the file-set pull and push took the
+  text as it was, so themes could be written under a key `/alpha` or
+  `parent/child`. Such a key stays in the theme document and is no longer read:
+  remove it, or write its themes again under the realm.
+- **Sub-realms are addressed by their path (ForgeOps and classic).** A pull of
+  every realm asks for `parent/child`, where it asked for `child`, which is a
+  realm directly below the root realm. A push of every realm now also pushes
+  `realms/parent/child`: a folder below a realm folder that holds a folder of
+  a type. Before, it was left alone. A sub-realm whose name is that of such a
+  folder (`themes`, `journeys`, ...) has no folder of its own and is refused.
+- **`pullOrgPrivilegesConfig` of every realm no longer reads the organization
+  privileges of a sub-realm** (`<child>OrgPrivileges`), and with no other
+  finding its file set owns the folder `org-privileges`. A caller that removes
+  what an owned folder holds and the set does not removes a file of that name
+  that an earlier pull wrote.
+- **The user information of a host is not stored or written any more.** A host
+  may be typed with it (`https://user:password@host/am`). `frodo.cache` keys a
+  cached session by the host without it and keeps that host, so
+  `listCachedSessions` returns it without user information, and
+  `deleteHostTokens` finds the sessions with or without it. An entry that an
+  earlier version wrote with user information is removed when the cache starts
+  or is purged, and the next login writes a new one. The text of an error
+  (`getCombinedMessage`, `toString`), the lines that name a failed request and
+  the messages of the connection profiles leave the user name and the password
+  out; `JSON.stringify` and `inspect` of an error keep the user name of a URL
+  and replace the password, as before. What to change: an application that
+  compares `session.host` with a host it holds compares both without user
+  information.
+- **The environment is never read for Frodo's own credential variables.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
+  `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
+  `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
+  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
+  `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
+  holds for the variable that the value of a secret is looked up in on import.
+  To migrate, hand the value over under another variable name, or put it into
+  the state yourself (`setEnv`), which is used as before.
+- **The environment is not read for the credential variables of a CI system, a
+  cloud provider or a package registry either.** With
+  `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
+  `${NAME}` with one of these names (in any case) now has no value, and the push
+  fails and names it:
+  - GitHub: `GITHUB_TOKEN`, `GH_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+    `GITHUB_ENTERPRISE_TOKEN`, `GITHUB_PAT`, `HOMEBREW_GITHUB_API_TOKEN`,
+    `ACTIONS_RUNTIME_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`
+  - GitLab: `CI_JOB_TOKEN`, `CI_JOB_JWT`, `CI_JOB_JWT_V1`, `CI_JOB_JWT_V2`,
+    `CI_REPOSITORY_URL`, `CI_REGISTRY_PASSWORD`, `CI_DEPLOY_PASSWORD`,
+    `CI_DEPENDENCY_PROXY_PASSWORD`, `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`,
+    `GITLAB_ACCESS_TOKEN`
+  - AWS: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+    `AWS_SECURITY_TOKEN`, `AWS_ACCESS_KEY`, `AWS_SECRET_KEY`,
+    `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`
+  - Azure: `AZURE_CLIENT_SECRET`, `AZURE_CLIENT_CERTIFICATE_PASSWORD`,
+    `AZURE_PASSWORD`, `AZURE_CREDENTIALS`, `AZURE_STORAGE_KEY`,
+    `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_CONNECTION_STRING`,
+    `AZURE_DEVOPS_EXT_PAT`, `ARM_CLIENT_SECRET`,
+    `ARM_CLIENT_CERTIFICATE_PASSWORD`, `ARM_ACCESS_KEY`, `ARM_SAS_TOKEN`,
+    `SYSTEM_ACCESSTOKEN`
+  - Google: `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CREDENTIALS`,
+    `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`, `GCLOUD_SERVICE_KEY`,
+    `GCP_SA_KEY`, `GCP_SERVICE_ACCOUNT_KEY`, `GOOGLE_OAUTH_ACCESS_TOKEN`,
+    `CLOUDSDK_AUTH_ACCESS_TOKEN`, `GOOGLE_API_KEY`, `FIREBASE_TOKEN`
+  - package and container registries: `NPM_TOKEN`, `NPM_AUTH_TOKEN`,
+    `NODE_AUTH_TOKEN`, `NPM_CONFIG__AUTH`, `NPM_CONFIG__AUTHTOKEN`,
+    `NPM_CONFIG__PASSWORD`, `YARN_NPM_AUTH_TOKEN`, `PYPI_TOKEN`,
+    `TWINE_PASSWORD`, `DOCKER_PASSWORD`, `DOCKER_AUTH_CONFIG`,
+    `DOCKERHUB_TOKEN`, `DOCKERHUB_PASSWORD`
+  - others: `CIRCLE_TOKEN`, `CIRCLE_OIDC_TOKEN`, `CIRCLE_OIDC_TOKEN_V2`,
+    `BITBUCKET_TOKEN`, `BITBUCKET_APP_PASSWORD`, `BITBUCKET_STEP_OIDC_TOKEN`,
+    `BUILDKITE_AGENT_ACCESS_TOKEN`, `TF_TOKEN_APP_TERRAFORM_IO`, `TFE_TOKEN`,
+    `ATLAS_TOKEN`, `VAULT_TOKEN`, `DIGITALOCEAN_ACCESS_TOKEN`,
+    `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `HEROKU_API_KEY`,
+    `VERCEL_TOKEN`, `NETLIFY_AUTH_TOKEN`, `SONAR_TOKEN`, `CODECOV_TOKEN`,
+    `SSH_PRIVATE_KEY`
+
+  Every other name is filled as before, so a variable that a pipeline names
+  itself keeps working. A value is taken from the environment only when the
+  process has a variable of exactly the name (on Windows the case aside). The same holds for the variable that the value of a
+  secret is looked up in on import. To migrate, rename the placeholder, or put
+  the value into the state yourself (`setEnv`, `setEnvs`), which is used as
+  before: a value that a caller gives by name, from a file or an option that it
+  chose, fills like any other. The names of the variables that were taken from
+  the environment are noted and `state.getNamesTakenFromProcessEnvironment()`
+  answers them, never a value.
+- **A redirect to another server takes no credential along.** When a tenant
+  API answers with a redirect to another host or port (from `https` to `http`
+  too), a read is followed with no header that says who is asking. A request
+  that writes or signs in is refused instead of followed, except where the HTTP
+  client turns it into a read: a `POST` answered with 301, 302 or 303, and any
+  request answered with 303, is followed as a `GET` without its body and
+  without credentials, and that answer is taken as the answer of the request. A
+  redirect within the same server, and one from `http` to `https` on the
+  default ports, behaves as before.
+- **A file with a secret in it is readable by its owner only.** `saveToFile`,
+  `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
+  on a file whose text holds private key material, an encrypted value or the
+  value of a secret, also on a file that was there before. A job that reads
+  such a file as another user has to change the mode itself.
+- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+  proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
+  form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
+  `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
+  choose the proxy. A request that such a value applies to is now refused before
+  anything is sent, with a message that says so; it is not sent without a proxy
+  instead. A form without `//`, such as `pac+data:...`, never ran a script (it
+  failed as an invalid proxy URL) and now gets the same message. To migrate, set
+  the variable to the proxy server that the script names (`http://`, `https://`
+  or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
+  other proxy setting behaves as before.
+- **The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case), the library
+  also read `npm_config_proxy`, `npm_config_http_proxy`,
+  `npm_config_https_proxy` and `npm_config_no_proxy`, which npm sets for the
+  programs it starts (`npm run`, `npx`) from its own configuration. They are
+  ignored now, so a proxy that only npm's configuration named is no longer
+  used: the request goes straight to the target. To migrate, set `HTTPS_PROXY`
+  (and `HTTP_PROXY` and `NO_PROXY` as needed).
+- **`--curlirize` output and error views hide the headers of an exporter.** In a
+  body that has an `endpoint` beside its `headers` (a log exporter), every header
+  value is written as `<redacted>`; the names and values that only name another
+  value (`&{esv.name}`) stay. What is sent does not change, and
+  `setCurlirizeSecrets(true)` shows the curl output unmasked.
+- **A chosen sign-in is not exchanged for another credential.** After a forced
+  user login, a `credentialOverride`, the browser or a preference of the
+  connection profile, a call that needs more rights fails; it does not go on to
+  the service account of the environment or to another credential, and a token
+  refresh logs in with the chosen credential again. The error of the call says
+  that a held credential was not used. What to change: choose a credential that
+  has the rights, or choose none.
+- **A saved preference is honoured when the environment holds a service
+  account.** A connection profile whose preferred sign-in is the user, the
+  Amster key or the browser is loaded and used, where `FRODO_SA_ID` or
+  `FRODO_SA_JWK` logged in as the service account before. A service account
+  that the caller puts into the state, a `credentialOverride` and a forced user
+  login still come first. What to change: where a job has to use the service
+  account of its environment, override the credential (`svcacct`) or remove the
+  preference from the profile.
+- **Debug output masks credentials.** What the debug handler receives has the
+  values of sensitive names and what is a credential by its shape replaced by
+  `<redacted>`, in a text and in an object, and the login no longer writes the
+  session token or the answer of the authentication. There is no switch to show
+  them. A debug handler of your own also receives an error as a plain object
+  with its `name` and `message` (the view that an error gives when it is
+  serialized), without the stack and not as an `Error` instance, and the text
+  `<redacted>` for an object that cannot be serialized (one that holds itself,
+  for example).
+- **Debug output, curl output and error views write `<redacted>` in more
+  places.** They use one set of rules for what is a secret, the set that the
+  recordings of the tests are checked with (`frodo.utils.secrets`), so a value
+  that a log reader saw before can be hidden now, for example a device code, a
+  numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
+  shows the curl output unmasked. The digests of a security baseline do not
+  change.
+- **The results of MCP tools show secrets as `<frodo:masked>`.** The MCP tool
+  runtime (`frodo.mcp.createService`) replaces in every result the value of a
+  member whose name says that it is a secret, the headers of a log exporter and
+  the values of headers that carry a credential, private keys, addresses that
+  hold user information, and the same inside a JSON text such as the content of
+  a file of a file set. The results of the calls that answer with a secret as a
+  whole (reading a secret value, decrypting, the tokens of a login) are masked
+  entirely. `null`, a reference (`&{esv.name}`, `${NAME}`) and an encrypted
+  value (`$crypto`) stay, and the calls that make a new secret (a log API key, a
+  token grant, a private key) return it. What to change: a client that needs the
+  values starts the server with `state.setShowSecretsInToolResults(true)`. No
+  tool can set it. The functions of the library outside the MCP tool runtime
+  answer as before.
+- **A write that carries `<frodo:masked>` keeps the stored value, or nothing is
+  sent.** Every `PUT` of the library that holds it reads the object at the same
+  address and sends the stored value in its place. A stored value is kept only
+  for the same object at the same destination: a write that keeps one and
+  changes or adds a member that names a host, URL, URI, endpoint, server,
+  address, port, domain, issuer or proxy, or a value that is an absolute URL, is
+  not sent; give the secret itself then. A destination that the write leaves out
+  is no change, and a new list entry that brings its own secret, beside entries
+  that keep theirs, is fine. Nothing is sent either for a request that creates an
+  object, a `POST` or a `PATCH`, an object with no stored value at that place, an
+  entry of a list that cannot be matched to one stored entry, and a
+  `<frodo:masked>` inside a longer text. The write is refused with the new error
+  code `MASKED_VALUE_NOT_KEPT`, which the errors that wrap it carry too. This
+  holds for every caller, so the text `<frodo:masked>` itself can no longer be
+  stored in a tenant.
+- **The text of a security report masks more.** Besides the user information of
+  an address and bearer tokens, a report now writes `***` for PEM private keys
+  and for the value of `name=value` or `"name":"value"` when the name is that of
+  a secret. A mitigation is not journaled, and so not applied, when a value that
+  it would keep holds one of these.
 - **Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
@@ -617,6 +1064,36 @@ releases missed):
   this version is read by an earlier version that does not know the key
   `aiAgent` except for its AI agents, which that version skips without a
   message.
+- **Breaking: the generic agent functions no longer handle software
+  publishers.** `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`,
+  `exportAgents`, `exportAgent`, `deleteAgents` and `deleteAgent` (realm level)
+  no longer list, return, export, delete or find agents of the type
+  `SoftwarePublisher`: `readAgent(id)`, `exportAgent(id)` and `deleteAgent(id)`
+  of a publisher now fail with "not found", `deleteAgents` deletes no publisher
+  and `readAgentTypes` no longer lists the type. Software publishers are handled
+  by the new module `frodo.oauth2oidc.publisher` (`isSoftwarePublisherAvailable`,
+  `readSoftwarePublishers`, `readSoftwarePublisher`, `deleteSoftwarePublishers`,
+  `deleteSoftwarePublisher`, `exportSoftwarePublishers`,
+  `exportSoftwarePublisher`, `importSoftwarePublishers`,
+  `importSoftwarePublisher`), as
+  [core 0022](decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md)
+  requires. A program that asked `readAgentTypes` whether a realm offers the
+  type, or that took the publishers from `readAgents`, would now find none and
+  must call the module. `readAgentByTypeAndId`, `importAgent` and `importAgents`
+  still accept the type, so an agent export made by an earlier version, with
+  publishers in it, imports as before; the import functions of the new module
+  read such a file as well. `frodo.agent.pullSoftwarePublishersConfig` and
+  `pushSoftwarePublishersConfig` are not changed.
+- `frodo.config.exportFullConfiguration` writes software publishers to
+  `realm.<realm>.softwarePublisher` and no longer to `realm.<realm>.agent`. The
+  objects are the same. The key is left out for a realm that has no publisher or
+  does not offer the type, so an export of such a realm is unchanged.
+  `frodo.config.importFullConfiguration` reads both places and writes each
+  publisher once: an export made by an earlier version, with the publishers in
+  the `agent` section, imports completely, and if both sections hold a publisher
+  with the same id the copy of `softwarePublisher` is the one written. An export
+  made by this version that is imported by an earlier version loses its
+  publishers without a message, because that version does not know the key.
 - `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
@@ -724,9 +1201,7 @@ releases missed):
   `GET /feature` only (it answered the same entries as the environment route on
   the tenant where this was measured). It now reads both lists: every call makes
   two requests, and nothing is kept between calls (before, the list of one
-  request was kept per state and `state.getFeatures()` held it; now only
-  `frodo.cloud.feature.hasFeature` still reads `GET /feature` and fills it, so
-  a caller of both makes three requests). `rows` holds one row per feature,
+  request was kept per state). `rows` holds one row per feature,
   `{ id, source, status, installedVersion, availableVersions }`, with `source`
   `idm` or `cloud`; an IDM row has no `status` (the IDM list has none, and the
   library does not make one up: read `installedVersion`), a cloud row has the
@@ -740,9 +1215,6 @@ releases missed):
   features from a credential that may not read them), and its code is
   `INSUFFICIENT_SCOPE` when every source lacked its scope. A caller that used
   the array reads the rows with `source: 'cloud'`, under `id` (it was `_id`).
-  Nothing was removed: `frodo.cloud.feature.hasFeature` (it still answers
-  `false` when the list cannot be read) and
-  `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` are unchanged.
   New: `readFeature`, `installFeature` and `uninstallFeature` of
   `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
   IDM feature is refused with an error; an id that both sources list needs the
@@ -964,8 +1436,7 @@ releases missed):
   reads every id before it deletes any, and a failed read deletes nothing.**
   below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
-  not on the `frodo` facade) now returns the organizations that it reads. It
-  read every page and returned an empty array.
+  never on the `frodo` facade) is removed. Nothing called it.
 - Every `delete*` function of the `frodo` facade that puts an id or a name into
   the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
   secret and the versions that it deletes, is covered by the request path guard
@@ -1550,9 +2021,8 @@ releases missed):
   - The narrowing by name that the commands had (`-n`: one secret mapping on a
     pull and on a push, one entity on a pull of the organization privileges, the
     one file of a push of the organization privileges, each with an error for a
-    name that matches nothing) is not in these functions, which take a realm and
-    no name. It stays with the command line: it can choose among the files of the
-    file set that a pull gave, or give a push a reader that holds only the file.
+    name that matches nothing) is `select` of these functions (see the entry on
+    the selection of one object).
   - A push that has nothing to push gives no outcome and says nothing: a file set
     without the folder `org-privileges`, a named realm of the secret mappings
     without its folder, and the named root realm of a Cloud deployment (the
@@ -1626,18 +2096,19 @@ releases missed):
   now a `notice` finding, where the command counted the realm as a failure and
   ended with an error unless failures were allowed: a command line that moves to
   the function skips such a realm with a message and exits with 0. A secret is
-  never written to a file or taken from one in the clear
+  never written to a file in the clear and none is taken from one that a person
+  wrote into it
   (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
-  secrets are never exported in the clear): the shared secret of the realm
-  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
-  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
-  realm whose settings hold anything else writes no file for that realm and gives
-  a `refused` finding that names the place and never the value, and a push of a
-  file that holds anything else (after its placeholders are filled) sends no
-  request for it and fails with an error that names the place, where the command
-  wrote and sent whatever the tenant or the file held (the answers of the
-  recordings of the command hold `null` or the reference, so their files are
-  unchanged). A push does not read the list of realms, it pushes the realm folders
+  secrets are never exported in the clear): where the shared secret of the realm
+  (`security.sharedSecret`) or of the defaults (`defaults.security.sharedSecret`)
+  is not absent, `null`, `&{name}` or `{ "$string": "&{name}" }`, a pull writes
+  the placeholder of a variable in its place and says so (a number gives the realm
+  no file and a `refused` finding), and a push of a file that holds a value in the
+  clear at one of the two places sends no request for it and fails with an error
+  that names the place, where the command wrote and sent whatever the tenant or
+  the file held (the answers of the recordings of the command hold `null` or the
+  reference, so their files are unchanged). A push does not read the list of
+  realms, it pushes the realm folders
   that the file set holds, in the order of the folders, and a file set without a
   `realms` folder gives no outcome and says nothing, where the command printed an
   error and ended with 1 (a named realm without its file still fails, as it did); a
@@ -1813,6 +2284,44 @@ releases missed):
   - The filter for the names of the script files stays with the caller: it can give
     the push a reader that lists only the folders that it keeps.
 
+- A pull and a push of the organization privileges, the secret mappings, the
+  remote proxies, the connector definitions, the connector mappings and the
+  managed objects take `select` too (the `ObjectSelector` of the entry above),
+  after the other arguments: `pullSecretMappingsConfig(realm?, select?)`,
+  `pushConnectorMappingsConfig(reader, replaceAll?, select?)` and so on. `{ id }`
+  and `{ name }` match the `_id` of an organization privileges entity and of a
+  secret mapping, and the `name` of a mapping and of a managed object type; the
+  name of a remote proxy and of a connector definition is the part of its `_id`
+  after `external.idm/` or `provisioner.openicf/`. Without it nothing changes. A
+  pull sends the requests of the pull of every object, keeps the files of the
+  selected ones, byte for byte, and owns no folder; a push uses the files of the
+  selected objects only. A command line that narrowed by itself changes with it in
+  these ways:
+  - The findings of a pull about a selected object have its `name`. A selected
+    object that the tenant does not have is one `unreadable` finding (`the list
+    holds no ...`). The secret mappings are pulled by realm: each realm that was
+    read and has no such mapping has one (`the realm has no object with this id`,
+    or `... with this name ...`), also when another realm gives its file.
+  - A push leaves a file or a folder that cannot be read as an object alone
+    (`skipped`) when the selected object was found in another one, and fails it
+    when none was. It refuses every selected file or folder that holds an id (a
+    name, for mappings and managed objects) that another selected one holds. When
+    nothing holds the selected object there is one outcome more with an error; for
+    the secret mappings that is one outcome for each realm that has none, so the
+    object was found when any realm has its outcome.
+  - `select` cannot be combined with `replaceAll` (mappings and managed objects):
+    the call is rejected with nothing listed or read, because the replacement
+    would delete everything that the selection does not name.
+  - A push of managed objects with `select` leaves a folder that holds no JSON of
+    its name alone (`skipped`); without `select` it stays a failure.
+- A push of the connector mappings, of the managed objects and of the
+  applications refuses a mapping or a type with a script (`text/javascript` with a
+  `file`) whose `file` leaves its folder: it goes up out of the folder, is
+  absolute, starts with a drive letter, or is a value other than a text, such as a
+  number or a list. Such a reference was sent to the tenant as it was, where the
+  commands refused it. A reference that stays in the folder (`script/x.js`) is
+  sent as before, and so is a `file` that is empty, `null`, `false` or `0`.
+
 - New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
   `pushConnectorDefinitionsConfig` (the connector definitions),
   `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
@@ -1871,9 +2380,9 @@ releases missed):
     bad. A push of connector definitions does the same. A failed write keeps its
     error without the request, so that the bearer token and the body, which holds
     the secrets, are not in it.
-  - A pull cannot be narrowed to one object, and a push has no name to select one:
-    the caller narrows the file set that a pull gives, and a push pushes every
-    folder that the file set holds. A pull of one connector or one remote proxy by
+  - A pull and a push can be narrowed with `select` (see the entry on the
+    selection of one object), which reads as a pull of every object does. A pull of
+    one connector or one remote proxy by
     its name was a read of that object (`GET config/provisioner.openicf/<name>` or
     `GET config/external.idm/<name>`); it is now the one list request, and the
     recordings of a command line that pulls one object by its name have to be
@@ -1934,8 +2443,9 @@ releases missed):
   - A script of a mapping is read back only when it is a reference to a file of
     the folder at the top level of the mapping (`{ "type": "text/javascript",
     "file": "<name>.<member>.js" }`); a reference to a file of the server passes
-    as it is, and a reference to a file of the folder below the top level is
-    refused, where the commands read a reference at any depth.
+    as it is, one that leaves the folder of the mapping refuses the mapping, and a
+    reference to a file of the folder below the top level is refused, where the
+    commands read a reference at any depth.
   - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
     reads it as text, as for the types above.
   - The three types are in the registry (`connector-definitions` 350 for a pull
@@ -2261,6 +2771,7 @@ releases missed):
     request), where the commands left the reference as it was. A reference to a file of
     the server (`{ "type": "text/javascript", "file": "roles/onDelete-roles.js" }`)
     passes untouched, in a pull and in a push, and is never looked for in the folder.
+    A push refuses a type whose reference leaves its folder.
   - Each type is its own outcome, in the order of the names of the folders: a failure
     of one type is its error and the others are written. The id of the outcome of a
     schema file is `<type>/schema/<file name>`.
@@ -2360,15 +2871,9 @@ releases missed):
     enable and disable, and the guard that a replace-all or a delete of journeys
     needs.
 
-- New in 5.x, experimental: `frodo.authn.journey.pullJourneys` and `pushJourneys`
+- New in 5.x: `frodo.authn.journey.pullJourneys` and `pushJourneys`
   take a selection and a list of dependencies, and **what they pull and push by
-  default is not what they did in 5.0.0-77**. The two functions are experimental: the
-  documentation of each carries `@experimental`, which says that the dependencies
-  that a pull and a push of the journeys follow, and the files that they write for
-  them, may change in any release. What is experimental is not bound by the
-  records about compatibility: see
-  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
-  (experimental features are not bound by compatibility records). The signatures are
+  default is not what they did in 5.0.0-77**. The signatures are
   `pullJourneys(realm?, select?, dependencies?)` and
   `pushJourneys(reader, realm?, select?, dependencies?, validate?)`.
   - `select` is the selection of the other types of the file sets, exactly one of
@@ -2605,7 +3110,8 @@ releases missed):
   a replacement pattern of `String.prototype.replaceAll`, so the characters `$$`,
   `$&`, `` $` ``, `$'` and `$1` in a value changed it: a password `pa$$word` was
   read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
-  the value in as it is. In the functions that read files (`readJsonFile` and the
+  the value in as it is (how a value inside a JSON string is read is in the next
+  entries). In the functions that read files (`readJsonFile` and the
   pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
   and a value that holds `\\${` is no longer unescaped. A value that ends in two
   backslashes was also joined with what follows it: when the text went on with a `${`
@@ -2617,42 +3123,44 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
-- **Breaking change: a push of a file set takes a value inside a string
-  literally.** A placeholder `${NAME}` that stands inside a JSON string of a file
-  is now filled with the value as the content of that string, by every
-  `push…Config` function of the facade. Quotes, backslashes, newlines, control
-  characters and JSON text arrive as they are, and a value can no longer add a
-  member to the file or change its shape. Up to 5.0.0-83 the value was put into
-  the text as it is, so such a value failed the file with `not valid JSON`, was
-  pushed changed with no error (a typed `\n` became a line break), or added a
-  member. The commands of the command line that push file sets behave this way
-  from its next release
+- **Breaking change: a push of a file set fills a value inside a string by the
+  rule of the imports.** A placeholder `${NAME}` that stands inside a JSON string
+  of a file is now filled with the value as the content of that string, by every
+  `push…Config` function of the facade, so a value can no longer add a member to
+  the file or change its shape. A value that is the content of a JSON string
+  (escaped by hand, as an env file holds it: `ab\"cd`, `line1\nline2`,
+  `^\\d+$`, a key set with its quotes escaped) is read as escaped, as the old
+  insertion read it. Every other value is taken as it is (`ab"cd`, a line break,
+  `C:\zion`). Up to 5.0.0-83 every value was put into the text as it is, so such
+  a value failed the file with `not valid JSON`, was pushed changed with no
+  error, or added a member. The commands of the command line that push file sets
+  behave this way from its next release
   ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
-  - **What breaks:** a value that somebody escaped by hand to make the old
-    insertion work (a backslash before a quote or before a backslash, a typed
-    `\n`) now arrives with its backslashes, and nothing reports it. Give such a
-    value as the text itself (a key set, `jwkSet`, that was escaped by hand is
-    still read as before). Look for these in particular:
-    - a certificate or a PEM key that is kept on one line with a typed `\n`
-      between its lines: it now arrives as one line that holds `\n`;
-    - a password or a secret whose backslash was doubled by hand: it now arrives
-      with both backslashes.
+  - **What to look at:** a value that holds a backslash is read as escaped when
+    all of it can be read that way, so `C:\temp` is `C:`, a tab and `emp`. Where
+    a backslash is to stay one, write it twice (`C:\\temp`).
+  - **Coming from 5.0.0-84 to 5.0.0-96:** those releases took every value of a
+    push literally, also the text that `${BASE64:NAME}` decodes to, apart from a
+    key set that was escaped by hand. A value that holds an escape and is to
+    arrive with its backslash needs the backslash written twice now.
+  - A value for a secret or a variable that a pull wrote as a placeholder can
+    always be given as JSON writes it (`ab\"cd`, `line1\nline2`,
+    `C:\\temp`), so that a pull and a push give the tenant what it held. It can
+    also be given as it is when it does not read as escaped.
   - Only the JSON of the file itself is protected. JSON text or a script that a
     string of the file holds is the content of that string, so a value can still
     change that inner text, for example the `X` of
     `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
+  - A script or text file that lies beside the JSON of a file set is no JSON: a
+    value is put into it as it is written, escaped or not.
   - A placeholder that stands for a whole value, written without quotes
     (`"count": ${COUNT}`), has rules of its own: see the next entry.
-  - Not changed: `frodo.utils.readJsonFile` and
-    `frodo.idm.config.importConfigEntities`, which the command line uses today,
-    and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
-    as it is (a known limit).
   - New: `frodo.utils.fillFileSetPlaceholders` fills the text of a file as these
     pushes fill it, and pushes nothing. A consumer that reads a file itself, to
     decide what a push of a file set will write or delete, uses it: a copy of the
-    old fill, and `readJsonFile`, can read another file than the push reads. For a
-    file of agents, CIMD profiles or trusted JWT issuers it takes
-    `{ keySets: true }`, as the pushes of those types treat a `jwkSet`.
+    old fill can read another file than the push reads. Its option `keySets`,
+    which 5.0.0-84 to 5.0.0-96 needed for a key set that was escaped by hand,
+    changes nothing any more.
 - **Breaking change: every push of a file set takes a placeholder without quotes,
   as one JSON value.** A placeholder can stand without quotes for a whole value
   (`"count": ${COUNT}`, `"enabled": ${FLAG}`, `"list": ${LIST}`) in a file of
@@ -2840,6 +3348,26 @@ releases missed):
   the check. To migrate a layer, put the object in a list and give it
   `"level": 1`. The bundled checks are lists already, with one entry each, and
   the catalogue version that made them lists is `2026-12-18`.
+- **Three journey checks offer levels.** A finding of
+  `journey.session-not-gated`, `journey.gate-outcome-reaches-success` or
+  `journey.session-not-gated-no-subject` of the security scan
+  (`frodo.security`, experimental) listed one manual plan at level 1. It now
+  lists up to three assisted plans: level 1 (inner tree only), level 2 (no
+  session) and level 3, the hard stop (disable). A finding of the first two
+  checks on a journey that no journey calls has no level 1, so a call that asks
+  for level 1, the default, is answered `refused` with the levels that it has.
+- **A journey can be made inner tree only, or disabled.** `apply` of
+  `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
+  of the three journey checks on a Cloud tenant, and refuses level 2 with
+  "This level has not been shown to work yet". `revert` puts both back, so a
+  revert of a hard stop turns the journey on again.
+- **`revert` of `frodo.security.mitigate` (experimental) puts back only what a
+  mitigation could have journaled.** It refuses, with no request for it, an
+  entry whose changes are not the writes of one level of the mitigation of its
+  check, or whose finding id is not the id of a finding about what its subject
+  names, in its realm. Before, that test of the id was made for journeys only,
+  so an entry about a setting of a realm was reverted whatever its id and
+  subject said. A journal that frodo wrote is put back as before.
 - **A link that an Email Suspend node mails can count as a gate, and a new check
   reports the links that cannot be shown bound.** The journey checks of the
   security scan (`frodo.security`, experimental) took an Email Suspend node with
@@ -2910,6 +3438,89 @@ releases missed):
   was gone before that run is `resolved`. A caller that runs
   `baseline.compare` itself, without the `subjects` of the run, gets no
   comparison of ways and no verdict on a record that holds `read`.
+
+- **A security scan runs under a profile, reads the Identity Management access
+  rules and the certificates of the environment, and checks its policy
+  strictly.** This changes the security scan
+  (`frodo.security`, experimental). What a caller of the library changes:
+  - a new bundled check, `idm.access-policy-wildcard` (critical), reads the
+    access rules of Identity Management, so a scan that covers `idm` (the
+    default) now makes that request; a credential without the scope of Identity
+    Management leaves the scan incomplete, and `components: ['am']` leaves the
+    component out. Its finding belongs to no realm, so a scan of several realms
+    reports it in each unless only one of them covers `idm`;
+  - on a Cloud deployment two new checks read the certificates of the
+    environment, which needs the scope `fr:idc:certificate:read`. A service
+    account has it by default; a browser or device login does not ask for it,
+    so such a scan is incomplete unless `components` leaves `cloud` out. Their
+    findings belong to no realm;
+  - the namespaces of the bundled check ids are reserved, and now include
+    `idm`, `env`, `saml` and `secrets`: a customer layer whose `namespace` is one
+    of them is refused as a whole, so its checks stop running; the scan lists it in
+    `catalogue.problems` and fails for it only with `strictCatalogue`. Rename
+    the namespace of the layer and the ids of its checks;
+  - `components` has a third word, `cloud`, and a report and a baseline that
+    name no selection list it;
+  - eight new checks of the component `am` read more of each realm that a scan
+    covers: the keys that the OAuth 2.0 provider publishes (one request,
+    without a credential), the SAML providers (the list, and two requests for
+    each hosted entity) and the secret mappings. A source that cannot be read
+    leaves the scan incomplete, a published key endpoint that answers an error
+    included. A lookup of an id of the family `KEY` now also lists the realms
+    and reads the keys and the mappings of each;
+  - the families `FED` (federation) and `KEY` hold these checks, and a report
+    may hold `coverage.secretLabelsUnknown`;
+  - on a Cloud deployment the check `secrets.mapping-secret-missing` (high)
+    reports a secret mapping of a realm that names an ESV secret which does not
+    exist. It also reads the list of the ESV secrets (metadata, no value) once
+    for each realm, with the scope `fr:idc:esv:read`. A service account has the
+    scope by default, and so does a browser login on the built-in client with
+    its default scopes. A session without it leaves such a scan incomplete: a
+    login whose client refused the default scopes and asked again for fewer (its
+    access profile reports `DEFAULT_SCOPES_REDUCED`), a login with a client of
+    your own (`loginClientId`), which asks for `fr:am:* fr:idm:*` only, or a
+    login with a scope of your own that leaves it out. Log in again with the
+    scope, or leave the check out with a profile that excludes it
+    (`select.exclude`);
+  - a report has `evaluatedOn`, `preview`, `profile` and `upcoming`, and
+    `catalogue.policyChanged`; `nextBaseline` is absent when `asOf` previews a
+    day. A finding of a dated check has `schedule`, its record `next`, a
+    reopened one `dated`;
+  - the policy refuses a key that its defaults do not have, in a section of the
+    library and at the top unless it is the namespace of a layer of the call;
+    a layer whose `schema` is not `1` is a problem and is not loaded;
+  - `baseline.accept` refuses a record whose `next` day has passed: compare the
+    baseline with a scan first.
+
+  The catalogue version is `2026-12-26`. A baseline made before stays usable:
+  its findings are matched as before, and the first scan writes the profile and
+  the new policy digest. What the new checks find is new to it: the access
+  rules finding is critical, so a scan that fails from high risk fails until the
+  baseline holds it or the rule is narrowed.
+
+- **A mitigation is `assisted` or `manual`.** This changes the security scan
+  (`frodo.security`, experimental), and no old name is kept as an alias. The
+  strategy `guarded` is now `assisted`, in the check files, the types
+  (`SecurityMitigationStrategy`) and the results, and the strategy `automatic`
+  is removed. A check of your own with an old word is not loaded, and the
+  reason names the new one: write `assisted` for both.
+
+  There is no opt-in for the mitigations of your own checks any more. The
+  option `allowCustomAutomatic` of a call and the member `allowAutomatic` of a
+  layer are ignored, whatever their value, and `degraded.customAutomaticDisabled`
+  is gone. An assisted mitigation of your own check is planned as that of a
+  bundled check is, with a warning; the library still writes nothing for such a
+  check. A TypeScript caller that names the removed option or member gets a type
+  error: take it out.
+
+  The catalogue version is `2026-12-29`.
+
+- **The members of a security layer that say what a check is are texts.** The
+  id and the family of a check, the type and the id of its subject, the
+  namespace of a layer and the entries of `disable` were taken by their text,
+  so that `"id": ["acme.x"]` passed as `acme.x`. A value that is not a text is
+  refused now: the check, or for a namespace the layer, is not loaded, and
+  `checks.validate` says which member it is. Write each as a text.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
@@ -3071,6 +3682,49 @@ releases missed):
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
+- **A connection profile keeps only what was found out about Identity
+  Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
+  for a PingOne Advanced Identity Cloud environment whose status was not known
+  (saved without a login, or by the save that a login makes before it finds the
+  status out), and `loadConnectionProfileByHost` used to set `false` for a
+  profile without a deployment type. In both cases the environment was taken to
+  have no Identity Governance from then on, because a login only asks when the
+  status is not known. An unknown status is now neither saved nor loaded as
+  `false`: a later login asks for the scopes of service accounts to find it
+  out, and a save that does not know it keeps what the profile holds. A stored
+  `false` is not used any more, see the next item.
+
+- **Only a stored `true` says from a connection profile whether an environment
+  has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
+  stored `false`, which a profile can hold without anybody having found it out:
+  the login determines the status from the scopes of service accounts. A read
+  that fails, or answers no scope, leaves the status unknown. It used to take the environment to have no Identity Governance, so
+  that a delete of all endpoints, schedules, email templates or configuration
+  deleted what Identity Governance provides. Such a delete now leaves them, and
+  nothing is saved. A browser or device login does not read the scopes: there the
+  status stays unknown unless the profile holds `true`. Where a profile held
+  `false` for an environment with Identity Governance, a full export and the
+  application functions now include the parts of Identity Governance. The
+  environment variable `FRODO_IGA` still decides where it is set: set it to
+  `false` to keep those parts out.
+
+- **The Identity Governance status belongs to the host that it was determined
+  for.** A state that moved to another host, by `setHost` or by
+  `loadConnectionProfileByHost` on an instance that had logged in, kept the
+  status of the first host, so that a delete of all on an environment with
+  Identity Governance could delete what that provides. On another host the status
+  is now unknown until a login, or a profile that holds `true`, determines it.
+
+- **A detected deployment type belongs to its host too.** A type that a login
+  detected, or that a connection profile gave, stayed when the state moved to
+  another host. After a ForgeOps or classic host, a Cloud environment was then
+  taken for one of those: the service account was not used, it had no Identity
+  Governance, and a delete of all could delete what that provides. Such a type is
+  now not given on another host, where the profile or the login determines it. A
+  type that the caller sets, with `setDeploymentType(type)` or when the instance
+  is made, still holds on every host; `setDeploymentType(type, true)` marks a
+  type that was found for the host that the state has.
+
 - **A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
@@ -3149,9 +3803,9 @@ releases missed):
   `oauthClientSecret`, `oauthRefreshToken`, `adminApiKey`,
   `aicClientPrivateKey`, `jwtKey`, `jwtPem` and `toolsInventoryUrl`. A name is
   still taken whole. A pull does at these names what it does at the others: the
-  connector definitions, the applications, the remote proxies and the SAML2
-  providers put a reference to an ESV in the place of a value; the connector
-  servers, the IDM authentication configuration, the service objects and the
+  connector definitions, the applications and the remote proxies put a reference
+  to an ESV in the place of a value (the SAML2 providers put a variable); the
+  connector servers, the IDM authentication configuration, the service objects and the
   telemetry exporters refuse the object when such a member holds a text or a
   number in the clear (a boolean, and a list or an object that holds no text and
   no number, at one of these added names are written, as before); and the digests of the security checks
@@ -3257,10 +3911,10 @@ releases missed):
   - Of two files that hold one `_id` the first in the order of the paths is
     written and the later one fails (the command wrote the later one without a
     word).
-  - A value that stands inside a string is taken literally, quotes, newlines and
-    JSON text included, where the command filled it into the JSON text of the file without
-    escaping: a breaking change for a value that was escaped by hand (see the
-    entry about values inside a string above).
+  - A value that stands inside a string is read by the rule of the imports (see
+    the entry about values inside a string above), where the command filled it
+    into the JSON text of the file without escaping, so it can no longer add or
+    replace a member of a variable.
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
@@ -3295,11 +3949,10 @@ releases missed):
     `realmOrder` `folder-name` visits them in the order of their folders.
   - A pull takes an optional `select`, the ids of the circles of trust of each
     realm: it reads each named circle by its id and lists none.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a circle (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a circle.
 
 - New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
   `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
@@ -3359,11 +4012,11 @@ releases missed):
     id in it, not by the name.
   - A pull gives an id that does not fit in a file name a shortened file name that
     ends with a checksum of the whole id.
-  - The value of a placeholder inside a string of a file, such as that of a header,
-    is taken literally, where the command filled it into the JSON text of the file
-    without escaping, so such a value can no longer add or replace a member of an
-    exporter, such as `endpoint` (a breaking change for a value that was escaped by
-    hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file, such as that of a
+    header, is read by the rule of the imports (see the entry about values
+    inside a string above), where the command filled it into the JSON text of
+    the file without escaping, so it can no longer add or replace a member of an
+    exporter, such as `endpoint`.
 
 - New in 5.x: `frodo.saml2.entityProvider.pullSaml2ProvidersConfig` and
   `pushSaml2ProvidersConfig` (the SAML2 entity providers, every realm, every
@@ -3374,24 +4027,27 @@ releases missed):
   removed, and the functions differ in these ways, so a command line that moves to
   them changes with them:
   - A secret is never written in the clear
-    ([secrets are never exported in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md)):
+    ([secrets are never exported in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md)):
     a value at a member whose name holds a secret, such as the secret of an
     application of secure attribute exchange
     (`applicationSecurityConfiguration`) or a password of basic authentication,
-    is written as a reference to an ESV,
-    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>.<checksum>}`,
-    with a `notice` finding that names the place and never the value. The
-    checksum is made of the realm, the entity id and the place as they are (the
-    first 8 hexadecimal characters of a SHA-256), so two providers or realms
-    never share an ESV (`urn:a-b` and `urn:a.b` give the same words), and a name
-    does not depend on which other providers or realms a pull or a `select`
-    covers. A name of more than 100 characters is cut and ends with a checksum
-    of the whole name. Put the value into the ESV of that name before a push; a
-    push sends what the file holds. A member called `key` is no secret: it names
-    an entry of a map. Whether the tenant reads a reference in each of these
-    places was not tried on a tenant.
-  - A push checks each provider for the ESVs that it names, and writes none that
-    names one that the tenant does not hold.
+    is written as a variable,
+    `${SAML_PROVIDERS_<REALM>_<HOSTED or REMOTE>_<ENTITY ID>_<PLACE>_<CHECKSUM>}`
+    (cut when it is longer than 100 characters), with a `notice` finding that
+    names the place and the variable and never the value. A push fills it with
+    the value of that name, as it does the variables of the OAuth2 clients and of
+    the agents. A SAML provider is dynamic configuration, in which AM substitutes
+    no reference to an ESV. A member called `key` is no secret: it names an entry
+    of a map.
+  - A push refuses a provider that holds a reference to an ESV (`&{esv.<name>}`)
+    at a secret, as the file holds it or as a placeholder filled it. The error
+    names the place and what to write there, nothing is sent for the provider,
+    and a push of applications refuses the application.
+  - **A tree that a prerelease of 5.0.0 pulled holds such references**
+    (`&{esv.saml.provider...}`). Pull the providers and applications again, or
+    write a variable in place of each.
+  - A push checks each provider for the other ESVs that it names, and writes none
+    that names one that the tenant does not hold.
   - The id of a provider is `config.entityId` once its placeholders are filled, so
     an entity id can be a value of the environment, as with the command. The
     request is made for its base64url and a file without `config._id` is written
@@ -3435,12 +4091,12 @@ releases missed):
   - The read of the entity ids of the providers of a realm, which the push and
     the import of circles of trust use, now fails for a list with an entry that
     holds no entity id of its own.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a property of a provider (a
-    breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above). The XML of `metadata` is the content of a
-    string, so a value that is put into it can still change the XML.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of a provider. The XML of `metadata` is
+    the content of a string, so a value that is put into it can still change the
+    XML.
 
 - New in 5.x: `frodo.authz.policySet.pullPolicySetsConfig` and
   `pushPolicySetsConfig` (the authorization policies: the policy sets of every
@@ -3509,11 +4165,11 @@ releases missed):
     reads the realms in the order of their folder names and the sets of a realm in
     the order of their names, each once (the command followed its file and read a
     repeated name twice).
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping,
-    so such a value can no longer add or replace a member of an object, such as
-    the `actionValues` of a policy (a breaking change for a value that was escaped
-    by hand, see the entry about values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of an object, such as the `actionValues`
+    of a policy.
 
 - New in 5.x: `frodo.cloud.iga.workflow.pullIgaWorkflowsConfig` and
   `pushIgaWorkflowsConfig` (the IGA workflows, Cloud with IGA only). They carry
@@ -3571,11 +4227,10 @@ releases missed):
     would write, so a name that only a left out draft holds finds nothing (the
     command matched any version). A push that was given one writes the folder of
     the selected workflow only.
-  - The value of a placeholder inside a string of a file is taken literally, where
-    the command filled it into the JSON text of the file without escaping, so such
-    a value can no longer add or replace a member of a workflow, such as a step
-    (a breaking change for a value that was escaped by hand, see the entry about
-    values inside a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a member of a workflow, such as a step.
 
 - New in 5.x: `frodo.idm.managed.pullServiceObjectsConfig` and
   `pushServiceObjectsConfig` (service objects: single managed objects, such as
@@ -3644,11 +4299,10 @@ releases missed):
   - A push refuses an object that names an ESV that the tenant does not hold
     (`&{esv.<name>}` with no default), as every other push of a file set does,
     unless the state option that allows unresolved ESV placeholders is on.
-  - The value of a placeholder inside a string of a file is taken literally,
-    where the command filled it into the JSON text of the file without escaping, so
-    such a value can no longer add or replace a property of an object (a breaking
-    change for a value that was escaped by hand, see the entry about values inside
-    a string above).
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), where the
+    command filled it into the JSON text of the file without escaping, so it can
+    no longer add or replace a property of an object.
   - A push gives one `PushOutcome` for each file, `<managed object type>/<_id>`,
     or the path of a file that could not be used. A file set without the folder
     `service-objects` is one outcome with an error (the command failed too), and a
@@ -3664,18 +4318,18 @@ releases missed):
   `realms/<realm>/applications/<name>/`, and, for what applications share,
   `scripts` and `realm-config/saml/COT`. It takes an optional realm and an
   optional `select`, the `id` or the `name` of one application. What it does:
-  - The secret of a confidential OAuth2 client and a key set with private key
-    material are variables with the folder of the realm and the name of the
-    application: `APP_<REALM>_<NAME>_CLIENT_SECRET` and
-    `APP_<REALM>_<NAME>_JWKSET`. A realm of letters and digits and a name of
-    letters, digits and hyphens are written in upper case with each hyphen as
-    an underscore; any other realm or name, and a variable longer than 100
-    characters, ends with a checksum of the exact realm and name. Two
-    applications of a realm whose names differ only in case get no variable:
-    the client that would need one is not written, and a finding says so.
-  - The secrets of a connector and of a SAML2 provider are references to ESVs,
-    named as the pulls of the connector definitions and of the SAML2 providers
-    name them. A push needs those ESVs.
+  - The secret of a confidential OAuth2 client is the variable
+    `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`, and a key set with private key
+    material the variable `APP_<REALM>_<CLIENT ID>_JWKSET`. A realm of letters
+    and digits and a client id of letters, digits and hyphens are written in
+    upper case with each hyphen as an underscore; any other, and a variable
+    longer than 100 characters, ends with a checksum of the exact realm and
+    client id. Two applications of a realm whose names differ only in case, or
+    whose client ids do, get no variable: the client that would need one is not
+    written, and a finding says so.
+  - The secrets of a connector are references to ESVs, and those of a SAML2
+    provider are variables, named as the pulls of the connector definitions and
+    of the SAML2 providers name them. A push needs those ESVs and those values.
   - A password that an OAuth2 client holds, also in
     `coreOAuth2ClientConfig`, is not written.
   - A `${` in a mapping or in a circle of trust is written escaped and comes back
@@ -3762,9 +4416,10 @@ releases missed):
     names, as every push of a file set checks an object. Its values are not
     checked. The state option that allows unresolved ESV placeholders lifts the
     refusal.
-  - The value of a placeholder inside a string of a file is taken literally (see
-    the entry about values inside a string above), so a multi-line value works and
-    a value that was escaped by hand arrives with its backslashes.
+  - The value of a placeholder inside a string of a file is read by the rule of
+    the imports (see the entry about values inside a string above), so a
+    multi-line value works, given with its line breaks or as JSON writes it
+    (`line1\nline2`).
   - A push gives one `SecretsPushOutcome` for each file, with `created`,
     `versions` (the number of each new version and whether it was the newest one
     already) and `changed`, so that a caller can say what was done. A failed write
@@ -3808,7 +4463,9 @@ releases missed):
   - Of two folders whose records have one name the later one is refused.
   - The secret of a client is taken from `userpassword` of its file and sent as
     `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
-    an OAuth2 client; a file with two different secrets is refused. A client
+    an OAuth2 client; a file with two different secrets is refused. Without a
+    secret the member is sent as `null`, on which Cloud keeps the stored one. A
+    client
     attribute that the server refuses as invalid is left out and the client is
     sent again, as `importOAuth2Client` does, but never without its secret.
   - Only a text that is not empty counts as the secret of a client, in the
@@ -3819,7 +4476,10 @@ releases missed):
     it. A public client needs none, and neither does a client that
     authenticates with `none`, `private_key_jwt`, `tls_client_auth` or
     `self_signed_tls_client_auth` and signs and encrypts no token with its
-    secret (`HS256` and its like, `dir`, `A128KW` and its like). What decides
+    secret (`HS256` and its like, `dir`, `A128KW` and its like). A
+    `private_key_jwt` client whose `tokenEndpointAuthSigningAlgorithm` is
+    `HS256` or its like can only sign its assertion with its secret, and needs
+    it. What decides
     is what the client is once its file is written: what the file states, else
     what the agent group that the file names holds, else what the client of the
     tenant inherits. A value that the client of the tenant has of its own is
@@ -3834,16 +4494,482 @@ releases missed):
   - Each script, connector, mapping, provider and circle of trust is written by
     the push of its type, with the checks of that push.
 
+- **Changed in the 5.0.0 prereleases, breaking for their files: the variables
+  of client secrets and of key sets are named after the realm and the id, never
+  after the name of an application.** A private key set is
+  `APP_<REALM>_<ID>_JWKSET` in every file set that has one: OAuth2 clients,
+  applications, agents, AI agents, trusted JWT issuers, software publishers and
+  CIMD profiles, where `<ID>` is the id of the object (of the client, for an
+  application). The secret of a client is `APP_<REALM>_<CLIENT ID>_CLIENT_SECRET`,
+  the same from `pullApplicationsConfig` and from `pullOAuth2ClientsConfig`.
+  Before:
+  - The key sets of agents, AI agents, trusted JWT issuers, software publishers
+    and CIMD profiles, and of the OAuth2 clients that the pull of frodo-cli
+    wrote, were `<ID>_JWKSET`, without a realm, so that one id of two realms got
+    one variable.
+  - `pullApplicationsConfig` wrote `APP_<REALM>_<NAME>_CLIENT_SECRET` and
+    `APP_<REALM>_<NAME>_JWKSET` with the name of the application, so that an
+    application and another client whose id is that name got one variable, and
+    one of the two could get the secret of the other.
+
+  A file that was pulled before is pushed with the names that it holds until it
+  is pulled again; then set the variables that the new files name. A realm of
+  letters and digits and an id of letters, digits and hyphens stay readable (a
+  hyphen is `_`); any other ends with a checksum of the exact realm and id, so
+  that `zion-issuer` and `zion_issuer` no longer share a variable. The variables
+  of the other secrets keep their names, which hold the realm already.
+  `frodo.utils.secrets.replaceKeySets`, which is not told a realm, still names
+  `<ID>_JWKSET` unless the caller names the variable.
+
+- **`updateAccessToken` is the name of a secret.** It holds the registration
+  access token of an OAuth2 client that registered itself. It is treated as the
+  other member names that hold a secret are (in any case, with or without `_`
+  and `-`): the file of a client, of its own or of an application, has a
+  variable in its place when the tenant answers a value, which a push needs, and
+  the value is hidden in the answers to a failed request, in the results of the
+  MCP tools and in recordings.
+
+- New in 5.x: `frodo.oauth2oidc.client.pullOAuth2ClientsConfig` and
+  `pushOAuth2ClientsConfig` (the OAuth2 clients as a file set, one file for
+  each client, `realms/<realm>/realm-config/agents/OAuth2Client/<id>.json`; the
+  type `oauth-clients` of `frodo.config.getSupportedConfigTypes()`), and
+  `readOAuth2ClientPages` (the list of the clients of a realm, page by page).
+  A realm can have more clients than can be held, so the pull gives pages:
+  read it with `for await`, and write the file set of each page as it arrives.
+  No page owns a folder; a page names in `completedFolders` the folders of
+  which every client was read; a folder with a client that could not be read is
+  not one of them. A page of a list that cannot be read throws a
+  `PaginationError` with `realm` and `lastGoodCookie`, which resume the pull. The pull and the push carry the logic that the
+  config-manager pull and push of the OAuth2 clients of frodo-cli had, with
+  the same files but for what follows:
+  - The list of the clients is read with `_pageSize=100` and resource version
+    2.0 (1.0 when the first page is answered with 404), where the command read
+    the whole list with one request. The push reads the files 100 at a time.
+  - The secret of a confidential client is not written: its file holds
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"`, the variable
+    that the applications give the same client.
+    A push needs that variable for every such client. A client that uses no
+    secret gets no `userpassword` (see below). A `userpassword` that an
+    override gives as one placeholder stays. A key set with private key
+    material gets the variable `${APP_<REALM>_<CLIENT ID>_JWKSET}` (the command
+    wrote `${<ID>_JWKSET}`), and any other secret gets a variable
+    `${OAUTH_CLIENTS_...}`.
+  - A push sends the secret as `coreOAuth2ClientConfig.userpassword` (the
+    command sent a top-level `userpassword` as it stood), or `null` there for a
+    file without one, on which Cloud keeps the stored secret (prereleases up to
+    -100 left the member out), and writes with
+    `updateOAuth2Client`, which leaves out the attributes that a tenant refuses
+    and sends the client once more (the command wrote with the agent import).
+  - A push **refuses a client that needs its secret and has none in its file**,
+    and writes nothing for it, because the write replaces the client. A file
+    that a command pulled without an override for the secret is such a file:
+    pull it again, or add
+    `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to it. A public
+    client needs none, and neither does a client that authenticates with `none`,
+    `private_key_jwt`, `tls_client_auth` or `self_signed_tls_client_auth` and
+    signs and encrypts no token with its secret.
+  - A push writes no empty secret: a placeholder at a member that holds a
+    secret whose value is empty fails its file. `pushApplicationsConfig` does
+    the same for the client of an application (it sent an empty key set before).
+
+- **Changed in the 5.0.0 prereleases: the file of a confidential client that
+  uses no secret has no `userpassword`,** from `pullOAuth2ClientsConfig` and
+  from `pullApplicationsConfig`, so that a pull and then a push need no variable
+  for it. Such a client authenticates with `private_key_jwt`, `tls_client_auth`
+  or `self_signed_tls_client_auth` and signs and encrypts no token with its
+  secret. A confidential client with `none` keeps the variable. For a client
+  that names an agent group the pulls read the agent groups of its realm.
+  - A file that an earlier prerelease pulled still names the variable, and a
+    push still needs it: pull again, or delete the line.
+  - AM applies the method to the requests of OpenID Connect with the `openid`
+    scope only, so such a client may also use a secret for other requests. A
+    push keeps the stored one and creates a new client without: to give it one,
+    add `"userpassword": "${APP_<REALM>_<CLIENT ID>_CLIENT_SECRET}"` to its file
+    and set the variable.
+  - A push now refuses two kinds of file without a secret that it used to
+    write: of a `private_key_jwt` client whose
+    `tokenEndpointAuthSigningAlgorithm` is `HS256` or its like, and of a client
+    with an ESV reference as a signing or encryption algorithm.
+
+- **Changed in the 5.0.0 prereleases: a confidential client whose secret a
+  secret label supplies needs none in its file.** Such a client has a Secret
+  Label Identifier, authenticates with `client_secret_basic` or
+  `client_secret_post` and signs and encrypts nothing with its secret. The pulls
+  write no `userpassword` for it and the pushes send `null` there, where
+  prereleases up to -101 wrote a variable and refused the client without a
+  value. The secret mapping of the realm supplies the secret under the label
+  `am.applications.oauth2.client.<identifier>.secret`.
+  - The label supplies the secret to authenticate only. A client that signs or
+    encrypts with its secret (`HS256` and its like, `dir`, `A128KW` and its
+    like), or authenticates with `client_secret_jwt`, keeps the variable.
+  - When no secret store of the realm maps the label, the pull has a `notice`
+    finding and the push an outcome with `notices` (a new optional member of
+    `PushOutcome`, which a caller prints). The platform then takes the password
+    that the tenant holds for the client, and a new client has none. Global
+    secret stores are not read.
+  - A file that holds the variable is pushed as before, with its value.
+
+- **Changed in the 5.0.0 prereleases: a pull writes no variable for a value that
+  a mapped secret label supplies.** This holds for the `secretKey` of a CAPTCHA
+  node, the `password` of the OTP Email and OTP SMS Sender nodes, the
+  `hmacSigningKey` of the persistent cookie nodes (`pullJourneys`) and the
+  password of basic authentication of a remote SAML2 provider
+  (`pullSaml2ProvidersConfig` and the pull of the applications), when the object
+  has a Secret Label Identifier and a secret store of the realm maps the label
+  that AM makes of it. The file then holds no such member, a push sends nothing
+  there, and a realm that is pushed to has to map the label too. When the label
+  is not mapped, or the mappings cannot be read, the variable is written as
+  before, and so it is for a hosted SAML2 provider. A file that holds the
+  variable is pushed as before, with its value.
+
+- **Changed in the 5.0.0 prereleases: a secret mapping that the tenant refuses
+  is reported, and a full import imports the secret stores last.**
+  `frodo.secretStore.importSecretStores` tries every mapping, and a store with a
+  refused mapping is one error that holds an error for each, with its secret
+  label. Without a result callback it now throws after everything was tried,
+  where it left the store out of its result and said nothing.
+  `frodo.config.importFullConfiguration` reports those errors to its callback
+  and goes on with the other stores (it dropped them before), and imports the
+  secret stores and mappings after every other object, because a tenant refuses
+  the mapping of a secret label of an OAuth2 client until a client names it.
+
 - `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it
-  takes: the write fails and says so.
+  takes: the write fails and says so. The same holds for a client that holds no
+  secret and has a Secret Label Identifier, on a server that does not list
+  `secretLabelIdentifier`: it would be written with neither.
 
 - `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
   `validateApplication`, `validateApplicationByName`, `validateApplications`
   and the pull of the applications no longer send a request for the id of a
   script that is not one name (it holds `/`, `..`, `${` or a control
   character). It is reported as a reference that cannot be read.
+
+- **A delete of a whole type, or of all configuration, leaves the built-in
+  entities of IDM.** `frodo.idm.config.deleteConfigEntities`,
+  `frodo.idm.config.deleteConfigEntitiesByType` and
+  `frodo.email.template.deleteEmailTemplates` (and the MCP capabilities of
+  those names) used to delete every entity that the tenant listed. They now
+  leave the built-in ones: they are not deleted, not returned and not passed to
+  a result callback. To delete them too, pass `includeBuiltIns`, which is the
+  new last argument (only the value `true` counts):
+  `deleteConfigEntities(resultCallback, true)`,
+  `deleteConfigEntitiesByType(type, resultCallback, true)`,
+  `deleteEmailTemplates(true)`, or `includeBuiltIns: true` in the named
+  arguments of the capability. A delete of one entity by its name
+  (`deleteConfigEntity`, `deleteEmailTemplate`) is not changed. The one rule of
+  what is built in is the new function
+  `frodo.idm.config.isBuiltInConfigEntity(entity)`:
+  - an endpoint whose script is a file on the server (it holds a `file`), an
+    endpoint whose `context` starts with `util`, and `endpoint/linkedView`;
+  - and in an environment with Identity Governance, which the login finds
+    out (no request is sent for it): the endpoints `iga-api`, `igaapi` and
+    `igaScheduleHandler`; the schedules `CheckCampaignCreateJob`,
+    `CheckDecisionExpirationDates`, `CheckDecisionRemediationDates`,
+    `CheckEscalationNotificationDates`, `CheckExpirationNotificationDates`,
+    `CheckReminderNotificationDates`, `CheckRequestEscalation`,
+    `CheckRequestExpiration`, `CheckRequestReminder` and `RefreshAllItems`; and
+    the email templates `certificationAssigned`, `certificationEscalated`,
+    `certificationExpired`, `certificationReassigned`, `certificationReminder`,
+    `delegationAssigned`, `delegationRemoved`, `requestAssigned`,
+    `requestEscalated`, `requestExpired`, `requestReassigned`,
+    `requestReminder`, `violationAssigned`, `violationEscalated`,
+    `violationExpired`, `violationReassigned` and `violationReminder`.
+
+  Where it is not known whether there is Identity Governance, these are left as
+  well: on a PingOne Advanced Identity Cloud environment without a login that
+  found it out, and where the deployment type is not known. A ForgeOps or
+  classic deployment has none, so entities with these names are deleted there
+  like any other. `isBuiltInConfigEntity` answers the same way.
+
+  The list of all configuration does not hold the `file` or the `context` of an
+  endpoint, so `deleteConfigEntities` reads the endpoints, one request more,
+  when the list holds one and `includeBuiltIns` is not `true`. If they cannot be
+  read, nothing is deleted and the call fails; a listed endpoint that is not
+  among them counts as one that failed, and without a result callback every
+  other entity is still deleted before the call fails and names it.
+
+- **The pull of the custom endpoints skips the endpoints of Identity
+  Governance.** In an environment that is known to have Identity Governance,
+  `frodo.idm.config.pullEndpointsConfig` reports `endpoint/iga-api`,
+  `endpoint/igaapi` and `endpoint/igaScheduleHandler` as `not-of-type` findings
+  and writes no files for them, as it already did for the other built-in
+  endpoints. It still owns the folder `endpoints`, so a caller that cleans owned
+  folders removes the files that an earlier pull wrote for these three. The
+  pulls of the schedules and of the email templates still write the built-in
+  ones, and no push is changed.
+
+- **A bulk delete refuses a listed id that holds a `?` or a `;`.**
+  `frodo.idm.config.deleteConfigEntities`, `deleteConfigEntitiesByType`,
+  `frodo.email.template.deleteEmailTemplates`,
+  `frodo.authn.journey.deleteJourneys` and
+  `frodo.authn.node.removeOrphanedNodes` sent such an id as it was listed, and
+  `a?b` addresses `a`. An id (for a node also its node type) that holds a `?` or
+  a `;`, is not a text, or is empty or blank is now one failed item, and no
+  request is sent for it. It is reported as a failed delete of that function is:
+  for `deleteJourneys` in the status of that journey (under
+  `(not text, entry <position in the list>)` for an id that is not a text), for
+  the others through the result callback or the error. A delete of one object by
+  an id that the caller gives is not changed. A hole in the list that is given
+  to `removeOrphanedNodes` is skipped, and another entry that is not a node is a
+  failed node (the call used to end with a `TypeError`).
+
+- **A delete by id addresses the object with that id, or sends nothing.** The
+  delete functions put the id into the path of the request as it was, so a server
+  read `a%41` as `aA`, `a/b` as a path below `a`, and `a?b` or `a;b` as `a`. A
+  `%` is now sent as `%25`, and a `/` as `%2F`, which the request path guard
+  refuses on the routes that take no slash inside a name. An id that holds a `?`
+  or a `;`, or is not well formed text, is refused by a delete by id, and by the
+  activation of a certificate, which a forced delete makes: the call fails, or
+  the item of a bulk delete fails, with no request. The reads by id that a delete
+  makes, for example of a journey, a node or a certificate, send `%` and `/` the
+  same way, also when a caller makes them, and send a `?` and a `;` as before.
+  The id of an IDM configuration entity keeps its slashes. Every other id is sent
+  as before. Pass an id as it is, not encoded.
+
+- **A next descendent of a service with an empty or blank id or type is not
+  sent.** `frodo.service.deleteServiceNextDescendent`,
+  `deleteServiceNextDescendents`, `deleteFullService` and `deleteFullServices`
+  sent such a delete to the path of the collection. It is now refused, as is an
+  id or a type that is not a text, with no request: it is one descendent that
+  could not be deleted, and its service is not deleted.
+
+- **`frodo.cloud.telemetry.deleteTelemetry` refuses an empty exporter id.**
+  `deleteTelemetry('')` deleted every exporter. An exporter id that is given and
+  is empty, or is not a text, is now an error and no request is made; leave the
+  id out (or pass `null`) to delete every exporter.
+
+- **What the library says of the answer to a failed request shows `<redacted>`
+  at members that hold a secret.** This covers the `Detail:` and the other lines
+  of `FrodoError.getCombinedMessage`, the fields `httpMessage`, `httpDetail`,
+  `httpErrorText`, `httpErrorReason` and `httpDescription`, `toJSON` and
+  `util.inspect` of an error, the default error handler, the debug and progress
+  messages that quote an answer, the lines of `curlirize` and
+  `frodo.utils.getPrintableResponseData`. The names are those that the curl
+  output hides in a request and those that the pulls take for secrets, `key`
+  included, in members, in a JSON text inside a string and where a message quotes
+  such a member as JSON writes it. A member that holds nothing is shown as it is,
+  and so are names that are not among these, such as `keyName`, `tokenEndpoint`
+  and `privateKeyId`. As in the pulls, a member called `key` is taken for a
+  secret wherever it stands, also where it names something, such as the `key` of
+  a name and value pair. What is nested deeper than 64 levels is written
+  as `[Truncated]`. An answer that holds itself, or more than a million objects,
+  lists and empty places of lists, is written as `<not printed>`: the answers of
+  a server are not like that, only an error that code built. Code that reads one
+  of these fields finds these texts in the
+  place of the values. A `FrodoError` that wraps a request error that the library
+  did not make also leaves out the values of its request that the answer repeats.
+  `error.response.data` and the requests are not changed, and with
+  `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
+
+- **A full export keeps the services that it can read.** When
+  `frodo.config.exportFullConfiguration` has a result callback and a service of
+  a realm cannot be read, only that service is left out and reported. Before,
+  every service of the realm was left out.
+
+- **A full import writes the SAML2 providers before the circles of trust.**
+  `frodo.config.importFullConfiguration` imported the circles first and left
+  every member out that the realm did not hold yet, so a realm without the
+  providers got circles without members.
+
+- **The import and the removal of one part of an IDM config entity no longer
+  fill `${NAME}` into what the tenant holds.**
+  `frodo.idm.config.importSubConfigEntity` fills only the object that is passed
+  in, and `removeSubConfigEntity` fills nothing: every other part is written
+  back as the tenant holds it. Before, a literal `${NAME}` of the tenant was
+  filled with a value of the state, and a value of the state that equals a bare
+  `true` or a number made the call fail. `removeSubConfigEntity` takes the name
+  as the tenant holds it, not a `${NAME}`.
+
+- **The value of a placeholder inside a JSON string follows one rule on every
+  import path and in every push.** `frodo.utils.readJsonFile`,
+  `frodo.utils.unSubstituteEnvParams` (on a JSON text),
+  `frodo.idm.config.importConfigEntities`, `importSubConfigEntity` and the
+  pushes of file sets (see above): a value that is the content of a JSON
+  string is read as escaped, as before (`ab\"cd` or `line1\nline2` from an env
+  file). Every other value is now taken as it is (`ab"cd`, a line break,
+  `C:\zion`): before, it failed the import, changed the value or added a
+  member. A backslash that is to stay one has to be written twice where the
+  value reads as escaped (`C:\\temp`). `unSubstituteEnvParams` and the two
+  imports also no longer read a filled value again for another name.
+
+- **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
+  does.** A placeholder without quotes takes a value that is one JSON value,
+  where a value stands, and a member name cannot hold a placeholder: the file is
+  refused. Before, `${NAME}` with the value `1, "b": 2` added a member, and a
+  value could name one. To migrate, put the quotes around the placeholder, or
+  give one JSON value.
+
+- **An export looks for the text that a value of the state stands for, by the
+  same rule.** `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
+  `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
+  put `${NAME}` in the place of a value with a quote, a backslash or a line
+  break too, and take a longer value before a shorter one that it holds, so what
+  was exported comes back as it was. A value that is read as escaped and that a
+  text holds as it is written (`C:\temp`) is left there, with a warning that
+  names the variable. The exports of configuration entities look at strings and
+  member names only, so a number or a boolean that equals a value stays (before,
+  the export failed for it). `substituteEnvParams` looks outside strings as
+  before.
+
+- **A remote SAML2 provider whose metadata names another entity id is
+  refused.** The server creates the provider of the metadata, so
+  `createSaml2Provider`, `importSaml2Provider`, `importSaml2Providers`,
+  `pushSaml2ProvidersConfig` and the imports that use them (applications,
+  journeys, full import) now write nothing for such a provider and report it.
+  Before, the other provider was created. To migrate, make `entityId` and the
+  `entityID` of the metadata the same.
+
+- **`require( 'x' )` with blanks is a library script reference everywhere.**
+  Pulls, journey and script exports with their dependencies, and
+  `frodo.script.getLibraryScriptNames` now read it, so such a library script is
+  included. As for `require('x')`, a reference to a library script that the
+  tenant does not hold fails the export that needs it.
+
+- **Legacy mapping writes keep what the tenant stores, and write no derived
+  member.** `updateMapping`, `createMapping`, the mapping imports,
+  `updateSyncMappings` and `deleteMappings` of `frodo.idm.mapping` write every
+  entry of the `sync` configuration that the call is not about as it was read,
+  in its place, and keep its other properties. The mappings that a call or
+  `pushConnectorMappingsConfig` writes (with or without `replaceAll`) go without
+  their `_id` (`sync/<name>`) and their `syncAfter`: the library derives the two
+  when it reads a mapping, and the order of the entries is the order of the
+  mappings. Before, they were stored in the tenant, and a delete dropped null
+  entries. A `syncAfter` that the tenant stored on an entry that is written is
+  gone with it. `deleteMappings` of every mapping writes nothing where there is
+  no `sync` configuration. The mapping that `updateMapping`, `createMapping` and
+  the mapping imports return for a legacy mapping is the entry as the tenant
+  answers it, with its `_id`: it has no `syncAfter` of the library's any more.
+
+- **A file-set push reports a folder that is spelled otherwise.** When a
+  folder that a push reads is not there, but a folder is there whose name a file
+  system that ignores case or Unicode form takes for it (`esvs/Variables` for
+  `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
+  both. Before, the files were left out without a word. Rename the folder. The
+  first folder of a path cannot be looked up through a reader.
+
+- **A token is signed with the algorithm of its key, and the key types are
+  wider.** The service account login, the Amster login and
+  `frodo.utils.jose.createSignedJwtToken` signed with RS256 whatever the key.
+  An RSA key still does, also one that names another `alg`, and its tokens are
+  the same as before. An EC key now signs with ES256, ES384 or ES512 by its
+  curve, an Ed25519 key with EdDSA and an ML-DSA key (`kty` `AKP`, which takes
+  Node.js 24.7 or 26) with the algorithm it names; before, such a key failed.
+  Whether a server accepts it is the server's matter. For the login of a service
+  account PingOne Advanced Identity Cloud accepts RSA (RS256) and EC P-256
+  (ES256) keys. It does **not** accept ML-DSA keys (checked December 2026): it
+  creates the service account and then rejects the login, which fails with the
+  code `SIGNING_ALGORITHM_NOT_ACCEPTED`. A key that cannot sign a token fails
+  with `Unsupported key for signing a token`.
+  The type of a private key is now `JwkPrivate` (`JwkRsa`, `JwkEc`, `JwkOkp` or
+  `JwkAkp`), in `state.setServiceAccountJwk` and `getServiceAccountJwk`, the
+  `serviceAccountJwk` of `StateInterface` (which `state.getState()` returns), the
+  `saJwk` and `jwk` parameters and results of `frodo.admin`, `frodo.conn` and
+  `frodo.cloud.serviceAccount`, and `createSignedJwtToken`;
+  `verifySignedJwtToken` takes a `JwkPublic`. A TypeScript program that reads a
+  member of an RSA key (`n`, `e`) from such a value narrows it first
+  (`state.getServiceAccountJwk() as JwkRsa`). `getJwkRsaPublic` keeps its name,
+  takes every private key and returns a `JwkPublic` (for an RSA key the same
+  members as before; `as JwkRsaPublic` to read them). `createJwkRsa` still
+  creates RSA keys.
+
+- **Post-quantum TLS can be required; nothing changes unless it is.**
+  `state.setRequirePqc(true)` or `FRODO_REQUIRE_PQC` makes the connections of
+  the process offer TLS 1.3 with the key exchange group X25519MLKEM768 only, and
+  refuses a connection that checks no certificate, plain HTTP to another
+  computer or through a proxy, and a runtime without the group. Every request of
+  the library is held to it. A connection that the library does not make is held
+  to it when it is new and made on the same thread: one that was opened before
+  and is kept open, a worker thread and a child process are not reached, so set
+  it before the first connection (for another process: the environment variable
+  where it loads the library, else an `OPENSSL_CONF` file). An `http:` proxy
+  can still be used; its own user name and password go to it unencrypted.
+  `frodo.info.getTlsInfo()` says what a connection negotiates. The `engines` of
+  the package stay at Node.js 22.12: the requirement takes OpenSSL 3.5, which is
+  Node.js 22.20 or later, 24.5 or later, or 26. An older runtime offers no
+  post-quantum group at all, with or without the requirement; with it, every
+  connection fails with `PQC_RUNTIME_UNSUPPORTED`.
+  A TypeScript program that implements the exported types itself adds the new
+  members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
+  `frodo.info`.
+
+- **Request types are exported and imported with their request forms, and a
+  request form is found again by its name.** A call of the `export` and `import`
+  functions of `frodo.cloud.iga.requestType` without options now includes the
+  request forms of the types (`requestForm` in the export data); a call with
+  options includes them only with `deps: true`. The tenant gives a new request
+  form an id of its own, so `importRequestForms` writes a form of the file to
+  the form with its id or, when there is none, to a form of the same name: one
+  that is assigned to one of the same objects, else one of the same type that
+  names the same request type in its categories, else one of the same type and
+  categories that is assigned to nothing. It creates a form when there is none,
+  and fails for a form when there are several. An import of one request type
+  (by id or name) assigns its forms only to that type. With force
+  update off, `updateRequestForm` and `updateRequestType` return `null` when the
+  tenant holds the same object already, and the imports leave such objects out
+  of what they return. The return types of the two functions say `| null`.
+
+- **`frodo.authn.journey.pullJourneys` and `pushJourneys` are not experimental
+  from 5.0.0.** Their documentation, and that of the module functions behind
+  them, no longer carries `@experimental`: the dependencies that they follow and
+  the files that they write are bound by the rules about compatibility like
+  those of any other function. The entries of this guide that call them
+  experimental were written while they were. Signatures and behaviour are
+  unchanged.
+
+- **A connection profile no longer saves header overrides that an environment
+  variable gave.** `saveConnectionProfile`, which a login from a saved profile
+  also runs, stored what `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and
+  `FRODO_CONFIGURATION_HEADER_OVERRIDES` held, so that a variable set for one run
+  was sent by every later one, and could not be taken out of the profile again.
+  It saves only what was set on the state, by a caller or from the profile; the
+  variables still apply to the requests of the process that has them. A profile
+  that holds such a header keeps it: remove it with
+  `saveConnectionProfile(host, { removeHeaderOverrides: ['configuration'] })` (or
+  `'authentication'`). A caller that relied on a variable being saved sets the
+  overrides on the state instead.
+
+- **The header overrides of a connection profile apply to its host only.** A
+  second profile that was loaded into one state merged its headers over those
+  of the first. The headers of a loaded profile now take the place of those of
+  the one before, and are neither sent nor saved when the state names another
+  host. Headers that a caller sets with `setAuthenticationHeaderOverrides` or
+  `setConfigurationHeaderOverrides` apply to every host, as before, and such a
+  call still replaces what the state holds. A caller that loaded a profile and
+  then changed the host to send the same headers there sets them itself.
+
+- **The other settings of a connection profile apply to its host only, too.** A
+  second profile that was loaded into one state kept the IDM URL, the OAuth2
+  client and redirect URI of the login, the login journey and the sign-in
+  preferences of the first, where it held none of its own, and could save them
+  into its profile. What a profile or a login says about a host now counts for
+  that host only, the next profile that is loaded takes its place, and another
+  host does not get it. Values that a caller sets apply to every host, as
+  before. A caller that loaded a profile and then changed the host to use the
+  same settings there sets them itself.
+
+- **A service account without a key has no key.** `setServiceAccountJwk` turned
+  `undefined` or `null` into an empty object, which counted as a key: loading and
+  saving a connection profile without a service account wrote an empty
+  `encodedSvcacctJwk`, and `FRODO_SA_JWK` was hidden once such a profile was
+  loaded. An empty value now leaves the state without a key, so the variable
+  applies where the profile holds none, as `FRODO_SA_ID` does.
+
+- **The save of a sign-in does not write what only an environment variable
+  gives (breaking).** A sign-in with a connection profile saves the profile
+  again. In 4.x that save also wrote the values of environment variables, so
+  what was set for one run was used by every later one. It now writes none of
+  `FRODO_IDM_HOST`, `FRODO_USERNAME`, `FRODO_PASSWORD`, `FRODO_LOG_KEY`,
+  `FRODO_LOG_SECRET`, `FRODO_SA_ID`, `FRODO_SA_JWK`,
+  `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AUTHENTICATION_SERVICE`,
+  `FRODO_LOGIN_CLIENT_ID`, `FRODO_LOGIN_REDIRECT_URI` and `FRODO_IGA`; the
+  profile keeps what it holds. The ID and the key of a service account are
+  written together or not at all. A save that is asked for
+  (`saveConnectionProfile`) stores these values as before, and so does
+  everything a caller sets in the state. A caller that saves on its own, without
+  being asked, passes `automatic: true`. `state.getAmsterPrivateKey()` no longer
+  puts the key of the variable into the state.
 
 **Deprecation**:
 
@@ -3866,13 +4992,6 @@ import { type TreeSkeleton } from '@rockcarver/frodo-lib/types/api/TreeApi';
 // after
 import { type TreeSkeleton } from '@rockcarver/frodo-lib';
 ```
-
-`frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable()` is
-**deprecated** since 5.0.0. It answers from the tenant's feature list, which is
-not authoritative for service accounts: the admin UI does not consult it
-before it shows them, and a failed read of the list is indistinguishable from
-a missing feature. Create the service account and handle the error instead.
-frodo-cli no longer calls it.
 
 #### One ES module build instead of two
 

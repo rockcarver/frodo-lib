@@ -3,6 +3,7 @@ import { getServerVersionInfo } from '../api/ServerInfoApi';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { removeUserInfo } from '../utils/SensitiveDataUtils';
+import { readTlsInfo } from '../utils/TlsInfoUtils';
 import { getServiceAccount } from './cloud/ServiceAccountOps';
 import { FrodoError } from './FrodoError';
 
@@ -12,6 +13,14 @@ export type Info = {
    * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)
    */
   getInfo(): Promise<PlatformInfo>;
+  /**
+   * Get what TLS negotiates for the connection to the host: protocol version, cipher suite and key exchange group. It
+   * makes one connection with the TLS settings and the proxy of the requests of the library (and, while post-quantum
+   * TLS is required, under that requirement), sends a `HEAD` request without a credential and closes it. It takes the
+   * URL of a host, no login.
+   * @returns {Promise<TlsInfo | null>} a promise that resolves to what was negotiated, or `null` for a host that is reached over plain HTTP
+   */
+  getTlsInfo(): Promise<TlsInfo | null>;
 };
 
 export default (state: State): Info => {
@@ -23,8 +32,26 @@ export default (state: State): Info => {
     getInfo(): Promise<PlatformInfo> {
       return getInfo(state);
     },
+    getTlsInfo(): Promise<TlsInfo | null> {
+      return getTlsInfo(state);
+    },
   };
 };
+
+/** What TLS negotiated for a connection. */
+export interface TlsInfo {
+  /** The host and port that the connection goes to, for example `tenant.example.com:443`. */
+  host: string;
+  /** The TLS version, for example `TLSv1.3`. */
+  protocol: string;
+  /** The cipher suite by its standard name, for example `TLS_AES_256_GCM_SHA384`. */
+  cipher: string;
+  /**
+   * The key exchange group, for example `X25519MLKEM768` (post-quantum) or `X25519`. Not there when the key exchange
+   * has no group (TLS 1.2 with RSA) or when the runtime does not name it: Node.js 22 names no hybrid group.
+   */
+  keyExchangeGroup?: string;
+}
 
 export interface PlatformInfoInterface {
   /** The host of the connection without its user info. */
@@ -68,6 +95,19 @@ async function getAuthenticatedSubject(state: State): Promise<string> {
     subjectString = `${name} [${state.getServiceAccountId()}] (Service Account)`;
   }
   return subjectString;
+}
+
+/**
+ * Get what TLS negotiates for the connection to the host, see {@link Info.getTlsInfo}
+ * @param {State} state library state
+ * @returns {Promise<TlsInfo | null>} what was negotiated, or `null` for a host that is reached over plain HTTP
+ */
+export async function getTlsInfo(state: State): Promise<TlsInfo | null> {
+  try {
+    return await readTlsInfo({ state });
+  } catch (error) {
+    throw new FrodoError(`Error getting TLS info`, error);
+  }
 }
 
 /**

@@ -90,6 +90,7 @@ describe('the descriptor', () => {
       importOrder: 170,
       pull: pullPasswordPolicyConfig,
       push: pushPasswordPolicyConfig,
+      secrets: 'none',
     });
   });
 });

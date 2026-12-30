@@ -104,7 +104,7 @@ const turnedAway = forms.filter(([label]) => TURNED_AWAY.has(label));
 
 const problemsOf = (check: SecurityCheck) =>
   validateSecurityCheck(check, {
-    custom: { allowAutomatic: false },
+    custom: true,
     namespace: 'xx',
   });
 const runtime = (document: SecurityCatalogueDocument) =>

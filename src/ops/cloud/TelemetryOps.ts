@@ -30,6 +30,11 @@ import {
   type VirtualFile,
 } from '../../utils/FileSetUtils';
 import { isPlainId } from '../../utils/RequestPathUtils';
+import {
+  createVariableNames,
+  secretVariableName,
+} from '../../utils/secrets/PullRule';
+import { type ReferenceNamer } from '../../utils/secrets/ReplaceSecrets';
 import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import {
@@ -40,6 +45,7 @@ import {
   assignFileNames,
   fileOfObject,
   isSelected,
+  listFolderAsSpelled,
   ownMemberOf,
   ownPlainMember,
   readFileSetJson,
@@ -52,12 +58,8 @@ import {
   withoutRequest,
   type ListRead,
 } from '../internal/FileSetEngine';
-import {
-  createSecretMemberTest,
-  entryPlacesOf,
-  isEncryptedValue,
-  SECRET_REFERENCE,
-} from '../internal/SecretReferences';
+import { entryPlacesOf } from '../internal/SecretReferences';
+import { SecretRefusal } from '../internal/SecretRuleStep';
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
@@ -119,7 +121,7 @@ export type Telemetry = {
     category?: TelemetryExporterCategory
   ): Promise<LogExporterSkeleton[]>;
   /**
-   * Pull the telemetry log exporters as a file set: one JSON file for each exporter, `telemetry/<category>/<name>.json`, where the category is `otlp` or `splunk` and the name is the id of the exporter as a file name (an id that is not one file name is written with `%XX`, a long one is cut and ends with a checksum). The file holds the exporter as the tenant has it, without `_rev` and the modified properties, with the keys in order, every `${` escaped and a newline at the end. The value of every header is replaced by the placeholder `${TELEMETRY_HEADER_<CATEGORY>_<ID>_<HEADER>}` (capital letters, each `-` written as `_`), so that a file never holds the value of a header and a push fills it from the value that the caller supplies for that name. The exporters are read once, with `readTelemetry`, and nothing is written: the caller writes the file set where it wants it. An exporter that cannot be written is a finding and not an error, so that one bad entry does not stop the others. An entry that is not an object that holds an id that is a text, and a category whose list cannot be read, are `unreadable`. `refused` are: an id that is not one name that a request path can hold (a slash, `..`, `?`, `;` or a blank at an end, say) or that holds `${`; an exporter that holds a member named `__proto__` or a value that is not plain data; headers that are not an object, or a header name whose placeholder a file cannot hold (a `}`, a `${`, a quote, a backslash, a control character or a line separator); two headers that have one placeholder name; and a secret in the clear: a member whose name holds a secret (`token`, `basicAuth.password` and the other names that the library takes for secrets; the headers are replaced and not looked at) has to be absent, empty, a reference `&{name}` or an encrypted value (at a name after the first twelve of those names, a boolean and a list or an object that holds no text and no number are written too), and the endpoint may hold no user name or password. A second exporter with the id of another, one whose file is the file of another on a file system that ignores case, and one whose header has the placeholder of a header of an earlier exporter are a `collision`. A category that the answer holds and that is neither `otlp` nor `splunk` is a `notice`. The id of a finding is `<category>/<id>`, or the category. The file set owns the folder `telemetry/<category>` of each category that the answer holds a list for and whose every exporter was written (a caller that cleans an owned folder would remove the file of an exporter that was refused, so none is owned then).
+   * Pull the telemetry log exporters as a file set: one JSON file for each exporter, `telemetry/<category>/<name>.json`, where the category is `otlp` or `splunk` and the name is the id of the exporter as a file name (an id that is not one file name is written with `%XX`, a long one is cut and ends with a checksum). The file holds the exporter as the tenant has it, without `_rev` and the modified properties, with the keys in order, every `${` escaped and a newline at the end. The value of every header is replaced by the placeholder `${TELEMETRY_HEADER_<CATEGORY>_<ID>_<HEADER>}` (capital letters, each `-` written as `_`), so that a file never holds the value of a header and a push fills it from the value that the caller supplies for that name. The exporters are read once, with `readTelemetry`, and nothing is written: the caller writes the file set where it wants it. An exporter that cannot be written is a finding and not an error, so that one bad entry does not stop the others. An entry that is not an object that holds an id that is a text, and a category whose list cannot be read, are `unreadable`. `refused` are: an id that is not one name that a request path can hold (a slash, `..`, `?`, `;` or a blank at an end, say) or that holds `${`; an exporter that holds a member named `__proto__` or a value that is not plain data; headers that are not an object, or a header name whose placeholder a file cannot hold (a `}`, a `${`, a quote, a backslash, a control character or a line separator); two headers that have one placeholder name; a `basicAuth` that is not an object; and a secret that no variable can stand for (a number at a member whose name holds a secret, say). Any other secret in the clear gets a variable of the rule of the pull for secrets (`frodo.utils.secrets`), with a `notice` finding that names the place and the variable and never the value: a `token`, a `basicAuth.password`, another member whose name holds a secret or a private key is written as `${TELEMETRY_<CATEGORY>_<ID>_<PLACE>}`, and an endpoint with a user name or a password as `${TELEMETRY_<CATEGORY>_<ID>_ENDPOINT}`; an id that is not lower-case letters and digits ends such a variable with a checksum. A push fills them as it fills the placeholders of the headers. A second exporter with the id of another, one whose file is the file of another on a file system that ignores case, and one whose header has the placeholder of a header of an earlier exporter are a `collision`. A category that the answer holds and that is neither `otlp` nor `splunk` is a `notice`. The id of a finding is `<category>/<id>`, or the category. The file set owns the folder `telemetry/<category>` of each category that the answer holds a list for and whose every exporter was written (a caller that cleans an owned folder would remove the file of an exporter that was refused, so none is owned then).
    * @param {TelemetryExporterCategory} category Optional. Pull only the exporters of this category, `otlp` or `splunk`; both when it is left out (`null` is left out too). Another value is one `refused` finding, and no request is sent
    * @param {ObjectSelector} select Optional. Pull only the exporter whose `id` is the id (`{ id }`); every exporter when it is left out. The exporters take an id only, so a selection by name or by prefix is refused. The pull sends the same one request and splits the whole answer, so that the files and the findings are those that the pull of every exporter gives for that exporter, and keeps only the file and the findings of the selected one (and the findings about a category that could not be read). When no exporter has the id, one `unreadable` finding has the id of the selection. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and no request is sent. Only the members that the selection holds itself count, and the selection is read once and copied.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -130,7 +132,7 @@ export type Telemetry = {
     select?: ObjectSelector
   ): Promise<PullResult>;
   /**
-   * Push the telemetry log exporters from a file set: read the `.json` files (the ending in any letter case) of the folders `telemetry/otlp` and `telemetry/splunk` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each exporter with `updateTelemetry`, the update that the import of an exporter uses, one request each, the exporters of `otlp` before those of `splunk`, and in the order of the ids. The exporter is what the filled file holds, as it is, secrets included: a secret may be given to the tenant in a file (usually as a placeholder). A value whose placeholder stands inside a string of the file is put in as the content of that string, so a quote, a backslash or a line break in it arrives as it is and cannot change what the file says. The category of an exporter is the folder of its file and its id is the `id` that the file holds once its placeholders are filled (a placeholder can make it), never the name of the file: it has to be one name that a request path can hold (no slash, `?`, `;` or blank at an end) and hold no `${`, and the later of two files of one category that hold one id fails. Nothing is deleted. A tenant may allow one exporter only: the refusal of another is the error of its outcome, and the others are written. A file that cannot be used (it is not a JSON object once its placeholders are filled, it holds a member named `__proto__`, no `id` of its own that is a text or an id that is not one name, or a placeholder has no value) is the error of its own outcome and sends no request. A folder below `telemetry` that is neither `otlp` nor `splunk` and holds a `.json` file is the error of one outcome, and nothing is sent for it; when a category is given only its folder is looked at. Before an exporter is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an exporter that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the values, are not in it. A folder `telemetry` that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * Push the telemetry log exporters from a file set: read the `.json` files (the ending in any letter case) of the folders `telemetry/otlp` and `telemetry/splunk` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each exporter with `updateTelemetry`, the update that the import of an exporter uses, one request each, the exporters of `otlp` before those of `splunk`, and in the order of the ids. The exporter is what the filled file holds, as it is, secrets included: a secret may be given to the tenant in a file (usually as a placeholder). A value whose placeholder stands inside a string of the file is put in as the content of that string: a value that is the content of a JSON string (escaped by hand, as an env file holds it) is read as escaped, and every other value is taken as it is, so a quote, a backslash or a line break in it arrives as it is, and no value can change what the file says. The category of an exporter is the folder of its file and its id is the `id` that the file holds once its placeholders are filled (a placeholder can make it), never the name of the file: it has to be one name that a request path can hold (no slash, `?`, `;` or blank at an end) and hold no `${`, and the later of two files of one category that hold one id fails. Nothing is deleted. A tenant may allow one exporter only: the refusal of another is the error of its outcome, and the others are written. A file that cannot be used (it is not a JSON object once its placeholders are filled, it holds a member named `__proto__`, no `id` of its own that is a text or an id that is not one name, or a placeholder has no value) is the error of its own outcome and sends no request. A folder below `telemetry` that is neither `otlp` nor `splunk` and holds a `.json` file is the error of one outcome, and nothing is sent for it; when a category is given only its folder is looked at. Before an exporter is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an exporter that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the values, are not in it. A folder `telemetry` that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {TelemetryExporterCategory} category Optional. Push only the exporters of this category, `otlp` or `splunk`; both when it is left out (`null` is left out too). Another value throws before a file is listed or read
    * @param {ObjectSelector} select Optional. Push only the exporter whose `id` is the id (`{ id }`); every exporter when it is left out. The exporters take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every exporter, and the exporter that a filled file holds is matched. The file of an exporter that was not selected is not used: it has no outcome, nothing is sent for it, and its ESVs are not checked. A file that cannot be used has its error as its outcome, unless a selected exporter was found in another file: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. When no file holds the selected exporter and no file failed, there is one outcome with an error whose id is the selected id. A selection that is refused throws before a file is listed or read, with a message that holds nothing of what the caller gave.
@@ -441,7 +443,8 @@ export async function deleteTelemetry({
 //
 // One file for each exporter, `telemetry/<category>/<name>.json`, where the category is `otlp` or `splunk`. The category is
 // the folder of the file and the id of an exporter is the `id` that its file holds, never the name of the file. The value of
-// every header is a placeholder; a secret in the clear refuses the exporter on a pull, and a push sends what the file holds.
+// every header is a placeholder; any other secret in the clear gets a variable of the rule for secrets, and a push sends what
+// the file holds.
 // The exporters have an `id` and not an `_id`, so this type is composed from the functions of the engine for one file at a
 // time and not from its list functions.
 
@@ -482,6 +485,7 @@ export const telemetryConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullTelemetryConfig,
   push: pushTelemetryConfig,
+  secrets: 'replace',
 };
 
 /** Why a value of an exporter cannot be written: a sentence that holds no value and no name of the tenant. */
@@ -584,29 +588,6 @@ function dataOf(value: unknown, depth: number): unknown {
   return Object.fromEntries(entries);
 }
 
-/** Whether a value of a member that holds a secret may be written: nothing, an empty text, a reference to a secret or an encrypted value. */
-function isNoClearSecret(value: unknown): boolean {
-  return (
-    value === null ||
-    value === '' ||
-    (typeof value === 'string' && SECRET_REFERENCE.test(value)) ||
-    isEncryptedValue(value)
-  );
-}
-
-/** Whether the data holds, at any depth, a member whose name holds a secret and whose value is a secret in the clear. */
-function holdsClearSecret(
-  value: unknown,
-  isSecret = createSecretMemberTest((text) => !isNoClearSecret(text))
-): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(([name, member]) =>
-    isSecret(name, member)
-      ? !isNoClearSecret(member)
-      : holdsClearSecret(member, isSecret)
-  );
-}
-
 /** The name of the placeholder that stands for the value of a header, without the `${` and the `}`. */
 function placeholderNameOf(
   category: TelemetryExporterCategory,
@@ -624,6 +605,8 @@ type Plan = {
   object: Record<string, unknown>;
   overrides: { headers: Record<string, string> } | undefined;
   placeholders: string[];
+  /** true when the endpoint holds a user name or a password, so that a variable stands for it */
+  endpointWithUserInfo: boolean;
 };
 
 /**
@@ -654,19 +637,17 @@ function planOfExporter(
   ) {
     return 'its basicAuth is not an object, so a secret in it cannot be ruled out';
   }
-  if (holdsClearSecret(object)) {
-    return 'it holds a secret that is in the clear, which is never written to a file';
-  }
+  // whatever form the user name or the password has: the rule for secrets reads only a password behind a scheme
   const endpoint = ownMemberOf(object, 'endpoint');
-  if (typeof endpoint === 'string' && removeUserInfo(endpoint) !== endpoint) {
-    return 'its endpoint holds a user name or a password, which is never written to a file';
-  }
+  const endpointWithUserInfo =
+    typeof endpoint === 'string' && removeUserInfo(endpoint) !== endpoint;
   if (headers === undefined || headers === null) {
     return {
       id,
       object: headers === null ? { ...object, headers } : object,
       overrides: undefined,
       placeholders: [],
+      endpointWithUserInfo,
     };
   }
   if (!isReadableObject(headers)) {
@@ -693,6 +674,7 @@ function planOfExporter(
       ),
     },
     placeholders: [...names.values()],
+    endpointWithUserInfo,
   };
 }
 
@@ -777,7 +759,8 @@ type CategorySplit = {
 function splitCategory(
   category: TelemetryExporterCategory,
   entries: unknown[],
-  missing: number
+  missing: number,
+  variables: ReferenceNamer
 ): CategorySplit {
   const noted: Noted[] = [];
   const note = (
@@ -855,7 +838,13 @@ function splitCategory(
   }
   const owners = new Map<string, string>();
   const files: CategorySplit['files'] = [];
-  for (const { id, object, overrides, placeholders } of plans) {
+  for (const {
+    id,
+    object,
+    overrides,
+    placeholders,
+    endpointWithUserInfo,
+  } of plans) {
     const name = names.get(id);
     if (name === undefined) continue;
     const taken = placeholders.find((placeholder) => owners.has(placeholder));
@@ -869,17 +858,49 @@ function splitCategory(
       continue;
     }
     for (const placeholder of placeholders) owners.set(placeholder, id);
-    files.push({
-      id,
-      file: fileOfObject({
+    const told: string[] = [];
+    let endpointOverride: Record<string, string> | undefined;
+    if (endpointWithUserInfo) {
+      const variable = secretVariableName(
+        {
+          type: telemetryConfigType.key,
+          realm: category,
+          name: id,
+          path: ['endpoint'],
+        },
+        variables
+      );
+      endpointOverride = { endpoint: `\${${variable}}` };
+      told.push(
+        `The value of endpoint is not written: the file has \${${variable}} in its place, and a push fills it from the variable of that name.`
+      );
+    }
+    let file: VirtualFile;
+    try {
+      file = fileOfObject({
         path: `${TELEMETRY_FOLDER}/${category}/${name}.json`,
         object,
-        overrides,
+        overrides:
+          overrides || endpointOverride
+            ? { ...overrides, ...endpointOverride }
+            : undefined,
         keepModifiedProperties: false,
-      }),
-    });
+        type: telemetryConfigType,
+        realm: category,
+        name: id,
+        names: variables,
+        tell: (message) => told.push(message),
+      });
+    } catch (error) {
+      if (!(error instanceof SecretRefusal)) throw error;
+      note('refused', error.message, id);
+      continue;
+    }
+    for (const message of told) note('notice', message, id);
+    files.push({ id, file });
   }
-  return { files, noted, owned: noted.length === 0, ids: seen };
+  const owned = noted.every(({ finding }) => finding.kind === 'notice');
+  return { files, noted, owned, ids: seen };
 }
 
 /**
@@ -918,6 +939,8 @@ export function splitTelemetryConfig(options: {
   const noted: Noted[] = [];
   const ownedFolders: string[] = [];
   let found = false;
+  // one namer for the variables of the pull
+  const variables = createVariableNames();
   for (const each of category === undefined
     ? TELEMETRY_CATEGORIES
     : [category]) {
@@ -935,7 +958,7 @@ export function splitTelemetryConfig(options: {
       });
       continue;
     }
-    const split = splitCategory(each, held.entries, held.missing);
+    const split = splitCategory(each, held.entries, held.missing, variables);
     found ||= wanted !== undefined && split.ids.has(wanted);
     files.push(
       ...split.files
@@ -992,7 +1015,7 @@ async function listFolder(
   folder: string
 ): Promise<FileSetEntry[]> {
   try {
-    return (await reader.listDirectory(folder)) ?? [];
+    return (await listFolderAsSpelled(reader, folder)) ?? [];
   } catch (error) {
     throw new FrodoError(
       `Error listing the folder ${folder}`,

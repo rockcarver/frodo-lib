@@ -1,4 +1,5 @@
 import { FrodoError } from '../../FrodoError';
+import { boundedSecurityText } from '../Safety';
 
 /** How many layers of wrapped errors are searched for the answer that failed. */
 const MAX_DEPTH = 6;
@@ -189,16 +190,63 @@ export function securityIsNotFound(failure: unknown): boolean {
 /**
  * The answer that a failed read carries, as a short fixed text such as ` (HTTP 404)`: the status and, when the library
  * names the condition, its code. Without a status, a code of the transport stands in. Nothing else of the failure enters
- * the text: not its message, not the body of the answer, not the URL, the host or the credential of the request.
+ * the text: not its message, not the body of the answer, not the URL, the host or the credential of the request. A caller
+ * that has the message of the platform, ready to be shown, gives it as `said`: it follows a colon.
  */
-function causeOf(failure: unknown): string {
+function causeOf(failure: unknown, said?: string): string {
   const { status, libraryCode, transportCode } = answerOf(failure);
   const parts: string[] = [];
   if (status !== undefined) parts.push(`HTTP ${status}`);
   const code =
     libraryCode ?? (status === undefined ? transportCode : undefined);
   if (code) parts.push(code);
-  return parts.length ? ` (${parts.join(', ')})` : '';
+  const text = [parts.join(', '), said].filter(Boolean).join(': ');
+  return text ? ` (${text})` : '';
+}
+
+/**
+ * The message of the answer of the platform to the request that failed, as one
+ * line that is cut and masked as every text of a tenant in a report is, or
+ * `undefined` when there is none that can be read safely. The request is the
+ * first one of the failure, followed through the errors that wrap it, and its
+ * answer is read as `FrodoError` prints an answer: without the values of the
+ * request that it repeats and without secrets.
+ */
+function platformMessageOf(failure: unknown): string | undefined {
+  try {
+    let request = failure;
+    for (let depth = 0; depth < MAX_DEPTH && request; depth++) {
+      if (own(request, 'response') !== undefined) break;
+      const causes = own(request, 'originalErrors');
+      request = Array.isArray(causes) ? own(causes, '0') : undefined;
+    }
+    if (own(request, 'response') === undefined || wouldRunAccessor(request))
+      return undefined;
+    const said: unknown = new FrodoError('', request as Error).httpMessage;
+    if (typeof said !== 'string') return undefined;
+    const line = said
+      .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
+      .trim()
+      .replace(/\.+$/, '');
+    return line ? boundedSecurityText(line) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The answer to a write that the platform did not take, as the end of the reason
+ * of a result, such as ` (HTTP 400: Invalid attribute specified)`: the status,
+ * the code of the library when it names the condition (without a status, a code
+ * of the transport), and the message of the platform, on one line, cut and
+ * masked. Nothing when the failure says none of these.
+ *
+ * @internal
+ * @param failure - What the write threw.
+ * @returns The text to put after the fixed reason, or an empty text.
+ */
+export function securityWriteFailureCause(failure: unknown): string {
+  return causeOf(failure, platformMessageOf(failure));
 }
 
 /**

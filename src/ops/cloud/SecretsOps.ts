@@ -12,14 +12,15 @@ import {
   SecretSkeleton,
   VersionOfSecretSkeleton,
 } from '../../api/cloud/SecretsApi';
-// FrodoLib is imported lazily (dynamic import inside the *External* functions
-// below) instead of statically. SecretsOps is one of the modules that
-// FrodoLib's factory composes itself from, so a static import here creates a
-// module-evaluation cycle: FrodoLib.ts calls SecretsOps(state) while its own
-// module (and therefore FrodoLib's binding in this module) is still
+import type { Frodo } from '../../lib/FrodoLib';
+// The value of FrodoLib is imported lazily (dynamic import inside
+// otherEnvironment below) instead of statically. SecretsOps is one of the
+// modules that FrodoLib's factory composes itself from, so a static import here
+// creates a module-evaluation cycle: FrodoLib.ts calls SecretsOps(state) while
+// its own module (and therefore FrodoLib's binding in this module) is still
 // initializing, which jest >= 30.5 correctly reports as "Cannot access
-// 'SecretsOps' before initialization". All four call sites are inside async
-// functions, so a deferred import is behavior-preserving.
+// 'SecretsOps' before initialization". The call site is inside an async
+// function, so a deferred import is behavior-preserving.
 import { State } from '../../shared/State';
 import { decode, encode, isBase64Encoded } from '../../utils/Base64Utils';
 import {
@@ -29,6 +30,7 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../../utils/Console';
+import { readProcessEnvironment } from '../../utils/CredentialVariables';
 import {
   getMetadata,
   getResult,
@@ -36,6 +38,7 @@ import {
 } from '../../utils/ExportImportUtils';
 import { shownInMessage } from '../../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
+import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
@@ -697,6 +700,28 @@ export async function exportSecrets({
   }
 }
 
+/**
+ * A library instance of its own for the other environment of an export or an import, the one that encrypts or decrypts
+ * the secret values. It takes over how the run logs in and sends its requests, and does not use the token cache. It does
+ * not go on to a user login when the run does not allow one (`setAllowUserLoginEscalation`).
+ * @param {string} host the host of the other environment
+ * @param {State} state the state of the run
+ * @returns {Promise<Frodo>} the instance, which is not logged in yet
+ */
+async function otherEnvironment(host: string, state: State): Promise<Frodo> {
+  const external = (await import('../../lib/FrodoLib')).default({ host });
+  external.state.setDebug(state.getDebug());
+  external.state.setVerbose(state.getVerbose());
+  external.state.setCurlirize(state.getCurlirize());
+  external.state.setCurlirizeSecrets(state.getCurlirizeSecrets());
+  external.state.setAllowInsecureConnection(state.getAllowInsecureConnection());
+  external.state.setUseTokenCache(false);
+  external.state.setAllowUserLoginEscalation(
+    state.getAllowUserLoginEscalation()
+  );
+  return external;
+}
+
 async function decryptExternalValue({
   source,
   value,
@@ -710,15 +735,7 @@ async function decryptExternalValue({
     message: `SecretsOps.decryptExternalValue: start [source=${source}]`,
     state,
   });
-  const external = (await import('../../lib/FrodoLib')).default({
-    host: source,
-  });
-  external.state.setDebug(state.getDebug());
-  external.state.setVerbose(state.getVerbose());
-  external.state.setCurlirize(state.getCurlirize());
-  external.state.setCurlirizeSecrets(state.getCurlirizeSecrets());
-  external.state.setAllowInsecureConnection(state.getAllowInsecureConnection());
-  external.state.setUseTokenCache(false);
+  const external = await otherEnvironment(source, state);
   try {
     await external.login.getTokens(false, false);
     const decryptedValue = await external.idm.crypto.decrypt(value);
@@ -726,7 +743,7 @@ async function decryptExternalValue({
     return decryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to source encryption environment ${external.state.getHost()}`,
+      `Error connecting to source encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }
@@ -745,16 +762,7 @@ async function decryptExternalMap({
     message: `SecretsOps.decryptExternalMap: start [source=${source}]`,
     state,
   });
-  const external = (await import('../../lib/FrodoLib')).default({
-    host: source,
-    debug: true,
-  });
-  external.state.setDebug(state.getDebug());
-  external.state.setVerbose(state.getVerbose());
-  external.state.setCurlirize(state.getCurlirize());
-  external.state.setCurlirizeSecrets(state.getCurlirizeSecrets());
-  external.state.setAllowInsecureConnection(state.getAllowInsecureConnection());
-  external.state.setUseTokenCache(false);
+  const external = await otherEnvironment(source, state);
   await external.login.getTokens(false, false);
   const decryptedMap = await external.idm.crypto.decryptMap(map);
   debugMessage({ message: `SecretsOps.decryptExternalMap: end`, state });
@@ -774,16 +782,7 @@ async function encryptExternalValue({
     message: `SecretsOps.encryptExternalValue: start [target=${target}]`,
     state,
   });
-  const external = (await import('../../lib/FrodoLib')).default({
-    host: target,
-    debug: true,
-  });
-  external.state.setDebug(state.getDebug());
-  external.state.setVerbose(state.getVerbose());
-  external.state.setCurlirize(state.getCurlirize());
-  external.state.setCurlirizeSecrets(state.getCurlirizeSecrets());
-  external.state.setAllowInsecureConnection(state.getAllowInsecureConnection());
-  external.state.setUseTokenCache(false);
+  const external = await otherEnvironment(target, state);
   try {
     await external.login.getTokens(false, false);
     const encryptedValue = await external.idm.crypto.encrypt(value);
@@ -791,7 +790,7 @@ async function encryptExternalValue({
     return encryptedValue;
   } catch (error) {
     throw new FrodoError(
-      `Error connecting to target encryption environment ${external.state.getHost()}`,
+      `Error connecting to target encryption environment ${removeUserInfo(external.state.getHost())}`,
       error
     );
   }
@@ -810,16 +809,7 @@ async function encryptExternalMap({
     message: `SecretsOps.encryptExternalMap: start [target=${target}]`,
     state,
   });
-  const external = (await import('../../lib/FrodoLib')).default({
-    host: target,
-    debug: true,
-  });
-  external.state.setDebug(state.getDebug());
-  external.state.setVerbose(state.getVerbose());
-  external.state.setCurlirize(state.getCurlirize());
-  external.state.setCurlirizeSecrets(state.getCurlirizeSecrets());
-  external.state.setAllowInsecureConnection(state.getAllowInsecureConnection());
-  external.state.setUseTokenCache(false);
+  const external = await otherEnvironment(target, state);
   await external.login.getTokens(false, false);
   const encryptedMap = await external.idm.crypto.encryptMap(map);
   debugMessage({ message: `SecretsOps.encryptExternalMap: end`, state });
@@ -936,8 +926,10 @@ async function resolveSecretValue({
   try {
     if (includeActiveValues) {
       const secretEnvName = '' + secretData._id.replaceAll('-', '_');
-      if (process.env[secretEnvName]) {
-        secretValue = process.env[secretEnvName];
+      const fromEnvironment = readProcessEnvironment(secretEnvName);
+      if (fromEnvironment) {
+        state.noteNameTakenFromProcessEnvironment?.(secretEnvName);
+        secretValue = fromEnvironment;
       } else if (isEncrypted(secretData.activeValue)) {
         if (source) {
           secretValue = await decryptExternalValue({
@@ -985,8 +977,10 @@ async function resolveSecretValues({
       for (const secret of secrets) {
         let secretValue = 'placeholder secret value';
         const secretEnvName = '' + secret._id.replaceAll('-', '_');
-        if (process.env[secretEnvName]) {
-          secretValue = process.env[secretEnvName];
+        const fromEnvironment = readProcessEnvironment(secretEnvName);
+        if (fromEnvironment) {
+          state.noteNameTakenFromProcessEnvironment?.(secretEnvName);
+          secretValue = fromEnvironment;
         } else if (secret.activeValue) {
           secretValue = secret.activeValue;
         }
@@ -1710,6 +1704,7 @@ export const secretsConfigType: ConfigTypeDescriptor = {
   volume: 'bounded',
   pull: pullSecretsConfig,
   push: pushSecretsConfig,
+  secrets: 'none',
 };
 
 /**

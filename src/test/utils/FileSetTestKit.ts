@@ -256,8 +256,8 @@ export function holdFillValues(
 export function textsThatFailAfterTheFill(
   members: string
 ): { name: string; text: string }[] {
-  // the value of the two names is no JSON value: a file-set push refuses each of these at the fill (`notOneJsonValue`), before
-  // its text is parsed, and `readJsonFile`, which puts a value in as it is, fails to parse it
+  // the value of the two names is no JSON value: a file-set push and `readJsonFile` refuse each of these at the fill
+  // (`notOneJsonValue`), before its text is parsed
   const { token, number } = FILL_NAMES;
   return [
     { name: 'a whole text that is a placeholder', text: `\${${token}}` },

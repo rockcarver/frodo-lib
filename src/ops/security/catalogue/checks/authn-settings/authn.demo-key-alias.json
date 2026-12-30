@@ -36,11 +36,10 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Self-managed AM: create a production key alias and point the realm at it. On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
+      "summary": "Self-managed AM: create a production key alias and set it as the realm's Persistent Cookie Encryption Certificate Alias (security.keyAlias). On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
       "preconditions": [],
       "reversible": false,
       "manual": {
-        "console": "Realm > Authentication > Settings > Security > Key alias",
         "docs": [
           "am:security/change-signing-key"
         ]

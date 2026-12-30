@@ -2,12 +2,9 @@ import { state } from '../../index';
 import { autoSetupPolly } from '../../utils/AutoSetupPolly';
 import { filterRecording } from '../../utils/PollyUtils';
 import { stageEmailTemplate, template1, template2 } from './EmailTemplateSetup';
-import {
-  requestType1,
-  requestType3,
-  stageRequestType,
-} from './IgaRequestTypeSetup';
+import { requestType1, requestType3 } from './IgaRequestTypeSetup';
 import { customNode1, customNode2, stageCustomNode } from './NodeSetup';
+import { stageRequestType } from './SharedSetup';
 import { stageVariable, variable1, variable2 } from './VariablesSetup';
 
 export function setup() {

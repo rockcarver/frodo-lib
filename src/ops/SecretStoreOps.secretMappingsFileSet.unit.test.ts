@@ -79,6 +79,7 @@ describe('the descriptor', () => {
       importOrder: 240,
       pull: pullSecretMappingsConfig,
       push: pushSecretMappingsConfig,
+      secrets: 'none',
     });
   });
 });

@@ -239,8 +239,15 @@ export function securityHardStopPreconditions(
   ];
 }
 
-/** The steps of a script that write, `foreach` one by one; a step that is nested deeper is the loader's problem, not looked at here. */
-function writingSteps(script: unknown): SecurityScriptStep[] {
+/**
+ * The steps of a script that write, `foreach` one by one; a step that is nested
+ * deeper is the loader's problem, not looked at here.
+ *
+ * @internal
+ * @param script - The script of a level.
+ * @returns The steps that write.
+ */
+export function securityWritingSteps(script: unknown): SecurityScriptStep[] {
   if (!Array.isArray(script)) return [];
   const steps: SecurityScriptStep[] = [];
   for (const step of script as SecurityScriptStep[]) {
@@ -291,8 +298,8 @@ function writeSignature(step: SecurityScriptStep): string {
  *
  * - `level` is a whole number from 1 to 5 that the entry has itself, as data,
  *   and the levels rise from entry to entry: none repeats, none falls;
- * - `hardStop` is true or false, on one entry at most, never on an `automatic`
- *   entry (it need not be the highest level);
+ * - `hardStop` is true or false, on one entry at most (it need not be the
+ *   highest level);
  * - no two entries make the same write, where a write is the operation, the path
  *   and the value of a step (the conditions of a step are not compared);
  * - no two entries have the same `summary`;
@@ -330,13 +337,7 @@ export function securityMitigationListProblems(
       const hardStop = securityOwnMember(entry, 'hardStop');
       if (typeof hardStop !== 'boolean')
         problems.push(`${here(index)}.hardStop must be true or false`);
-      else if (hardStop) {
-        hardStops++;
-        if (securityOwnMember(entry, 'strategy') === 'automatic')
-          problems.push(
-            `${here(index)}.hardStop cannot be on an automatic mitigation`
-          );
-      }
+      else if (hardStop) hardStops++;
     }
   });
   if (hardStops > 1)
@@ -350,7 +351,9 @@ export function securityMitigationListProblems(
   entries.forEach((entry, index) => {
     const seen = new Set<string>();
     try {
-      for (const step of writingSteps(securityOwnMember(entry, 'script'))) {
+      for (const step of securityWritingSteps(
+        securityOwnMember(entry, 'script')
+      )) {
         const signature = writeSignature(step);
         if (seen.has(signature)) continue;
         seen.add(signature);

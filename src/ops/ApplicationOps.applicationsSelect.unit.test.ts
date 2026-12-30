@@ -26,10 +26,10 @@ import {
 } from '../test/utils/ApplicationFileSetKit';
 import { restoreAdapter } from '../test/utils/FileSetTestKit';
 import {
-  applicationVariableName,
   pullApplicationsConfig,
   splitApplicationsConfig,
 } from './ApplicationOps';
+import { agentVariableName } from './internal/AgentVariableName';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 const ALPHA = 'realms/alpha/applications';
@@ -349,8 +349,8 @@ describe('a selection that the pull does not take', () => {
   });
 });
 
-describe('a variable that two applications of different names share', () => {
-  // two names whose checksums meet: found by a search over names of the same words
+describe('a variable that the clients of two applications share', () => {
+  // two client ids whose checksums meet: found by a search over ids of the same words
   const [ONE, OTHER] = ['Zion ~++@HR', 'Zion,,(+!HR'];
   const VARIABLE = 'APP_ALPHA_ZION_HR_CLIENT_SECRET_95238026';
 
@@ -367,11 +367,9 @@ describe('a variable that two applications of different names share', () => {
       message.includes('is also the variable of another application')
     );
 
-  it('is what the two names give', () => {
+  it('is what the two client ids give', () => {
     expect(
-      [ONE, OTHER].map((name) =>
-        applicationVariableName('alpha', name, 'CLIENT_SECRET')
-      )
+      [ONE, OTHER].map((id) => agentVariableName('alpha', id, 'CLIENT_SECRET'))
     ).toEqual([VARIABLE, VARIABLE]);
   });
 
@@ -379,35 +377,62 @@ describe('a variable that two applications of different names share', () => {
     [ONE, OTHER],
     [OTHER, ONE],
   ])(
-    'is said of the selected %j although %j was not read',
+    'is said of the application of the client %j although the one of %j was not read',
     (selected, other) => {
       const result = splitApplicationsConfig({
         applications: {
           alpha: [
-            application(selected, 'selected'),
-            { record: application(other, 'other').record, notSelected: true },
+            application('selected', selected),
+            { record: application('other', other).record, notSelected: true },
           ],
         },
         partial: true,
       });
 
       expect(sharedNotices(result)).toMatchObject([
-        { kind: 'notice', id: `alpha/${selected}`, name: selected },
+        { kind: 'notice', id: 'alpha/selected', name: 'selected' },
       ]);
     }
   );
 
+  it.each([
+    ['both of them are read', false],
+    ['one of them was not read', true],
+  ])(
+    'is not said of two applications of one client, whose secret is one, when %s',
+    (_what, notSelected) => {
+      const result = splitApplicationsConfig({
+        applications: {
+          alpha: [
+            application('selected', ONE),
+            { ...application('other', ONE), notSelected },
+          ],
+        },
+        partial: notSelected,
+      });
+
+      expect(
+        result.fileSet.files.map(({ content }) => String(content)).join('')
+      ).toContain(`"userpassword": "\${${VARIABLE}}"`);
+      expect(sharedNotices(result)).toEqual([]);
+    }
+  );
+
   it('is said when the one that was not read is of a realm that comes later', () => {
+    // the client ids of two realms whose checksums meet, found by a search too
     const [first, second] = [
-      ['alpha_eu', 'HR@!(@=@'],
-      ['alpha', 'EU..+,@HR'],
+      ['alpha_eu', 'HR.=,_~'],
+      ['alpha', 'EU@!@_~HR'],
     ];
+    expect(agentVariableName(first[0], first[1], 'CLIENT_SECRET')).toEqual(
+      agentVariableName(second[0], second[1], 'CLIENT_SECRET')
+    );
     const result = splitApplicationsConfig({
       applications: {
-        [first[0]]: [application(first[1], 'selected')],
+        [first[0]]: [application('selected', first[1])],
         [second[0]]: [
           {
-            record: application(second[1], 'other').record,
+            record: application('other', second[1]).record,
             notSelected: true,
           },
         ],
@@ -416,17 +441,17 @@ describe('a variable that two applications of different names share', () => {
     });
 
     expect(sharedNotices(result)).toMatchObject([
-      { kind: 'notice', id: `${first[0]}/${first[1]}` },
+      { kind: 'notice', id: `${first[0]}/selected` },
     ]);
   });
 
   it.each(['JWKSET', 'JWKSET_2'])(
     'counts the %s of the one that was not read',
     (suffix) => {
-      // every name ends with one checksum here, so that the key set variables of two names meet
+      // every id ends with one checksum here, so that the key set variables of two client ids meet
       const checksum = () => 'aaaaaaaa';
       const jwkSet = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
-      const mine = application(ONE, 'selected');
+      const mine = application('selected', ONE);
       const result = splitApplicationsConfig({
         applications: {
           alpha: [
@@ -440,7 +465,7 @@ describe('a variable that two applications of different names share', () => {
               },
             },
             {
-              record: application(OTHER, 'other').record,
+              record: application('other', OTHER).record,
               notSelected: true,
             },
           ],

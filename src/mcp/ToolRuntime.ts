@@ -21,6 +21,14 @@ import type { BrowserLoginPromptHandler } from '../ops/BrowserAuthenticateOps';
 import { determineCallerTrustTier } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
 import { StateInterface } from '../shared/State';
+import { withSecretsAsGiven } from '../utils/secrets/ExportContext';
+import { replaceFrodoSecrets } from '../utils/secrets/FrodoSecret';
+import {
+  holdsMask,
+  maskInsideText,
+  placeInWords,
+} from '../utils/secrets/KeepStored';
+import { MASKED_VALUE, maskToolResult } from '../utils/secrets/MaskResults';
 import { RELATIONSHIP_PATH_FILTER_WARNING } from './CapabilityMetadata';
 import {
   findExcludedParameters,
@@ -71,6 +79,8 @@ const DESCRIBE_CAPABILITY_TOOL_NAME = 'frodo_describe_capability';
 const DISPATCH_READ_ONLY_TOOL_NAME = 'frodo_dispatch_read_only';
 const DISPATCH_TOOL_NAME = 'frodo_dispatch';
 const DISCOVERY_TOOL_NAME = 'frodo_discover';
+/** What a result with hidden secrets says about them. */
+const MASKED_VALUES_WARNING = `Secrets are shown as ${MASKED_VALUE}. In an update of the same object, send ${MASKED_VALUE} back unchanged to keep what is stored. A new object needs the real value, and so does an update that changes where the object sends it (a host, a URL, a port).`;
 
 const READ_ONLY_OPERATION_TYPES: McpCapabilityOperationType[] = [
   'count',
@@ -781,7 +791,7 @@ export function createToolRuntime(
    * @param request Tool execution request.
    * @returns Result envelope with tool name, descriptor id, and raw method data.
    */
-  const executeTool = async (
+  const runTool = async (
     request: McpToolExecutionRequest
   ): Promise<McpToolExecutionResult> => {
     if (!request?.toolName) {
@@ -1041,6 +1051,7 @@ export function createToolRuntime(
         });
         throw error;
       }
+      assertMaskedArgumentsCanKeep(descriptor, args);
       const startedAt = Date.now();
       emitRuntimeTrace(request, options, {
         event: 'dispatch-start',
@@ -1085,16 +1096,25 @@ export function createToolRuntime(
         });
         throw error;
       }
+      // secrets are masked before anything is measured or cut, so that no later step can see one
+      const shown =
+        descriptor.unmaskedResult === true ||
+        scopedFrodo?.state?.getShowSecretsInToolResults?.() === true
+          ? { data: methodResult, masked: 0 }
+          : maskToolResult(methodResult, {
+              secret: descriptor.secretResult === true,
+            });
+
       const generic = descriptor.kind === 'generic';
       const { data: responseData, truncation } = generic
         ? applyResponseSizeLimit(
-            methodResult,
+            shown.data,
             args as McpGenericExecutionArguments,
             descriptor.operationType,
             paginationWarningThreshold,
             resultWarningThresholdBytes
           )
-        : { data: methodResult, truncation: undefined };
+        : { data: shown.data, truncation: undefined };
 
       // What says whether `data` is everything there is. It is built from the
       // same facts as `metadata.pagination`, so the two cannot disagree, and
@@ -1129,6 +1149,7 @@ export function createToolRuntime(
         descriptor,
         args as McpGenericExecutionArguments
       );
+      if (shown.masked > 0) warnings.push(MASKED_VALUES_WARNING);
 
       return {
         toolName: request.toolName,
@@ -1154,10 +1175,66 @@ export function createToolRuntime(
     );
   };
 
+  // No secret of an export is encrypted or opened for an agent, and an encrypted entry in an argument is the mask: the
+  // stored value is kept, or nothing is sent.
+  function executeTool(
+    request: McpToolExecutionRequest
+  ): Promise<McpToolExecutionResult> {
+    return withSecretsAsGiven(() => runTool(withMaskedEntries(request)));
+  }
+
   return {
     manifest,
     executeTool,
   };
+}
+
+/**
+ * A request with the mask in the place of every encrypted entry of an export in its arguments, also in a JSON text.
+ *
+ * @param request Tool execution request.
+ * @returns The request, the same one when its arguments hold no entry.
+ */
+function withMaskedEntries(
+  request: McpToolExecutionRequest
+): McpToolExecutionRequest {
+  const given = request?.arguments;
+  const args = replaceFrodoSecrets(given, () => MASKED_VALUE);
+  return args === given
+    ? request
+    : { ...request, arguments: args as McpToolExecutionRequest['arguments'] };
+}
+
+/**
+ * Refuse, before anything is sent, a call that carries `<frodo:masked>` and cannot keep a stored value for it: one that
+ * makes something new, which has no stored object, and one that holds the mask inside a longer text. A write that passes
+ * here takes the stored value when it is sent, or is not sent (`api/MaskedWrite.ts`).
+ *
+ * @param descriptor Capability that is invoked.
+ * @param args Dispatch arguments of the call.
+ * @throws {FrodoError} With the code `MASKED_VALUE_NOT_KEPT`.
+ */
+function assertMaskedArgumentsCanKeep(
+  descriptor: McpCapabilityDescriptor,
+  args: McpDispatchExecutionArguments
+): void {
+  const given = {
+    positionalArgs: args.positionalArgs,
+    namedArgs: args.namedArgs,
+  };
+  if (!descriptor.mutating || !holdsMask(given)) return;
+  const makesNew =
+    descriptor.operationType === 'create' || descriptor.unmaskedResult === true;
+  const inside = maskInsideText(given);
+  if (!makesNew && !inside) return;
+  const why = makesNew
+    ? `'${descriptor.id}' makes something new, which has no stored value to keep`
+    : `it stands inside a longer text at ${placeInWords(inside)}, which cannot be put together`;
+  throw new FrodoError(
+    `MCP runtime error: nothing was sent: the arguments hold ${MASKED_VALUE}, which stands for a secret that was hidden, and ${why}. Send the real value, or leave it out.`,
+    null,
+    'MASKED_VALUE_NOT_KEPT'
+  );
 }
 
 function emitRuntimeTrace(
@@ -1350,7 +1427,10 @@ function normalizeDeploymentType(
  * this it would start with air-gapped mode off (a request could reach the
  * public catalog host although the process must not), with the catalog cache
  * off (every request would download the catalog again) and without the
- * permission that the human gave to the process. The scoped instance
+ * permission that the human gave to the process. The same holds for a process
+ * that was started inside a Direct Configuration Control session
+ * (`setDirectConfigurationControl`): no tool sets it, and without it a request
+ * would not reach the configuration of the session. The scoped instance
  * takes the settings from the root instance, whatever the auth mode.
  * Nothing a request or a scoped instance does can loosen them: air-gapped mode
  * and the cache switch only ever go on, and the directory of the root, if it
@@ -1377,6 +1457,25 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
       scopedFrodo.state.setAllowUnresolvedEsvPlaceholders(true);
     }
     if (
+      frodoRoot.state.getShowSecretsInToolResults?.() === true &&
+      scopedFrodo.state.getShowSecretsInToolResults?.() !== true
+    ) {
+      scopedFrodo.state.setShowSecretsInToolResults(true);
+    }
+    if (
+      frodoRoot.state.getDirectConfigurationControl?.() === true &&
+      scopedFrodo.state.getDirectConfigurationControl?.() !== true
+    ) {
+      scopedFrodo.state.setDirectConfigurationControl(true);
+    }
+    // a root that keeps its calls from a user login keeps those of its instances from it
+    if (
+      frodoRoot.state.getAllowUserLoginEscalation?.() === false &&
+      scopedFrodo.state.getAllowUserLoginEscalation?.() !== false
+    ) {
+      scopedFrodo.state.setAllowUserLoginEscalation(false);
+    }
+    if (
       frodoRoot.state.getUseTemplateCatalogCache?.() === true &&
       scopedFrodo.state.getUseTemplateCatalogCache?.() !== true
     ) {
@@ -1399,8 +1498,10 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
  * the provided auth mode. The instance takes the settings that belong to the
  * process from the root instance: air-gapped mode, the switch of the template
  * catalog cache and the directory of that cache (a scoped instance can not
- * turn off or redirect what the root has set), and the permission to write
- * script text that names an unresolved ESV placeholder.
+ * turn off or redirect what the root has set), the permission to write
+ * script text that names an unresolved ESV placeholder, whether results show
+ * secrets, whether the process works inside a Direct Configuration Control
+ * session, and that a user login is not reached from another credential.
  *
  * @param context Request-scoped runtime context.
  * @param frodoRoot Root frodo instance exposing `createInstance*` helpers.

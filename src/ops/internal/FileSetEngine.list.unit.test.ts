@@ -57,17 +57,17 @@ import { readReferencedTexts } from './ObjectFolderEngine';
 const LOCALES: ListSpec = {
   folder: 'locales',
   idPrefix: 'uilocale/',
-  type: { key: 'locales' },
+  type: { key: 'locales', secrets: 'none' as const },
 };
 const ROLES: ListSpec = {
   folder: 'roles',
   idPrefix: '',
-  type: { key: 'roles' },
+  type: { key: 'roles', secrets: 'none' as const },
 };
 const FREE: ListSpec = {
   folder: 'free',
   idPrefix: null,
-  type: { key: 'free' },
+  type: { key: 'free', secrets: 'none' as const },
 };
 
 const stateOf = (): State => {
@@ -142,6 +142,7 @@ describe('splitList', () => {
           object,
           keepRev: false,
           keepModifiedProperties: false,
+          type: LOCALES.type,
         }),
       ]);
       expect(fileSet.files[0].content).toBe(
@@ -224,7 +225,7 @@ describe('splitList', () => {
         // @ts-expect-error the id prefix is required: a list says what its ids look like
         splitList({
           folder: 'x',
-          type: { key: 'x' },
+          type: { key: 'x', secrets: 'none' as const },
           objects: [],
           keepRev: true,
           keepModifiedProperties: true,
@@ -2236,7 +2237,11 @@ describe('mergeAndWriteList', () => {
 });
 
 describe('assertBounded and the volume of a type', () => {
-  const UNBOUNDED = { key: 'oauth2-clients', volume: 'unbounded' } as const;
+  const UNBOUNDED = {
+    key: 'oauth2-clients',
+    volume: 'unbounded',
+    secrets: 'none',
+  } as const;
 
   it('throws a FrodoError that names the type, for a type that is unbounded', () => {
     let error: unknown;
@@ -2435,7 +2440,7 @@ const notesCompanions = (
 const NOTES: ListSpec = {
   folder: 'notes',
   idPrefix: '',
-  type: { key: 'notes' },
+  type: { key: 'notes', secrets: 'none' as const },
   companions: notesCompanions(),
 };
 

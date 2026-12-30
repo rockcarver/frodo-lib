@@ -23,7 +23,23 @@
  * bundled checks became one breadcrumb: the 21 cases that have a finding of
  * those checks moved, because the plan of a finding copies the route (three of
  * them also because the summary of two checks was reworded), and the pin test
- * again shows that no id, fingerprint or identity did.
+ * again shows that no id, fingerprint or identity did. It changed a fourth time
+ * on purpose, when the bundled checks stopped giving console routes: each
+ * summary now names the setting and each mitigation lists documentation, so the
+ * cases that have a finding of a bundled check moved (a finding copies the
+ * summary, the manual routes and the documentation of its check), and the pin
+ * test again shows that no id, fingerprint or identity did. It changed a fifth
+ * time on purpose, when three journey checks gained levels: the four cases of
+ * those checks that have a finding moved, a case with a journey that another
+ * journey calls was added for one of them, and the pin test again shows that no
+ * id, fingerprint or identity did. It changed a sixth time on purpose, when
+ * levels 1 and 3 of those checks came to say what was seen on a tenant: the
+ * same five cases moved, and the pin test again shows that no id, fingerprint
+ * or identity did. It changed a seventh time on purpose, when the strategy
+ * `guarded` was named `assisted`: the cases that have a finding with such a
+ * plan moved, and the table of before held for every case with the old word
+ * put back (one of them also for the word "cautious" in the reason of its
+ * risk).
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -184,7 +200,7 @@ const probe = (
     mitigation: [
       {
         level: 1,
-        strategy: 'guarded',
+        strategy: 'assisted',
         summary: 'probe',
         manual: { console: 'Probe' },
         reversible: true,
@@ -668,161 +684,271 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': 'ac97c2ead8a492e29ea9',
+  'authn.lockout-disabled: lockout off is a finding': 'ab320c875a5a423a47b7',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
-    '240f3700f22262579d06',
+    '125972fcda15f04e25e5',
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':
     '64113690d1e65a5d4dad',
   'session.idle-timeout-long: 30 minutes exceeds the 15 minute default':
-    '1e00b77b6ec15f653319',
+    '83b2f323fcb942b00796',
   'session.idle-timeout-long: 15 minutes is clean': '6752c2fdabe7204198d8',
-  'session.max-time-long: 8 hours exceeds the default': 'ce984b37cd201434770e',
+  'session.max-time-long: 8 hours exceeds the default': '4ee030159c3576c4fa32',
   'session.max-time-long: 2 hours is clean': '881b6802f9edbdd98e60',
   'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
-    '74f1b7578560a7859f8a',
+    '3432ebb70944c5178e2c',
   'oauth2.pkce-not-enforced: PKCE enforced': '80db95e3b9e929df5936',
   'oauth2.client.insecure-redirect: http redirect is a finding':
-    'cb2b2572d3fbacd20ee8',
+    '3fb1534220c1ef25f7ba',
   'oauth2.client.insecure-redirect: https redirect is clean':
     '890afbc0a41b1294553b',
   'oauth2.client.insecure-redirect: an upper-case scheme is a finding':
-    'd0b510739f765a5f50ae',
+    'b3513c518aea6b2dcf0e',
   'oauth2.client.insecure-redirect: a mixed-case scheme is a finding':
-    '53e4c81b5e7190797164',
+    'be1d43dcf262ab9e8aeb',
   'oauth2.client.insecure-redirect: a scheme after white space is a finding':
-    '9350d7e24c3698289716',
+    'd532af17616c633e05e5',
   'oauth2.client.insecure-redirect: a wildcard host is a finding':
-    '2036885e3c2e0adea3cd',
+    '87a2347bc2c7893eaa62',
   'oauth2.client.implicit-grant: implicit is removed, others kept':
-    '3ff751f6308a7aea47cb',
+    'a22f1a9d0f4c1ca04cd5',
   'oauth2.client.implicit-grant: code flow only is clean':
     '395d938ab04640879141',
   'oauth2.client.password-grant: password grant is a finding':
-    'a9b3dc455a8f6d055ae7',
+    'a5e6382c5241a88d4b88',
   'oauth2.client.password-grant: implicit only is clean for this check':
     '15bc83a4b781999f0a0e',
   'password.min-length: 8 is raised to the policy default':
-    '2f9ad27af05cf6d24272',
-  'password.min-length: operator picks 14': '9df699e96bcd9df85c31',
+    '0ac82ce1a60b84b54566',
+  'password.min-length: operator picks 14': '89eb383380eb67ba5751',
   'password.min-length: 16 is clean': '78105ac6299a72e0133e',
   'password.min-length: a disabled validator with 20 enforces nothing':
-    '7a07e7e11b0d3292ed82',
+    '695992f3a1b33300ca3f',
   'password.min-length: a disabled weak and an enabled strong validator is clean':
     '78105ac6299a72e0133e',
-  'password.min-length: no length validator': '0eeb010e54986f92e077',
-  'password.min-length: an empty validator list': 'd709f77b0521f6495dec',
-  'password.min-length: no validator list': '777ec27dc37be3c70337',
+  'password.min-length: no length validator': 'b3146c7105d7f8bf6cd4',
+  'password.min-length: an empty validator list': '9625b8b1cb14aca75382',
+  'password.min-length: no validator list': '08b846f783dd5d752602',
   'password.min-length: a weak enabled validator beside a strong disabled one':
-    'd74d699c150243397d95',
+    '3b6c86e0c31e02c4baf0',
   'password.no-repeated-characters: policy lacks the validator':
-    '0e31922e6adc9dd0c35c',
+    'e43d5e703b865353b849',
   'password.no-repeated-characters: policy has it': '43cdb99c5142dc7c655c',
   'password.no-repeated-characters: the validator is switched off':
-    '6eeb46d7674b315e0015',
+    '235917fb14031dbabfe8',
   'password.no-repeated-characters: an empty validator list':
-    '2d6c89b31bc13372d32a',
-  'password.no-repeated-characters: no validator list': '089bd809d75fdc20b3fe',
-  'password.no-dictionary: policy lacks the validator': 'd5a26e53b351ae0cdf2c',
+    'c2eb81c8345be6be0f54',
+  'password.no-repeated-characters: no validator list': 'f35e63e3abffb029a20f',
+  'password.no-dictionary: policy lacks the validator': '2af4f46ed684c3d7b609',
   'password.no-dictionary: policy has it': '62f9be819d69312d0019',
   'password.no-dictionary: the validator is switched off':
-    '8c57bd3933722802b0f8',
-  'password.no-dictionary: an empty validator list': '98e521d495611c4655bf',
-  'password.no-dictionary: no validator list': '66b1b85c1e0c23a3ce77',
+    'b2c5dcf8a2d5038f3ec2',
+  'password.no-dictionary: an empty validator list': '70b6d7dd97f1768e1b94',
+  'password.no-dictionary: no validator list': 'b9ef19948e1ab61b4e4a',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'd2b1087a8a5af8d21182',
+    '84f19646560f9ada9e51',
+  'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
+    '05ba27cf9c6a5ccc1923',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    '9b0cc506a0c3af764b16',
+    'e47cfb33f64323dffc0b',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    'a9e8422412af1f566884',
+    '8533bf8513f24b04bb57',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    '77e53c8c402d3630a698',
+    '281b5d274ccae3dc417d',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
-    'aa0823b7b34244c954bc',
+    '1900ae9b73911c555ce4',
   'journey.inner-journey-directly-callable: a fragment that is already inner only is clean':
     '280b0007c655e226e861',
   'journey.inner-journey-directly-callable: a gated journey that others evaluate is clean':
     '280b0007c655e226e861',
   'journey.open-registration-session: a path that creates an account and issues a session is a finding':
-    '5723f7d242e1a72725e7',
+    'aee7915f57f1b29f85d0',
   'journey.open-registration-session: a gated registration is clean':
     '019e4e42cce6b133b5f0',
   'journey.open-registration-session: a registration that waits for a verified mailbox is gated, so it is clean':
     '019e4e42cce6b133b5f0',
   'journey.session-bound-ungated: an ungated path from Get Session Data is a finding':
-    'f3c83fa59c54560771a3',
+    '5a126460b2421805c85c',
   'journey.session-bound-ungated: a gated journey is clean':
     '5e71701796ee4dec17be',
   'journey.gate-condition-reaches-success: an expired outcome that leads to Success is a finding':
-    '6b3039a49905eb4071ae',
+    '7d43c86dda80f6084df9',
   'journey.gate-condition-reaches-success: a gated journey is clean':
     '9e66deed3c3b5085a923',
   'journey.session-gate-unverifiable: a path past an unknown node is a finding':
-    '77cf0c433d634f77b09f',
+    '8cf59a37090665a36365',
   'journey.session-gate-unverifiable: a gated journey is clean':
     '3c850717fc144b9f2ad2',
   'journey.custom-gate-undeclared: a decision-shaped unknown node is a finding':
-    'e617bc93a8b69b7838e6',
+    '3856f3bf8f0651e421e9',
   'journey.custom-gate-undeclared: a gated journey is clean':
     '69267df616ef284ac701',
   'journey.email-link-not-bound: a path past a link that is not bound is a finding':
-    '8f5772a31ab685c1b153',
+    'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
   'authn.demo-key-alias: the demo key alias is a finding':
-    'a979852672b94c520c37',
+    'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',
   'oauth2.client.idtoken-not-encrypted: an openid client without encryption is a finding':
-    'a82053f979fbc9c4b675',
+    '0afec42c95b744072d49',
   'oauth2.client.idtoken-not-encrypted: an encrypting client is clean':
     'ab8db50523778cdb99bf',
   'oauth2.client.password-grant: 1500 grant types and a 5000 character entry':
-    'a1b109eac5f1c579a612',
+    'ef2faa1e6dd65839078d',
   'oauth2.client.implicit-grant: two clients whose ids differ beyond the cut':
-    '220b726cb45cc5e9f470',
+    'd488f646b0a0ede2a2d0',
   'oauth2.client.insecure-redirect: user info in an address':
-    '0bdfcb7f802f3ed56973',
-  'probe set: a list that holds a template': '12af8c6f5e0fc347133e',
-  'probe set: a literal of 1400 items': 'bfbe2624a0fea568c4b5',
-  'probe set: a step that does not clear the finding': 'a217d0c3c88ae0d3ff05',
-  'probe remove-values: the values of a list': 'd9ea8fe55ed483713fd5',
-  'probe remove-values: matching an expression': '9bdbbdc089c44f84750f',
+    'e2b9fe90cc803e8baa7d',
+  'probe set: a list that holds a template': '4e49438ddb43abaf3100',
+  'probe set: a literal of 1400 items': 'ce0e9992de9a222dc32b',
+  'probe set: a step that does not clear the finding': '1a0f4e64a62357db822c',
+  'probe remove-values: the values of a list': '68f6a81a170f8530e178',
+  'probe remove-values: matching an expression': '469fc1a335748f9e5234',
   'probe remove-values: a list of 1500 items and a text of 5000 characters':
-    '87f8740a07a798755f07',
-  'probe add-element: a value that holds a template': '5b75f5433882b0c61b95',
-  'probe when: a step that is left out': 'c5959ac08ce1914d231b',
+    'e78320fb32b3bf829346',
+  'probe add-element: a value that holds a template': '0280bac66e920cb0e063',
+  'probe when: a step that is left out': '67a3705586bb8ac12040',
   'probe set-in-element: an element chosen by a predicate':
-    '4bf319f66c4d83073da7',
+    '0b862163b59ada6e4a68',
   'probe set-in-element: a hostile value and a long type':
-    '7a4df173951768c716d6',
+    'cbb25b06c16b8669905b',
   'probe foreach: one step for each item that a where keeps':
-    'ef1f1d11f1ef758e4ec9',
+    '7cb13a7daa49ba94a6b0',
   'probe foreach: a step that turns the list into a scalar':
-    '7685e7896902871b16b5',
+    '3193afb911598e26b847',
   'probe select: the element that the evaluation selects':
-    'e204ef774aea27a30116',
+    'c5edaa5f3dff9597eef0',
   'probe manual: no script and a parameter': 'eb553c04a7c77cffa943',
   'probe add-element: a literal of 1200 items and 20 levels':
-    '5c4355b7453dfeac71ba',
-  'probe set-in-element: a literal of 1200 items': '5c290abcfb6d35b9cb8e',
-  'probe set: a literal of 20 levels': 'be83901e344226fd8af8',
+    '0e9521ea18fe99b5967d',
+  'probe set-in-element: a literal of 1200 items': '13e17226e394ceeaa5fd',
+  'probe set: a literal of 20 levels': '3df9348e5df8704ac12e',
   'probe remove-values: items that are lists and objects':
-    '770c6d865cb2cc843fde',
+    '4662ed890bf6a8783848',
   'probe set-in-element: an element that has a type and an id':
-    '456934ab11cd6c63ad24',
+    'bf982fc3452ff86ab912',
   'probe set-in-element: an element that has an id and no type':
-    '3f8a99efe0021ff7a75e',
+    'cbacc425d51890f8eb4c',
   'probe set-in-element: an element that has neither a type nor an id':
-    'd9508cd162af8f143c45',
-  'password.min-length: a parameter on its maximum': '4474a319225e353c238b',
-  'password.min-length: a parameter on its minimum': '5d2a6124dabc308317ce',
+    '973a653413a7da8f38e7',
+  'password.min-length: a parameter on its maximum': '8a009f839f9f5608abff',
+  'password.min-length: a parameter on its minimum': 'e9d44ba2f26e9a26431a',
+  'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
+    'd842d5911ce58e4fa4c4',
+  'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
+    '4fae543f2def4edddcf0',
+  'oauth2.access-token-signing-quantum-vulnerable: HMAC is not quantum-vulnerable':
+    '4e1d3cd7b4e11e8fb5ec',
+  'oauth2.access-token-signing-quantum-vulnerable: server-side tokens':
+    '4e1d3cd7b4e11e8fb5ec',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with RS256':
+    'a53d893375a50714b914',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: an OIDC client with HS256':
+    'dc597ddc2e575686d7c5',
+  'oauth2.client.idtoken-signing-quantum-vulnerable: not an OIDC client':
+    'dc597ddc2e575686d7c5',
+  'oauth2.client.encryption-quantum-vulnerable: an encrypted ID token':
+    '83209ae02e38d58c71f5',
+  'oauth2.client.encryption-quantum-vulnerable: encryption that is off':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-quantum-vulnerable: userinfo that is JSON':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-quantum-vulnerable: encrypted introspection':
+    '0271ad7c785cddac3241',
+  'oauth2.client.encryption-quantum-vulnerable: another algorithm':
+    '25c41de932d26b4e4d0b',
+  'oauth2.client.encryption-rsa1-5: an encrypted ID token':
+    '3a1cf7a464835379e8b5',
+  'oauth2.client.encryption-rsa1-5: encryption that is off':
+    '69d8b7a9fb537083b23f',
+  'oauth2.client.encryption-rsa1-5: userinfo that is JSON':
+    '69d8b7a9fb537083b23f',
+  'oauth2.client.encryption-rsa1-5: encrypted introspection':
+    '1cde49ed0f05a37a7299',
+  'oauth2.client.encryption-rsa1-5: another algorithm': '69d8b7a9fb537083b23f',
+  'oauth2.client.jwks-uri-not-https: keys over http': '3209d8fb5a20cc9e66a6',
+  'oauth2.client.jwks-uri-not-https: an upper-case scheme':
+    '99973bf17c4fe0c97e62',
+  'oauth2.client.jwks-uri-not-https: keys over https': '164e5f957fb54bc1d573',
+  'oauth2.client.jwks-uri-not-https: keys not loaded from an address':
+    '164e5f957fb54bc1d573',
+  'idm.access-policy-wildcard: the default rule of every authenticated user':
+    'a31df9da85674f07e2b2',
+  'idm.access-policy-wildcard: the default rule of the provisioning role':
+    '59991c193014403ffd7f',
+  'idm.access-policy-wildcard: narrowed to managed objects':
+    'a26f2c34c4496dda550e',
+  'idm.access-policy-wildcard: the rule of the administrator':
+    'a26f2c34c4496dda550e',
+  'idm.access-policy-wildcard: read only': 'a26f2c34c4496dda550e',
+  'env.certificate-expired: a certificate in use': '6083dbeb9c9d645cd47e',
+  'env.certificate-expired: one that is not in use': '3ac85a7eab1b82108c9b',
+  'env.certificate-expired: another bucket': '3ac85a7eab1b82108c9b',
+  'env.certificate-expiring: a certificate in use': 'ab681529031cd4145840',
+  'env.certificate-expiring: one that is not in use': '9ccd908c56062e6c46a1',
+  'env.certificate-expiring: another bucket': '9ccd908c56062e6c46a1',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an RSA signing key':
+    'ee21719d38f44381edac',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an elliptic-curve signing key':
+    'e3f97df26864f33cf0ee',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a key without a use':
+    '7e656b18cc8e59c208f6',
+  'oauth2.jwks-signing-key-quantum-vulnerable: an encryption key':
+    '50f6bac376f5379453ed',
+  'oauth2.jwks-signing-key-quantum-vulnerable: a type that is not quantum-vulnerable':
+    '50f6bac376f5379453ed',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: an RSA encryption key':
+    '92594fad9529efa6cd56',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a key without a use':
+    '62e1f7d16b8c812555f0',
+  'oauth2.jwks-encryption-key-quantum-vulnerable: a signing key':
+    '0e603fe7a977ae94d9d6',
+  'oauth2.jwks-rsa-key-short: a short RSA key': '4e24cabd345251ff5dbe',
+  'oauth2.jwks-rsa-key-short: a key of 2048 bits': 'a5b078a4bd7c0050d7fd',
+  'oauth2.jwks-rsa-key-short: an elliptic-curve key': 'a5b078a4bd7c0050d7fd',
+  'saml.signature-sha1: a SHA-1 signing algorithm': '0d7264d86e66df31bbb8',
+  'saml.signature-sha1: a SHA-1 digest algorithm': 'fb4ba03baf29b9ce9c00',
+  'saml.signature-sha1: SHA-256': 'de5df15f4ab19f464007',
+  'saml.signature-sha1: no algorithm named': 'de5df15f4ab19f464007',
+  'saml.signing-quantum-vulnerable: an RSA signing certificate':
+    'c09cc3afc1cb3ba8d15b',
+  'saml.signing-quantum-vulnerable: a DSA signing certificate':
+    'fb05dcf45df26a007ff9',
+  'saml.signing-quantum-vulnerable: no signing certificate':
+    '13e0d9163a4a9c879a7b',
+  'saml.encryption-quantum-vulnerable: an RSA encryption certificate':
+    'cb824baf94e0ac3a28b7',
+  'saml.encryption-quantum-vulnerable: no encryption certificate':
+    '80f604ad9b3f3ade70a1',
+  'secrets.signing-mapping-quantum-vulnerable: an RSA signing label':
+    '13861fd3327f1faf3ad3',
+  'secrets.signing-mapping-quantum-vulnerable: a SAML signing label':
+    'addc7989f1c88eee722a',
+  'secrets.signing-mapping-quantum-vulnerable: an HMAC signing label':
+    '72f27fcf2c20fd684e1f',
+  'secrets.signing-mapping-quantum-vulnerable: an encryption label':
+    '72f27fcf2c20fd684e1f',
+  'secrets.signing-mapping-quantum-vulnerable: a label whose key is not known':
+    '72f27fcf2c20fd684e1f',
+  'secrets.encryption-mapping-quantum-vulnerable: an RSA decryption label':
+    'a9e039c2fc41c56179e9',
+  'secrets.encryption-mapping-quantum-vulnerable: a symmetric encryption label':
+    '8f93d7df115dfe0d3280',
+  'secrets.encryption-mapping-quantum-vulnerable: a signing label':
+    '8f93d7df115dfe0d3280',
+  'secrets.mapping-secret-missing: the active secret is missing':
+    'c111806ece74248d8b42',
+  'secrets.mapping-secret-missing: an older secret is missing':
+    '23634cbfadb1ba56af33',
+  'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
 };
 
 describe('what a scan produces does not change', () => {

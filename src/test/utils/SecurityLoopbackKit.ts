@@ -33,6 +33,8 @@ export type LoopbackInfo =
 export type LoopbackWrite = {
   /** answer with this status and a small error body */
   status?: number;
+  /** the message of that error body, `No` when it is not given */
+  message?: string;
   /** store the body even though the answer is `status` (a write whose answer was lost) */
   storeAnyway?: boolean;
   /** do not store anything and answer 200 (a platform that ignores the write) */
@@ -70,7 +72,7 @@ export type SecurityLoopback = {
   /** an instance of the library that logs in to this tenant without a login, as a service account */
   frodo: (options?: {
     realm?: string;
-    deployment?: 'cloud' | 'forgeops';
+    deployment?: 'cloud' | 'forgeops' | 'classic';
   }) => Frodo;
   close: () => Promise<void>;
 };
@@ -84,11 +86,12 @@ export const OPEN_ENVIRONMENT = {
   config_promotion_done: false,
 };
 
-/** The authentication settings of a realm, with every member that a write must send back unchanged. */
+/** The authentication settings of a realm, with every member that a write must send back unchanged, and the revision that a Cloud tenant answers with them. */
 export const authenticationSettings = (
   httpOnly: boolean | undefined = false
 ): Record<string, unknown> => ({
   _id: '',
+  _rev: '1',
   _type: { _id: 'EMPTY', name: 'Core', collection: false },
   core: { orgConfig: 'defaultAuthenticationChain', adminAuthModule: 'x' },
   trees: {
@@ -176,11 +179,29 @@ export async function startSecurityLoopback(
         tenant.beforeWrite?.(realm, body);
         const write = tenant.writes.shift() ?? {};
         const given = body as Record<string, unknown>;
+        // as Access Management does: a body that holds the revision of the object is refused
+        if (Object.hasOwn(given, '_rev')) {
+          json(response, 400, {
+            code: 400,
+            reason: 'Bad Request',
+            message: 'Invalid attribute specified.',
+          });
+          return;
+        }
         const stored = write.stored ? write.stored(given) : given;
-        if (!write.ignore && (!write.status || write.storeAnyway))
-          tenant.held[realm] = structuredClone(stored);
+        if (!write.ignore && (!write.status || write.storeAnyway)) {
+          // an object that has a revision is given a new one at every write
+          const revision = tenant.held[realm]?._rev;
+          tenant.held[realm] = {
+            ...(revision === undefined ? {} : { _rev: `${revision}+` }),
+            ...structuredClone(stored),
+          };
+        }
         if (write.status)
-          json(response, write.status, { code: write.status, message: 'No' });
+          json(response, write.status, {
+            code: write.status,
+            message: write.message ?? 'No',
+          });
         else json(response, 200, tenant.held[realm] ?? given);
         return;
       }

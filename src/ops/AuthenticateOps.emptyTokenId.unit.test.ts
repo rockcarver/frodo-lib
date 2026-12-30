@@ -150,4 +150,27 @@ describe('AuthenticateOps user login with a session already in the state', () =>
     expect(state.getAutoRefreshTimer()).toBeUndefined();
     expect(step.mock.calls.length).toBe(stepsAfterLogin);
   });
+
+  test('6: The save after a sign-in with a connection profile is one that nobody asked for', async () => {
+    const { loadConnectionProfile, saveConnectionProfile } =
+      await import('./ConnectionProfileOps');
+    jest
+      .mocked(loadConnectionProfile)
+      .mockImplementationOnce(async ({ state }: any) => {
+        state.setUsername('amadmin');
+        state.setPassword('secret');
+        return true;
+      });
+    const state = StateImpl({
+      host: 'https://openam-example.example.com/am',
+      deploymentType: Constants.CLASSIC_DEPLOYMENT_TYPE_KEY,
+    });
+    state.setUseTokenCache(false);
+
+    await getTokens({ state, autoRefresh: false });
+
+    expect(saveConnectionProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ automatic: true })
+    );
+  });
 });

@@ -138,6 +138,51 @@ by the ruleset's bypass: the Release job authenticates with the org-wide
 the admin bypass admits. The GitHub Actions app cannot be a bypass actor —
 `GITHUB_TOKEN` pushes to `main` are rejected by the required status checks.
 
+## Lockfile refresh (scheduled)
+
+`lockfile-refresh.yml` is not part of the pipeline: it runs every week and by
+hand. It moves `package-lock.json` to the newest versions that the ranges of
+`package.json` allow and that are at least 7 days old, and opens one pull
+request from the branch `automated/lockfile-refresh`, or updates it. Dependabot
+moves only what `package.json` names, so a package further down the tree
+otherwise stays where it is until something else moves it.
+
+- `package.json` is not changed and nothing is forced. A version that came to
+  `main` within the last 7 days is not updated by name and is never moved back.
+  A new version that is younger than 7 days is never proposed. npm exempts a
+  held package from the age limit by name, so it can take a young version where
+  it resolves that name anew. The script then runs npm again with the limit
+  applied to that package. The run fails when a young version is left, or
+  when a held version would be moved back or dropped.
+- The branch is pushed and the pull request opened with `FRODO_CI_PAT`, because
+  what `GITHUB_TOKEN` pushes starts no checks. The token needs
+  `Contents` and `Pull requests` (read and write). Only the job that runs no
+  npm gets it.
+- It is never merged automatically
+  ([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
+- A commit of a person on the open pull request stops the updates of it until
+  it is merged or closed.
+- The pull request brings dependency versions that nobody has looked at yet,
+  and its checks run them. Like those of a Dependabot pull request they get **no
+  secret and a token that only reads**: no job of `pipeline.yml` that runs for a
+  pull request refers to a secret, and `Build`, `Test` and the cross-platform
+  jobs have `contents: read` and no `id-token` on every run.
+  `src/pipelineWorkflow.test.ts` fails when that stops being true. Do not
+  dispatch the pipeline on the branch: a dispatched run is not a pull request.
+
+## Actions are pinned to commits
+
+Every `uses:` in the workflows that this repository writes names the full commit
+SHA of the action, with its version in a comment (`@<sha> # v1.2.3`), our own
+`gearsnlevers/*` actions included: a tag can be moved to other code, and some of
+these jobs can publish packages and write to the repository. Dependabot looks
+weekly and proposes each new version as a pull request that moves the SHA and
+the comment; a person merges it
+([core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)).
+Add a new action the same way. The pin covers the action itself, not what a
+composite action uses inside. The Issue Concierge's and Record Keeper's files
+are changed by their updaters, not here.
+
 ## Jobs
 
 ### Detect code changes
@@ -280,12 +325,14 @@ full suite.
 Build does the following:
 
 - Uses deep checkout with tags (`fetch-depth: 0`, `fetch-tags: true`)
-- Computes next version with `gearsnlevers/version-bump-action@v1` (manual release runs)
-- Updates manifests with `gearsnlevers/manifest-version-update-action@v1` (manual release runs)
+- Computes next version with `gearsnlevers/version-bump-action` (manual release runs)
+- Updates manifests with `gearsnlevers/manifest-version-update-action` (manual release runs)
 - Runs `npm run check` (ESLint 10 + Prettier, including import order) and a
   critical-level security audit (check only: it fails the build on a critical
   advisory and never rewrites the lockfile)
-- Builds library + docs and uploads `build.zip`
+- Builds library + docs and uploads `build.zip`. The release jobs publish and
+  commit what the zip holds, so its line names everything that `package.json`
+  publishes (`src/pipelineWorkflow.test.ts` compares the two)
 
 ### Test
 
@@ -311,7 +358,9 @@ Build does the following:
     the run and does not send the request through squid, so a tenant outage
     does not fail a pull request. A negative control with a dead proxy must
     fail whatever the tenant does. The probe never logs in and never writes,
-    and it fails when `FRODO_HOST` or `HTTPS_PROXY` is not set. A test in
+    and it fails when `FRODO_HOST` or `HTTPS_PROXY` is not set. A pull request
+    from a fork gets no repository variable, so the workflow leaves the probe
+    off for it (`FRODO_PROXY_LIVE=0`); the rest of the set runs. A test in
     `BaseApi.proxy.test.ts` fails when the script no longer names the files of
     the set
     ([decision 0017](decisions/0017-proxy-support-is-guarded-by-a-short-named-set-of-tests.md)).
@@ -409,7 +458,7 @@ of the log of the gate prints the result of every job.
 
 ### npm-release
 
-`npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action@v1`.
+`npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action`.
 It needs `Build`, the `Test` matrix and `Cross-Platform gate`, and its `if`
 asks for the result of each of them next to `!cancelled()` instead of the
 implicit `success()`. GitHub skips a job when a job anywhere in its chain of
@@ -439,11 +488,22 @@ again. A branch that cannot be read fails the step too. The step cannot cover a
 merge in the minutes between it and the push of the release commit, so do not
 merge into `main` while a release run is in progress.
 
+`npm-release` has no checkout: it publishes the content of `build.zip`. Before
+it publishes, **Refuse to publish a package without its documents and
+notices** lists what `npm pack` would put in the tarball and fails the run
+when `LICENSE`, `README.md`, `CHANGELOG.md` or `THIRD-PARTY-NOTICES.txt` is not
+in it. Nothing is published then, and a fix of the zip line is followed by a new
+dispatch. `npm run build` writes the notices file
+(`scripts/third-party-notices.mjs`); when it cannot, the build passes with a
+warning and this check is what stops the release. The
+changelog in the package is the one of the commit the run was dispatched from:
+the entry of the version being published is written afterwards, by `Release`.
+
 ### Release
 
 Release job (needs build + npm-release):
 
-- Generates and promotes changelog content with `gearsnlevers/ai-changelog-action@v1`
+- Generates and promotes changelog content with `gearsnlevers/ai-changelog-action`
 - Commits changelog/version/docs changes to `main` (pushed as the
   `FRODO_CI_PAT` identity — the repository admin the ruleset's bypass
   covers; a plain `GITHUB_TOKEN` push would be rejected by the required
@@ -461,6 +521,28 @@ GitHub release assets currently include:
 
 Doc deployment runs after successful manual releases (and not in dry-run
 mode) and publishes the typedoc output to GitHub Pages.
+
+## Shipped dependencies (scheduled)
+
+`shipped-dependencies.yml` is not part of the pipeline: it runs every day and by
+hand, never for a pull request, a push or a release, and blocks none of them.
+It builds `main`, lists the third party packages whose code is in `dist/` (read
+from its source maps, so a `devDependency` that is bundled counts and tooling
+does not), and asks https://osv.dev about those versions. Only public package
+names and versions are sent there.
+
+- The list is attached to the run as `shipped-dependencies`: `shipped.cdx.json`
+  (CycloneDX 1.5) and `findings.json`.
+- Findings are kept in one issue labelled `no-auto-processing`, with a comment
+  when a finding is new, closed when nothing is left. A maintainer who closes it
+  keeps it closed until a finding appears that it does not list.
+- A red run means that the check could not be made (the install, the build, OSV
+  or a package of the build that is not in the lockfile). The issue then stays
+  as it is.
+- The job that installs and builds has read access only; the job that writes the
+  issue installs nothing and runs only on `main`.
+
+Code copied into `src/ext/` has no version to look up and is not covered.
 
 ## Operational Notes
 

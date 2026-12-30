@@ -10,7 +10,7 @@
  * Why this exists: Node.js 22.24, 24.24 and 26.15 fail a request with
  * `socket hang up` (and reset the socket) when bytes of the peer are waiting on
  * the socket the request is given (https://github.com/nodejs/node/issues/68144).
- * A socket that proxy-agent makes for a CONNECT tunnel is connected already, so
+ * A socket that https-proxy-agent makes for a CONNECT tunnel is connected already, so
  * the TLS handshake starts on it before the request has it, and the answer of
  * the target is waiting when the process is slow (a busy machine, a test
  * runner). A test that runs the proxy and the target in the process of the
@@ -19,7 +19,7 @@
  *
  * So the proxy and the target run in a worker thread, which answers while the
  * test thread is held, and the test thread is held, deliberately, right after
- * the ClientHello has been sent (`tls.connect` over the tunnel's socket), until
+ * the ClientHello has been sent (the handshake over the tunnel's socket), until
  * the worker has written the first answer of the target to the client. That
  * case fails every time on a Node that has the problem, whatever the machine.
  *
@@ -223,21 +223,24 @@ async function waitUntilCounted(
 
 /**
  * Holds this thread where the answer of the target can be waiting: after
- * proxy-agent has called `tls.connect` over the socket of the tunnel, which
+ * the agent for the proxy has started the handshake over the socket of the tunnel, which
  * has sent the ClientHello, and before the request is given the socket.
  * Returns how many times it held.
+ *
+ * The hook is `_start` of a TLS socket, which `tls.connect` calls, and not
+ * `tls.connect` itself: the proxy agents are ES modules, and what an ES module
+ * has imported from `tls` does not change when a test replaces the function.
+ * The only TLS sockets this thread connects here are those over a tunnel.
  */
 function holdTunnelHandshakes(tunnel: Tunnel): { held: number } {
   const result = { held: 0 };
-  const connect = tls.connect;
-  jest.spyOn(tls, 'connect').mockImplementation(((...args: unknown[]) => {
-    const socket = (connect as (...a: unknown[]) => tls.TLSSocket)(...args);
-    if ((args[0] as { socket?: unknown } | undefined)?.socket) {
-      holdUntilAnswered(tunnel.counters);
-      result.held++;
-    }
-    return socket;
-  }) as unknown as typeof tls.connect);
+  const sockets = tls.TLSSocket.prototype as unknown as { _start(): void };
+  const start = sockets._start;
+  jest.spyOn(sockets, '_start').mockImplementation(function (this: unknown) {
+    start.call(this);
+    holdUntilAnswered(tunnel.counters);
+    result.held++;
+  });
   return result;
 }
 

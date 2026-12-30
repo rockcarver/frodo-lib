@@ -120,6 +120,7 @@ export type { OAuth2ClientSkeleton } from './api/OAuth2ClientApi';
 
 export type { AccessTokenResponseType } from './api/OAuth2OIDCApi';
 
+export type { SoftwarePublisherSkeleton } from './api/OAuth2SoftwarePublisherApi';
 export type { OAuth2TrustedJwtIssuerSkeleton } from './api/OAuth2TrustedJwtIssuerApi';
 
 export type { PolicySkeleton } from './api/PoliciesApi';
@@ -265,7 +266,21 @@ export type { SocialIdentityProviderImportOptions } from './ops/IdpOps';
 
 export type { InternalRoleExportInterface } from './ops/InternalRoleOps';
 
-export type { JwkRsa, JwksInterface } from './ops/JoseOps';
+export type { TlsInfo } from './ops/InfoOps';
+
+export type {
+  JwkAkp,
+  JwkAkpPublic,
+  JwkEc,
+  JwkEcPublic,
+  JwkOkp,
+  JwkOkpPublic,
+  JwkPrivate,
+  JwkPublic,
+  JwkRsa,
+  JwkRsaPublic,
+  JwksInterface,
+} from './ops/JoseOps';
 
 export type {
   DeleteJourneysStatus,
@@ -323,12 +338,15 @@ export type {
   ObjectReference,
   ObjectSelector,
   PullFinding,
+  PullPage,
   PullResult,
   PushOutcome,
   ReferenceDependency,
   ServiceObjectSearch,
   ServiceObjectsSelection,
 } from './ops/OpsTypes';
+
+export type { PaginationError } from './ops/PaginationError';
 
 export type {
   PolicyExportInterface,
@@ -389,19 +407,31 @@ export type {
   SecurityDeployment,
   SecurityDocumentation,
   SecurityFinding,
+  SecurityFindingSchedule,
   SecurityLoadedCatalogue,
+  SecurityLoweredCheck,
   SecurityMitigation,
   SecurityMitigationEntry,
   SecurityMitigationLevel,
   SecurityMitigationPlan,
   SecurityNotLoaded,
   SecurityOrigin,
+  SecurityPolicyChange,
+  SecurityProfile,
+  SecurityProfileInForce,
+  SecurityProfileInput,
+  SecurityProfileSelection,
   SecurityResolvedWrite,
   SecurityRisk,
+  SecurityRiskDates,
+  SecurityRiskStep,
   SecurityScanReport,
+  SecurityScheduleName,
+  SecurityScheduleStep,
   SecurityScope,
   SecuritySourceFailure,
   SecuritySourceReader,
+  SecurityUpcomingStep,
   SecurityVersions,
   SecurityWriteApproval,
   SecurityWritePlan,

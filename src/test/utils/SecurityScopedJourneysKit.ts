@@ -24,6 +24,8 @@ export interface JourneysWorld {
   singles: Map<string, unknown>;
   /** Node ids whose read fails, though `singles` holds them. */
   failing?: ReadonlySet<string>;
+  /** Node ids whose read the way of the bulk read fails with an answer that is not 404. */
+  listedFailing?: ReadonlySet<string>;
   /** The answer to the read of the scripts; none when left out. */
   scripts?: unknown[];
   /** The answer to the read of the Node Designer node types; none when left out. */
@@ -33,18 +35,86 @@ export interface JourneysWorld {
 /** Readers over a world, and the calls that they saw, in the order in which they started. */
 export interface CountingReaders {
   readers: SecurityJourneyReaders;
-  /** `trees`, `nodes`, `node:<id>` for each single read, `scripts` and `nodeTypes`. */
+  /**
+   * `trees`, `nodes`, `node:<id>` for each single read, `scripts` and `nodeTypes`; with the readers of a read that
+   * makes no bulk read also `listed:<id>` for each read of a node the way of the bulk read, and `list:<type>`.
+   */
   log: string[];
   /** The most single reads that ran at the same time. */
   most: () => number;
 }
 
-/** Readers that answer from a world and write down each call. */
-export function countingReaders(world: JourneysWorld): CountingReaders {
+/** What a read the way of the bulk read answers for a node that the bulk read lacks. */
+const notFound = (): Error =>
+  Object.assign(new Error('Not Found'), { response: { status: 404 } });
+
+/** The type that a world names for each node id: in its journeys, and in the pages of every answer. */
+function typesNamedBy(world: JourneysWorld): Map<string, string> {
+  const types = new Map<string, string>();
+  for (const tree of world.trees as {
+    nodes?: Record<string, { nodeType: string }>;
+  }[])
+    for (const [id, reference] of Object.entries(tree.nodes ?? {}))
+      if (!types.has(id)) types.set(id, reference.nodeType);
+  for (const configuration of [...world.bulk, ...world.singles.values()])
+    for (const child of (
+      configuration as { nodes?: { _id: string; nodeType: string }[] }
+    ).nodes ?? [])
+      types.set(child._id, child.nodeType);
+  return types;
+}
+
+/**
+ * Readers that answer from a world and write down each call. With `oneByOne`
+ * they have the two readers of a read that makes no bulk read: they answer what
+ * the bulk read of the world holds, and nothing else.
+ */
+export function countingReaders(
+  world: JourneysWorld,
+  { oneByOne = false }: { oneByOne?: boolean } = {}
+): CountingReaders {
   const log: string[] = [];
   let running = 0;
   let most = 0;
+  /** One request for a node or a list of nodes, counted among those that run at the same time. */
+  const request = async <T>(answer: () => T): Promise<T> => {
+    running++;
+    most = Math.max(most, running);
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      return answer();
+    } finally {
+      running--;
+    }
+  };
+  // read from the world when they are first asked for: a world may hold what throws when it is read
+  let holds: Map<string, unknown> | undefined;
+  let types: Map<string, string> | undefined;
+  const held = (): Map<string, unknown> =>
+    (holds ??= new Map(
+      (world.bulk as { _id: string }[]).map((node) => [node._id, node])
+    ));
+  const listedReaders = {
+    readNodeUnversioned: async ({ nodeId }: { nodeId: string }) => {
+      log.push(`listed:${nodeId}`);
+      return request(() => {
+        if (world.listedFailing?.has(nodeId)) throw new FrodoError('refused');
+        if (!held().has(nodeId)) throw notFound();
+        return held().get(nodeId);
+      });
+    },
+    readNodesByTypeUnversioned: async ({ nodeType }: { nodeType: string }) => {
+      log.push(`list:${nodeType}`);
+      return request(() => {
+        types ??= typesNamedBy(world);
+        return [...held()]
+          .filter(([id]) => types.get(id) === nodeType)
+          .map(([, node]) => node);
+      });
+    },
+  };
   const readers = {
+    ...(oneByOne ? listedReaders : {}),
     readJourneys: async () => {
       log.push('trees');
       return world.trees;
@@ -63,16 +133,11 @@ export function countingReaders(world: JourneysWorld): CountingReaders {
     },
     readNode: async ({ nodeId }: { nodeId: string }) => {
       log.push(`node:${nodeId}`);
-      running++;
-      most = Math.max(most, running);
-      try {
-        await new Promise((resolve) => setImmediate(resolve));
+      return request(() => {
         if (world.failing?.has(nodeId)) throw new FrodoError('refused');
         if (!world.singles.has(nodeId)) throw new FrodoError('no such node');
         return world.singles.get(nodeId);
-      } finally {
-        running--;
-      }
+      });
     },
   } as unknown as SecurityJourneyReaders;
   return { readers, log, most: () => most };

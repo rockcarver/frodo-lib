@@ -88,30 +88,3 @@ export async function readOrganizations({
   }
   return orgs;
 }
-
-// unfinished work
-export async function listOrganizationsTopDown({ state }: { state: State }) {
-  try {
-    const orgs = [];
-    let result = {
-      result: [],
-      resultCount: 0,
-      pagedResultsCookie: null,
-      totalPagedResultsPolicy: 'NONE',
-      totalPagedResults: -1,
-      remainingPagedResults: -1,
-    };
-    do {
-      result = await queryAllManagedObjectsByType({
-        type: getRealmManagedOrganization({ state }),
-        fields: ['name', 'parent/*/name', 'children/*/name'],
-        pageCookie: result.pagedResultsCookie,
-        state,
-      });
-      orgs.push(...result.result);
-    } while (result.pagedResultsCookie);
-    return orgs;
-  } catch (error) {
-    throw new FrodoError(`Error querying organizations`, error);
-  }
-}

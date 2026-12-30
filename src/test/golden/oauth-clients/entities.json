@@ -1,0 +1,98 @@
+{
+  "alpha": [
+    {
+      "_id": "zion-app",
+      "_rev": "-1822212201",
+      "_type": {
+        "_id": "OAuth2Client",
+        "name": "OAuth2 Clients",
+        "collection": true
+      },
+      "coreOAuth2ClientConfig": {
+        "userpassword": null,
+        "clientName": { "inherited": false, "value": ["Zion portal"] },
+        "clientType": { "inherited": false, "value": "Confidential" },
+        "scopes": { "inherited": false, "value": ["openid", "profile"] },
+        "redirectionUris": {
+          "inherited": false,
+          "value": ["https://zion.example.com/callback"]
+        },
+        "secretLabelIdentifier": { "inherited": false }
+      },
+      "advancedOAuth2ClientConfig": {
+        "descriptions": {
+          "inherited": false,
+          "value": ["The ${greeting} of the matrix"]
+        },
+        "grantTypes": { "inherited": false, "value": ["authorization_code"] },
+        "tokenEndpointAuthMethod": {
+          "inherited": false,
+          "value": "client_secret_basic"
+        },
+        "isConsentImplied": { "inherited": true, "value": false }
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": { "inherited": false },
+        "publicKeyLocation": { "inherited": false, "value": "jwks_uri" }
+      },
+      "overrideOAuth2ClientConfig": {
+        "providerOverridesEnabled": false,
+        "remoteConsentServiceId": null,
+        "evaluateScopeScript": "[Empty]",
+        "overrideableOIDCClaims": []
+      }
+    },
+    {
+      "_id": "neo-public",
+      "_rev": "771209114",
+      "_type": {
+        "_id": "OAuth2Client",
+        "name": "OAuth2 Clients",
+        "collection": true
+      },
+      "coreOAuth2ClientConfig": {
+        "userpassword": null,
+        "clientName": { "inherited": false, "value": [] },
+        "clientType": { "inherited": false, "value": "Public" }
+      },
+      "advancedOAuth2ClientConfig": {
+        "tokenEndpointAuthMethod": { "inherited": false, "value": "none" }
+      }
+    },
+    {
+      "_id": "Matrix.Worker",
+      "_rev": "11012",
+      "_type": {
+        "_id": "OAuth2Client",
+        "name": "OAuth2 Clients",
+        "collection": true
+      },
+      "coreOAuth2ClientConfig": {
+        "userpassword": null,
+        "agentgroup": "matrix-workers",
+        "clientType": { "inherited": true, "value": "Confidential" }
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": {
+          "inherited": false,
+          "value": "{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"matrix\",\"n\":\"sample\",\"e\":\"AQAB\"}]}"
+        }
+      }
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "zion-app",
+      "_rev": "5501",
+      "_type": {
+        "_id": "OAuth2Client",
+        "name": "OAuth2 Clients",
+        "collection": true
+      },
+      "coreOAuth2ClientConfig": {
+        "userpassword": null,
+        "clientType": { "inherited": false, "value": "Confidential" }
+      }
+    }
+  ]
+}

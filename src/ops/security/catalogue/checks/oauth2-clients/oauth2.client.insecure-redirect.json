@@ -41,13 +41,12 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Replace http and wildcard redirect URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
+      "summary": "Replace http and wildcard entries in the client's Redirection URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
       "preconditions": [],
       "reversible": false,
       "manual": {
-        "console": "Applications > <client> > Sign-in URLs",
         "docs": [
-          "am:oauth2-authz-grant"
+          "am:client-registration"
         ]
       },
       "script": []

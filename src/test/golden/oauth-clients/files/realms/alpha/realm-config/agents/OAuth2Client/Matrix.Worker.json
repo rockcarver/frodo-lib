@@ -1,0 +1,15 @@
+{
+  "_id": "Matrix.Worker",
+  "_type": {
+    "_id": "OAuth2Client",
+    "collection": true,
+    "name": "OAuth2 Clients"
+  },
+  "coreOAuth2ClientConfig": {
+    "agentgroup": "matrix-workers"
+  },
+  "signEncOAuth2ClientConfig": {
+    "jwkSet": "{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"matrix\",\"n\":\"sample\",\"e\":\"AQAB\"}]}"
+  },
+  "userpassword": "${APP_ALPHA_MATRIX_WORKER_CLIENT_SECRET_59062550}"
+}
