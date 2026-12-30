@@ -332,6 +332,60 @@ describe('the HMAC secret that HS256 needs', () => {
   });
 });
 
+describe('the hash salt of the provider', () => {
+  it.each([
+    [400, 'Invalid hashSalt placeholder-hash-salt in body'],
+    [500, 'placeholder-hash-salt'],
+  ])(
+    'is not in the reason of a write that answers %i and repeats it',
+    async (status, message) => {
+      tenant.writes.push({ status, message });
+      const frodo = tenant.frodo();
+      const prepared = await prepareFinding(frodo, PKCE);
+      const probe = journalProbe(tenant);
+      const results = await frodo.security.mitigate.apply([prepared.finding], {
+        approvals: [prepared.approval],
+        versions: KIT_VERSIONS,
+        saveJournal: probe.saveJournal,
+      });
+      expect(results[0].status).toBe('failed');
+      expect(
+        JSON.stringify([prepared.plan, results, probe.calls])
+      ).not.toContain('placeholder-hash-salt');
+    }
+  );
+
+  it('is reported by path only when the platform changed it', async () => {
+    tenant.writes.push({
+      stored: (body) => ({
+        ...body,
+        advancedOAuth2Config: {
+          ...(body.advancedOAuth2Config as object),
+          hashSalt: 'placeholder-other-salt',
+        },
+      }),
+    });
+    const frodo = tenant.frodo();
+    const prepared = await prepareFinding(frodo, PKCE);
+    const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+      approvals: [prepared.approval],
+      versions: KIT_VERSIONS,
+      saveJournal: () => undefined,
+    });
+    expect(result.differences).toEqual(['advancedOAuth2Config.hashSalt']);
+    expect(JSON.stringify(result)).not.toContain('placeholder-');
+  });
+});
+
+describe('PKCE answered as a boolean', () => {
+  it('has no plan that writes, so nothing is approved and then refused', async () => {
+    tenant.providers.alpha.advancedOAuth2Config.codeVerifierEnforced = false;
+    const { plan } = await prepareFinding(tenant.frodo(), PKCE);
+    expect(plan.status).toBe('refused');
+    expect(plan.writes).toEqual([]);
+  });
+});
+
 describe('the rows of the access token signing algorithm', () => {
   it('change each algorithm that the bundled policy calls quantum-vulnerable to HS256', async () => {
     expect(

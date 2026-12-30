@@ -83,6 +83,8 @@ export const SENSITIVE_FIELD_NAMES: readonly string[] = [
   'authid',
   'code_verifier',
   'valuebase64',
+  // the hash salt of an OAuth2 provider, which a write of the provider sends back
+  'hashsalt',
   // the other spellings of a credential that a body, a configuration or a form may use
   // the same names written with a separator, which a text is read for as it is written
   'user_password',

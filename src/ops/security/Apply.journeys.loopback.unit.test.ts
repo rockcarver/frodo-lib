@@ -500,7 +500,7 @@ describe('the level that is asked for', () => {
     expect(setup.plan.level).toBe(1);
     expect(setup.plan.levels).toEqual([
       { level: 1, strategy: 'assisted' },
-      { level: 2, strategy: 'assisted' },
+      { level: 2, strategy: 'manual' },
       { level: 3, hardStop: true, strategy: 'assisted' },
     ]);
     const { result } = await applied(setup);

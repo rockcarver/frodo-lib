@@ -49,7 +49,12 @@
         {
           "op": "set",
           "path": "advancedOAuth2Config.codeVerifierEnforced",
-          "to": "true"
+          "to": "true",
+          "when": {
+            "path": "advancedOAuth2Config.codeVerifierEnforced",
+            "op": "eq",
+            "value": "false"
+          }
         },
         {
           "op": "assert",

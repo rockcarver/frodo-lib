@@ -48,7 +48,7 @@
         },
         {
           "kind": "confirm",
-          "message": "A revert turns lockout off again, but it does not unlock accounts that were locked in the meantime: an administrator has to reactivate each of them."
+          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
         },
         {
           "kind": "confirm",
