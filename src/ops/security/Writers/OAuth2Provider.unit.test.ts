@@ -151,6 +151,81 @@ describe.each([
   });
 });
 
+describe('client overrides of the access token signatures', () => {
+  const CLIENTS =
+    '/am/json/realms/root/realms/alpha/realm-config/agents/OAuth2Client';
+  const overriding = (overrides: Record<string, unknown>) => ({
+    _id: 'app',
+    overrideOAuth2ClientConfig: {
+      providerOverridesEnabled: true,
+      statelessTokensEnabled: true,
+      tokenEncryptionEnabled: false,
+      ...overrides,
+    },
+  });
+  const serverSide = () => {
+    tenant.providers.alpha.coreOAuth2Config.statelessTokensEnabled = false;
+  };
+  const scan = () =>
+    tenant.frodo().security.scan({
+      realm: 'alpha',
+      versions: KIT_VERSIONS,
+      checks: [SIGNING],
+    });
+
+  it('find the provider when a client asks for client-side tokens and the provider does not', async () => {
+    serverSide();
+    tenant.clients = [{ _id: 'other' }, overriding({})];
+    const report = await scan();
+    expect(report.findings.map((finding) => finding.check)).toEqual([SIGNING]);
+    expect(tenant.count('GET', CLIENTS)).toBe(1);
+  });
+
+  it.each([
+    ['overrides that are switched off', { providerOverridesEnabled: false }],
+    ['server-side tokens', { statelessTokensEnabled: false }],
+    [
+      'encrypted tokens, which are not signed',
+      { tokenEncryptionEnabled: true },
+    ],
+  ])('do not find it for %s', async (_what, overrides) => {
+    serverSide();
+    tenant.clients = [overriding(overrides)];
+    expect((await scan()).findings).toEqual([]);
+  });
+
+  it('are not read when the provider issues client-side tokens itself', async () => {
+    await scan();
+    expect(tenant.count('GET', CLIENTS)).toBe(0);
+  });
+
+  it('make the provider unreadable, not clean, when the clients cannot be read', async () => {
+    serverSide();
+    tenant.clients = { status: 500 };
+    const report = await scan();
+    expect(report.findings).toEqual([]);
+    expect(JSON.stringify(report.coverage)).toContain(
+      'Error reading security OAuth2 provider'
+    );
+  });
+
+  it('are mitigated by the algorithm of the provider, and the derived member is not sent', async () => {
+    serverSide();
+    tenant.clients = [overriding({})];
+    const frodo = tenant.frodo();
+    const prepared = await prepareFinding(frodo, SIGNING);
+    const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+      approvals: [prepared.approval],
+      versions: KIT_VERSIONS,
+      saveJournal: () => undefined,
+    });
+    expect(result.status).toBe('applied');
+    const [put] = tenant.requests.filter((request) => request.method === 'PUT');
+    expect(put.body).not.toHaveProperty('clientOverrides');
+    expect(tenant.providers.alpha).not.toHaveProperty('clientOverrides');
+  });
+});
+
 describe('the rows of the access token signing algorithm', () => {
   it('change each algorithm that the bundled policy calls quantum-vulnerable to HS256', async () => {
     expect(

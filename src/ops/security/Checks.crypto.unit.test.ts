@@ -158,6 +158,8 @@ describe('the OAuth 2.0 checks of the post-quantum inventory', () => {
       const weak = OAUTH_CHECKS[3][0];
       expect(await run(quantum, use('RSA-OAEP-256'))).toHaveLength(1);
       expect(await run(quantum, use('ECDH-ES+A128KW'))).toHaveLength(1);
+      expect(await run(quantum, use('X25519'))).toHaveLength(1);
+      expect(await run(quantum, use('X448'))).toHaveLength(1);
       expect(await run(quantum, use('A256KW'))).toEqual([]);
       expect(await run(quantum, use('dir'))).toEqual([]);
       expect(await run(quantum, use('RSA1_5'))).toEqual([]);

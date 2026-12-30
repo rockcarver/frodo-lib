@@ -57,6 +57,8 @@ export type SecurityLoopback = {
   requests: LoopbackRequest[];
   /** the settings that the tenant holds now, by realm: a test may change them between two requests */
   held: Record<string, Record<string, unknown>>;
+  /** the OAuth2 clients that every realm lists, or the status that the list is refused with */
+  clients: Record<string, unknown>[] | { status: number };
   /** the OAuth2 provider of each realm */
   providers: Record<string, Record<string, any>>;
   /** the answer to the environment information, changed by a test */
@@ -128,6 +130,9 @@ export const oauth2Provider = (): Record<string, unknown> => ({
   pluginsConfig: {},
 });
 
+const CLIENTS_PATH =
+  /^\/am\/json\/realms\/root\/realms\/[^/]+\/realm-config\/agents\/OAuth2Client$/;
+
 const PROVIDER_PATH =
   /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/services\/oauth-oidc$/;
 
@@ -143,6 +148,7 @@ export async function startSecurityLoopback(
     held: structuredClone(
       options.settings ?? { alpha: authenticationSettings() }
     ),
+    clients: [] as SecurityLoopback['clients'],
     providers: { alpha: oauth2Provider() } as SecurityLoopback['providers'],
     info: options.info ?? ({ answer: OPEN_ENVIRONMENT } as LoopbackInfo),
     writes: [] as (LoopbackWrite | undefined)[],
@@ -177,6 +183,16 @@ export async function startSecurityLoopback(
         } else if ('status' in info)
           json(response, info.status, info.body ?? {});
         else json(response, 200, info.answer);
+        return;
+      }
+      if (request.method === 'GET' && CLIENTS_PATH.test(path)) {
+        const clients = tenant.clients;
+        if (!Array.isArray(clients))
+          json(response, clients.status, {
+            code: clients.status,
+            message: 'No',
+          });
+        else json(response, 200, { result: clients, pagedResultsCookie: null });
         return;
       }
       const provided = PROVIDER_PATH.exec(path);

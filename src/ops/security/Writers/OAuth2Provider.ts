@@ -2,7 +2,10 @@ import type { OAuth2ProviderSkeleton } from '../../../api/OAuth2ProviderApi';
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import { updateOAuth2Provider } from '../../OAuth2ProviderOps';
-import { readProviderSecuritySource } from '../Sources/OAuth2Provider';
+import {
+  readProviderSecuritySource,
+  SECURITY_PROVIDER_CLIENT_OVERRIDES,
+} from '../Sources/OAuth2Provider';
 import type { SecuritySourceWriter } from './index';
 
 const NOT_AN_OBJECT = 'The OAuth2 provider is not an object';
@@ -37,9 +40,12 @@ export function createOAuth2ProviderWriter({
     async write(whole: unknown): Promise<void> {
       const problem = refuse(whole);
       if (problem) throw new FrodoError(problem);
+      // what the source derived from the clients is no part of the stored object
+      const provider = { ...(whole as Record<string, unknown>) };
+      delete provider[SECURITY_PROVIDER_CLIENT_OVERRIDES];
       // the revision is left out by the request; the answer is not trusted: a read follows
       await updateOAuth2Provider({
-        providerData: whole as OAuth2ProviderSkeleton,
+        providerData: provider as OAuth2ProviderSkeleton,
         state,
       });
     },

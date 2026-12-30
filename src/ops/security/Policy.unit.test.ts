@@ -61,7 +61,12 @@ describe('the crypto section of the defaults', () => {
     );
     expect(crypto.jws.quantumVulnerable).not.toContain('HS256');
     expect(crypto.jwe.quantumVulnerable).toEqual(
-      expect.arrayContaining(['RSA-OAEP-256', 'ECDH-ES+A256KW'])
+      expect.arrayContaining([
+        'RSA-OAEP-256',
+        'ECDH-ES+A256KW',
+        'X25519',
+        'X448',
+      ])
     );
     expect(crypto.jwe.quantumVulnerable).not.toContain('A256KW');
     expect(crypto.jwe.weak).toEqual(['RSA1_5']);

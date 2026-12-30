@@ -5,7 +5,7 @@
   "name": "Quantum-vulnerable access token signatures",
   "schedule": "signatures",
   "risk": "info",
-  "explanation": "The provider issues access tokens that hold their content and signs them with an RSA or elliptic-curve algorithm. A future quantum computer that breaks these algorithms could forge tokens that resource servers accept. HMAC algorithms such as HS256 are not affected.",
+  "explanation": "The provider, or a client that overrides it, issues access tokens that hold their content and signs them with an RSA or elliptic-curve algorithm. A future quantum computer that breaks these algorithms could forge tokens that resource servers accept. HMAC algorithms such as HS256 are not affected.",
   "riskRationale": "A short-lived token signed today is not at risk later, so this is an inventory of what has to migrate. The dates of the profile raise the risk as the algorithms are deprecated and disallowed.",
   "applies": {
     "deployments": [
@@ -23,11 +23,20 @@
     "type": "property",
     "all": [
       {
-        "path": "coreOAuth2Config.statelessTokensEnabled",
-        "op": "in",
-        "value": [
-          true,
-          "true"
+        "any": [
+          {
+            "path": "coreOAuth2Config.statelessTokensEnabled",
+            "op": "in",
+            "value": [
+              true,
+              "true"
+            ]
+          },
+          {
+            "path": "clientOverrides.statelessTokensEnabled",
+            "op": "eq",
+            "value": true
+          }
         ]
       },
       {
@@ -124,6 +133,22 @@
         }
       },
       "expect": "none"
+    },
+    {
+      "name": "server-side tokens, but a client overrides to client-side tokens",
+      "data": {
+        "coreOAuth2Config": {
+          "statelessTokensEnabled": false
+        },
+        "advancedOAuth2Config": {
+          "tokenSigningAlgorithm": "RS256"
+        },
+        "clientOverrides": {
+          "statelessTokensEnabled": true
+        }
+      },
+      "expect": "finding",
+      "expectTo": "HS256"
     },
     {
       "name": "server-side tokens",

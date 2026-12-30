@@ -53,6 +53,8 @@ export const SAFE_SECURITY_PATHS: Record<
     'advancedOAuth2Config.codeVerifierEnforced',
     'advancedOAuth2Config.tokenSigningAlgorithm',
     'coreOAuth2Config.statelessTokensEnabled',
+    // derived from the client overrides of the realm
+    'clientOverrides.statelessTokensEnabled',
   ]),
   // algorithm names, their switches and the address of a client's keys; never a key
   'oauth2-clients': new Set([
