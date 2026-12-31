@@ -9,7 +9,7 @@ Any direct commits to the repository are not allowed. Pull requests (PR) are mos
 Please refer to these couple of excellent resources for getting started with forking the repo and contributing to github open source projects in general. These are great reads not only for someone new to this, even regular github contributors may find some great tidbits of information.
 
 - [https://github.com/firstcontributions/first-contributions](https://github.com/firstcontributions/first-contributions)
-  Also take a look at [Additional material](https://github.com/firstcontributions/first-contributions/blob/master/additional-material/git_workflow_scenarios/additional-material.md) towards the end, as there are some good tips on that page.
+  Also take a look at [Additional material](https://github.com/firstcontributions/first-contributions/blob/main/docs/additional-material/git_workflow_scenarios/additional-material.md) towards the end, as there are some good tips on that page.
 
 OR
 
@@ -510,4 +510,4 @@ Lasting decisions are written down in [decisions/](decisions/README.md) (decisio
 
 `AGENTS.md` opens with the five laws that get broken most, each with its reason and the check that catches it, and stays short; what matters for part of the code goes into a file of `.github/instructions/`. Claude Code does not read that folder: it reads `.claude/rules/`, which is generated from it ([core 0026](decisions/core/0026-agent-guidance-has-one-source-and-per-tool-copies-are-generated-from-it.md)). After you change an instruction file, run `npm run generate-claude-rules` and commit the result; never edit a file of `.claude/rules/` by hand. `npm run generate-claude-rules -- --check` lists what differs, and `src/claudeRules.test.ts` fails for it. To see which instruction files a Claude Code session loaded at launch, run `/context all` and read the memory files; to see which rules it has loaded since, ask the session. A source in a subfolder of `.github/instructions/` keeps its path in `.claude/rules/`.
 
-Step-by-step procedures (build the library, record tests, write a decision record, review an agent's pull request, change the CI pipeline, release the library) are skills in [.claude/skills/](.claude/skills), which Claude Code and the GitHub Copilot cloud agent load on demand. They link the rules above and never restate them.
+Step-by-step procedures (build the library, record tests, write a decision record, review an agent's pull request, change the CI pipeline, release the library, prepare a major release) are skills in [.claude/skills/](.claude/skills), which Claude Code and the GitHub Copilot cloud agent load on demand. They link the rules above and never restate them.

@@ -1,6 +1,6 @@
 # Frodo Library Release Pipeline
 
-The Frodo Library project uses an automated release pipeline defined in [../.github/workflows/pipeline.yml](../.github/workflows/pipeline.yml).
+The Frodo Library project uses an automated release pipeline defined in [.github/workflows/pipeline.yml](.github/workflows/pipeline.yml).
 
 For the tools underneath the pipeline — bundler, the axios dts postinstall
 patch, the TypeScript version policy, lint, and the maintenance history of
@@ -513,8 +513,8 @@ Release job (needs build + npm-release):
 
 GitHub release assets currently include:
 
-- [../CHANGELOG.md](../CHANGELOG.md)
-- [../LICENSE](../LICENSE)
+- [CHANGELOG.md](CHANGELOG.md)
+- [LICENSE](LICENSE)
 - `Release.txt`
 
 ### Doc
@@ -557,7 +557,7 @@ Code copied into `src/ext/` has no version to look up and is not covered.
 If a bad release slips through:
 
 1. Delete the incorrect GitHub release from the releases page.
-2. Revert release content changes in [../CHANGELOG.md](../CHANGELOG.md), [../package.json](../package.json), and [../package-lock.json](../package-lock.json).
+2. Revert release content changes in [CHANGELOG.md](CHANGELOG.md), [package.json](package.json), and [package-lock.json](package-lock.json).
 3. Merge the corrective PR.
 4. Remove the incorrect npm version if needed:
 
