@@ -56,6 +56,7 @@ import { attachDirectConfigurationControlHeader } from './DirectConfigurationCon
 import { attachKeptSecretWrite } from './KeptSecretWrite';
 import { attachMaskedWrite } from './MaskedWrite';
 import { assertRequestPath } from './RequestPathRefusal';
+import { attachWriteAnswerGuard } from './WriteAnswerGuard';
 
 export type ResourceConfig = { apiVersion?: string };
 
@@ -1143,6 +1144,8 @@ export function generateAmApi({
     curlirizeResponses(request, state);
   }
 
+  attachWriteAnswerGuard(request, { refuseEmptyPut: true });
+
   attachRequestPathGuard(request);
 
   return request;
@@ -1366,6 +1369,8 @@ export function generateIdmApi({
     curlirizeResponses(request, state);
   }
 
+  attachWriteAnswerGuard(request, { refuseEmptyPut: true });
+
   attachRequestPathGuard(request);
 
   return request;
@@ -1430,6 +1435,8 @@ export function generateIdmSystemApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachWriteAnswerGuard(request, { refuseEmptyPut: true });
 
   attachRequestPathGuard(request);
 
@@ -1645,6 +1652,8 @@ export function generateEnvApi({
     curlirizeResponses(request, state);
   }
 
+  attachWriteAnswerGuard(request, { refuseEmptyPut: false });
+
   attachRequestPathGuard(request);
 
   return request;
@@ -1712,6 +1721,8 @@ export function generateGovernanceApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachWriteAnswerGuard(request, { refuseEmptyPut: false });
 
   attachRequestPathGuard(request);
 
@@ -1781,6 +1792,8 @@ export function generateWSFedApi({
     curlirizeResponses(request, state);
   }
 
+  attachWriteAnswerGuard(request, { refuseEmptyPut: false });
+
   attachRequestPathGuard(request);
 
   return request;
@@ -1829,6 +1842,8 @@ export function generateReleaseApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachWriteAnswerGuard(request, { refuseEmptyPut: false });
 
   attachRequestPathGuard(request);
 

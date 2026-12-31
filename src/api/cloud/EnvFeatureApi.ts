@@ -4,6 +4,7 @@ import Constants from '../../shared/Constants';
 import { State } from '../../shared/State';
 import { getHostOnlyUrl } from '../../utils/ForgeRockUtils';
 import { generateEnvApi } from '../BaseApi';
+import { ANY_ANSWER } from '../WriteAnswerGuard';
 
 const envFeaturesURLTemplate = '%s/environment/feature';
 const envFeatureActionURLTemplate = '%s/environment/feature/%s?_action=%s';
@@ -104,6 +105,8 @@ export async function installEnvFeature({
     {},
     {
       withCredentials: true,
+      // any 2xx answer is taken: only the status of the feature proves it
+      ...ANY_ANSWER,
     }
   );
   return data;
@@ -138,6 +141,8 @@ export async function uninstallEnvFeature({
     {},
     {
       withCredentials: true,
+      // any 2xx answer is taken: only the status of the feature proves it
+      ...ANY_ANSWER,
     }
   );
   return data;
