@@ -12,6 +12,8 @@ gone from (or newly deprecated in) the version(s) named in its section.
 
 ## Upgrading to 5.x
 
+> Upgrading from 4.x? Start with the [upgrade guide](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md): one short entry per breaking change, with examples.
+
 ### From 4.x
 
 **Root exports** (5.0.0 removes every function and constant from the package
@@ -566,12 +568,10 @@ releases missed):
   tree, but never leaves it); a `?` or a `;` in an id: the first `?` starts the
   query, so the id `x?y` addresses the object `x`, NOT a path below it (a
   server may cut the path parameters off at a `;` too, so `x;y` may address `x`
-  as well; how a server reads a `;` is not verified), and
+  as well; how a server reads a `;` is not verified), while
   `deleteScript('x?y')`, `deleteConfigEntity('x?y')` and
-  `deleteManagedObject(type, 'x?y')` delete the object `x` (the per-function
-  checks refused the id; a caller that hands an id of a person or of a tenant
-  to such a function, as a selector of the command line does, has to refuse a
-  `?` and a `;` itself); a value that is not text, which is written into the
+  `deleteManagedObject(type, 'x?y')` are refused by the check of the delete
+  function itself (see the delete entries below); a value that is not text, which is written into the
   path as text and sent (`deleteManagedObject(type, undefined)` deletes the
   object `undefined`, `deleteScript(null)` the script `null`,
   `deleteConfigEntity(undefined)` asks `/openidm/config/undefined`, an object
@@ -697,9 +697,8 @@ releases missed):
   A `sync` configuration that was already written with derived values stays as
   it is: nothing repairs it. The configuration is still read and written in two
   requests without a revision check, so a change made in between is lost.
-  `frodo.idm.mapping.deleteMappings` with a connector or a managed object type,
-  and `frodo.idm.mapping.updateMapping` of a legacy mapping, are not changed and
-  still write derived values.
+  The other legacy mapping writes do the same, see [legacy mapping
+  writes](#legacy-mapping-writes).
 - <a name="agent-read-failures"></a>`agent list`, `agent export` and `agent delete -a` (`readAgents` and every
   library function that calls it) now skip an unavailable agent type only when
   its request returns HTTP 501. Other per-type request failures are collected

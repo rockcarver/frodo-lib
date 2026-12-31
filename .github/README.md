@@ -15,6 +15,7 @@ Frodo-lib powers [frodo-cli](https://github.com/rockcarver/frodo-cli), the comma
 - [Using the library](#using-the-library)
 - [Recording and replaying HTTP traffic](#recording-and-replaying-http-traffic)
 - [Library API docs](#library-api-docs)
+- [Upgrading from 4.x](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md)
 - [Migration guide](https://github.com/rockcarver/frodo-lib/blob/main/MIGRATION.md)
 - [Request features or report issues](#feature-requests)
 - [Contributing](#contributing)
@@ -36,6 +37,8 @@ The per-file `./types/*` deep-import subpath is deprecated.
   Node.js 18 and 20.
 
 ### Breaking changes and migration
+
+Upgrading from 4.x? Start with the [upgrade guide](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md).
 
 Full migration guidance — every removed and deprecated value per major
 version, with replacements — is maintained in the
@@ -304,7 +307,7 @@ const {
 } = require('@rockcarver/frodo-lib');
 ```
 
-`require()` loads the same ES module build as `import`, so both give one `state` and one `FrodoError`. It needs Node.js 22.12 or later; older versions throw `ERR_REQUIRE_ESM`, and Jest in CommonJS mode cannot load the real library. The [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two) lists what changed.
+`require()` loads the same ES module build as `import`, so both give one `state` and one `FrodoError`. It needs Node.js 22.12 or later; Node.js before 20.19, and 22.0 to 22.11, throw `ERR_REQUIRE_ESM`, and Jest in CommonJS mode cannot load the real library. The [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two) lists what changed.
 
 ### Import data-model types (TypeScript)
 
