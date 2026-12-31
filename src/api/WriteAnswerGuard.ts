@@ -1,5 +1,6 @@
 import type {
   AxiosInstance,
+  AxiosRequestConfig,
   AxiosResponseHeaders,
   AxiosResponseTransformer,
 } from 'axios';
@@ -17,11 +18,20 @@ import { FrodoError } from '../ops/FrodoError';
  *   with the stored object (AM and IDM). The environment API, for one, answers
  *   some of its writes with no body at all.
  *
+ * A request whose answer is judged by its status alone says so with
+ * {@link ANY_ANSWER}: the install and the uninstall of an environment feature.
+ *
  * It is for the resource APIs: the authentication and OAuth 2.0 endpoints have
  * answers of their own, pages included.
  */
 
 const WRITES = ['put', 'post', 'patch', 'delete'];
+
+/**
+ * For a request whose answer is judged by its status alone, so that any body is
+ * accepted: add it to the configuration of the request.
+ */
+export const ANY_ANSWER = { frodoAnyAnswer: true } as AxiosRequestConfig;
 
 function guardFor(
   method: string,
@@ -67,7 +77,12 @@ export function attachWriteAnswerGuard(
   const guards = new WeakSet<AxiosResponseTransformer>();
   request.interceptors.request.use((config) => {
     const method = (config.method ?? 'get').toLowerCase();
-    if (!WRITES.includes(method)) return config;
+    if (
+      !WRITES.includes(method) ||
+      (config as { frodoAnyAnswer?: boolean }).frodoAnyAnswer
+    ) {
+      return config;
+    }
     const transforms = [config.transformResponse ?? []].flat();
     // a request that is sent again keeps the check it has
     if (!transforms.some((transform) => guards.has(transform))) {
