@@ -64,6 +64,24 @@ export type ScriptType = {
     scriptTypeData: ScriptTypeSkeleton
   ): Promise<ScriptTypeSkeleton>;
   /**
+   * Read the engine configuration of a script type: the classes that its scripts may and may not use (`whiteList`, `blackList`) and the limits of the script engine. It is a server-wide (global) setting.
+   * @param {string} scriptTypeId script type id, e.g. OAUTH2_ACCESS_TOKEN_MODIFICATION
+   * @returns {Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration
+   */
+  readScriptingEngineConfiguration(
+    scriptTypeId: string
+  ): Promise<EngineConfigurationSkeleton>;
+  /**
+   * Replace the engine configuration of a script type. It is a server-wide (global) setting that applies to every script of the type, in every realm: read it, change only what must change and write the whole of it back.
+   * @param {string} scriptTypeId script type id
+   * @param {EngineConfigurationSkeleton} engineConfigurationData the whole engine configuration
+   * @returns {Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration
+   */
+  updateScriptingEngineConfiguration(
+    scriptTypeId: string,
+    engineConfigurationData: EngineConfigurationSkeleton
+  ): Promise<EngineConfigurationSkeleton>;
+  /**
    * Import script types. Every script type is tried: a script type that cannot be imported does not stop the others.
    * @param {ScriptTypeExportInterface} importData script type import data
    * @param {string} scriptTypeId Optional script type id. If supplied, only the script type of that id is imported. Takes priority over scriptTypeUrl if both are provided.
@@ -101,6 +119,21 @@ export default (state: State): ScriptType => {
       scriptTypeData: ScriptTypeSkeleton
     ): Promise<ScriptTypeSkeleton> {
       return updateScriptType({ scriptTypeId, scriptTypeData, state });
+    },
+    async readScriptingEngineConfiguration(
+      scriptTypeId: string
+    ): Promise<EngineConfigurationSkeleton> {
+      return readScriptingEngineConfiguration({ scriptTypeId, state });
+    },
+    async updateScriptingEngineConfiguration(
+      scriptTypeId: string,
+      engineConfigurationData: EngineConfigurationSkeleton
+    ): Promise<EngineConfigurationSkeleton> {
+      return updateScriptingEngineConfiguration({
+        scriptTypeId,
+        engineConfigurationData,
+        state,
+      });
     },
     async importScriptTypes(
       importData: ScriptTypeExportInterface,
@@ -334,6 +367,57 @@ export async function updateScriptType({
   state: State;
 }): Promise<ScriptTypeSkeleton> {
   return putScriptType({ scriptTypeId, scriptTypeData, state });
+}
+
+/**
+ * Read the engine configuration of a script type
+ * @param {string} scriptTypeId script type id
+ * @returns {Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration
+ */
+export async function readScriptingEngineConfiguration({
+  scriptTypeId,
+  state,
+}: {
+  scriptTypeId: string;
+  state: State;
+}): Promise<EngineConfigurationSkeleton> {
+  try {
+    return await getScriptingEngineConfiguration({ scriptTypeId, state });
+  } catch (error) {
+    throw new FrodoError(
+      `Error reading the script engine configuration of ${scriptTypeId}`,
+      error
+    );
+  }
+}
+
+/**
+ * Replace the engine configuration of a script type
+ * @param {string} scriptTypeId script type id
+ * @param {EngineConfigurationSkeleton} engineConfigurationData the whole engine configuration
+ * @returns {Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration
+ */
+export async function updateScriptingEngineConfiguration({
+  scriptTypeId,
+  engineConfigurationData,
+  state,
+}: {
+  scriptTypeId: string;
+  engineConfigurationData: EngineConfigurationSkeleton;
+  state: State;
+}): Promise<EngineConfigurationSkeleton> {
+  try {
+    return await putScriptingEngineConfiguration({
+      scriptTypeId,
+      engineConfigurationData,
+      state,
+    });
+  } catch (error) {
+    throw new FrodoError(
+      `Error updating the script engine configuration of ${scriptTypeId}`,
+      error
+    );
+  }
 }
 
 /**

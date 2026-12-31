@@ -76,6 +76,29 @@ describe('BrowserAuthenticateOps device-authorization flow', () => {
     expect(deviceAuthorizationRequest).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ['openid fr:idm:*', true],
+    ['openid', true],
+    ['fr:idm:*', false],
+  ])(
+    '1b: A device code request for [%s] carries a nonce: %s',
+    async (scope, expected) => {
+      accessToken.mockResolvedValueOnce({ access_token: 'at', expires_in: 1 });
+
+      await startDeviceAuthorizationFlow({
+        clientId: 'c',
+        scope,
+        promptHandler: noopPromptHandler,
+        state,
+      });
+
+      const { data } = deviceAuthorizationRequest.mock.calls[0][0] as {
+        data: string;
+      };
+      expect(!!new URLSearchParams(data).get('nonce')).toBe(expected);
+    }
+  );
+
   test('2: Keeps polling through authorization_pending and slow_down before succeeding', async () => {
     const pending = new FrodoError(
       'Error getting oauth2 access token',

@@ -210,7 +210,7 @@ describe('ForgeOps browser login (getTokensInteractive)', () => {
     expect(state.getUseBearerTokenForAmApis()).toBe(true);
     expect(getAuthenticationSettings).toHaveBeenCalledTimes(1);
     expect(printHandler).toHaveBeenCalledWith(
-      expect.stringMatching(/no session-capture script configured/),
+      expect.stringMatching(/returned no Access Management session/),
       'warn',
       expect.anything()
     );
@@ -220,6 +220,8 @@ describe('ForgeOps browser login (getTokensInteractive)', () => {
       expect.objectContaining({ idOrDn: 'jdoe' })
     );
     expect(tokens.subject).toBe('jdoe');
+    // without it every realm call of the session fails
+    expect(state.getRealm()).toBe('/');
   });
 });
 

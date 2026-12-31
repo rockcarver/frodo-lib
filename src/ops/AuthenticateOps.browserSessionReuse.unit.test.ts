@@ -277,8 +277,9 @@ describe('getTokens() reuses a cached browser-login session instead of a fresh i
     expect(runInteractiveAuthorizationCodeFlow).toHaveBeenCalledTimes(1);
     expect(getSessionInfo).toHaveBeenCalledTimes(1);
 
+    const reusing = freshState({ cachePath, deploymentType: 'forgeops' });
     const second = await getTokens({
-      state: freshState({ cachePath, deploymentType: 'forgeops' }),
+      state: reusing,
       autoRefresh: false,
       promptHandler,
     });
@@ -287,6 +288,8 @@ describe('getTokens() reuses a cached browser-login session instead of a fresh i
     // re-ran the actual interactive browser round trip.
     expect(runInteractiveAuthorizationCodeFlow).toHaveBeenCalledTimes(1);
     expect(getSessionInfo).toHaveBeenCalledTimes(2);
+    // a reused session has the realm that a login would have set
+    expect(reusing.getRealm()).toBe('/');
   });
 
   test('3: classic (session-capture path) — a second call reuses the cached AM session with no interactive round trip', async () => {

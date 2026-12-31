@@ -144,7 +144,7 @@ describe('Classic browser login (getTokensInteractive)', () => {
       })
     );
 
-    expect(error.message).toMatch(/requires a session-capture script/);
+    expect(error.message).toMatch(/returned no Access Management session/);
     expect(error.code).toBe('BROWSER_LOGIN_CLASSIC_SESSION_CAPTURE_REQUIRED');
     expect(state.getUseBearerTokenForAmApis()).toBeFalsy();
     expect(getAuthenticationSettings).not.toHaveBeenCalled();
