@@ -422,6 +422,15 @@ export class ProxyAgent extends Agent {
 
   constructor(options?: ProxyAgentOptions) {
     super(options as AgentOptions);
+    // This agent only hands a request to the agent that makes its connection,
+    // and that agent keeps to `maxSockets`. agent-base would count a request
+    // against `maxSockets` of this agent too, while it chooses that agent, and
+    // Node.js never takes up again what had to wait here: every request beyond
+    // the limit waited for ever (frodo-lib#1320). Nothing is counted here.
+    // `maxSockets` itself stays, because Node.js reads it for the `Connection`
+    // header of a request.
+    (this as unknown as { incrementSockets: () => null }).incrementSockets =
+      () => null;
     this.connectOpts = options;
     this.httpAgent =
       options?.httpAgent || new HttpAgent(options as AgentOptions);
@@ -484,7 +493,15 @@ export class ProxyAgent extends Agent {
       const ProxyAgentClass = await load();
       // a request that was made at the same time may have made it meanwhile
       if (!this.cache.has(key)) {
-        const made = new ProxyAgentClass(proxy, this.connectOpts);
+        // The agent of a proxy makes no request wait for a socket: it is one of
+        // agent-base too, which loses a waiting request when a connection fails,
+        // and a request for an http: target that waits would then reuse a
+        // connection to the proxy (lib#985).
+        const made = new ProxyAgentClass(proxy, {
+          ...this.connectOpts,
+          maxSockets: Infinity,
+          maxTotalSockets: Infinity,
+        });
         endSilentProxyConnections(made, this.connectOpts?.timeout);
         this.cache.set(key, made);
       }
