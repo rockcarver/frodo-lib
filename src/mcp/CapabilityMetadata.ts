@@ -4722,6 +4722,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     largeResultHint:
       'Read the one script type that you need with `scriptType.readScriptType` and its `scriptTypeId`.',
   },
+  'scriptType.readScriptingEngineConfiguration': { supportsRealm: false },
+  'scriptType.updateScriptingEngineConfiguration': {
+    riskClass: 'critical',
+    mutating: true,
+    supportsRealm: false,
+    notes:
+      'Replaces the whole engine configuration of one script type, a server-wide setting: the classes that its scripts may use (`whiteList`) and may not use (`blackList`), `useSecurityManager` and the limits of the engine. It applies to every script of the type in every realm, and a wider allow list or a disabled security manager lets a script reach classes that the server keeps from it. Read the configuration with scriptType.readScriptingEngineConfiguration, change only what must change and pass the whole of it back.',
+  },
   'secretStore.createSecretStoreExportTemplate': { excluded: true },
   'theme.createThemeExportTemplate': { excluded: true },
   'email.template.createEmailTemplateExportTemplate': { excluded: true },
