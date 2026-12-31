@@ -10,6 +10,11 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-111] - 2026-12-31
+
+### Fixed
+- Resolved issues with browser and device login on current ForgeOps. Authorization and device code requests now include a `nonce` when requesting `openid`. Additionally, browser or device logins, as well as reused browser sessions, now set the default realm of the deployment type to prevent crashes. On Cloud, commands without a realm argument default to `alpha` after such logins. (#1550)
+
 ## [v5.0.0-110] - 2026-12-30
 
 ### Fixed
@@ -3692,6 +3697,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-111]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-110...v5.0.0-111
 [v5.0.0-110]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-109...v5.0.0-110
 [v5.0.0-109]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-108...v5.0.0-109
 [v5.0.0-108]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-107...v5.0.0-108
