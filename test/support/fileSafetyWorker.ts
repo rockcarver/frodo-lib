@@ -23,6 +23,7 @@ import { saveConnectionProfile } from '../../src/ops/ConnectionProfileOps';
 import { createJwkRsa } from '../../src/ops/JoseOps';
 import StateImpl from '../../src/shared/State';
 import DataProtection from '../../src/utils/DataProtection';
+import { sleepSync } from '../../src/utils/ExportImportUtils';
 import { withFileLockSync } from '../../src/utils/FileLockUtils';
 
 type Args = {
@@ -33,6 +34,11 @@ type Args = {
   times: number;
   /** epoch ms: all workers wait for it, so that they start at the same moment */
   startAt?: number;
+  /**
+   * All `parties` workers wait in `dir` until the last one has loaded, however
+   * long loading takes, and then start at the same moment.
+   */
+  barrier?: { dir: string; parties: number };
   /** `count` only: refuse creating the lock file now and then, as Windows does */
   windowsRefusals?: boolean;
 };
@@ -59,6 +65,19 @@ function refuseLockCreateLikeWindows(file: string) {
     }
     return realOpenSync(...openArgs);
   }) as typeof fs.openSync;
+}
+
+/** How long a worker waits for the others; one of them may have died. */
+const BARRIER_TIMEOUT_MS = 150_000;
+
+function waitForAll({ dir, parties }: NonNullable<Args['barrier']>) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${dir}/${process.pid}`, '');
+  const deadline = Date.now() + BARRIER_TIMEOUT_MS;
+  while (fs.readdirSync(dir).length < parties) {
+    if (Date.now() > deadline) throw new Error('not every worker started');
+    sleepSync(1);
+  }
 }
 
 function count(args: Args) {
@@ -102,6 +121,7 @@ async function masterKey(args: Args) {
 (async () => {
   const args: Args = JSON.parse(process.argv[2]);
   // wait for the common start, so that the processes really run together
+  if (args.barrier) waitForAll(args.barrier);
   while (args.startAt && Date.now() < args.startAt) {
     // busy wait: a timer would wake the processes up at different moments
   }

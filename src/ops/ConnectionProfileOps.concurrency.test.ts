@@ -53,7 +53,7 @@ describe('connection profiles and master key used by several processes at the sa
     fs.writeFileSync(file, JSON.stringify(existing, null, 2));
     const workers = 6;
     const times = 8;
-    const startAt = Date.now() + 3000;
+    const barrier = { dir: resolve(TMP_DIR, 'ready'), parties: workers };
     // a reader that parses the file all the time would see a torn write
     const stopFile = resolve(TMP_DIR, 'stop');
     let unparsable = 0;
@@ -75,7 +75,7 @@ describe('connection profiles and master key used by several processes at the sa
             file,
             masterKeyPath,
             times,
-            startAt,
+            barrier,
           })
         )
       );
@@ -83,6 +83,7 @@ describe('connection profiles and master key used by several processes at the sa
     } finally {
       clearInterval(reader);
       fs.rmSync(stopFile, { force: true });
+      fs.rmSync(barrier.dir, { recursive: true, force: true });
     }
 
     expect(unparsable).toBe(0);
@@ -116,7 +117,10 @@ describe('connection profiles and master key used by several processes at the sa
     // several rounds, each with a key that does not exist yet
     for (let round = 0; round < 3; round++) {
       const masterKeyPath = resolve(TMP_DIR, `round-${round}`, 'masterkey.key');
-      const startAt = Date.now() + 3000;
+      const barrier = {
+        dir: resolve(TMP_DIR, `ready-${round}`),
+        parties: workers,
+      };
       const results = await Promise.all(
         Array.from({ length: workers }, (_, id) =>
           runWorker<{ encrypted: string }>('fileSafetyWorker.ts', {
@@ -125,7 +129,7 @@ describe('connection profiles and master key used by several processes at the sa
             file: '',
             masterKeyPath,
             times: 1,
-            startAt,
+            barrier,
           })
         )
       );
