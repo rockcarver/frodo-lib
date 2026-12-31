@@ -9,7 +9,7 @@ Any direct commits to the repository are not allowed. Pull requests (PR) are mos
 Please refer to these couple of excellent resources for getting started with forking the repo and contributing to github open source projects in general. These are great reads not only for someone new to this, even regular github contributors may find some great tidbits of information.
 
 - [https://github.com/firstcontributions/first-contributions](https://github.com/firstcontributions/first-contributions)
-  Also take a look at [Additional material](https://github.com/firstcontributions/first-contributions/blob/master/additional-material/git_workflow_scenarios/additional-material.md) towards the end, as there are some good tips on that page.
+  Also take a look at [Additional material](https://github.com/firstcontributions/first-contributions/blob/main/docs/additional-material/git_workflow_scenarios/additional-material.md) towards the end, as there are some good tips on that page.
 
 OR
 
