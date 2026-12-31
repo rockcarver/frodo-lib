@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-112] - 2026-12-31
+
+### Fixed
+- Addressed an issue where a write operation would incorrectly succeed when the API returned a status 200 with an unexpected body, such as a proxy's login page. The `attachWriteAnswerGuard` now ensures that only valid responses are accepted. (#1553)
+- Resolved a problem where pushing a service file with more than 500 configurations would hang indefinitely. This was due to the HTTP agent's handling of `maxSockets`, which has been corrected to ensure all requests are processed. (#1552)
+
+### Security
+- Updated proxy agent packages to their latest patches, including `agent-base` 9.0.1, `http-proxy-agent` 9.1.1, `https-proxy-agent` 9.1.2, and `proxy-agent-negotiate` 1.1.1. These updates enhance security and stability. (#1554)
+
 ## [v5.0.0-111] - 2026-12-31
 
 ### Fixed
@@ -3697,6 +3706,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-112]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-111...v5.0.0-112
 [v5.0.0-111]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-110...v5.0.0-111
 [v5.0.0-110]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-109...v5.0.0-110
 [v5.0.0-109]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-108...v5.0.0-109

@@ -666,7 +666,7 @@ releases missed):
   its authority (which ends at a slash, `?`, `#`, a backslash, white space, a
   quote, an angle bracket or the scheme of a second URL), so a password that
   holds `, ; | ) ] } &` is replaced as a whole.
-- `frodo.mapping.deleteMappings` (`src/ops/MappingOps.ts`) with `connectorId`
+- `frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) with `connectorId`
   and/or `moType` now deletes only the mappings that belong to them (with both,
   only the mappings that belong to both) and returns only what it deleted.
   Before, it deleted every new-style mapping, reported every legacy mapping as
@@ -765,7 +765,7 @@ releases missed):
   `frodo.utils.json.deleteDeepByKey(object, key, true)` for each key (without
   `true` it also removes every key that merely contains the name).
   Code that relied on the added `meta` calls `frodo.utils.getMetadata()`.
-- `frodo.mapping.deleteMappings` (`src/ops/MappingOps.ts`) now tries every
+- `frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) now tries every
   mapping. A mapping that cannot be deleted no longer stops the others: after
   all of them were tried, the function throws one `FrodoError` that carries one
   nested error per failed mapping, naming it. It used to throw at the first
