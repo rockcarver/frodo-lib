@@ -15,6 +15,7 @@ Frodo-lib powers [frodo-cli](https://github.com/rockcarver/frodo-cli), the comma
 - [Using the library](#using-the-library)
 - [Recording and replaying HTTP traffic](#recording-and-replaying-http-traffic)
 - [Library API docs](#library-api-docs)
+- [Upgrading from 4.x](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md)
 - [Migration guide](https://github.com/rockcarver/frodo-lib/blob/main/MIGRATION.md)
 - [Request features or report issues](#feature-requests)
 - [Contributing](#contributing)
@@ -36,6 +37,8 @@ The per-file `./types/*` deep-import subpath is deprecated.
   Node.js 18 and 20.
 
 ### Breaking changes and migration
+
+Upgrading from 4.x? Start with the [upgrade guide](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md).
 
 Full migration guidance — every removed and deprecated value per major
 version, with replacements — is maintained in the
