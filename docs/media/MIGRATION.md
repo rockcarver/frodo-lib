@@ -12,28 +12,37 @@ gone from (or newly deprecated in) the version(s) named in its section.
 
 ## Upgrading to 5.x
 
+> Upgrading from 4.x? Start with the [upgrade guide](https://github.com/rockcarver/frodo-lib/blob/main/UPGRADING-5.md): one short entry per breaking change, with examples.
+
 ### From 4.x
 
 **Root exports** (5.0.0 removes every function and constant from the package
 root; these were exported without a deprecation notice in 4.12.0):
 
-- `@rockcarver/frodo-lib` MCP values: `MCP_POLICY_PRESETS`, `applyCapabilityPolicy`, `describeCapabilityRouting`, `rankCapabilitiesForDeployment`, `hydrateMcpDiscoveryContext`, `MCP_AMBIGUOUS_OBJECT_CONCEPTS`, `MCP_SEMANTIC_OBJECT_SYNONYMS`, `descriptorPatternsSupportFamily`, `discoverManagedObjectFamilies`, `matchManagedObjectFamily`, `normalizeSemanticObjectFamily`, `resolveSemanticObjectFamily`, `MCP_SEMANTIC_TERM_SYNONYMS`, `matchSemanticIdentifiers`, `normalizeSemanticIdentifier`, `capabilityMatchesAnyProfile`, `capabilityMatchesDisabled`, `getMcpProfileDefinition`, `listAllMcpProfiles`, `listMcpProfiles`, `resolveMcpProfileSelection`, `FORGEOPS_DOMAIN_PRODUCT_MAP`, `classifyDomainProduct`, `parseAmDocsVersion`, `parseIdmDocsVersion`, `resolveDocsContext`, `buildCapabilityInventory`, `inferObjectType`, `inferOperationType`, `inferRiskClass`, `buildToolManifest`, `createToolRuntime`, `getRealmFromContext`, `resolveRequestScopedFrodo`, `composeCapabilityPolicy`, `createMcpService` — use the corresponding `frodo.mcp` facade member where available (`policyPresets`, `hydrateDiscoveryContext`, `listProfiles`, `resolveProfileSelection`, `buildCapabilityInventory`, `getRealmFromContext`, `resolveRequestScopedFrodo`, `createService`); internal MCP helpers were removed without replacement. To build a service, hydrate, or resolve a request for a specific instance, call the facade member on that instance instead of passing `frodoInstance` or `frodoRoot`: `const instance = frodo.createInstance({ ... }); instance.mcp.createService(options)`, and likewise `instance.mcp.hydrateDiscoveryContext(options)`, `instance.mcp.buildCapabilityInventory(options)`, and `instance.mcp.resolveRequestScopedFrodo(context)`.
-- `@rockcarver/frodo-lib` terminal values: `theme`, `themeForMode`, `resolveThemeMode`, `FRODO_COLOR_THEME_ENV_KEY`, `contrastRatio`, `TerminalContrastFilter` (value), `ALL_ANSI_COLOR_NAMES`, `detectTerminalBackgroundRgb`, `matchBackgroundPreset` — use the corresponding `frodo.utils.terminal` member.
-- `@rockcarver/frodo-lib` managed-object-schema values: `buildManagedObjectSchemaPropertyPayload`, `extractManagedObjectSchemaPropertyFields`, `MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES`, `navigatePropertyPath`, `navigateToPropertyContainer`, `parseSubPropertyPath`, `removeSchemaProperty`, `setSchemaProperty`, `buildManagedObjectTypeSchema`, `MANAGED_OBJECT_TYPE_DEFAULT_ICON`, `buildManagedObjectSchemaRelationshipPropertyPayload`, `extractManagedObjectSchemaRelationshipPropertyFields`, `inferManagedObjectSchemaRelationshipReverseIdentity`, `toManagedObjectSchemaRelationshipReverseFields` — use the corresponding `frodo.idm.managed.schema` member.
+- <a name="mcp-root-exports"></a>`@rockcarver/frodo-lib` MCP values: `MCP_POLICY_PRESETS`, `applyCapabilityPolicy`, `describeCapabilityRouting`, `rankCapabilitiesForDeployment`, `hydrateMcpDiscoveryContext`, `MCP_AMBIGUOUS_OBJECT_CONCEPTS`, `MCP_SEMANTIC_OBJECT_SYNONYMS`, `descriptorPatternsSupportFamily`, `discoverManagedObjectFamilies`, `matchManagedObjectFamily`, `normalizeSemanticObjectFamily`, `resolveSemanticObjectFamily`, `MCP_SEMANTIC_TERM_SYNONYMS`, `matchSemanticIdentifiers`, `normalizeSemanticIdentifier`, `capabilityMatchesAnyProfile`, `capabilityMatchesDisabled`, `getMcpProfileDefinition`, `listAllMcpProfiles`, `listMcpProfiles`, `resolveMcpProfileSelection`, `FORGEOPS_DOMAIN_PRODUCT_MAP`, `classifyDomainProduct`, `parseAmDocsVersion`, `parseIdmDocsVersion`, `resolveDocsContext`, `buildCapabilityInventory`, `inferObjectType`, `inferOperationType`, `inferRiskClass`, `buildToolManifest`, `createToolRuntime`, `getRealmFromContext`, `resolveRequestScopedFrodo`, `composeCapabilityPolicy`, `createMcpService` — use the corresponding `frodo.mcp` facade member where available (`policyPresets`, `hydrateDiscoveryContext`, `listProfiles`, `resolveProfileSelection`, `buildCapabilityInventory`, `getRealmFromContext`, `resolveRequestScopedFrodo`, `createService`); internal MCP helpers were removed without replacement. To build a service, hydrate, or resolve a request for a specific instance, call the facade member on that instance instead of passing `frodoInstance` or `frodoRoot`: `const instance = frodo.createInstance({ ... }); instance.mcp.createService(options)`, and likewise `instance.mcp.hydrateDiscoveryContext(options)`, `instance.mcp.buildCapabilityInventory(options)`, and `instance.mcp.resolveRequestScopedFrodo(context)`.
+- <a name="terminal-root-exports"></a>`@rockcarver/frodo-lib` terminal values: `theme`, `themeForMode`, `resolveThemeMode`, `FRODO_COLOR_THEME_ENV_KEY`, `contrastRatio`, `TerminalContrastFilter` (value), `ALL_ANSI_COLOR_NAMES`, `detectTerminalBackgroundRgb`, `matchBackgroundPreset` — use the corresponding `frodo.utils.terminal` member.
+- <a name="schema-root-exports"></a>`@rockcarver/frodo-lib` managed-object-schema values: `buildManagedObjectSchemaPropertyPayload`, `extractManagedObjectSchemaPropertyFields`, `MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES`, `navigatePropertyPath`, `navigateToPropertyContainer`, `parseSubPropertyPath`, `removeSchemaProperty`, `setSchemaProperty`, `buildManagedObjectTypeSchema`, `MANAGED_OBJECT_TYPE_DEFAULT_ICON`, `buildManagedObjectSchemaRelationshipPropertyPayload`, `extractManagedObjectSchemaRelationshipPropertyFields`, `inferManagedObjectSchemaRelationshipReverseIdentity`, `toManagedObjectSchemaRelationshipReverseFields` — use the corresponding `frodo.idm.managed.schema` member.
 
 **Removals** (completing the v2.0.0/v4.0.0 deprecation sweeps that earlier
 releases missed):
 
-- `frodo.cloud.variable`: `getVariable`, `getVariables`, `putVariable`, `setVariableDescription` — replaced by `readVariable`, `readVariables`, `createVariable`/`updateVariable`, `updateVariableDescription` (same module)
-- `frodo.authn.journey`: `isCustomJourney`, `isPremiumJourney`, `isCloudOnlyJourney`, `getJourneyClassification` — removed without replacement; Frodo no longer classifies journeys as custom/standard/cloud-only/premium (deprecated since 4.0.0). The `JourneyClassificationType` type and `JourneyClassification` enum were removed with them
-- `frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
-- `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` — removed without replacement. It answered from the tenant's feature list, which the admin UI does not consult before it shows service accounts, and a list that could not be read looked the same as a missing feature. Create the service account (`createServiceAccount`) and handle the error
-- `frodo.cloud.feature.hasFeature` — removed; it had no other use than the check above. To ask whether the environment has a feature, read the list (`frodo.cloud.env.readEnvFeatures()`, or `frodo.cloud.feature.readFeatures()` and the rows with `source: 'cloud'`): a refused read is then an error or an outcome, not `false`
-- `state.getFeatures` and `state.setFeatures`, and the `features` option of `createInstance`, which only held the list that `hasFeature` read — removed without replacement
+- <a name="variable-functions-removed"></a>`frodo.cloud.variable`: `getVariable`, `getVariables`, `putVariable`, `setVariableDescription` — replaced by `readVariable`, `readVariables`, `createVariable`/`updateVariable`, `updateVariableDescription` (same module)
+- <a name="journey-classification-removed"></a>`frodo.authn.journey`: `isCustomJourney`, `isPremiumJourney`, `isCloudOnlyJourney`, `getJourneyClassification` — removed without replacement; Frodo no longer classifies journeys as custom/standard/cloud-only/premium (deprecated since 4.0.0). The `JourneyClassificationType` type and `JourneyClassification` enum were removed with them
+- <a name="node-classification-removed"></a>`frodo.authn.node`: `isPremiumNode`, `isCloudOnlyNode`, `isCloudExcludedNode`, `isDeprecatedNode`, `isCustomNode`, `getNodeClassification` — removed without replacement; Frodo no longer classifies nodes as standard/custom/cloud/excluded/premium/deprecated (deprecated since 4.0.0). The `NodeClassificationType` type and `NodeClassification` enum were removed with them
+- <a name="service-accounts-check-removed"></a>`frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` — removed without replacement. It answered from the tenant's feature list, which the admin UI does not consult before it shows service accounts, and a list that could not be read looked the same as a missing feature. Create the service account (`createServiceAccount`) and handle the error
+- <a name="has-feature-removed"></a>`frodo.cloud.feature.hasFeature` — removed; it had no other use than the check above. To ask whether the environment has a feature, read the list (`frodo.cloud.env.readEnvFeatures()`, or `frodo.cloud.feature.readFeatures()` and the rows with `source: 'cloud'`): a refused read is then an error or an outcome, not `false`
+- <a name="state-features-removed"></a>`state.getFeatures` and `state.setFeatures`, and the `features` option of `createInstance`, which only held the list that `hasFeature` read — removed without replacement
 
 **Behavior changes**:
 
-- **Credentials of an upper environment are not saved next to the master key
+- **A write that is answered with a body the API does not send fails.** A
+  `PUT`, `POST`, `PATCH` or `DELETE` to a resource API that is answered with
+  status 200 or 201 and a body that is not JSON (a sign-in page of a proxy, for
+  example) throws a `FrodoError` (`the write is not confirmed`), and so does a
+  `PUT` to AM or IDM that is answered with an empty body. Before, the call
+  succeeded. The authentication and OAuth 2.0 endpoints, and the install and
+  uninstall of an environment feature, are not checked.
+- <a name="upper-environment-credentials"></a>**Credentials of an upper environment are not saved next to the master key
   that encrypts them.** On PingOne Advanced Identity Cloud, a connection profile
   takes a password, a service account key, a log API key or an Amster private
   key only for a `development` or `other` environment (sandbox, demo), judged by
@@ -67,7 +76,7 @@ releases missed):
   now also records the name of its environment (`tierDisplayName`), and saving a
   Cloud profile after a sign-in reads the environment info endpoint.
 
-- **Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
+- <a name="record-and-replay"></a>**Record and replay of HTTP traffic (`FRODO_MOCK`) is no longer part of the
   published package.** Until now the package contained Polly, so a program that
   set `FRODO_MOCK` recorded or replayed without anything more. Now it installs
   the packages itself: `npm install --save-dev @pollyjs/core@6
@@ -81,7 +90,7 @@ releases missed):
   this repository records and replays as before, and so does a clone of
   frodo-cli, which has the three packages as its own development dependencies.
   Nothing changes for a program that does not set `FRODO_MOCK`.
-- **A service account that was granted only `fr:idc:feature:read` can read the
+- <a name="environment-features-read"></a>**A service account that was granted only `fr:idc:feature:read` can read the
   features of the environment.** A login asks for `fr:idc:feature:*`, which the
   platform refuses such an account, and never asked for the read scope, so the
   features of the environment were reported `not-applicable`. When the token of a
@@ -92,21 +101,21 @@ releases missed):
   feature scope at all and the request is refused; the outcome is then
   `not-applicable` as before. Installing and uninstalling still need
   `fr:idc:feature:*`.
-- **The gateway scopes are known scopes.** `fr:idc:gateway:*` and
+- <a name="gateway-scopes"></a>**The gateway scopes are known scopes.** `fr:idc:gateway:*` and
   `fr:idc:gateway:read` are in the available scopes of a service account, and
   `fr:idc:gateway:*` is in its default scopes: a new service account gets it
   where the tenant offers it. A login with the default list asks for it, and an
   account that was not granted it costs one more token request for every fresh
   token, as for any default scope that an account lacks (a cached token costs
   none, and a connection with a saved scope list is not affected).
-- **A refused call to the features API no longer logs in with the user name and
+- <a name="features-api-no-user-login"></a>**A refused call to the features API no longer logs in with the user name and
   password of the connection.** When a session lacked a scope, the library went
   on to the next credential that it holds, a user name and password included.
   Such a login asks for no scope of the features API, so it ended at the same
   refusal, after it had asked for a second factor where the account has one. It
   is left out now for these scopes. A service account is still tried, and every
   other scope behaves as before.
-- **An export encrypts the secrets that the tenant answers in the clear.**
+- <a name="exports-encrypt-secrets"></a>**An export encrypts the secrets that the tenant answers in the clear.**
   Every `export*` function of the library (the facade), and what it hands to a
   result callback, holds `{ "$frodoSecret": { "version": 2, "algorithm":
   "scrypt-aes-256-gcm", "keyId": "...", "value": "..." } }` in place of a secret
@@ -144,7 +153,7 @@ releases missed):
   See
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0033-secrets-are-never-exported-in-the-clear-exports-encrypt-them.md,
   secrets are never exported in the clear.
-- **An encrypted entry of an export opens only where the export wrote it.** Its
+- <a name="encrypted-entries-stay-in-place"></a>**An encrypted entry of an export opens only where the export wrote it.** Its
   value is tied to the kind of object, the id the object stands under and the
   path to the value, with the ids, names and types of the object and of every
   object on the way. It is not tied to the realm or the host. The entries are of
@@ -184,7 +193,7 @@ releases missed):
   - The address fields of an object, such as a host or a URL, are not tied to
     its secrets. Someone who can edit an export can change where a secret is
     used, so review changes to hosts and URLs before an import.
-- **A pull to a file set writes a variable in place of a secret.** For the types
+- <a name="file-set-pulls-write-variables"></a>**A pull to a file set writes a variable in place of a secret.** For the types
   below, a pull no longer writes a secret as the tenant answers it. Where an
   object holds one (see how a secret is told, below), the file holds
   `${TYPE_REALM_OBJECT_MEMBER}` in its place and the pull gives a `notice`
@@ -319,7 +328,7 @@ releases missed):
     id and stays as it is. The settings of the user interface of an application
     (`uiConfig`) that are about a property called like a secret are not a secret.
 
-- **The themes of a sub-realm are not supported.** The
+- <a name="sub-realm-themes"></a>**The themes of a sub-realm are not supported.** The
   themes of a realm are under its name in the theme document of the tenant
   (`ui/themerealm`), and a sub-realm can have the name of another realm. So
   `createTheme`, `updateTheme`, `updateThemeByName`, `updateThemes`,
@@ -334,25 +343,25 @@ releases missed):
   push of themes refuse a realm written as a path of more than one name
   (`alpha/x`), which would be the key of the realm `x`. Slashes before and
   after a name are no path: `/alpha` is `alpha`.
-- **The theme functions take the last name of a realm as its key.** A realm
+- <a name="theme-realm-key"></a>**The theme functions take the last name of a realm as its key.** A realm
   written `/alpha` or `alpha/` is the key `alpha`. Before, `readTheme`,
   `readThemeByName`, `updateTheme`, `updateThemeByName`, `deleteTheme`,
   `deleteThemeByName`, `deleteThemes` and the file-set pull and push took the
   text as it was, so themes could be written under a key `/alpha` or
   `parent/child`. Such a key stays in the theme document and is no longer read:
   remove it, or write its themes again under the realm.
-- **Sub-realms are addressed by their path (ForgeOps and classic).** A pull of
+- <a name="sub-realm-paths"></a>**Sub-realms are addressed by their path (ForgeOps and classic).** A pull of
   every realm asks for `parent/child`, where it asked for `child`, which is a
   realm directly below the root realm. A push of every realm now also pushes
   `realms/parent/child`: a folder below a realm folder that holds a folder of
   a type. Before, it was left alone. A sub-realm whose name is that of such a
   folder (`themes`, `journeys`, ...) has no folder of its own and is refused.
-- **`pullOrgPrivilegesConfig` of every realm no longer reads the organization
+- <a name="sub-realm-organization-privileges"></a>**`pullOrgPrivilegesConfig` of every realm no longer reads the organization
   privileges of a sub-realm** (`<child>OrgPrivileges`), and with no other
   finding its file set owns the folder `org-privileges`. A caller that removes
   what an owned folder holds and the set does not removes a file of that name
   that an earlier pull wrote.
-- **The user information of a host is not stored or written any more.** A host
+- <a name="host-user-information"></a>**The user information of a host is not stored or written any more.** A host
   may be typed with it (`https://user:password@host/am`). `frodo.cache` keys a
   cached session by the host without it and keeps that host, so
   `listCachedSessions` returns it without user information, and
@@ -365,7 +374,7 @@ releases missed):
   and replace the password, as before. What to change: an application that
   compares `session.host` with a host it holds compares both without user
   information.
-- **The environment is never read for Frodo's own credential variables.** With
+- <a name="frodo-credential-variables"></a>**The environment is never read for Frodo's own credential variables.** With
   `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
   `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
   `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
@@ -376,7 +385,7 @@ releases missed):
   holds for the variable that the value of a secret is looked up in on import.
   To migrate, hand the value over under another variable name, or put it into
   the state yourself (`setEnv`), which is used as before.
-- **The environment is not read for the credential variables of a CI system, a
+- <a name="ci-cloud-credential-variables"></a>**The environment is not read for the credential variables of a CI system, a
   cloud provider or a package registry either.** With
   `state.setUseProcessEnvironmentForPlaceholders(true)`, a placeholder
   `${NAME}` with one of these names (in any case) now has no value, and the push
@@ -423,7 +432,7 @@ releases missed):
   chose, fills like any other. The names of the variables that were taken from
   the environment are noted and `state.getNamesTakenFromProcessEnvironment()`
   answers them, never a value.
-- **A redirect to another server takes no credential along.** When a tenant
+- <a name="redirects-without-credentials"></a>**A redirect to another server takes no credential along.** When a tenant
   API answers with a redirect to another host or port (from `https` to `http`
   too), a read is followed with no header that says who is asking. A request
   that writes or signs in is refused instead of followed, except where the HTTP
@@ -432,12 +441,12 @@ releases missed):
   without credentials, and that answer is taken as the answer of the request. A
   redirect within the same server, and one from `http` to `https` on the
   default ports, behaves as before.
-- **A file with a secret in it is readable by its owner only.** `saveToFile`,
+- <a name="secret-file-modes"></a>**A file with a secret in it is readable by its owner only.** `saveToFile`,
   `saveJsonToFile`, `saveTextToFile` and `appendTextToFile` set the mode 0600
   on a file whose text holds private key material, an encrypted value or the
   value of a secret, also on a file that was there before. A job that reads
   such a file as another user has to change the mode itself.
-- **Proxy auto-config (PAC) scripts are no longer supported.** A value of a
+- <a name="proxy-auto-config"></a>**Proxy auto-config (PAC) scripts are no longer supported.** A value of a
   proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` or a lower case
   form) that names a PAC script (`pac+http://`, `pac+https://`, `pac+file://`,
   `pac+ftp://`, `pac+data://`) made the library fetch the script and run it to
@@ -448,7 +457,7 @@ releases missed):
   the variable to the proxy server that the script names (`http://`, `https://`
   or a SOCKS URL) and list the hosts that need no proxy in `NO_PROXY`. Every
   other proxy setting behaves as before.
-- **The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
+- <a name="npm-proxy-settings"></a>**The proxy settings of npm are no longer read.** Besides `HTTP_PROXY`,
   `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case), the library
   also read `npm_config_proxy`, `npm_config_http_proxy`,
   `npm_config_https_proxy` and `npm_config_no_proxy`, which npm sets for the
@@ -456,19 +465,19 @@ releases missed):
   ignored now, so a proxy that only npm's configuration named is no longer
   used: the request goes straight to the target. To migrate, set `HTTPS_PROXY`
   (and `HTTP_PROXY` and `NO_PROXY` as needed).
-- **`--curlirize` output and error views hide the headers of an exporter.** In a
+- <a name="exporter-headers-hidden"></a>**`--curlirize` output and error views hide the headers of an exporter.** In a
   body that has an `endpoint` beside its `headers` (a log exporter), every header
   value is written as `<redacted>`; the names and values that only name another
   value (`&{esv.name}`) stay. What is sent does not change, and
   `setCurlirizeSecrets(true)` shows the curl output unmasked.
-- **A chosen sign-in is not exchanged for another credential.** After a forced
+- <a name="chosen-sign-in"></a>**A chosen sign-in is not exchanged for another credential.** After a forced
   user login, a `credentialOverride`, the browser or a preference of the
   connection profile, a call that needs more rights fails; it does not go on to
   the service account of the environment or to another credential, and a token
   refresh logs in with the chosen credential again. The error of the call says
   that a held credential was not used. What to change: choose a credential that
   has the rights, or choose none.
-- **A saved preference is honoured when the environment holds a service
+- <a name="saved-sign-in-preference"></a>**A saved preference is honoured when the environment holds a service
   account.** A connection profile whose preferred sign-in is the user, the
   Amster key or the browser is loaded and used, where `FRODO_SA_ID` or
   `FRODO_SA_JWK` logged in as the service account before. A service account
@@ -476,7 +485,7 @@ releases missed):
   login still come first. What to change: where a job has to use the service
   account of its environment, override the credential (`svcacct`) or remove the
   preference from the profile.
-- **Debug output masks credentials.** What the debug handler receives has the
+- <a name="debug-output-masked"></a>**Debug output masks credentials.** What the debug handler receives has the
   values of sensitive names and what is a credential by its shape replaced by
   `<redacted>`, in a text and in an object, and the login no longer writes the
   session token or the answer of the authentication. There is no switch to show
@@ -485,14 +494,14 @@ releases missed):
   serialized), without the stack and not as an `Error` instance, and the text
   `<redacted>` for an object that cannot be serialized (one that holds itself,
   for example).
-- **Debug output, curl output and error views write `<redacted>` in more
+- <a name="more-redaction"></a>**Debug output, curl output and error views write `<redacted>` in more
   places.** They use one set of rules for what is a secret, the set that the
   recordings of the tests are checked with (`frodo.utils.secrets`), so a value
   that a log reader saw before can be hidden now, for example a device code, a
   numbered password field or a signature in a URL. `setCurlirizeSecrets(true)`
   shows the curl output unmasked. The digests of a security baseline do not
   change.
-- **The results of MCP tools show secrets as `<frodo:masked>`.** The MCP tool
+- <a name="mcp-results-masked"></a>**The results of MCP tools show secrets as `<frodo:masked>`.** The MCP tool
   runtime (`frodo.mcp.createService`) replaces in every result the value of a
   member whose name says that it is a secret, the headers of a log exporter and
   the values of headers that carry a credential, private keys, addresses that
@@ -505,7 +514,7 @@ releases missed):
   values starts the server with `state.setShowSecretsInToolResults(true)`. No
   tool can set it. The functions of the library outside the MCP tool runtime
   answer as before.
-- **A write that carries `<frodo:masked>` keeps the stored value, or nothing is
+- <a name="mcp-masked-writes"></a>**A write that carries `<frodo:masked>` keeps the stored value, or nothing is
   sent.** Every `PUT` of the library that holds it reads the object at the same
   address and sends the stored value in its place. A stored value is kept only
   for the same object at the same destination: a write that keeps one and
@@ -520,12 +529,12 @@ releases missed):
   code `MASKED_VALUE_NOT_KEPT`, which the errors that wrap it carry too. This
   holds for every caller, so the text `<frodo:masked>` itself can no longer be
   stored in a tenant.
-- **The text of a security report masks more.** Besides the user information of
+- <a name="security-report-masking"></a>**The text of a security report masks more.** Besides the user information of
   an address and bearer tokens, a report now writes `***` for PEM private keys
   and for the value of `name=value` or `"name":"value"` when the name is that of
   a secret. A mitigation is not journaled, and so not applied, when a value that
   it would keep holds one of these.
-- **Every request of the library is checked, in one place, before it is sent.**
+- <a name="requests-checked"></a>**Every request of the library is checked, in one place, before it is sent.**
   The request layer (the one place that every function, `frodo.factory`, the
   MCP server and the command line `frodo shell` send through) refuses a request
   whose path leaves the route that the library meant, and nothing is sent: the
@@ -559,12 +568,10 @@ releases missed):
   tree, but never leaves it); a `?` or a `;` in an id: the first `?` starts the
   query, so the id `x?y` addresses the object `x`, NOT a path below it (a
   server may cut the path parameters off at a `;` too, so `x;y` may address `x`
-  as well; how a server reads a `;` is not verified), and
+  as well; how a server reads a `;` is not verified), while
   `deleteScript('x?y')`, `deleteConfigEntity('x?y')` and
-  `deleteManagedObject(type, 'x?y')` delete the object `x` (the per-function
-  checks refused the id; a caller that hands an id of a person or of a tenant
-  to such a function, as a selector of the command line does, has to refuse a
-  `?` and a `;` itself); a value that is not text, which is written into the
+  `deleteManagedObject(type, 'x?y')` are refused by the check of the delete
+  function itself (see the delete entries below); a value that is not text, which is written into the
   path as text and sent (`deleteManagedObject(type, undefined)` deletes the
   object `undefined`, `deleteScript(null)` the script `null`,
   `deleteConfigEntity(undefined)` asks `/openidm/config/undefined`, an object
@@ -598,7 +605,7 @@ releases missed):
   url })` with a `URL` object, a function, an object that has a `toString`, or an
   array) is read as the text that the request layer writes from it (once), and
   the request layer is handed that text.
-- The JSON and `util.inspect` forms of a `FrodoError` and of the `AxiosError` of
+- <a name="error-summaries"></a>The JSON and `util.inspect` forms of a `FrodoError` and of the `AxiosError` of
   a request made through the library changed: each is now a summary of the
   error. An `AxiosError` writes its name, message, code, status, method, URL,
   the names of the request headers (the values of the sensitive ones are
@@ -614,14 +621,14 @@ releases missed):
   enumerable (`Object.keys`, a spread and `Object.assign` do not copy them) and
   are still readable by name. `getCombinedMessage()` and `toString()` are
   unchanged.
-- `frodo.authn.journey.deleteJourney` and `deleteJourneys`: the `error` of the
+- <a name="journey-delete-error"></a>`frodo.authn.journey.deleteJourney` and `deleteJourneys`: the `error` of the
   status of a journey that could not be deleted is now a `FrodoError` that wraps
   the error of the request (message `Error deleting <realm> realm journey <id>`),
   as everywhere else in the library; it was the error of the request. Read the
   answer of the server with `getFailedResponse(error)` or `error.httpStatus`.
   `frodo.mcp` (`idm.managed.queryManagedObjects`) throws a `FrodoError` that
   wraps the error of the request in the same way.
-- The curl command that the debug option `curlirize` prints for a request whose
+- <a name="curlirize-auth-id"></a>The curl command that the debug option `curlirize` prints for a request whose
   body holds an `authId` shows `"authId":"<redacted>"` instead of its value; the
   option that prints secrets keeps printing it. The text of an error is cut
   after its sensitive values are replaced, so a value that the cut would end is
@@ -666,7 +673,7 @@ releases missed):
   its authority (which ends at a slash, `?`, `#`, a backslash, white space, a
   quote, an angle bracket or the scheme of a second URL), so a password that
   holds `, ; | ) ] } &` is replaced as a whole.
-- `frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) with `connectorId`
+- <a name="delete-mappings-matching"></a>`frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) with `connectorId`
   and/or `moType` now deletes only the mappings that belong to them (with both,
   only the mappings that belong to both) and returns only what it deleted.
   Before, it deleted every new-style mapping, reported every legacy mapping as
@@ -674,7 +681,7 @@ releases missed):
   alone it selected nothing. If you relied on the old behavior of deleting
   everything, call `deleteMappings` without a filter. That a mapping which
   cannot be deleted no longer stops the others is described in the entry below.
-- `frodo.idm.mapping.deleteMapping` (`src/ops/MappingOps.ts`) of a legacy
+- <a name="delete-legacy-mapping"></a>`frodo.idm.mapping.deleteMapping` (`src/ops/MappingOps.ts`) of a legacy
   mapping (`sync/<name>`) now writes the `sync` configuration as it was stored,
   without the one entry. Before, it wrote only the `mappings` of the
   configuration, and wrote every remaining mapping as the library presents it:
@@ -690,16 +697,15 @@ releases missed):
   A `sync` configuration that was already written with derived values stays as
   it is: nothing repairs it. The configuration is still read and written in two
   requests without a revision check, so a change made in between is lost.
-  `frodo.idm.mapping.deleteMappings` with a connector or a managed object type,
-  and `frodo.idm.mapping.updateMapping` of a legacy mapping, are not changed and
-  still write derived values.
-- `agent list`, `agent export` and `agent delete -a` (`readAgents` and every
+  The other legacy mapping writes do the same, see [legacy mapping
+  writes](#legacy-mapping-writes).
+- <a name="agent-read-failures"></a>`agent list`, `agent export` and `agent delete -a` (`readAgents` and every
   library function that calls it) now skip an unavailable agent type only when
   its request returns HTTP 501. Other per-type request failures are collected
   and thrown in one `FrodoError` naming the failed types after all types have
   been read; previously, they were silently treated as empty lists and the
   command returned the agents from the remaining readable types.
-- `frodo.agent.importAgents` (`src/ops/AgentOps.ts`) now treats an agent type
+- <a name="import-agents-failures"></a>`frodo.agent.importAgents` (`src/ops/AgentOps.ts`) now treats an agent type
   that answers HTTP 501 as a failed agent, like any other failure. It used to
   skip such an agent without a word: it was neither imported nor reported. After
   every agent was tried, the function now throws one `FrodoError` that carries
@@ -708,7 +714,7 @@ releases missed):
   callback and nothing is thrown. A file with such an agent that imported
   without an error before now ends with one: take the agent out of the file, or
   pass a callback and decide what to do with that error.
-- `frodo.agent.importAgentGroups` (`src/ops/AgentOps.ts`) now treats an agent
+- <a name="import-agent-groups-failures"></a>`frodo.agent.importAgentGroups` (`src/ops/AgentOps.ts`) now treats an agent
   group type that answers HTTP 501 as a failed agent group, like any other
   failure, as `importAgents` does for agents. It used to skip such a group
   without a word: it was neither imported nor reported. After every group was
@@ -718,7 +724,7 @@ releases missed):
   nothing is thrown. A file with such a group that imported without an error
   before now ends with one: take the group out of the file, or pass a callback
   and decide what to do with that error.
-- `frodo.idm.config.importConfigEntities` (`src/ops/IdmConfigOps.ts`) now tries
+- <a name="import-idm-config-entities"></a>`frodo.idm.config.importConfigEntities` (`src/ops/IdmConfigOps.ts`) now tries
   every entity. Without a `resultCallback` it used to stop at the first entity
   that failed, so the entities after it were not written. It now writes the
   others and, after every entity was tried, throws one `FrodoError` (`Error
@@ -733,7 +739,7 @@ releases missed):
   called a second time with its own exception: the exception now propagates.
   `importSubConfigEntity` and `removeSubConfigEntity` call it, so their error
   chain has one more nested level.
-- `frodo.utils.saveTextToFile` and `frodo.utils.saveJsonToFile`
+- <a name="save-file-errors"></a>`frodo.utils.saveTextToFile` and `frodo.utils.saveJsonToFile`
   (`src/utils/ExportImportUtils.ts`) now return `void` on success instead of
   `true`. Directory-creation and file-write failures throw a `FrodoError`
   naming the file and carrying the original error, rather than printing an
@@ -745,7 +751,7 @@ releases missed):
   failure. The `ERROR - can't save <file>` line is no longer printed through
   the print handler, so the caller prints the thrown error once.
   `frodo.utils.saveToFile` propagates the same error.
-- `frodo.utils.saveJsonToFile` and `frodo.utils.saveToFile` no longer change the
+- <a name="save-functions-keep-objects"></a>`frodo.utils.saveJsonToFile` and `frodo.utils.saveToFile` no longer change the
   object they are given. Writing the file used to add the `meta` header to the
   object and to delete `_rev` and the ten modified properties (`lastModifiedBy`,
   `lastModifiedDate`, `modified`, `modifiedDate`, `lastChangeDate`,
@@ -765,13 +771,13 @@ releases missed):
   `frodo.utils.json.deleteDeepByKey(object, key, true)` for each key (without
   `true` it also removes every key that merely contains the name).
   Code that relied on the added `meta` calls `frodo.utils.getMetadata()`.
-- `frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) now tries every
+- <a name="delete-mappings-errors"></a>`frodo.idm.mapping.deleteMappings` (`src/ops/MappingOps.ts`) now tries every
   mapping. A mapping that cannot be deleted no longer stops the others: after
   all of them were tried, the function throws one `FrodoError` that carries one
   nested error per failed mapping, naming it. It used to throw at the first
   failure and leave the later mappings in place, and it reported neither the
   ones already deleted nor the ones it never reached.
-- `frodo.authn.journey.importJourney`, `importJourneys` and
+- <a name="journey-import-validation"></a>`frodo.authn.journey.importJourney`, `importJourneys` and
   `frodo.config.importFullConfiguration` now validate journeys before writing
   them. Structural errors (missing node definition, node ID mismatch, missing
   connection target, missing entry node or missing Page Node inner node) reject
@@ -783,7 +789,7 @@ releases missed):
   Exports are unaffected: they report findings as warnings and never block.
 - [`frodo.authn.journey.validateJourneys(journeyIds?, journeysExport?)`](https://rockcarver.github.io/frodo-lib/types/Reference.Journey.html#validatejourneys)
   validates journeys from the tenant or from a multi-journey export.
-- `frodo.authn.journey.importJourneys` (`src/ops/JourneyOps.ts`) with a result
+- <a name="journey-import-results"></a>`frodo.authn.journey.importJourneys` (`src/ops/JourneyOps.ts`) with a result
   callback no longer rejects the whole batch for an invalid journey or a
   missing dependency. Every journey is an item: the callback gets an imported
   journey as the journey and a failed one as an error that names it, as it
@@ -798,7 +804,7 @@ releases missed):
   section this way when it is given a result callback (an invalid journey is
   reported to the callback and no longer rejects the section), and as before
   when it is not.
-- A credential that lacks a scope an operation needs (an `InsufficientScopeError`
+- <a name="missing-scope-fails"></a>A credential that lacks a scope an operation needs (an `InsufficientScopeError`
   anywhere in the error chain) is now a failed item, no longer skipped. The
   shared result helper (`getResult` in `src/utils/ExportImportUtils.ts`) used to
   treat it like the answer "This operation is not available in PingOne Advanced
@@ -822,7 +828,7 @@ releases missed):
   answer "not available in PingOne Advanced Identity Cloud" is unchanged, it is
   still skipped without being reported; a debug message now names the skipped
   operation and the request.
-- `frodo.cloud.env.promotion`: `promoteConfiguration` now sends its request to
+- <a name="promote-configuration"></a>`frodo.cloud.env.promotion`: `promoteConfiguration` now sends its request to
   the promotion endpoint (it used to post to the lock endpoint, so it never
   promoted anything). `lockEnvironment` and `unlockEnvironment` return a
   `LockStatus` (the `LockResponse` type is gone) and can wait for the lock to
@@ -833,7 +839,7 @@ releases missed):
   `FrodoError` that carries the original error. In the types, `PromotionStatus`
   is now the union of status names; the former object type is
   `PromotionStatusResponse`.
-- `frodo.cloud.env.promotion` and `frodo.cloud.startup`: a call that waits now
+- <a name="promotion-waits-join"></a>`frodo.cloud.env.promotion` and `frodo.cloud.startup`: a call that waits now
   reads the status first. `lockEnvironment`, `unlockEnvironment` and
   `applyUpdates` with `wait` set join an operation that is already under way
   instead of requesting it again: a lock that is locking or locked, an unlock
@@ -868,7 +874,7 @@ releases missed):
   not. With `wait` an answer that says error but not complete is no end: the
   checks go on and the last one decides. An `initiateUpdate` that answers
   nothing counts as not complete.
-- `frodo.saml2.entityProvider.deleteSaml2Providers` and `frodo.server.exportServers`
+- <a name="delete-and-export-try-all"></a>`frodo.saml2.entityProvider.deleteSaml2Providers` and `frodo.server.exportServers`
   now try every provider or server before they fail. When any of them fails,
   they still reject with one `FrodoError`, but its `originalErrors` now hold
   one nested error per failed provider or server, each naming its provider
@@ -878,12 +884,12 @@ releases missed):
   that could be deleted by the time it rejects. The message of the error from
   `exportServers` for a failed server is now `Error exporting servers`; it was
   `Error reading servers`.
-- `frodo.idm.connector.readConnectors`, `exportConnectors` and
+- <a name="connector-read-ids"></a>`frodo.idm.connector.readConnectors`, `exportConnectors` and
   `deleteConnectors` now leave out configurations whose id does not start with
   `provisioner.openicf/`, such as `provisioner.openicf.connectorinfoprovider`.
   Before, an export held that configuration under the key "undefined" and
   `deleteConnectors` deleted it (#973).
-- The MCP tool runtime (`createToolRuntime`, `frodo.mcp.createService`) passes a
+- <a name="mcp-result-callback"></a>The MCP tool runtime (`createToolRuntime`, `frodo.mcp.createService`) passes a
   collecting result callback to every function of the facade that takes a
   `resultCallback`, and its capability descriptors no longer list that
   parameter (it was listed for those that had no `excludeParameters` entry,
@@ -906,7 +912,7 @@ releases missed):
   capability that takes it as its last parameter is rejected as an unknown
   argument. A host that calls the runtime in process and puts a function at the
   position of the callback keeps it.
-- The MCP tool runtime (`createToolRuntime`, `frodo.mcp.createService`) now
+- <a name="mcp-list-completeness"></a>The MCP tool runtime (`createToolRuntime`, `frodo.mcp.createService`) now
   says in the first fields of a result whether a list or search result is
   complete (a decision in
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0025-a-result-that-was-cut-says-so-in-the-first-fields-of-the-result.md,
@@ -965,7 +971,7 @@ releases missed):
   answer has `executionTruncated`. (These two tools were called
   `frodo_find_skills` and `frodo_describe_skill` when this change was made; see
   the entry on the capability names below.)
-- `frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer`
+- <a name="delete-trusted-jwt-issuer"></a>`frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer`
   (`src/ops/OAuth2TrustedJwtIssuerOps.ts`) now rejects with a `FrodoError`
   that names the realm and the issuer and carries the original error. Before,
   a failed delete rejected with the raw request error, because the call was not
@@ -974,7 +980,7 @@ releases missed):
   now; `isNotFoundError` accepts both. The nested errors of a failed
   `deleteOAuth2TrustedJwtIssuers` are `FrodoError`s that name the issuer in the
   same way.
-- `frodo.config.importFullConfiguration` writes a trusted JWT issuer once. An
+- <a name="import-issuer-once"></a>`frodo.config.importFullConfiguration` writes a trusted JWT issuer once. An
   issuer that an export holds under both `realm.<realm>.agent` and
   `realm.<realm>.trustedJwtIssuer` (every export of a full configuration since
   4.0.0) used to be written twice, the second write winning, and a failure was
@@ -986,13 +992,13 @@ releases missed):
   imported, as it was in effect before; an edit made only to the `agent` copy
   is ignored. The Agents step of the import is skipped when the `agent` section
   held nothing but issuers.
-- `frodo.oauth2oidc.issuer.importOAuth2TrustedJwtIssuer`,
+- <a name="issuers-from-agent-section"></a>`frodo.oauth2oidc.issuer.importOAuth2TrustedJwtIssuer`,
   `importFirstOAuth2TrustedJwtIssuer` and `importOAuth2TrustedJwtIssuers` also
   read the trusted JWT issuers of the `agent` section of the import data, so an
   `agent export` file of the 4.x line that holds issuers imports through the
   module (the copy in the `trustedJwtIssuer` section wins if both have the same
   id). Their `importData` type is now `OAuth2TrustedJwtIssuerImportData`.
-- The functions of `frodo.oauth2oidc.issuer` no longer modify the objects they
+- <a name="issuer-objects-unchanged"></a>The functions of `frodo.oauth2oidc.issuer` no longer modify the objects they
   are given. The imports used to delete `_provider` and `_rev` from the issuer
   objects in the `importData` of the caller, `updateOAuth2TrustedJwtIssuer` and
   `putOAuth2TrustedJwtIssuer` (api layer) from the object they wrote, and the
@@ -1008,7 +1014,7 @@ releases missed):
   (`allowedSubjects`) for attributes either. When none of the top-level
   attributes is unknown, nothing is sent a second time and the error says which
   attributes the server accepts.
-- `frodo.cloud.log`: the Log API is throttled (Ping documents a limit per
+- <a name="log-api-rate-limits"></a>`frodo.cloud.log`: the Log API is throttled (Ping documents a limit per
   environment, shared by everything that reads its logs, and the answers report
   it in the `X-RateLimit-*` headers), and the functions now say so.
   `tail` and `fetch` return `rateLimit` (`limit`, `remaining`, `resetAt`, in
@@ -1031,7 +1037,7 @@ releases missed):
   as long as before and leaves the rest to a running tail. The types of the
   results of `tail` and `fetch` are now `LogEventsPage`
   (`PagedResult<LogEventSkeleton>` plus the optional `rateLimit`).
-- `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
+- <a name="generic-agents-without-issuers"></a>`frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` (`src/ops/AgentOps.ts`, realm
   level) no longer list, return, export, delete or find agents of the types
   `TrustedJwtIssuer` and `CIMDProfile`, as they never did for `OAuth2Client`.
@@ -1055,7 +1061,7 @@ releases missed):
   carrying issuers and profiles when the CLI moves to a library version with
   this change, which it does together with its own commands for the two types
   and its own migration entry.
-- `frodo.config.exportFullConfiguration` no longer writes trusted JWT issuers
+- <a name="export-trusted-jwt-issuers"></a>`frodo.config.exportFullConfiguration` no longer writes trusted JWT issuers
   to `realm.<realm>.agent` (since 4.0.0 it wrote them there as well as to
   `realm.<realm>.trustedJwtIssuer`): they are in `realm.<realm>.trustedJwtIssuer`
   only, the layout of 3.x. It writes CIMD profiles to `realm.<realm>.cimdProfile`
@@ -1070,7 +1076,7 @@ releases missed):
   warning. An export made by this version is read by an earlier version except
   for its CIMD profiles: that version does not know the key and skips them
   without a message.
-- `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
+- <a name="generic-agents-without-ai-agents"></a>`frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` (`src/ops/AgentOps.ts`, realm
   level) no longer list, return, export, delete or find agents of the type
   `AIAgent`, as they do not for the other types that have a module of their own
@@ -1091,7 +1097,7 @@ releases missed):
   throw an error for an answer that is not a page of AI agents or says it is
   cut (a paged results cookie, or more results remaining), where they returned
   the first page before; `deleteAIAgents` then deletes nothing.
-- `frodo.config.exportFullConfiguration` writes AI agents to
+- <a name="export-ai-agents"></a>`frodo.config.exportFullConfiguration` writes AI agents to
   `realm.<realm>.aiAgent` and no longer to `realm.<realm>.agent` (the section
   held them with every other agent type before). They are the objects of Access
   Management as before, without identity and privileges. The key is left out for
@@ -1112,7 +1118,7 @@ releases missed):
   this version is read by an earlier version that does not know the key
   `aiAgent` except for its AI agents, which that version skips without a
   message.
-- **Breaking: the generic agent functions no longer handle software
+- <a name="generic-agents-without-publishers"></a>**Breaking: the generic agent functions no longer handle software
   publishers.** `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`,
   `exportAgents`, `exportAgent`, `deleteAgents` and `deleteAgent` (realm level)
   no longer list, return, export, delete or find agents of the type
@@ -1132,7 +1138,7 @@ releases missed):
   publishers in it, imports as before; the import functions of the new module
   read such a file as well. `frodo.agent.pullSoftwarePublishersConfig` and
   `pushSoftwarePublishersConfig` are not changed.
-- `frodo.config.exportFullConfiguration` writes software publishers to
+- <a name="export-software-publishers"></a>`frodo.config.exportFullConfiguration` writes software publishers to
   `realm.<realm>.softwarePublisher` and no longer to `realm.<realm>.agent`. The
   objects are the same. The key is left out for a realm that has no publisher or
   does not offer the type, so an export of such a realm is unchanged.
@@ -1142,7 +1148,7 @@ releases missed):
   with the same id the copy of `softwarePublisher` is the one written. An export
   made by this version that is imported by an earlier version loses its
   publishers without a message, because that version does not know the key.
-- `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
+- <a name="soap-sts-agent"></a>`frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
   type of the state they are called with, at the time of the call. The facade
@@ -1150,7 +1156,7 @@ releases missed):
   facade created for a deployment other than classic, so the answer for a state
   depended on which other facades existed and when. A classic state now never
   leaves the type out, a state of any other deployment type always does.
-- `state.setEnv`, `setEnvs`, `getEnv` and `getEnvs`, the values that replace the
+- <a name="placeholder-values-per-state"></a>`state.setEnv`, `setEnvs`, `getEnv` and `getEnvs`, the values that replace the
   `${NAME}` placeholders of the configuration a state reads and writes, belong to
   the state. States that did not bring a map of their own used to share one, so a
   value set through one state was seen through every other state, through states
@@ -1159,7 +1165,7 @@ releases missed):
   empties the map. Code that set the values on one state and relied on another
   instance seeing them sets them on that instance, for example
   `frodo.createInstance({ host, env })`.
-- `frodo.scriptType.exportScriptTypes` (`src/ops/ScriptTypeOps.ts`) now treats
+- <a name="script-type-export-failures"></a>`frodo.scriptType.exportScriptTypes` (`src/ops/ScriptTypeOps.ts`) now treats
   a script type whose engine configuration or context cannot be read as a
   failed script type. A missing engine configuration (HTTP 404) is still not a
   failure, but a 404 of the context is. It used to print a line (`Unable to get
@@ -1176,7 +1182,7 @@ releases missed):
   kept; without one the script types section fails with one error
   (`Error Exporting Script Types`). A full export of a tenant whose script
   type could not be read used to print a line and keep it incomplete.
-- `frodo.app.importFirstApplication` and
+- <a name="import-first-item"></a>`frodo.app.importFirstApplication` and
   `frodo.role.importFirstInternalRole` import the first application or
   role of the import data only, as their names say. The two facade methods
   called `importApplications` and `importInternalRoles` and so imported every
@@ -1189,7 +1195,7 @@ releases missed):
   and `frodo role import -f` of frodo-cli import the first item of their file
   with these methods, so they import one item once they use a library with this
   change.
-- `frodo.utils.json.mergeDeep` (`src/utils/JsonUtils.ts`, also the MCP
+- <a name="merge-deep"></a>`frodo.utils.json.mergeDeep` (`src/utils/JsonUtils.ts`, also the MCP
   capability `utils.json.mergeDeep` and every library function that merges
   with it) no longer throws or drops a value when the two values of a key are
   of different types: the value of the second object replaces the value of the
@@ -1240,7 +1246,7 @@ releases missed):
   agent for every later request of the process). A caller that relied on one
   of the errors has to check the values first; such callers cannot be counted
   from here.
-- **`frodo.cloud.feature.readFeatures` lists the features of both frameworks
+- <a name="read-features"></a>**`frodo.cloud.feature.readFeatures` lists the features of both frameworks
   and returns `{ rows, outcomes }`, not an array; it throws when no source can
   be read, and it no longer keeps the list in the state.** The features of the
   environment (`remote-mcp`, and the others of `GET /environment/feature`) and
@@ -1285,7 +1291,7 @@ releases missed):
   asks once more without it, so every fresh token of such an account costs one
   more token request (a cached token costs none). A connection that names its
   scopes is not affected.
-- `frodo.conn.initConnectionProfiles` (`src/ops/ConnectionProfileOps.ts`) no
+- <a name="connection-profile-migration"></a>`frodo.conn.initConnectionProfiles` (`src/ops/ConnectionProfileOps.ts`) no
   longer contains the migration of the legacy profiles file `~/.frodo/.frodorc`.
   Frodo versions before 0.16.2-11 kept their connection profiles in that file;
   the migration copied it to `Connections.json` and renamed it to
@@ -1296,7 +1302,7 @@ releases missed):
   Re-add such connection profiles (`frodo.conn.saveConnectionProfile`, or
   `frodo conn save` of frodo-cli), or copy the file to `Connections.json`
   yourself.
-- The MCP capabilities of 17 methods now list the parameters of their
+- <a name="mcp-parameters-listed"></a>The MCP capabilities of 17 methods now list the parameters of their
   signature, where their TSDoc had no `@param` tags and their descriptor listed
   none. A call with `namedArgs` was forwarded as ONE object in place of the
   arguments (`idm.script.evaluateScript` received `{ script: "1+1" }` and IDM
@@ -1322,12 +1328,12 @@ releases missed):
   unchanged. `idm.script.evaluateScript` and `idm.script.compileScript` reject a
   `script` that is not a string, for named and positional calls, before the
   call is made.
-- The MCP runtime checks `positionalArgs` against the parameters whose schema
+- <a name="mcp-positional-arguments"></a>The MCP runtime checks `positionalArgs` against the parameters whose schema
   the capability metadata sets explicitly (a value that is `null` or missing is
   skipped), as it already did for `namedArgs`. A schema that is only inferred
   from the declared type of a parameter is still not enforced for a positional
   call.
-- `frodo.cloud.log.fetch` takes `cookie`, `txid` and `filter` as optional
+- <a name="log-fetch-options"></a>`frodo.cloud.log.fetch` takes `cookie`, `txid` and `filter` as optional
   parameters (`cookie?: string`, `txid?: string`, `filter?: string`), and
   `frodo.cloud.log.tail` takes `cookie?: string`. The code already ignored an
   empty value, so a caller that passes `''` is unchanged (unless it also sends
@@ -1344,7 +1350,7 @@ releases missed):
   `idm.system.querySystemObjects` and `idm.managed.queryManagedObjects` from
   `pageToken`: an empty `pageCookie` and a non-empty `pageToken` now read the
   page of the token. `startTs` and `endTs` stay required.
-- The MCP capabilities of 25 methods now list the parameters of their
+- <a name="mcp-parameter-order"></a>The MCP capabilities of 25 methods now list the parameters of their
   signature, by the names of the signature and in its order. Their TSDoc listed
   the parameters in another order, under other names, with a malformed name or
   without one of them, so a call with `namedArgs` reached the wrong positions
@@ -1383,14 +1389,14 @@ releases missed):
   their requests, is rejected now. The `pageSize` argument of a dispatch call
   is what it was: it cuts the result. The operation type, risk class,
   `mutating`, `destructive` and the policy presets of all 25 are unchanged.
-- `frodo.admin.generateRfc7523ClientAuthNArtefacts` now waits for the signing
+- <a name="rfc7523-jwt-string"></a>`frodo.admin.generateRfc7523ClientAuthNArtefacts` now waits for the signing
   of the client authentication JWT: `jwt` of its result is the signed token (a
   string), where it was an unresolved promise that serialises as an empty
   object, and its `exp` is five minutes after the call, where it was 300, that
   is seconds since 1970, so the token was expired when it was made. A caller
   that awaited `jwt` gets the same kind of value as before; the property itself
   is no longer a promise.
-- `frodo.authn.journey.importJourneys` (`src/ops/JourneyOps.ts`) writes the
+- <a name="journey-import-order"></a>`frodo.authn.journey.importJourneys` (`src/ops/JourneyOps.ts`) writes the
   journeys of a batch in the order of their dependencies also when the inner
   journey is already installed in the realm, as its documentation always said.
   It used to treat an installed inner journey as ready at once, so a journey
@@ -1416,7 +1422,7 @@ releases missed):
   unresolved, except when the caller passed `index` and no journey could be
   resolved further. Its optional arguments `unresolvedJourneys` and
   `resolvedJourneys` now default to empty ones; leaving them out used to throw.
-- With a result callback, `frodo.authn.journey.importJourneys` no longer writes
+- <a name="failed-inner-journey"></a>With a result callback, `frodo.authn.journey.importJourneys` no longer writes
   a journey whose inner journey of the same batch could not be imported when
   that inner journey is installed. The journey is reported as failed, with an
   error that names the inner journey, as it already was when the inner journey
@@ -1434,7 +1440,7 @@ releases missed):
   imported and the journeys reported as unresolved are what they were. A caller
   that depends on the old write order of installed journeys has to order them
   itself.
-- `frodo.role.readInternalRoles` and `frodo.role.queryInternalRoles`
+- <a name="internal-roles-paging"></a>`frodo.role.readInternalRoles` and `frodo.role.queryInternalRoles`
   (`src/ops/InternalRoleOps.ts`) now follow the paged results cookie to the
   last page. Before, they sent one request of one page (1000 roles) and dropped
   the cookie of the answer, so a tenant with more than 1000 internal roles got
@@ -1459,7 +1465,7 @@ releases missed):
   items (and at its size budget) and says so, `truncated: true` with the real
   `total` and a `nextPageOffset` to read on, and the warning does not name a
   limit of the capability.
-- A page that cannot be read now ends the paging loop of
+- <a name="paging-errors"></a>A page that cannot be read now ends the paging loop of
   `frodo.idm.managed.updateManagedObjectsProperties`, `deleteManagedObjects`,
   `queryManagedObjects` and `queryRelatedManagedObjects`, of the four functions
   of the same names of `frodo.idm.managedSystem`
@@ -1482,9 +1488,9 @@ releases missed):
   and every object is tried (see the entry **A delete-all of managed objects
   reads every id before it deletes any, and a failed read deletes nothing.**
   below).
-- The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
+- <a name="list-organizations-removed"></a>The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
   never on the `frodo` facade) is removed. Nothing called it.
-- Every `delete*` function of the `frodo` facade that puts an id or a name into
+- <a name="delete-plain-names"></a>Every `delete*` function of the `frodo` facade that puts an id or a name into
   the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
   secret and the versions that it deletes, is covered by the request path guard
   (see the first item of this list): an id with a dot segment, a backslash, an
@@ -1577,18 +1583,18 @@ releases missed):
   are `frodo.idm.remoteProxy.deleteRemoteProxy` and `deleteRemoteProxies` and
   `frodo.oauth2oidc.cimd.deleteCIMDProfile` and `deleteCIMDProfiles`, which have
   a check of their own.
-- `frodo.service.deleteFullServices` deletes the services one after the other,
+- <a name="delete-services-in-turn"></a>`frodo.service.deleteFullServices` deletes the services one after the other,
   in the order of the list that the tenant gives. It deleted them all at once,
   so the order of the requests, of the messages and of the errors followed which
   delete was answered first.
-- `frodo.idm.connector.deleteConnectors(true)` now deletes the mappings of every
+- <a name="delete-connector-mappings"></a>`frodo.idm.connector.deleteConnectors(true)` now deletes the mappings of every
   connector before the connector, as its documentation says ("deep delete
   (remove dependencies)"). It looked the mappings up by the id of the connector,
   which includes `provisioner.openicf/`, and the mappings name a connector
   without it (`system/<name>/account`), so it found none and a deep delete left
   every mapping behind. `frodo.idm.connector.deleteConnector(name, true)` was
   not affected.
-- A `delete*` function that looks an object up by an id or a name that the
+- <a name="delete-exact-match"></a>A `delete*` function that looks an object up by an id or a name that the
   caller typed now deletes only an object whose id or name is equal to the one
   given, compared exactly: the case of the letters counts, a blank counts, and
   no character is a pattern. This covers `frodo.agent.deleteJavaAgent`,
@@ -1641,7 +1647,7 @@ releases missed):
   `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` looks only
   at the assignments of the workflow, application and request type ids that it
   is given (it also took those of every id that starts with the given one).
-- The internal system roles are kept apart from the other internal roles. They
+- <a name="system-roles"></a>The internal system roles are kept apart from the other internal roles. They
   are the seven roles that IDM defines when it first starts: `openidm-admin`,
   `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`,
   `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by
@@ -1740,7 +1746,7 @@ releases missed):
     function updates an internal system role any more: a built-in role that was
     changed can be read with `readInternalSystemRole`, and no library function
     writes it back.
-- The functions that put a managed object type into the path of a request refuse
+- <a name="managed-object-type-names"></a>The functions that put a managed object type into the path of a request refuse
   a type that is not one name before they compare it with the managed system
   object types (`svcacct`, `teammember`), so that no spelling of a system type
   reaches it through a regular type: `x/../svcacct`, `svcacct `, `svcacc%74`
@@ -1793,7 +1799,7 @@ releases missed):
   `/_organization`, which no tenant has: a function that reads them now fails on
   the client, before any request, and failed on the answer of the tenant
   before.
-- **A read no longer hides the answer "This operation is not available in
+- <a name="unavailable-is-an-error"></a>**A read no longer hides the answer "This operation is not available in
   PingOne Advanced Identity Cloud." in an empty result.** PingOne Advanced
   Identity Cloud answers some requests with HTTP 403 and that text, for example
   every list of SAML2 providers, agents or OAuth2 clients of the root realm of a
@@ -1896,7 +1902,7 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md
   (proposed). A command line that builds against this release needs a hint for the
   new code in its table (`ERROR_CODE_HINTS`).
-- **A script that names an ESV that does not exist is not written.** The
+- <a name="script-missing-esv"></a>**A script that names an ESV that does not exist is not written.** The
   functions that write the text of a script (`frodo.script.createScript`,
   `updateScript`, `updateScriptSource` and `importScripts`) and of a custom node
   (`frodo.authn.node.updateCustomNode` and `importCustomNodes`), also when another
@@ -1947,7 +1953,7 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
-- **A push of a file set refuses an object that names an ESV that does not
+- <a name="push-missing-esv"></a>**A push of a file set refuses an object that names an ESV that does not
   exist.** Every `push…Config` method of the facade (one for each configuration
   type of the file-set registry, AM and IDM) now reads every string and every
   member name of an object, at any depth, with the files that the object names put
@@ -1972,7 +1978,7 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs to offer the
   option on the commands that push.
-- **A service entry is written with its `enabled` switch.** The functions that
+- <a name="service-enabled-switch"></a>**A service entry is written with its `enabled` switch.** The functions that
   write the entries of the services of Access Management, `frodo.service.importService`
   and `importServices`, `frodo.config.importFullConfiguration` (its services step)
   and everything that imports service entries through them (the command line and the
@@ -2361,7 +2367,7 @@ releases missed):
     would delete everything that the selection does not name.
   - A push of managed objects with `select` leaves a folder that holds no JSON of
     its name alone (`skipped`); without `select` it stays a failure.
-- A push of the connector mappings, of the managed objects and of the
+- <a name="script-files-stay-in-folder"></a>A push of the connector mappings, of the managed objects and of the
   applications refuses a mapping or a type with a script (`text/javascript` with a
   `file`) whose `file` leaves its folder: it goes up out of the folder, is
   absolute, starts with a drive letter, or is a value other than a text, such as a
@@ -3150,7 +3156,7 @@ releases missed):
   (a script of any language is a file of the scripts file set, and the text of a Groovy
   script ends in .groovy).
 
-- **A value that fills a placeholder is put in as it is, and a placeholder that is
+- <a name="placeholder-values-as-is"></a>**A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
   the types that read files, `frodo.utils.unSubstituteEnvParams` and the import of
   IDM config objects (`frodo.idm.config.importConfigEntities`) took the value for
@@ -3170,7 +3176,7 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
-- **Breaking change: a push of a file set fills a value inside a string by the
+- <a name="values-inside-strings"></a>**Breaking change: a push of a file set fills a value inside a string by the
   rule of the imports.** A placeholder `${NAME}` that stands inside a JSON string
   of a file is now filled with the value as the content of that string, by every
   `push…Config` function of the facade, so a value can no longer add a member to
@@ -3208,7 +3214,7 @@ releases missed):
     old fill can read another file than the push reads. Its option `keySets`,
     which 5.0.0-84 to 5.0.0-96 needed for a key set that was escaped by hand,
     changes nothing any more.
-- **Breaking change: every push of a file set takes a placeholder without quotes,
+- <a name="unquoted-placeholders"></a>**Breaking change: every push of a file set takes a placeholder without quotes,
   as one JSON value.** A placeholder can stand without quotes for a whole value
   (`"count": ${COUNT}`, `"enabled": ${FLAG}`, `"list": ${LIST}`) in a file of
   every type that is pushed from a file set, as the commands took it. Before,
@@ -3244,7 +3250,7 @@ releases missed):
   - **What to change:** a value for a placeholder without quotes that is a text
     needs its quotes (or put the placeholder inside quotes in the file), and a
     member name that a file writes twice has to be written once.
-- **Breaking change: a push of an IDM config entity fills a placeholder once,
+- <a name="idm-placeholders-filled-once"></a>**Breaking change: a push of an IDM config entity fills a placeholder once,
   where a file is read.** The push of access, audit, connector servers, email
   provider, endpoints, KBA, locales, managed objects, organization privileges,
   password policy, schedules, terms and conditions, UI and the IDM filter of the
@@ -3284,7 +3290,7 @@ releases missed):
     The commands of the command line that read a file themselves and rely on
     that fill (`idm import`, `idm schema object import`, `config import` and
     `config-manager push config-metadata`) work as before.
-- **The error of a text that is not JSON after its placeholders are filled holds no
+- <a name="invalid-json-errors"></a>**The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
   of the state could reach the message, the causes and the stack of the error.
@@ -3313,7 +3319,7 @@ releases missed):
   replacing the ids of <realm> realm journey <id>` and the same cause. In all
   four the cause was the `SyntaxError` of the parser. Code that reads the class or
   the message of that cause must read the new one.
-- **A placeholder that is named like a member of every object has no value unless
+- <a name="object-member-placeholders"></a>**A placeholder that is named like a member of every object has no value unless
   one is set.** `${toString}`, `${valueOf}`, `${hasOwnProperty}`, `${constructor}`
   and the other names that every object has found that member in the values of the
   state. As measured on the version before this change, with no value set,
@@ -3326,7 +3332,7 @@ releases missed):
   `state.getEnv('toString')` gives `undefined`. A value that is set under such a name
   (`state.setEnv`, `state.setEnvs`) is read as for any other name; `__proto__`
   cannot be set and stays without a value.
-- **Two ids or names that a case-insensitive file system takes for one file are
+- <a name="file-name-collisions"></a>**Two ids or names that a case-insensitive file system takes for one file are
   reported as a collision in more cases.** The pulls of the types to a file set
   compare the file names that two objects would get as such a file system does:
   `A.json` and `a.json` were always one name. The comparison now folds case in full,
@@ -3337,7 +3343,7 @@ releases missed):
   case-insensitive disk one file replaced the other. No file name changes, and two
   names that collided before still collide. This was tried on APFS only; the library
   does not look at the file system it writes to.
-- **A schema property is written as it is, and only what a change names
+- <a name="schema-property-writes"></a>**A schema property is written as it is, and only what a change names
   changes.** `frodo.idm.managed.schema.updateManagedObjectSchemaFlatProperty`
   rebuilt the whole property from the fields that the library models. An update
   of one field therefore also dropped the keys that the library does not model
@@ -3569,7 +3575,7 @@ releases missed):
   refused now: the check, or for a namespace the layer, is not loaded, and
   `checks.validate` says which member it is. Write each as a text.
 
-- **The MCP catalog entries are called capabilities, not skills.** What the
+- <a name="mcp-capabilities"></a>**The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability
   catalog, and it is now called a capability in every tool name, argument,
   result field, message and type. A skill is only an agent skill, a folder with
@@ -3617,7 +3623,7 @@ releases missed):
   (`skillCount`); your own readers of a trace event of the find tool; the three
   deep-import type names; and any reader of the `toolName` of a descriptor.
 
-- **An id that holds a `?`, a `;` or a blank at an end is refused before a
+- <a name="ids-with-special-characters"></a>**An id that holds a `?`, a `;` or a blank at an end is refused before a
   request is made, in the deletes of scripts, custom nodes and new-style
   mappings, in the internal role functions and in the service functions.** The
   request path guard leaves these characters alone, and the id of a script, a
@@ -3676,7 +3682,7 @@ releases missed):
   (an id from a tenant listing is refused when it holds a question mark, a
   semicolon or a blank at an end).
 
-- **A write that the server refuses with an empty list of valid attributes is
+- <a name="empty-valid-attributes"></a>**A write that the server refuses with an empty list of valid attributes is
   not repaired.** When the server answers a write with 400 "Invalid attribute
   specified." and names the attributes it accepts,
   `frodo.oauth2oidc.external.updateSocialIdentityProvider`,
@@ -3703,7 +3709,7 @@ releases missed):
   write after an empty list has to send an object that the server accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
-- **A write that the server refuses with a list of valid attributes that names
+- <a name="unknown-valid-attributes"></a>**A write that the server refuses with a list of valid attributes that names
   none of the attributes of the object is not repaired either.** The functions
   of the previous entry leave out every attribute that is not in the list and
   write the object again. When the list named attributes but none that the
@@ -3729,7 +3735,7 @@ releases missed):
   accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
-- **A connection profile keeps only what was found out about Identity
+- <a name="profile-governance-status"></a>**A connection profile keeps only what was found out about Identity
   Governance.** `frodo.conn.saveConnectionProfile` used to save `isIGA: false`
   for a PingOne Advanced Identity Cloud environment whose status was not known
   (saved without a login, or by the save that a login makes before it finds the
@@ -3741,7 +3747,7 @@ releases missed):
   out, and a save that does not know it keeps what the profile holds. A stored
   `false` is not used any more, see the next item.
 
-- **Only a stored `true` says from a connection profile whether an environment
+- <a name="stored-governance-true"></a>**Only a stored `true` says from a connection profile whether an environment
   has Identity Governance.** `loadConnectionProfileByHost` no longer applies a
   stored `false`, which a profile can hold without anybody having found it out:
   the login determines the status from the scopes of service accounts. A read
@@ -3755,14 +3761,14 @@ releases missed):
   environment variable `FRODO_IGA` still decides where it is set: set it to
   `false` to keep those parts out.
 
-- **The Identity Governance status belongs to the host that it was determined
+- <a name="governance-status-per-host"></a>**The Identity Governance status belongs to the host that it was determined
   for.** A state that moved to another host, by `setHost` or by
   `loadConnectionProfileByHost` on an instance that had logged in, kept the
   status of the first host, so that a delete of all on an environment with
   Identity Governance could delete what that provides. On another host the status
   is now unknown until a login, or a profile that holds `true`, determines it.
 
-- **A detected deployment type belongs to its host too.** A type that a login
+- <a name="deployment-type-per-host"></a>**A detected deployment type belongs to its host too.** A type that a login
   detected, or that a connection profile gave, stayed when the state moved to
   another host. After a ForgeOps or classic host, a Cloud environment was then
   taken for one of those: the service account was not used, it had no Identity
@@ -3772,7 +3778,7 @@ releases missed):
   is made, still holds on every host; `setDeploymentType(type, true)` marks a
   type that was found for the host that the state has.
 
-- **A delete-all of managed objects reads every id before it deletes any, and a
+- <a name="delete-all-managed-objects"></a>**A delete-all of managed objects reads every id before it deletes any, and a
   failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
   `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
   `idm.managed.deleteManagedObjects` and
@@ -3800,7 +3806,7 @@ releases missed):
   an earlier delete did, counts as one that failed. The return value and the
   message of the error are otherwise the ones they were.
 
-- **The file-set pulls look at seven more member names for a secret.** The pulls
+- <a name="seven-more-secret-names"></a>**The file-set pulls look at seven more member names for a secret.** The pulls
   `frodo.idm.connector.pullConnectorDefinitionsConfig`,
   `frodo.idm.remoteProxy.pullRemoteProxiesConfig`,
   `frodo.idm.config.pullConnectorServersConfig` and
@@ -3841,7 +3847,7 @@ releases missed):
   properties are secret is not used, which would be a later change. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
 
-- **The file-set pulls treat more member names as secrets.** Added to the names
+- <a name="further-secret-names"></a>**The file-set pulls treat more member names as secrets.** Added to the names
   of the entry above, in any case and with or without `_` and `-`:
   `proxyPassword`, `httpProxyPassword`, `trustStorePassword`,
   `alternateKeyStorePassword`, `clientCertPassword`, `domainConnectPassword`,
@@ -3859,15 +3865,15 @@ releases missed):
   count such a member as present or absent. Before you push a file that has a
   reference, the ESV of that name has to hold the value, as for the other names.
   A push writes what the file holds, as before.
-- **A member that is `null` or an empty text holds no secret for the connector
+- <a name="empty-members-not-secret"></a>**A member that is `null` or an empty text holds no secret for the connector
   servers and the IDM authentication configuration.** `pullConnectorServersConfig`
   and `pullIdmAuthenticationConfig` write such a member with one of the names as
   the tenant has it, as the other pulls do, instead of refusing the object. A
   server entry that was made from the template of IDM has `proxyPassword: null`.
-- **The curl output and the views of errors hide the names that the pulls take
+- <a name="hidden-secret-names"></a>**The curl output and the views of errors hide the names that the pulls take
   for secrets.** Each of those names is hidden there too, except `key`, which is
   hidden as the key of an entry of `remoteConnectorServers`.
-- **The curl output and the views of errors replace a key set that holds private
+- <a name="hidden-key-sets"></a>**The curl output and the views of errors replace a key set that holds private
   or secret key material.** The lines that `curlirize` prints, what is printed
   with the answer to a failed request, and `toJSON` and `util.inspect` of an
   error show `<redacted>` for a member called `jwkSet` or `jwks` that holds a
@@ -3876,7 +3882,7 @@ releases missed):
   as they are. The request that is sent is not changed, and the switch that shows
   secrets in the curl output (`setCurlirizeSecrets`) shows the set too.
 
-- **`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
+- <a name="push-kba-config"></a>**`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
   optional `resultCallback` as its second argument and told it once how the push
   ended: the error, or the answer of the tenant to the write. The argument is
   gone. TypeScript refuses a call that passes it, with the error
@@ -4568,7 +4574,7 @@ releases missed):
   `frodo.utils.secrets.replaceKeySets`, which is not told a realm, still names
   `<ID>_JWKSET` unless the caller names the variable.
 
-- **`updateAccessToken` is the name of a secret.** It holds the registration
+- <a name="update-access-token"></a>**`updateAccessToken` is the name of a secret.** It holds the registration
   access token of an OAuth2 client that registered itself. It is treated as the
   other member names that hold a secret are (in any case, with or without `_`
   and `-`): the file of a client, of its own or of an application, has a
@@ -4680,20 +4686,20 @@ releases missed):
   secret stores and mappings after every other object, because a tenant refuses
   the mapping of a secret label of an OAuth2 client until a client names it.
 
-- `frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
+- <a name="client-without-password"></a>`frodo.oauth2oidc.client.updateOAuth2Client`, and the imports and pushes that
   write a client with it, no longer send a client again without its
   `userpassword` when the server does not list it among the attributes that it
   takes: the write fails and says so. The same holds for a client that holds no
   secret and has a Secret Label Identifier, on a server that does not list
   `secretLabelIdentifier`: it would be written with neither.
 
-- `frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
+- <a name="application-script-references"></a>`frodo.app.readApplicationReferences`, `readApplicationReferencesByName`,
   `validateApplication`, `validateApplicationByName`, `validateApplications`
   and the pull of the applications no longer send a request for the id of a
   script that is not one name (it holds `/`, `..`, `${` or a control
   character). It is reported as a reference that cannot be read.
 
-- **A delete of a whole type, or of all configuration, leaves the built-in
+- <a name="built-in-idm-entities"></a>**A delete of a whole type, or of all configuration, leaves the built-in
   entities of IDM.** `frodo.idm.config.deleteConfigEntities`,
   `frodo.idm.config.deleteConfigEntitiesByType` and
   `frodo.email.template.deleteEmailTemplates` (and the MCP capabilities of
@@ -4737,7 +4743,7 @@ releases missed):
   among them counts as one that failed, and without a result callback every
   other entity is still deleted before the call fails and names it.
 
-- **The pull of the custom endpoints skips the endpoints of Identity
+- <a name="pull-governance-endpoints"></a>**The pull of the custom endpoints skips the endpoints of Identity
   Governance.** In an environment that is known to have Identity Governance,
   `frodo.idm.config.pullEndpointsConfig` reports `endpoint/iga-api`,
   `endpoint/igaapi` and `endpoint/igaScheduleHandler` as `not-of-type` findings
@@ -4747,7 +4753,7 @@ releases missed):
   pulls of the schedules and of the email templates still write the built-in
   ones, and no push is changed.
 
-- **A bulk delete refuses a listed id that holds a `?` or a `;`.**
+- <a name="bulk-delete-ids"></a>**A bulk delete refuses a listed id that holds a `?` or a `;`.**
   `frodo.idm.config.deleteConfigEntities`, `deleteConfigEntitiesByType`,
   `frodo.email.template.deleteEmailTemplates`,
   `frodo.authn.journey.deleteJourneys` and
@@ -4762,7 +4768,7 @@ releases missed):
   to `removeOrphanedNodes` is skipped, and another entry that is not a node is a
   failed node (the call used to end with a `TypeError`).
 
-- **A delete by id addresses the object with that id, or sends nothing.** The
+- <a name="delete-by-id"></a>**A delete by id addresses the object with that id, or sends nothing.** The
   delete functions put the id into the path of the request as it was, so a server
   read `a%41` as `aA`, `a/b` as a path below `a`, and `a?b` or `a;b` as `a`. A
   `%` is now sent as `%25`, and a `/` as `%2F`, which the request path guard
@@ -4775,19 +4781,19 @@ releases missed):
   The id of an IDM configuration entity keeps its slashes. Every other id is sent
   as before. Pass an id as it is, not encoded.
 
-- **A next descendent of a service with an empty or blank id or type is not
+- <a name="service-descendent-ids"></a>**A next descendent of a service with an empty or blank id or type is not
   sent.** `frodo.service.deleteServiceNextDescendent`,
   `deleteServiceNextDescendents`, `deleteFullService` and `deleteFullServices`
   sent such a delete to the path of the collection. It is now refused, as is an
   id or a type that is not a text, with no request: it is one descendent that
   could not be deleted, and its service is not deleted.
 
-- **`frodo.cloud.telemetry.deleteTelemetry` refuses an empty exporter id.**
+- <a name="delete-telemetry-id"></a>**`frodo.cloud.telemetry.deleteTelemetry` refuses an empty exporter id.**
   `deleteTelemetry('')` deleted every exporter. An exporter id that is given and
   is empty, or is not a text, is now an error and no request is made; leave the
   id out (or pass `null`) to delete every exporter.
 
-- **What the library says of the answer to a failed request shows `<redacted>`
+- <a name="redacted-server-answers"></a>**What the library says of the answer to a failed request shows `<redacted>`
   at members that hold a secret.** This covers the `Detail:` and the other lines
   of `FrodoError.getCombinedMessage`, the fields `httpMessage`, `httpDetail`,
   `httpErrorText`, `httpErrorReason` and `httpDescription`, `toJSON` and
@@ -4810,17 +4816,17 @@ releases missed):
   `error.response.data` and the requests are not changed, and with
   `setCurlirizeSecrets` the lines of `curlirize` show the answer as it came.
 
-- **A full export keeps the services that it can read.** When
+- <a name="export-readable-services"></a>**A full export keeps the services that it can read.** When
   `frodo.config.exportFullConfiguration` has a result callback and a service of
   a realm cannot be read, only that service is left out and reported. Before,
   every service of the realm was left out.
 
-- **A full import writes the SAML2 providers before the circles of trust.**
+- <a name="saml-before-circles-of-trust"></a>**A full import writes the SAML2 providers before the circles of trust.**
   `frodo.config.importFullConfiguration` imported the circles first and left
   every member out that the realm did not hold yet, so a realm without the
   providers got circles without members.
 
-- **The import and the removal of one part of an IDM config entity no longer
+- <a name="idm-entity-part-placeholders"></a>**The import and the removal of one part of an IDM config entity no longer
   fill `${NAME}` into what the tenant holds.**
   `frodo.idm.config.importSubConfigEntity` fills only the object that is passed
   in, and `removeSubConfigEntity` fills nothing: every other part is written
@@ -4829,7 +4835,7 @@ releases missed):
   `true` or a number made the call fail. `removeSubConfigEntity` takes the name
   as the tenant holds it, not a `${NAME}`.
 
-- **The value of a placeholder inside a JSON string follows one rule on every
+- <a name="json-string-placeholders"></a>**The value of a placeholder inside a JSON string follows one rule on every
   import path and in every push.** `frodo.utils.readJsonFile`,
   `frodo.utils.unSubstituteEnvParams` (on a JSON text),
   `frodo.idm.config.importConfigEntities`, `importSubConfigEntity` and the
@@ -4841,14 +4847,14 @@ releases missed):
   value reads as escaped (`C:\\temp`). `unSubstituteEnvParams` and the two
   imports also no longer read a filled value again for another name.
 
-- **`frodo.utils.readJsonFile` reads placeholders as a push of a file set
+- <a name="read-json-file"></a>**`frodo.utils.readJsonFile` reads placeholders as a push of a file set
   does.** A placeholder without quotes takes a value that is one JSON value,
   where a value stands, and a member name cannot hold a placeholder: the file is
   refused. Before, `${NAME}` with the value `1, "b": 2` added a member, and a
   value could name one. To migrate, put the quotes around the placeholder, or
   give one JSON value.
 
-- **An export looks for the text that a value of the state stands for, by the
+- <a name="export-placeholder-values"></a>**An export looks for the text that a value of the state stands for, by the
   same rule.** `frodo.idm.config.exportConfigEntity`, `exportConfigEntities`,
   `readSubConfigEntity` and `frodo.utils.substituteEnvParams` (on a JSON text)
   put `${NAME}` in the place of a value with a quote, a backslash or a line
@@ -4860,7 +4866,7 @@ releases missed):
   the export failed for it). `substituteEnvParams` looks outside strings as
   before.
 
-- **A remote SAML2 provider whose metadata names another entity id is
+- <a name="saml-entity-id"></a>**A remote SAML2 provider whose metadata names another entity id is
   refused.** The server creates the provider of the metadata, so
   `createSaml2Provider`, `importSaml2Provider`, `importSaml2Providers`,
   `pushSaml2ProvidersConfig` and the imports that use them (applications,
@@ -4868,13 +4874,13 @@ releases missed):
   Before, the other provider was created. To migrate, make `entityId` and the
   `entityID` of the metadata the same.
 
-- **`require( 'x' )` with blanks is a library script reference everywhere.**
+- <a name="library-script-references"></a>**`require( 'x' )` with blanks is a library script reference everywhere.**
   Pulls, journey and script exports with their dependencies, and
   `frodo.script.getLibraryScriptNames` now read it, so such a library script is
   included. As for `require('x')`, a reference to a library script that the
   tenant does not hold fails the export that needs it.
 
-- **Legacy mapping writes keep what the tenant stores, and write no derived
+- <a name="legacy-mapping-writes"></a>**Legacy mapping writes keep what the tenant stores, and write no derived
   member.** `updateMapping`, `createMapping`, the mapping imports,
   `updateSyncMappings` and `deleteMappings` of `frodo.idm.mapping` write every
   entry of the `sync` configuration that the call is not about as it was read,
@@ -4889,14 +4895,14 @@ releases missed):
   the mapping imports return for a legacy mapping is the entry as the tenant
   answers it, with its `_id`: it has no `syncAfter` of the library's any more.
 
-- **A file-set push reports a folder that is spelled otherwise.** When a
+- <a name="folder-spelling"></a>**A file-set push reports a folder that is spelled otherwise.** When a
   folder that a push reads is not there, but a folder is there whose name a file
   system that ignores case or Unicode form takes for it (`esvs/Variables` for
   `esvs/variables`, `Steps` for `steps`), the push now fails for it and names
   both. Before, the files were left out without a word. Rename the folder. The
   first folder of a path cannot be looked up through a reader.
 
-- **A token is signed with the algorithm of its key, and the key types are
+- <a name="token-signing-algorithm"></a>**A token is signed with the algorithm of its key, and the key types are
   wider.** The service account login, the Amster login and
   `frodo.utils.jose.createSignedJwtToken` signed with RS256 whatever the key.
   An RSA key still does, also one that names another `alg`, and its tokens are
@@ -4941,7 +4947,7 @@ releases missed):
   members: `setRequirePqc` and `getRequirePqc` of `State`, and `getTlsInfo` of
   `frodo.info`.
 
-- **Request types are exported and imported with their request forms, and a
+- <a name="request-type-forms"></a>**Request types are exported and imported with their request forms, and a
   request form is found again by its name.** A call of the `export` and `import`
   functions of `frodo.cloud.iga.requestType` without options now includes the
   request forms of the types (`requestForm` in the export data); a call with
@@ -4965,7 +4971,7 @@ releases missed):
   experimental were written while they were. Signatures and behaviour are
   unchanged.
 
-- **A connection profile no longer saves header overrides that an environment
+- <a name="environment-header-overrides"></a>**A connection profile no longer saves header overrides that an environment
   variable gave.** `saveConnectionProfile`, which a login from a saved profile
   also runs, stored what `FRODO_AUTHENTICATION_HEADER_OVERRIDES` and
   `FRODO_CONFIGURATION_HEADER_OVERRIDES` held, so that a variable set for one run
@@ -4977,7 +4983,7 @@ releases missed):
   `'authentication'`). A caller that relied on a variable being saved sets the
   overrides on the state instead.
 
-- **The header overrides of a connection profile apply to its host only.** A
+- <a name="header-overrides-per-host"></a>**The header overrides of a connection profile apply to its host only.** A
   second profile that was loaded into one state merged its headers over those
   of the first. The headers of a loaded profile now take the place of those of
   the one before, and are neither sent nor saved when the state names another
@@ -4986,7 +4992,7 @@ releases missed):
   call still replaces what the state holds. A caller that loaded a profile and
   then changed the host to send the same headers there sets them itself.
 
-- **The other settings of a connection profile apply to its host only, too.** A
+- <a name="profile-settings-per-host"></a>**The other settings of a connection profile apply to its host only, too.** A
   second profile that was loaded into one state kept the IDM URL, the OAuth2
   client and redirect URI of the login, the login journey and the sign-in
   preferences of the first, where it held none of its own, and could save them
@@ -4996,14 +5002,14 @@ releases missed):
   before. A caller that loaded a profile and then changed the host to use the
   same settings there sets them itself.
 
-- **A service account without a key has no key.** `setServiceAccountJwk` turned
+- <a name="service-account-without-key"></a>**A service account without a key has no key.** `setServiceAccountJwk` turned
   `undefined` or `null` into an empty object, which counted as a key: loading and
   saving a connection profile without a service account wrote an empty
   `encodedSvcacctJwk`, and `FRODO_SA_JWK` was hidden once such a profile was
   loaded. An empty value now leaves the state without a key, so the variable
   applies where the profile holds none, as `FRODO_SA_ID` does.
 
-- **The save of a sign-in does not write what only an environment variable
+- <a name="sign-in-saves"></a>**The save of a sign-in does not write what only an environment variable
   gives (breaking).** A sign-in with a connection profile saves the profile
   again. In 4.x that save also wrote the values of environment variables, so
   what was set for one run was used by every later one. It now writes none of

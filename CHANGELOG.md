@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0] - 2026-12-31
+
+### Security
+- Updated proxy agent packages to the latest patches: `agent-base` 9.0.1, `http-proxy-agent` 9.1.1, `https-proxy-agent` 9.1.2, and `proxy-agent-negotiate` 1.1.1, improving security and stability. (#1554)
+- Connection profiles on PingOne Advanced Identity Cloud now refuse to store credentials for an upper environment if the master key is stored locally, preventing local storage of sensitive credentials. (#1542)
+- Security checks for account lockout, PKCE enforcement, and HS256 access token signing are now available and can be applied or reverted on Cloud tenants. The `authn.lockout-disabled` check confirms that reverting does not unlock already locked accounts. PKCE enforcement now writes `"true"` to the OAuth2 provider. (#1547)
+- Security mitigations now accurately indicate "assisted" only for changes the library can perform. Previously, some checks incorrectly requested user approval for changes that could not be made automatically. (#1546)
+- Security checks for account lockout, PKCE enforcement, and HS256 access token signing can now be applied and reverted on Cloud tenants. (#1547)
+
 ## [v5.0.0-112] - 2026-12-31
 
 ### Fixed
@@ -3706,6 +3715,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-112...v5.0.0
 [v5.0.0-112]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-111...v5.0.0-112
 [v5.0.0-111]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-110...v5.0.0-111
 [v5.0.0-110]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-109...v5.0.0-110
