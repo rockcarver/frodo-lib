@@ -80,6 +80,8 @@ describe('BrowserAuthenticateOps.runInteractiveAuthorizationCodeFlow', () => {
     expect(capturedAuthorizeUrl.searchParams.get('redirect_uri')).toMatch(
       /^http:\/\/localhost:\d+$/
     );
+    // AM refuses an openid request without one
+    expect(capturedAuthorizeUrl.searchParams.get('nonce')).toBeTruthy();
 
     expect(accessToken).toHaveBeenCalledTimes(1);
     const call = accessToken.mock.calls[0][0] as {

@@ -232,11 +232,15 @@ export async function putScriptingEngineConfiguration({
     state.getHost(),
     scriptTypeId
   );
+  // AM refuses the metadata that its own read returns ("Invalid attribute
+  // specified"). The caller's object is left as it is.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { _rev, _type, ...configuration } = engineConfigurationData;
   const { data } = await generateAmApi({
     resource: getApiConfig(),
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
-  }).put(urlString, engineConfigurationData, {
+  }).put(urlString, configuration, {
     withCredentials: true,
   });
   return data;

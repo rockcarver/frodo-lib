@@ -92,6 +92,17 @@ export function generateStateNonce(): string {
 }
 
 /**
+ * The `nonce` parameter of an authorization request that asks for the
+ * `openid` scope, or nothing: AM refuses such a request without one
+ * ("Missing required parameter nonce").
+ */
+function openIdNonce(scope: string): string | undefined {
+  return scope.split(' ').includes(Constants.AVAILABLE_SCOPES.OpenIdScope)
+    ? generateStateNonce()
+    : undefined;
+}
+
+/**
  * Start a short-lived, loopback-only (`127.0.0.1`) HTTP listener that
  * catches the one OAuth2 authorization_code redirect of a login: a GET to the
  * callback path whose `state` parameter matches `expectedState` (constant-time
@@ -307,6 +318,8 @@ export async function runInteractiveAuthorizationCodeFlow({
     authorizeUrl.searchParams.set('state', expectedState);
     authorizeUrl.searchParams.set('code_challenge', challenge);
     authorizeUrl.searchParams.set('code_challenge_method', method);
+    const nonce = openIdNonce(scope);
+    if (nonce) authorizeUrl.searchParams.set('nonce', nonce);
 
     const expiresAt = new Date(Date.now() + timeoutMs);
     await promptHandler({ authorizeUrl: authorizeUrl.toString(), expiresAt });
@@ -571,10 +584,12 @@ export async function startDeviceAuthorizationFlow({
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   };
 
+  const nonce = openIdNonce(scope);
+
   const start: DeviceAuthorizationResponseType =
     await deviceAuthorizationRequest({
       amBaseUrl: state.getHost(),
-      data: `client_id=${encodeURIComponent(clientId)}&scope=${encodeURIComponent(scope)}&code_challenge=${challenge}&code_challenge_method=${method}`,
+      data: `client_id=${encodeURIComponent(clientId)}&scope=${encodeURIComponent(scope)}&code_challenge=${challenge}&code_challenge_method=${method}${nonce ? `&nonce=${nonce}` : ''}`,
       config: formConfig,
       state,
     });

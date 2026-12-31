@@ -25,9 +25,9 @@ export type AccessTokenResponseType = {
   expires_in: number;
   /**
    * Present only when an `OAUTH2_ACCESS_TOKEN_MODIFICATION` script on the
-   * issuing OAuth2 client embeds a real AM session id via
-   * `accessToken.addExtraData('sessionId', session.getTokenID())` — see the
-   * plan doc's Phase A/C session-capture-script mechanism.
+   * issuing OAuth2 client embeds a real AM session id with
+   * `accessToken.addExtraData('sessionId', ...)`. Never present for a device
+   * authorization login, which has no AM session.
    */
   sessionId?: string;
 };

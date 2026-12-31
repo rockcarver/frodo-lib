@@ -6544,6 +6544,27 @@ export const helpMetadata: MethodHelpDoc[] = [
   },
   {
     typeName: "ScriptType",
+    methodName: "readScriptingEngineConfiguration",
+    signature: "readScriptingEngineConfiguration( scriptTypeId: string ): Promise<EngineConfigurationSkeleton>",
+    description: "Read the engine configuration of a script type: the classes that its scripts may and may not use (`whiteList`, `blackList`) and the limits of the script engine. It is a server-wide (global) setting.",
+    params: [
+      { name: "scriptTypeId", type: "string", description: "script type id, e.g. OAUTH2_ACCESS_TOKEN_MODIFICATION", required: true },
+    ],
+    returns: "{Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration",
+  },
+  {
+    typeName: "ScriptType",
+    methodName: "updateScriptingEngineConfiguration",
+    signature: "updateScriptingEngineConfiguration( scriptTypeId: string, engineConfigurationData: EngineConfigurationSkeleton ): Promise<EngineConfigurationSkeleton>",
+    description: "Replace the engine configuration of a script type. It is a server-wide (global) setting that applies to every script of the type, in every realm: read it, change only what must change and write the whole of it back.",
+    params: [
+      { name: "scriptTypeId", type: "string", description: "script type id", required: true },
+      { name: "engineConfigurationData", type: "EngineConfigurationSkeleton", description: "the whole engine configuration", required: true },
+    ],
+    returns: "{Promise<EngineConfigurationSkeleton>} a promise that resolves to the engine configuration",
+  },
+  {
+    typeName: "ScriptType",
     methodName: "importScriptTypes",
     signature: "importScriptTypes( importData: ScriptTypeExportInterface, scriptTypeId?: string, resultCallback?: ResultCallback<ScriptTypeExportSkeleton> ): Promise<ScriptTypeSkeleton[]>",
     description: "Import script types. Every script type is tried: a script type that cannot be imported does not stop the others.",

@@ -3744,7 +3744,7 @@ async function applyForgeopsInteractiveToken({
   const accepted = await probeAmBearerTokenAcceptance({ state });
   if (!accepted) {
     printMessage({
-      message: `Warning: this OAuth2 client has no session-capture script configured, and AM did not accept its bearer token directly. AM-domain operations will likely fail; IDM-domain operations still work.`,
+      message: `Warning: this login returned no Access Management session, and AM did not accept its bearer token directly. AM-domain operations will likely fail; IDM-domain operations still work. A device authorization login never has a session; a browser login has one only if the OAuth2 client has a session-capture script that works.`,
       type: 'warn',
       state,
     });
@@ -3773,7 +3773,7 @@ async function applyClassicInteractiveToken({
   state.setBearerTokenMeta(token);
   if (!token.sessionId) {
     throw new FrodoError(
-      `Browser login on classic requires a session-capture script configured on this OAuth2 client — classic has no IDM and no supported bearer-token fallback for AM-domain access.`,
+      `This login returned no Access Management session, and classic has no IDM and no supported bearer-token fallback for AM-domain access. A device authorization login never has a session; a browser login has one only if the OAuth2 client has a session-capture script that works.`,
       null,
       'BROWSER_LOGIN_CLASSIC_SESSION_CAPTURE_REQUIRED'
     );
@@ -4236,6 +4236,7 @@ async function tryReuseCachedBrowserSession({
     state.setRefreshToken(token.refresh_token);
     state.setIdToken(token.id_token);
     await applyInteractiveToken({ deploymentType, token, state });
+    determineDefaultRealm(state);
     state.setTokenRefreshHandler(
       buildBrowserTokenRefreshHandler({
         deploymentType,
@@ -4330,6 +4331,9 @@ async function signInWithBrowser({
       state,
       deploymentType,
     });
+    // A browser login does not pass the step that sets the default realm of the
+    // deployment type for the other logins, and every realm call needs one.
+    determineDefaultRealm(state);
 
     let token: AccessTokenMetaType;
     // The real username already resolved during token application, if any
