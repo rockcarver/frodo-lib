@@ -14,7 +14,13 @@ const HOOK = resolve('.', 'test', 'support', 'register-ts.cjs');
  */
 export function isolatedChildEnv(): NodeJS.ProcessEnv {
   const home = os.homedir();
-  return { ...process.env, HOME: home, USERPROFILE: home };
+  return {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    // what one worker transpiles, the next one reads (see register-ts.cjs)
+    FRODO_TEST_TS_CACHE: resolve(home, 'ts-cache'),
+  };
 }
 
 /**
