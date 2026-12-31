@@ -7,19 +7,19 @@ For programmers who use `@rockcarver/frodo-lib`. It has one entry per breaking c
 1. Use Node.js 22.12 or later: `npm install @rockcarver/frodo-lib@^5.0.0`.
 2. Replace removed root imports with [facade members](#esm-package-root-and-the-facade), and drop `@rockcarver/frodo-lib/types/*` imports: the subpath is deprecated since 4.12.0 and the root exports the types.
 3. Call `decryptSecrets` before you read a secret from an export, and keep the key with the export files.
-4. Pull file sets again, then give values for the new variables and create the ESVs that the files name.
+4. If you used the file-set functions of a 5.0.0 prerelease: pull again, then give values for the new variables and create the ESVs that the files name. (4.x has no file-set functions.)
 5. Export again anything that a 5.0.0 prerelease encrypted, and do not import a 5.0.0 export with a 4.x version.
 
 ## Most likely to affect you
 
 ### Node.js 22.12 or later is required
 
-- **What changed**: 4.x needed Node.js 20 or later. `engines` of 5.0.0 says `>=22.12`: older Node.js versions throw `ERR_REQUIRE_ESM` on `require('@rockcarver/frodo-lib')`.
+- **What changed**: 4.x needed Node.js 20 or later. `engines` of 5.0.0 says `>=22.12`. Node.js 20.0 to 20.18 and 22.0 to 22.11 throw `ERR_REQUIRE_ESM` on `require('@rockcarver/frodo-lib')`; Node.js 20.19 loads the package but is not supported.
 - **What to do**: Upgrade to Node.js 22.12 or later. On an older version that you cannot upgrade, `await import('@rockcarver/frodo-lib')` still loads the package, but it is outside `engines`. Node.js started with `--no-experimental-require-module` refuses `require()` of the package too.
 
 ```console
 $ node --version
-v20.19.5    # enough for 4.x, too old for 5.0.0
+v20.19.5    # enough for 4.x, not supported by 5.0.0
 ```
 
 ### The package root exports only `frodo`, `state` and `FrodoError`
@@ -27,30 +27,36 @@ v20.19.5    # enough for 4.x, too old for 5.0.0
 - **What changed**: The functions and constants that the root exported are gone from it. Types are still root exports.
 - **What to do**: Use the facade.
 
+4.x:
+
 ```ts
-// 4.x
-// 5.0.0
 import {
   createMcpService,
-  frodo,
   parseSubPropertyPath,
   themeForMode,
 } from '@rockcarver/frodo-lib';
+```
 
-const createService = frodo.mcp.createService;
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
+const createService = frodo.mcp.createService; // was createMcpService
 const { themeForMode } = frodo.utils.terminal;
 const { parseSubPropertyPath } = frodo.idm.managed.schema;
 ```
 
 ### Exports encrypt secrets
 
-- **What changed**: Every `export*` function returns secrets as `$frodoSecret` entries, also in what it hands to a result callback. The key is `FRODO_EXPORT_KEY` when set, else the master key (created if there is none). `import*` functions open the entries. Without a matching key they write the rest, keep the tenant's values and warn.
+- **What changed**: Every `export*` function returns secrets as `$frodoSecret` entries, also in what it hands to a result callback. The key is `FRODO_EXPORT_KEY` when set, else the master key (created if there is none). `import*` functions open the entries. Without a matching key they write the rest, keep the tenant's values and warn. An object whose host, URL or port the file changes is left as it is; the warning is the only sign.
 - **What to do**: Call `frodo.utils.secrets.decryptSecrets` before you read a secret from an export. Use the same `FRODO_EXPORT_KEY` on every machine that handles the file. Do not import such a file with an older version of Frodo.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 const data = await frodo.idm.config.exportConfigEntities();
-// 4.x: data.idm['external.email'] held the password
-// 5.0.0: it holds a $frodoSecret entry until you decrypt
+// data.idm['external.email'] holds a $frodoSecret entry where 4.x held the password
 const clear = frodo.utils.secrets.decryptSecrets(data);
 ```
 
@@ -67,33 +73,24 @@ In the file, a secret looks like this:
 }
 ```
 
-### File-set pulls write variables in place of secrets
-
-- **What changed**: A pull to a file set writes `${TYPE_REALM_OBJECT_MEMBER}` where the tenant answers a secret, and reports each as a `notice` finding with the variable name. A push fails an object whose variable has no value.
-- **What to do**: Give the values at push with `state.setEnv(name, value)` or `state.setEnvs({...})`, or call `state.setUseProcessEnvironmentForPlaceholders(true)` to fill them from the process environment.
-
-A pulled file holds, for example:
-
-```json
-"userpassword": "${APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET}"
-```
-
-```ts
-state.setEnv('APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET', 'the-secret');
-```
-
-Use the name that the pulled file holds.
-
 ### `saveTextToFile` and `saveJsonToFile` throw instead of returning `false`
 
 - **What changed**: `frodo.utils.saveTextToFile` and `saveJsonToFile` returned `true`, or printed an error and returned `false`. They now return `void` and throw a `FrodoError` that names the file. `frodo.utils.saveToFile` passes the same error on.
 - **What to do**: Replace result checks with `try`/`catch`; print or collect the error yourself.
 
-```ts
-// 4.x
-if (!frodo.utils.saveTextToFile('x', 'out/file.txt')) process.exitCode = 1;
+4.x:
 
-// 5.0.0
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
+if (!frodo.utils.saveTextToFile('x', 'out/file.txt')) process.exitCode = 1;
+```
+
+5.0.0:
+
+```ts
+import { frodo, FrodoError } from '@rockcarver/frodo-lib';
+
 try {
   frodo.utils.saveTextToFile('x', 'out/file.txt');
 } catch (error) {
@@ -107,10 +104,19 @@ try {
 - **What changed**: `frodo.cloud.feature.readFeatures` now lists the features of the environment and of IDM and returns `{ rows, outcomes }`. A row is `{ id, source, status, installedVersion, availableVersions }`, with `source` `idm` or `cloud`; an `idm` row has no `status`, and the id is `id` (it was `_id`). `outcomes` says per source whether it was read (`ok`, `not-applicable` or `failed`). The list is not kept between calls (each call makes two requests), and a call that can read neither source throws a `FrodoError` instead of returning an empty list.
 - **What to do**: Read `rows`, and check `outcomes` where a missing source matters.
 
+4.x:
+
 ```ts
-// 4.x
+import { frodo } from '@rockcarver/frodo-lib';
+
 const ids = (await frodo.cloud.feature.readFeatures()).map((f) => f._id);
-// 5.0.0
+```
+
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 const { rows, outcomes } = await frodo.cloud.feature.readFeatures();
 const cloudIds = rows.filter((r) => r.source === 'cloud').map((r) => r.id);
 const unread = outcomes.filter((o) => o.outcome !== 'ok');
@@ -121,8 +127,11 @@ const unread = outcomes.filter((o) => o.outcome !== 'ok');
 - **What changed**: These members of `frodo.cloud.variable` are gone. `putVariable` took a base64 value and replaced or created the variable; `createVariable` and `updateVariable` take the plain value and encode it.
 - **What to do**: Use `readVariable`, `readVariables`, `createVariable` (fails if the variable exists), `updateVariable` (creates it if missing, resolves to `null` if nothing differs) and `updateVariableDescription`.
 
+4.x:
+
 ```ts
-// 4.x
+import { frodo } from '@rockcarver/frodo-lib';
+
 await frodo.cloud.variable.putVariable(
   'esv-zion-url',
   Buffer.from('https://zion.example.com').toString('base64'),
@@ -132,8 +141,13 @@ await frodo.cloud.variable.setVariableDescription(
   'esv-zion-url',
   'URL of Zion'
 );
+```
 
-// 5.0.0
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 await frodo.cloud.variable.updateVariable(
   'esv-zion-url',
   'https://zion.example.com',
@@ -149,10 +163,12 @@ To pass a value that is already base64, set the last argument, `noEncode`, to `t
 
 ### A read of something the realm does not offer now fails
 
-- **What changed**: When PingOne Advanced Identity Cloud answers "This operation is not available" (SAML2 providers, agents, OAuth2 clients, services and similar in the root realm), reads returned an empty list or `null`. They now throw a `FrodoError` with the code `OPERATION_NOT_AVAILABLE`; so do delete-everything functions and lookups that need such an object. Affected reads include `readSaml2ProviderStubs`, `getListOfServices`, `readAgents`, `readOAuth2Clients`, `readOAuth2TrustedJwtIssuers`, `readOAuth2Provider`, `readSecretStores` and `readSocialIdentityProviders`. Exports still skip these.
+- **What changed**: When PingOne Advanced Identity Cloud answers "This operation is not available" (SAML2 providers, agents, OAuth2 clients, services and similar in the root realm), reads returned an empty list or `null`. They now throw a `FrodoError` with the code `OPERATION_NOT_AVAILABLE`; so do delete-everything functions and lookups that need such an object. Affected reads include `readSaml2ProviderStubs`, `getListOfServices`, `readAgents`, `readOAuth2Clients`, `readOAuth2TrustedJwtIssuers`, `readOAuth2Provider`, `readSecretStores` and `readSocialIdentityProviders`. Exports still skip these. (For a service account in the root realm `readSocialIdentityProviders` still returns an empty list.)
 - **What to do**: Catch the code where "none" is fine.
 
 ```ts
+import { frodo, FrodoError } from '@rockcarver/frodo-lib';
+
 try {
   await frodo.saml2.entityProvider.readSaml2ProviderStubs();
 } catch (error) {
@@ -166,6 +182,11 @@ try {
 - **What to do**: Fix the journey, or check first with `frodo.authn.journey.validateJourneys(undefined, importData)`. To import anyway, pass `validate: false` to the journey functions, or `validateJourneys: false` to `importFullConfiguration`.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+import type { MultiTreeExportInterface } from '@rockcarver/frodo-lib';
+
+declare const importData: MultiTreeExportInterface;
+
 await frodo.authn.journey.importJourneys(importData, {
   reUuid: false,
   deps: false,
@@ -212,6 +233,8 @@ More: [One ES module build](#one-es-module-build-distindexjs-is-gone), [Jest in 
 - A **pulled file set** holds variables such as `${APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET}`. Take each name from the file or from the pull's finding, and give the value to the push:
 
 ```ts
+import { state } from '@rockcarver/frodo-lib';
+
 state.setEnv('APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET', 'not-a-real-secret');
 state.setEnvs({ ESV_ZION_URL: 'https://zion.example.com' });
 // or fill from process.env, except credential variables of Frodo, CI, cloud and package registries
@@ -227,8 +250,13 @@ How pulls name the variables: [Variables and secrets in pulled files](https://gi
 Library calls throw `FrodoError`. Read `httpStatus`, `code` and `getCombinedMessage()` instead of the request error of the HTTP client. A bulk call that tries every item throws one `FrodoError` with one entry in `originalErrors` per failed item. With a result callback you get each failure in the callback, and the call resolving does not mean that every item worked.
 
 ```ts
+import { frodo, FrodoError } from '@rockcarver/frodo-lib';
+import type { ConfigEntityExportInterface } from '@rockcarver/frodo-lib';
+
+declare const importData: ConfigEntityExportInterface;
+
 try {
-  await frodo.saml2.entityProvider.deleteSaml2Providers();
+  await frodo.idm.config.importConfigEntities(importData);
 } catch (error) {
   if (!(error instanceof FrodoError)) throw error;
   console.error(error.getCombinedMessage(), error.originalErrors.length);
@@ -292,7 +320,7 @@ import { state } from '@rockcarver/frodo-lib';
 import type { JwkRsa } from '@rockcarver/frodo-lib';
 
 const jwk = state.getServiceAccountJwk() as JwkRsa; // 4.x: already typed as RSA
-console.log(jwk.n);
+console.log(jwk?.n); // undefined when no key is set
 ```
 
 ### Record and replay (`FRODO_MOCK`) is not in the published package
@@ -331,10 +359,16 @@ For a specific instance, call the member on that instance instead of passing `fr
 - **What changed**: `theme`, `themeForMode`, `resolveThemeMode`, `FRODO_COLOR_THEME_ENV_KEY`, `contrastRatio`, `TerminalContrastFilter`, `ALL_ANSI_COLOR_NAMES`, `detectTerminalBackgroundRgb` and `matchBackgroundPreset` are not exported by the package root.
 - **What to do**: Read them from `frodo.utils.terminal`.
 
+4.x:
+
 ```ts
-// 4.x
-// 5.0.0
-import { frodo, themeForMode } from '@rockcarver/frodo-lib';
+import { themeForMode } from '@rockcarver/frodo-lib';
+```
+
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
 
 const { themeForMode } = frodo.utils.terminal;
 ```
@@ -344,10 +378,16 @@ const { themeForMode } = frodo.utils.terminal;
 - **What changed**: The schema helpers, such as `buildManagedObjectSchemaPropertyPayload`, `setSchemaProperty`, `parseSubPropertyPath`, `buildManagedObjectTypeSchema`, `MANAGED_OBJECT_TYPE_DEFAULT_ICON` and the relationship helpers, are not exported by the package root.
 - **What to do**: Use the members of the same names on `frodo.idm.managed.schema`.
 
+4.x:
+
 ```ts
-// 4.x
-// 5.0.0
-import { frodo, parseSubPropertyPath } from '@rockcarver/frodo-lib';
+import { parseSubPropertyPath } from '@rockcarver/frodo-lib';
+```
+
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
 
 const { parseSubPropertyPath } = frodo.idm.managed.schema;
 ```
@@ -372,10 +412,19 @@ const { parseSubPropertyPath } = frodo.idm.managed.schema;
 - **What changed**: The function is gone. It answered `false` also when the list could not be read.
 - **What to do**: Read the list and look for the id.
 
+4.x:
+
 ```ts
-// 4.x
+import { frodo } from '@rockcarver/frodo-lib';
+
 const has = await frodo.cloud.feature.hasFeature('remote-mcp');
-// 5.0.0
+```
+
+5.0.0:
+
+```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 const features = await frodo.cloud.env.readEnvFeatures(); // throws if it cannot be read
 const has = features.some((feature) => feature.id === 'remote-mcp');
 ```
@@ -403,14 +452,16 @@ const has = features.some((feature) => feature.id === 'remote-mcp');
 - **What to do**: Keep the key elsewhere (`FRODO_MASTER_KEY`, or a key file on a Linux in-memory file system such as a mounted secret), do not save the credential, or accept it with `state.setAllowLocalMasterKey(true)`. The profile remembers the acceptance. `frodo.conn.readStoredCredentialExposure(host)` tells you about credentials saved earlier.
 
 ```ts
+import { frodo, state } from '@rockcarver/frodo-lib';
+
 state.setAllowLocalMasterKey(true); // only when your user accepted the risk
 await frodo.conn.saveConnectionProfile(state.getHost());
 ```
 
-A master key is one line of base64 text for 32 random bytes, in `FRODO_MASTER_KEY` or in a file named by `FRODO_MASTER_KEY_PATH`. The file is read as it is, so write it without a newline:
+Never replace a key that is in use: what it encrypted cannot be opened again. A master key is one line of base64 text for 32 random bytes, in `FRODO_MASTER_KEY` or in a file named by `FRODO_MASTER_KEY_PATH`. The file is read as it is, so write it without a newline:
 
 ```sh
-openssl rand -base64 32 | tr -d '\n' > masterkey.key
+(umask 077; set -C; openssl rand -base64 32 | tr -d '\n' > masterkey.key)
 ```
 
 ### Encrypted entries open only where the export wrote them
@@ -428,6 +479,8 @@ openssl rand -base64 32 | tr -d '\n' > masterkey.key
 - **What to do**: If you compare a stored host with your own, remove the user information from both.
 
 ```ts
+declare const myHost: string;
+
 const bare = new URL(myHost);
 bare.username = bare.password = '';
 ```
@@ -443,6 +496,10 @@ bare.username = bare.password = '';
 - **What to do**: Rename the placeholder, or pass the value with `state.setEnv` or `state.setEnvs`.
 
 ```ts
+import { state } from '@rockcarver/frodo-lib';
+
+declare const myToken: string;
+
 state.setEnv('GITHUB_TOKEN', myToken); // a value you give by name is used
 ```
 
@@ -467,6 +524,8 @@ state.setEnv('GITHUB_TOKEN', myToken); // a value you give by name is used
 - **What to do**: Where a job needs the service account, pass `'svcacct'` as the last argument (`credentialOverride`) of `frodo.login.getTokens`, or remove the preference from the profile.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 await frodo.login.getTokens(
   false,
   true,
@@ -484,6 +543,10 @@ await frodo.login.getTokens(
 - **What to do**: Set headers on the state to have them saved. Remove saved ones with `removeHeaderOverrides`.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
+declare const host: string;
+
 await frodo.conn.saveConnectionProfile(host, {
   removeHeaderOverrides: ['configuration', 'authentication'],
 });
@@ -496,7 +559,7 @@ await frodo.conn.saveConnectionProfile(host, {
 
 ### Other profile settings apply to their host only
 
-- **What changed**: The IDM URL, OAuth2 client and redirect URI, login journey and sign-in preference of a profile no longer carry over to the next profile or host.
+- **What changed**: The IDM URL, OAuth2 client and redirect URI, login journey and sign-in preference of a profile no longer carry over to the next profile or host. The user name, password and other credentials of the profile stay in the state when you only change the host. Load the profile of the new host, or use `frodo.createInstance({ host })`, so that they are not sent to it.
 - **What to do**: If you change the host after loading a profile and need the same settings, set them yourself.
 
 ### A service account without a key has no key
@@ -510,6 +573,10 @@ await frodo.conn.saveConnectionProfile(host, {
 - **What to do**: Call `saveConnectionProfile` yourself to keep them. If your code saves without the user asking, pass `automatic: true`.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
+declare const host: string;
+
 await frodo.conn.saveConnectionProfile(host); // you asked: environment values are stored
 await frodo.conn.saveConnectionProfile(host, { automatic: true }); // only what the state holds
 ```
@@ -614,7 +681,7 @@ A "plain name" below means one path segment: not empty, not `.` or `..`, no slas
 import { frodo, FrodoError } from '@rockcarver/frodo-lib';
 
 try {
-  await frodo.idm.config.deleteConfigEntity('../managed/alpha_user');
+  await frodo.idm.config.readConfigEntity('../managed/alpha_user');
 } catch (error) {
   const refused =
     error instanceof FrodoError &&
@@ -683,15 +750,16 @@ try {
 - **What to do**: Call it without arguments to delete every mapping.
 
 ```ts
-await frodo.idm.mapping.deleteMappings('ldap'); // mappings of that connector
-await frodo.idm.mapping.deleteMappings('ldap', 'alpha_user'); // of both
-await frodo.idm.mapping.deleteMappings(); // all
+// Each line deletes several mappings: uncomment only the one you mean.
+// await frodo.idm.mapping.deleteMappings('ldap'); // mappings of that connector
+// await frodo.idm.mapping.deleteMappings('ldap', 'alpha_user'); // of both
+// await frodo.idm.mapping.deleteMappings(); // ALL mappings
 ```
 
 ### deleteMapping of a legacy mapping keeps the sync configuration as stored
 
 - **What changed**: `deleteMapping('sync/<name>')` removes that one entry and writes every other entry and property as stored. It no longer adds `_id` or recomputes `syncAfter` on the others.
-- **What to do**: Nothing. `deleteMappings` with a filter and `updateMapping` still write derived values.
+- **What to do**: Nothing. The other legacy mapping writes do the same, see [Legacy mapping writes](#legacy-mapping-writes-keep-what-the-tenant-stores).
 
 ### deleteMappings tries every mapping before it throws
 
@@ -703,11 +771,28 @@ await frodo.idm.mapping.deleteMappings(); // all
 - **What changed**: `frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer` now rejects with a `FrodoError` that names the realm and issuer. In 4.x it rejected with the raw request error.
 - **What to do**: Read `error.httpStatus` instead of `error.response`.
 
+4.x:
+
 ```ts
-// 4.x
-catch (error) { if (error.response?.status === 404) return; throw error; }
-// 5.0.0
-catch (error) { if (error instanceof FrodoError && error.httpStatus === 404) return; throw error; }
+import { frodo } from '@rockcarver/frodo-lib';
+
+try {
+  await frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer('zion-issuer');
+} catch (error) {
+  if ((error as any).response?.status !== 404) throw error;
+}
+```
+
+5.0.0:
+
+```ts
+import { frodo, FrodoError } from '@rockcarver/frodo-lib';
+
+try {
+  await frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer('zion-issuer');
+} catch (error) {
+  if (!(error instanceof FrodoError) || error.httpStatus !== 404) throw error;
+}
 ```
 
 ### deleteFullServices deletes one service at a time
@@ -731,9 +816,10 @@ catch (error) { if (error instanceof FrodoError && error.httpStatus === 404) ret
 - **What to do**: To delete them too, pass `true` as the last argument, or delete them by name.
 
 ```ts
-await frodo.idm.config.deleteConfigEntities(undefined, true);
-await frodo.idm.config.deleteConfigEntitiesByType('schedule', undefined, true);
-await frodo.email.template.deleteEmailTemplates(true);
+// Each line deletes on its own, built-in entities included: uncomment only the one you mean.
+// await frodo.idm.config.deleteConfigEntities(undefined, true); // EVERY IDM config entity
+// await frodo.idm.config.deleteConfigEntitiesByType('schedule', undefined, true);
+// await frodo.email.template.deleteEmailTemplates(true);
 ```
 
 ### A failed journey delete reports a FrodoError
@@ -742,7 +828,9 @@ await frodo.email.template.deleteEmailTemplates(true);
 - **What to do**: The declared return type does not list `error`, so cast to read it.
 
 ```ts
-const status = await frodo.authn.journey.deleteJourney('Login', {
+import { frodo, FrodoError } from '@rockcarver/frodo-lib';
+
+const status = await frodo.authn.journey.deleteJourney('zionLogin', {
   deep: true,
   verbose: false,
 });
@@ -806,12 +894,9 @@ export async function run() {
 - **What to do**: Use the AI agent functions of `frodo.agent`: `readAIAgents`, `readAIAgent`, `exportAIAgents`, `deleteAIAgent`, `deleteAIAgents`, `importAIAgents`.
 
 ```ts
-import { frodo } from '@rockcarver/frodo-lib';
-
-export async function removeAll() {
-  await frodo.agent.deleteAgents(); // 4.x: included AI agents
-  await frodo.agent.deleteAIAgents(); // 5.0.0: delete them here
-}
+// Each line deletes all of them: uncomment only the one you mean.
+// await frodo.agent.deleteAgents(); // in 4.x this included AI agents
+// await frodo.agent.deleteAIAgents(); // in 5.0.0 AI agents are deleted here
 ```
 
 ### Full exports store AI agents under `aiAgent`
@@ -889,6 +974,11 @@ export async function run(data: ApplicationExportInterface) {
 - **What changed**: The pushes of connector mappings, managed objects and applications refuse a mapping or type script whose `file` goes up out of its folder, is absolute, starts with a drive letter or is not a text.
 - **What to do**: Keep the script files inside the folder of the object.
 
+### `generateRfc7523ClientAuthNArtefacts` returns a signed, valid JWT
+
+- **What changed**: `frodo.admin.generateRfc7523ClientAuthNArtefacts` used to return a promise in `jwt`, and an `exp` of 300 seconds after 1970 (already expired). Now `jwt` is the token string and `exp` is five minutes from now.
+- **What to do**: Remove workarounds that await `jwt` again or fix `exp`. Awaiting a string still works.
+
 ## Imports, exports and pushes
 
 The `pull...Config`, `push...Config`, `pullJourneys` and `pushJourneys` functions (file sets) are new in 5.0.0. Entries about them matter if your code moves to them, or if you used a 5.0.0 prerelease.
@@ -939,6 +1029,25 @@ for (const outcome of await frodo.cloud.variable.pushVariablesConfig(reader)) {
 
 The push sends the value base64-encoded, as the platform stores it; you give it as plain text.
 
+### File-set pulls write variables in place of secrets
+
+- **What changed**: The file-set functions are new in 5.0.0. A pull to a file set writes `${TYPE_REALM_OBJECT_MEMBER}` where the tenant answers a secret, and reports each as a `notice` finding with the variable name. A push fails an object whose variable has no value.
+- **What to do**: Give the values at push with `state.setEnv(name, value)` or `state.setEnvs({...})`, or call `state.setUseProcessEnvironmentForPlaceholders(true)` to fill them from the process environment.
+
+A pulled file holds, for example:
+
+```json
+"userpassword": "${APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET}"
+```
+
+```ts
+import { state } from '@rockcarver/frodo-lib';
+
+state.setEnv('APP_ALPHA_MATRIX_CLIENT_CLIENT_SECRET', 'the-secret');
+```
+
+Use the name that the pulled file holds.
+
 ### `importConfigEntities` tries every entity
 
 - **What changed**: Without a result callback, `frodo.idm.config.importConfigEntities` stopped at the first entity that failed. It now writes all the others, then throws one `FrodoError` whose `originalErrors` hold one error per failed entity.
@@ -955,6 +1064,11 @@ The push sends the value base64-encoded, as the platform stores it; you give it 
 - **What to do**: Count the errors your callback receives; the call resolving does not mean everything was imported.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+import type { MultiTreeExportInterface } from '@rockcarver/frodo-lib';
+
+declare const importData: MultiTreeExportInterface;
+
 await frodo.authn.journey.importJourneys(
   importData,
   { reUuid: false, deps: false },
@@ -991,6 +1105,8 @@ await frodo.authn.journey.importJourneys(
 - **What to do**: Set the values on every instance that needs them.
 
 ```ts
+import { frodo, state } from '@rockcarver/frodo-lib';
+
 state.setEnv('ESV_ZION_URL', 'https://zion.example.com');
 const other = frodo.createInstance({ host: 'https://matrix.example.com/am' });
 other.state.getEnv('ESV_ZION_URL'); // 4.x: the value. 5.0.0: undefined
@@ -1013,7 +1129,7 @@ other.state.getEnv('ESV_ZION_URL'); // 4.x: the value. 5.0.0: undefined
 
 ### A file-set push refuses a missing ESV
 
-- **What changed**: Every `push...Config` function checks all text of an object, files it refers to included, for `&{esv.<name>}` before writing it. A missing ESV fails that object's outcome with `ESV_PLACEHOLDER_UNRESOLVED` (or `ESV_PLACEHOLDER_UNVERIFIED`); the other objects are written. Imports such as `importFullConfiguration` and `importConfigEntities` are not checked.
+- **What changed**: Every `push...Config` function checks all text of an object, files it refers to included, for `&{esv.<name>}` before writing it. A missing ESV fails that object's outcome with `ESV_PLACEHOLDER_UNRESOLVED` (or `ESV_PLACEHOLDER_UNVERIFIED`); the other objects are written. Imports check only scripts and custom nodes; the rest of `importFullConfiguration`, and `importConfigEntities`, is not checked.
 - **What to do**: Create the ESVs first, or call `state.setAllowUnresolvedEsvPlaceholders(true)`.
 
 ### Imports send a service's `enabled` switch
@@ -1029,9 +1145,11 @@ other.state.getEnv('ESV_ZION_URL'); // 4.x: the value. 5.0.0: undefined
 ### A file-set push fills a value inside a string as string content
 
 - **What changed**: A `${NAME}` inside a JSON string of a file is filled so that the value stays inside the string: `ab"cd`, a line break or `C:\zion` no longer break the file or add members. A value that already reads as escaped JSON string content (`ab\"cd`, `line1\nline2`) is read as escaped, so `C:\temp` becomes `C:`, a tab and `emp`. Script and text files next to the JSON get the value as written.
-- **What to do**: Write a backslash that must stay as two (`C:\\temp`). `frodo.utils.fillFileSetPlaceholders(text)` shows what a push would read.
+- **What to do**: Write a backslash that must stay as two (`C:\\temp`). `frodo.utils.fillFileSetPlaceholders(text)` shows what a push would read, but does not refuse what a push refuses.
 
 ```ts
+import { state } from '@rockcarver/frodo-lib';
+
 state.setEnv('DIR', 'C:\\temp'); // the value is C:\temp: the tenant gets C:<tab>emp
 state.setEnv('DIR', 'C:\\\\temp'); // the value is C:\\temp: the tenant gets C:\temp
 ```
@@ -1054,7 +1172,7 @@ state.setEnv('DIR', 'C:\\\\temp'); // the value is C:\\temp: the tenant gets C:\
 ### Schema property updates keep everything they do not change
 
 - **What changed**: `frodo.idm.managed.schema.updateManagedObjectSchemaFlatProperty` and `updateManagedObjectSchemaRelationshipProperty` rebuilt the property from a model, dropping fields such as `policies`, `usageDescription` or extra resource collections. They now change only what you name. A change that would delete unknown fields is refused. New `mergeManagedObjectSchemaPropertyFields` and `mergeManagedObjectSchemaRelationshipPropertyFields` show the result without writing.
-- **What to do**: To replace a property as a whole, use `frodo.idm.managed.schema.setSchemaProperty`.
+- **What to do**: To replace a property as a whole, call `frodo.idm.managed.schema.updateManagedObjectSchemaProperty(type, name, definition)`, which writes it. (`setSchemaProperty` only changes a schema object that you hold; you write the object yourself.)
 
 ### `setSchemaProperty` changes the required list only for a boolean `required`
 
@@ -1141,6 +1259,16 @@ state.setEnv('DIR', 'C:\\\\temp'); // the value is C:\\temp: the tenant gets C:\
 - **What changed**: A call of the export and import functions of `frodo.cloud.iga.requestType` without options now includes the request forms (with options, only with `deps: true`). On import, a form is matched by id, then by name, so it is not duplicated. With force update off, `updateRequestForm` and `updateRequestType` return `null` when nothing changes.
 - **What to do**: To keep the forms of the target, pass options with `deps: false`; handle `null` results.
 
+### `importJourneys` writes inner journeys first
+
+- **What changed**: `frodo.authn.journey.importJourneys` now writes a journey after the journeys of the batch that it needs, also when the inner journey is already installed.
+- **What to do**: Nothing, unless you relied on the order of your data.
+
+### A journey is not written when its inner journey failed
+
+- **What changed**: With a result callback, a journey whose inner journey of the batch failed is reported as failed (naming the inner one), even if that inner journey is installed. Before, it was written and reported as imported.
+- **What to do**: Fix the inner journey and import again.
+
 ## Cloud environment, promotion, logs
 
 ### `promoteConfiguration` now really promotes
@@ -1154,10 +1282,14 @@ state.setEnv('DIR', 'C:\\\\temp'); // the value is C:\\temp: the tenant gets C:\
 - **What to do**: Update type names, and read the lock result from the returned status.
 
 ```ts
-// 5.0.0
+import { frodo } from '@rockcarver/frodo-lib';
+
+const before = await frodo.cloud.env.promotion.readLockStatus();
+if (before.result !== 'unlocked') throw new Error('Locked by somebody else');
 const status = await frodo.cloud.env.promotion.lockEnvironment(true);
 console.log(status.result, status.promotionId); // 'locked' <id>
-await frodo.cloud.env.promotion.unlockEnvironment(undefined, true); // the id is read from the lock status
+// ... your work ...
+await frodo.cloud.env.promotion.unlockEnvironment(status.promotionId, true);
 ```
 
 ### A lock or unlock that ends in `error` throws
@@ -1186,6 +1318,11 @@ try {
   console.log(error.rateLimit?.resetAt); // milliseconds since 1970
 }
 ```
+
+### Log paging parameters are optional
+
+- **What changed**: `frodo.cloud.log.fetch` takes `cookie`, `txid` and `filter` as optional arguments, `tail` takes `cookie`. In MCP calls `pageToken` now works as the cookie, where it was dropped before.
+- **What to do**: Nothing. To page through MCP results, pass the returned `nextPageToken` as `pageToken`.
 
 ## Themes, organizations, roles, paging
 
@@ -1225,6 +1362,8 @@ try {
 - **What to do**: Use `frodo.roleSystem.readInternalSystemRole`, `readInternalSystemRoles` and `deleteInternalSystemRole`. Nothing updates a system role.
 
 ```ts
+import { frodo } from '@rockcarver/frodo-lib';
+
 const role =
   await frodo.roleSystem.readInternalSystemRole('openidm-authorized');
 ```
@@ -1233,7 +1372,7 @@ const role =
 
 ### MCP tool results mask secrets
 
-- **What changed**: Results of the tools of `frodo.mcp.createService` show secret members, private keys, credential headers and credentials in URLs as `<frodo:masked>`. Calls that read a secret value, decrypt, or return login tokens are masked whole. References (`&{esv.name}`, `${NAME}`) stay. Direct facade calls are not masked.
+- **What changed**: Results of the tools of `frodo.mcp.createService` show secret members, private keys, credential headers and credentials in URLs as `<frodo:masked>`. Calls that read a secret value, decrypt, or return login tokens are masked whole. References (`&{esv.name}`, `${NAME}`) stay. Direct facade calls are not masked. A call that creates a secret, such as a log API key, still returns it.
 - **What to do**: If a client really needs the values, call `state.setShowSecretsInToolResults(true)` before starting the service. No tool can turn it on.
 
 ```ts
@@ -1272,26 +1411,6 @@ export const service = frodo.mcp.createService();
 
 - **What changed**: `positionalArgs` are now checked against schemas that the capability sets explicitly, as `namedArgs` already were (`null` or missing values are skipped).
 - **What to do**: Pass values of the declared type.
-
-### Log paging parameters are optional
-
-- **What changed**: `frodo.cloud.log.fetch` takes `cookie`, `txid` and `filter` as optional arguments, `tail` takes `cookie`. In MCP calls `pageToken` now works as the cookie, where it was dropped before.
-- **What to do**: Nothing. To page through MCP results, pass the returned `nextPageToken` as `pageToken`.
-
-### `generateRfc7523ClientAuthNArtefacts` returns a signed, valid JWT
-
-- **What changed**: `frodo.admin.generateRfc7523ClientAuthNArtefacts` used to return a promise in `jwt`, and an `exp` of 300 seconds after 1970 (already expired). Now `jwt` is the token string and `exp` is five minutes from now.
-- **What to do**: Remove workarounds that await `jwt` again or fix `exp`. Awaiting a string still works.
-
-### `importJourneys` writes inner journeys first
-
-- **What changed**: `frodo.authn.journey.importJourneys` now writes a journey after the journeys of the batch that it needs, also when the inner journey is already installed.
-- **What to do**: Nothing, unless you relied on the order of your data.
-
-### A journey is not written when its inner journey failed
-
-- **What changed**: With a result callback, a journey whose inner journey of the batch failed is reported as failed (naming the inner one), even if that inner journey is installed. Before, it was written and reported as imported.
-- **What to do**: Fix the inner journey and import again.
 
 ### MCP "skills" are called capabilities
 

@@ -307,7 +307,7 @@ const {
 } = require('@rockcarver/frodo-lib');
 ```
 
-`require()` loads the same ES module build as `import`, so both give one `state` and one `FrodoError`. It needs Node.js 22.12 or later; older versions throw `ERR_REQUIRE_ESM`, and Jest in CommonJS mode cannot load the real library. The [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two) lists what changed.
+`require()` loads the same ES module build as `import`, so both give one `state` and one `FrodoError`. It needs Node.js 22.12 or later; Node.js before 20.19, and 22.0 to 22.11, throw `ERR_REQUIRE_ESM`, and Jest in CommonJS mode cannot load the real library. The [Migration Guide](../MIGRATION.md#one-es-module-build-instead-of-two) lists what changed.
 
 ### Import data-model types (TypeScript)
 
