@@ -150,7 +150,7 @@
     "sanitize-filename": "1.6.5",
     "setup-polly-jest": "^0.11.0",
     "slugify": "^1.6.5",
-    "socks-proxy-agent": "^10.1.0",
+    "socks-proxy-agent": "^10.1.1",
     "sshpk": "^1.18.0",
     "tinyrainbow": "^3.0.3",
     "ts-jest": "^29.1.2",
