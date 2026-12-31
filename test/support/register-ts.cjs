@@ -47,7 +47,13 @@ require.extensions['.ts'] = (module, filename) => {
     const temporary = `${cached}.${process.pid}`;
     fs.mkdirSync(cacheDir, { recursive: true });
     fs.writeFileSync(temporary, outputText);
-    fs.renameSync(temporary, cached);
+    try {
+      fs.renameSync(temporary, cached);
+    } catch {
+      // Windows refuses to replace a file that another process is reading: that
+      // one is there already, with the same content
+      fs.rmSync(temporary, { force: true });
+    }
   }
   module._compile(outputText, filename);
 };
