@@ -559,7 +559,7 @@ await frodo.conn.saveConnectionProfile(host, {
 
 ### Other profile settings apply to their host only
 
-- **What changed**: The IDM URL, OAuth2 client and redirect URI, login journey and sign-in preference of a profile no longer carry over to the next profile or host. The user name, password and other credentials of the profile stay in the state when you only change the host. Load the profile of the new host, or use `frodo.createInstance({ host })`, so that they are not sent to it.
+- **What changed**: The IDM URL, OAuth2 client and redirect URI, login journey and sign-in preference of a profile no longer carry over to the next profile or host. The user name, password and other credentials of the profile stay in the state when you only change the host. Load the profile of the new host, or use `frodo.createInstance({ host })`, so that they are not sent to it. If no profile matches, loading throws and the old credentials stay.
 - **What to do**: If you change the host after loading a profile and need the same settings, set them yourself.
 
 ### A service account without a key has no key
