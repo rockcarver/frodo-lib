@@ -33,6 +33,13 @@ releases missed):
 
 **Behavior changes**:
 
+- **A write that is answered with a body the API does not send fails.** A
+  `PUT`, `POST`, `PATCH` or `DELETE` to a resource API that is answered with
+  status 200 or 201 and a body that is not JSON (a sign-in page of a proxy, for
+  example) throws a `FrodoError` (`the write is not confirmed`), and so does a
+  `PUT` to AM or IDM that is answered with an empty body. Before, the call
+  succeeded. The authentication and OAuth 2.0 endpoints, and the install and
+  uninstall of an environment feature, are not checked.
 - **Credentials of an upper environment are not saved next to the master key
   that encrypts them.** On PingOne Advanced Identity Cloud, a connection profile
   takes a password, a service account key, a log API key or an Amster private
