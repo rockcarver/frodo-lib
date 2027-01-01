@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.30",
+  "version": "2027.01.01",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
   "checks": 40,
   "files": {
-    "catalogue.json": "0f4932bf111e98573562adf5c1b888ce8f95d987c13166b1f2afd63cfe5463bf",
+    "catalogue.json": "bf36c6246e26fd7efbda3372b69b3f878cc922e7eafbf85ceb8366a9ef3ff0a5",
     "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
@@ -22,9 +22,9 @@
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e84d82d7a95a4cb9cdbe919fd7f3fb768dca2f828231f6c6d4bc52d3e08a499",
-    "checks/journeys/journey.session-not-gated.json": "9d0afe24d3ee5650e3466232ca41c80de6df3cde3e122f105385c1a26691bc56",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "42bc82560886aeb187f58c90ecb3b1a4a4b78ea8f9509e69936521e0d22cec5a",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "d31e4fe2d59133152add39c5221548d6778362f645e2e583282b95e84d79fa66",
+    "checks/journeys/journey.session-not-gated.json": "649bdb0615ed42f0706c72723d643d4d2caeddda2c346a5c1d9e2ffe86129428",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "4139037af2a444043547dfb0a3b566242a6038a8ad17a63491d0f05f9c54da5d",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -93,6 +93,11 @@
     {
       "version": "2026.12.30",
       "note": "account lockout, PKCE enforcement and HS256 access token signing can be applied on a Cloud tenant; X25519 and X448 count as quantum-vulnerable, and client overrides count for the access token signatures (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2027.01.01",
+      "note": "level 1 (inner tree only) of the journey checks is also offered for a journey that no journey calls, and its text says that the journey can then not be started (40 checks)",
       "checks": 40
     }
   ]

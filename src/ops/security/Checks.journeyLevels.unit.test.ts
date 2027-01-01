@@ -162,39 +162,49 @@ describe('the journey checks that offer levels', () => {
     }
   );
 
-  it.each(WITH_LEVELS)(
-    '%s lists every level of a journey that something calls, and the hard stop is the third',
-    async (id) => {
-      if (id === 'journey.session-not-gated-no-subject') return;
-      expect(await levelsOf(id, reportedBy[id](1))).toEqual([1, 2, 3]);
-    }
-  );
-
   it.each([
     'journey.session-not-gated',
     'journey.gate-outcome-reaches-success',
   ] as const)(
-    '%s does not list level 1 for a journey that nothing calls, where it would have no effect',
+    '%s lists every level of a journey that something calls, and the hard stop is the third',
     async (id) => {
-      expect(await levelsOf(id, reportedBy[id](0))).toEqual([2, 3]);
+      expect(await levelsOf(id, reportedBy[id](1))).toEqual([1, 2, 3]);
     }
   );
 
-  it('journey.session-not-gated-no-subject lists level 1 although no journey calls what it reports', async () => {
-    expect(
-      await levelsOf(
-        'journey.session-not-gated-no-subject',
-        reportedBy['journey.session-not-gated-no-subject'](0)
-      )
-    ).toEqual([1, 2, 3]);
-  });
+  it.each(WITH_LEVELS)(
+    '%s lists level 1 for a journey that nothing calls, as an assisted write of inner tree only',
+    async (id) => {
+      const finding = await findingOf(id, reportedBy[id](0));
+      const plans = securityMitigationPlansOf(finding);
+      expect(
+        plans.map((plan) => [plan.level, plan.hardStop ?? false, plan.strategy])
+      ).toEqual([
+        [1, false, 'assisted'],
+        // level 2 is not on the list of writes, so it is done by hand
+        [2, false, 'manual'],
+        [3, true, 'assisted'],
+      ]);
+      expect(plans[0].steps.map((step) => [step.path, step.writes])).toEqual([
+        ['innerTreeOnly', true],
+      ]);
+    }
+  );
+
+  it.each(WITH_LEVELS)(
+    '%s says at level 1 that a journey that nothing calls can then not be started at all',
+    (id) => {
+      const [first] = checkOf(id).mitigation.map((entry) =>
+        (entry.preconditions ?? []).map((item) => item.message).join(' ')
+      );
+      expect(first).toContain('can then not be started at all');
+    }
+  );
 
   it.each(WITH_LEVELS)(
     '%s makes the finding go away at each level that applies to it',
     async (id) => {
-      const data = reportedBy[id](
-        id === 'journey.session-not-gated-no-subject' ? 0 : 1
-      );
+      const data = reportedBy[id](0);
       for (const entry of checkOf(id).mitigation) {
         const writes = interpretSecurityScript(
           entry.script ?? [],

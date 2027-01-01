@@ -37,11 +37,11 @@
     {
       "level": 1,
       "strategy": "assisted",
-      "summary": "Set the journey to inner tree only, so that it is used as a part of the journeys that call it. The lasting fix is a node that verifies the requester before Success.",
+      "summary": "Set the journey to inner tree only, so that it is no longer started by its name and is used only as a part of the journeys that call it. The lasting fix is a node that verifies the requester before Success.",
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This sets the journey to inner tree only. Anything that starts it by its name stops working. Seen on a Cloud development tenant: a journey that evaluates it kept working, and a start of it by name was refused when tried about two minutes after the change. How much sooner it is refused was not measured, so allow two minutes before you rely on it. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This sets the journey to inner tree only. Anything that starts it by its name stops working. If no journey calls it, it can then not be started at all. Seen on a Cloud development tenant: a journey that evaluates it kept working, and a start of it by name was refused when tried about two minutes after the change. How much sooner it is refused was not measured, so allow two minutes before you rely on it. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,
@@ -55,12 +55,7 @@
         {
           "op": "set",
           "path": "innerTreeOnly",
-          "to": true,
-          "when": {
-            "path": "callers",
-            "op": "gt",
-            "value": 0
-          }
+          "to": true
         }
       ]
     },

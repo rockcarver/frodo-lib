@@ -24,6 +24,7 @@ import type { SecurityJournal, SecurityJournalEntry } from './Journal';
 import {
   SECURITY_REFERENCES_DEFAULT_JOURNEY,
   SECURITY_REFERENCES_DIRECT_HOLDER,
+  SECURITY_REFERENCES_NONE,
 } from './References';
 import {
   applyMitigation,
@@ -510,28 +511,19 @@ describe('the level that is asked for', () => {
     expect(stored().noSession).toBe(false);
   });
 
-  it('refuses level 1 of a journey that nothing calls, which has no level 1, and writes nothing', async () => {
+  it('is level 1 for a journey that nothing calls too: it is made an inner journey only, and the plan says that it can then not be started', async () => {
     made = journeyTenant(incidentRealm({ caller: false }));
-    const [finding] = await scanned();
-    expect(finding.mitigation.map((plan) => plan.level)).toEqual([2, 3]);
-    const [plan] = await planMitigation({
-      state: made.state,
-      findings: [finding],
-      versions,
-    });
-    expect(plan).toMatchObject({ status: 'refused', reason: NO_LEVEL });
-    const [result] = await applyMitigation(
-      {
-        state: made.state,
-        findings: [finding],
-        approvals: [{ findingId: finding.id, writesDigest: 'x' }],
-        versions,
-        saveJournal: () => undefined,
-      },
-      listed
-    );
-    expect(result).toMatchObject({ status: 'refused', reason: NO_LEVEL });
-    expect(made.puts()).toEqual([]);
+    const setup = await prepared();
+    expect(setup.plan).toMatchObject({ status: 'ready', level: 1 });
+    const text = setup.plan
+      .report!.preconditions!.map((item) => item.message)
+      .join(' ');
+    expect(text).toContain('can then not be started at all');
+    expect(text).toContain(SECURITY_REFERENCES_NONE);
+    const { result } = await applied(setup);
+    expect(result.status).toBe('applied');
+    expect(stored().innerTreeOnly).toBe(true);
+    expect(stored().enabled).toBe(true);
   });
 
   it('offers level 1 for a journey that names no subject and that nothing calls', async () => {
@@ -611,6 +603,18 @@ describe('what names the journey', () => {
       reason: SECURITY_REFERENCES_DEFAULT_JOURNEY,
     });
     expect(saved).toEqual([]);
+    expect(made.puts()).toEqual([]);
+  });
+
+  it('refuses level 1 of a journey that nothing calls and that a client needs, and writes nothing', async () => {
+    made = journeyTenant(incidentRealm({ caller: false }));
+    const setup = await prepared();
+    made.tenant.route(clientNaming('client-1'));
+    const { result } = await applied(setup);
+    expect(result).toMatchObject({
+      status: 'refused',
+      reason: SECURITY_REFERENCES_DIRECT_HOLDER,
+    });
     expect(made.puts()).toEqual([]);
   });
 

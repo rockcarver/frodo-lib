@@ -38,11 +38,11 @@
     {
       "level": 1,
       "strategy": "assisted",
-      "summary": "Set the journey to inner tree only, so that it is used as a part of the journeys that call it. The lasting fix is a gate before Success, after verifying what the journey is for.",
+      "summary": "Set the journey to inner tree only, so that it is no longer started by its name and is used only as a part of the journeys that call it. The lasting fix is a gate before Success, after verifying what the journey is for.",
       "preconditions": [
         {
           "kind": "confirm",
-          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it: anything that starts it by its name stops working, and nothing else is expected to use it. Seen on a Cloud development tenant: a start by name of a journey set this way was refused when tried about two minutes after the change. How much sooner it is refused was not measured, so allow two minutes before you rely on it. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
+          "message": "This sets the journey to inner tree only, and no journey of the realm evaluates it: anything that starts it by its name stops working, and the journey can then not be started at all. Seen on a Cloud development tenant: a start by name of a journey set this way was refused when tried about two minutes after the change. How much sooner it is refused was not measured, so allow two minutes before you rely on it. The platform does not check a revision, so a change that someone else makes to this journey while it is written is lost without notice: do not edit it meanwhile. It is read back after the write. It prevents further use only: it ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened."
         }
       ],
       "reversible": true,
