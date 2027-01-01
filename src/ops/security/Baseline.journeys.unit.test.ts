@@ -301,9 +301,14 @@ describe('a journey that was accepted, scanned again', () => {
       [userConfig('u'), userConfig('p'), config('d', ['TRUE', 'FALSE'])]
     );
     const report = await scan(closed, baseline);
-    expect(report.findings).toEqual([]);
+    // the session-not-gated finding does not just resolve: the password gate this
+    // journey now has is a new, real finding on the same subject, so the old one
+    // is superseded rather than plainly resolved
+    expect(statuses(report)).toEqual([
+      'journey.no-anti-automation-signal main new',
+    ]);
     expect(report.gone.map((record) => record.gone.outcome)).toEqual([
-      'resolved',
+      'superseded',
     ]);
     expect(statuses(await scan(open(), report.nextBaseline))).toEqual([
       'journey.session-not-gated main reopened',

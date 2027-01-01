@@ -43,7 +43,10 @@
  *
  * The digests of the lockout, PKCE and access token signature cases moved when
  * those checks were put on the list of writes: their confirmations, summaries
- * and scripts changed, and no finding id or fingerprint did.
+ * and scripts changed, and no finding id or fingerprint did. The table grew an
+ * eighth time, never on purpose to turn a run green, when the eleventh journey
+ * check of a password gate with no anti-automation signal was added: its seven
+ * fixtures are new cases, and no other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -798,6 +801,20 @@ const GOLDEN: Record<string, string> = {
     'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    'df15c0a06bc0c4659953',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    'df15c0a06bc0c4659953',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'f090c15ea7d89ddf7cca',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',

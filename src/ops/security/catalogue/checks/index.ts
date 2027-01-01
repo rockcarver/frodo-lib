@@ -10,6 +10,7 @@ import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.js
 import journeyGateConditionReachesSuccess from './journeys/journey.gate-condition-reaches-success.json' with { type: 'json' };
 import journeyGateOutcomeReachesSuccess from './journeys/journey.gate-outcome-reaches-success.json' with { type: 'json' };
 import journeyInnerJourneyDirectlyCallable from './journeys/journey.inner-journey-directly-callable.json' with { type: 'json' };
+import journeyNoAntiAutomationSignal from './journeys/journey.no-anti-automation-signal.json' with { type: 'json' };
 import journeyOpenRegistrationSession from './journeys/journey.open-registration-session.json' with { type: 'json' };
 import journeySessionBoundUngated from './journeys/journey.session-bound-ungated.json' with { type: 'json' };
 import journeySessionGateUnverifiable from './journeys/journey.session-gate-unverifiable.json' with { type: 'json' };
@@ -65,6 +66,7 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeySessionGateUnverifiable,
   journeyCustomGateUndeclared,
   journeyEmailLinkNotBound,
+  journeyNoAntiAutomationSignal,
   oauth2AccessTokenSigningQuantumVulnerable,
   oauth2ClientIdtokenSigningQuantumVulnerable,
   oauth2ClientEncryptionQuantumVulnerable,

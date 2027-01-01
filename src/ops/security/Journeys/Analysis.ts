@@ -244,6 +244,33 @@ export interface SessionGateRecord {
   /** The number of nodes of the journey that the analysis treats as opaque. */
   opaqueNodes: number;
   /**
+   * A node of this journey's own graph, the children of a page included, is
+   * one of the gates that check a password or another directory-held
+   * credential (`IdentityStoreDecisionNode`, `DataStoreDecisionNode`,
+   * `LdapDecisionNode`, `ADDecisionNode`): whether guessing at this journey
+   * has a point at all. Read over every node that the journey itself holds,
+   * whatever its place in the graph and whether or not it lies on `path`;
+   * never over a node of an inner journey that this one evaluates, and never
+   * true of a node that the table cannot resolve to one of these four types,
+   * however it is written (a script, a remote call).
+   */
+  passwordGate: boolean;
+  /**
+   * A node of this journey's own graph, the children of a page included, is
+   * one that the table classifies `weak-signal`: a bot check (for example a
+   * CAPTCHA or reCAPTCHA node), a device-trust or device-context signal, or a
+   * risk or fraud score (for example a PingOne Protect or Autonomous Access
+   * node). None of them authenticates the requester, and this flag does not
+   * say that guessing is stopped: it says only that the journey's own graph
+   * has a node that could make an automated or scripted attempt harder or
+   * more visible. Read over every node that the journey itself holds,
+   * whatever its place in the graph and whether or not it lies on `path`; a
+   * script or a remote call that does the same thing is never counted,
+   * because the table cannot say what it does, and neither is a node of an
+   * inner journey that this one evaluates.
+   */
+  antiAutomationSignal: boolean;
+  /**
    * The wires that lie on a way from the entry to Success that no gate stops,
    * whatever the rating of the way, each as a digest, in order: a node, one of
    * its outcomes and the node that the outcome leads to (the choices of a
@@ -844,6 +871,37 @@ export function analyzeSessionGates(
     if (cacheable) memberCache.set(reference, members);
     return members;
   };
+
+  /**
+   * The members of every node that a journey itself holds, the children of a
+   * page resolved, in no particular order: never a node of an inner journey
+   * that the journey evaluates, and never filtered by reachability, so that a
+   * node that `path` never visits still counts. Used only for the two flags
+   * below, which read a journey's own graph as a whole and not a walked path.
+   */
+  const ownMembers = (name: string): Member[] => {
+    const journey = journeys.get(name);
+    const members: Member[] = [];
+    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
+      members.push(...membersOf(id, reference));
+    return members;
+  };
+
+  /** The node types that check a password or another directory-held credential against a store: see `passwordGate`. */
+  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+    'IdentityStoreDecisionNode',
+    'DataStoreDecisionNode',
+    'LdapDecisionNode',
+    'ADDecisionNode',
+  ]);
+
+  const passwordGate = (name: string): boolean =>
+    ownMembers(name).some((member) =>
+      PASSWORD_GATE_NODE_TYPES.has(member.type)
+    );
+
+  const antiAutomationSignal = (name: string): boolean =>
+    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
 
   const edgeClass = (
     id: string,
@@ -1965,6 +2023,8 @@ export function analyzeSessionGates(
       path: result.path,
       ...saidOfOthers(result.path, others),
       opaqueNodes: result.opaqueNodes,
+      passwordGate: passwordGate(name),
+      antiAutomationSignal: antiAutomationSignal(name),
       ...(wires ? saidOfWays(wires) : {}),
     };
   });

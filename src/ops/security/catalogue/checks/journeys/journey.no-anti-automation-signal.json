@@ -1,0 +1,100 @@
+{
+  "id": "journey.no-anti-automation-signal",
+  "family": "JRN",
+  "title": "Journey {element._id} checks a password with no node that resists automated or scripted attempts",
+  "name": "No anti-automation signal alongside a password gate",
+  "risk": "info",
+  "explanation": "The journey can be called directly, and its own graph (the children of a page included) holds a gate that checks a password or another directory-held credential against a store, on a path that the analysis confirms reaches Success only through that gate. Nowhere in the journey's own graph is there a node that the table classifies as a bot check (for example CAPTCHA, reCAPTCHA or reCAPTCHA Enterprise), a device-trust or device-context signal, or a risk or fraud score (for example PingOne Protect or Autonomous Access). None of those nodes authenticates the requester either, but their absence means nothing in the journey's own configuration makes a scripted or repeated guess at this credential any harder, whether it targets one account many times or many accounts a few times each.",
+  "riskRationale": "Informational only, never a confirmed finding of exposure. The analysis reads only this one journey's own authentication tree: it has no visibility into a WAF, a CDN-level bot mitigation, a rate limiter, or any other system placed in front of the platform. A finding here does not confirm the tenant is exposed to password spraying or distributed brute force; it confirms only that no such signal is visible in this journey's own configuration. The reverse also holds: no finding here does not confirm that spraying is resisted, only that the analysis found a node it classifies as a bot check, a device signal or a risk score somewhere in the journey's graph, not that the node runs on every attempt or is configured effectively.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "GATED"},
+        {"path": "passwordGate", "op": "eq", "value": true},
+        {"path": "antiAutomationSignal", "op": "eq", "value": false}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["verdict", "passwordGate", "antiAutomationSignal", "callers"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Add a node that makes scripted or repeated sign-in attempts harder before the credential check succeeds, for example a CAPTCHA, reCAPTCHA Enterprise or PingOne Protect node, and confirm by behaviour that it runs on every attempt, not only some. Adding such a node does not by itself confirm the tenant is protected against password spraying or distributed brute force: this check cannot see a WAF, a CDN or another system placed in front of the platform, so consider rate limiting or bot mitigation there as well.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["node:captcha", "aic:integrations/pingone-protect", "aic:journeys"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a gated password login with no anti-automation signal is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "passwordGate": true, "antiAutomationSignal": false}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "no session is issued, but the password can still be sprayed: still a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "passwordGate": true, "antiAutomationSignal": false}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a CAPTCHA or other weak-signal node in the journey's own graph clears the finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "passwordGate": true, "antiAutomationSignal": true}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a gate that is not one of the password node types (for example WebAuthn) is not reported",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "passwordGate": false, "antiAutomationSignal": false}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a journey that is not gated is left to the other journey checks",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": true, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["ValidatedUsernameNode[ValidatedUsernameNode]outcome"], "opaqueNodes": 0, "passwordGate": false, "antiAutomationSignal": false}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "an inner tree that is not directly callable is not reported on its own",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 1, "path": [], "opaqueNodes": 0, "passwordGate": true, "antiAutomationSignal": false}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a disabled journey is not reported",
+      "data": [
+        {"_id": "j1", "enabled": false, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "passwordGate": true, "antiAutomationSignal": false}
+      ],
+      "expect": "none"
+    }
+  ]
+}
