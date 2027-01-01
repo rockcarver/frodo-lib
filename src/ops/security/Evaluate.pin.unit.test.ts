@@ -387,6 +387,24 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a mapping to a missing secret came after the table was written',
   'secrets.mapping-secret-missing: every secret exists':
     'the check of a mapping to a missing secret came after the table was written',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

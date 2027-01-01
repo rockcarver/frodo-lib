@@ -81,6 +81,14 @@ async function readLogged(
             otherPaths: _otherPaths,
             morePaths: _morePaths,
             morePathsIsMinimum: _morePathsIsMinimum,
+            // set by analyzeLockoutUnlock and analyzeAccountChangeUngated of the same snapshot, which did not exist
+            // when these digests were pinned
+            lockoutUnlockReachable: _lockoutUnlockReachable,
+            lockoutUnlockDoubt: _lockoutUnlockDoubt,
+            lockoutUnlockPath: _lockoutUnlockPath,
+            accountChangeUngated: _accountChangeUngated,
+            accountChangeDoubt: _accountChangeDoubt,
+            accountChangePath: _accountChangePath,
             ...record
           }) => record
         ),

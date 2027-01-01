@@ -89,7 +89,7 @@ const typesOf = (world: JourneysWorld): Map<string, string> => {
 async function compareAll(world: JourneysWorld) {
   const full = await read(world);
   const fullFindings = await findingsOf(full.records);
-  expect(JOURNEY_CHECKS).toHaveLength(10);
+  expect(JOURNEY_CHECKS).toHaveLength(12);
   const counts = { full: full.reads.length, scoped: [] as number[] };
   let widened = 0;
   let skipping = 0;

@@ -798,6 +798,24 @@ const GOLDEN: Record<string, string> = {
     'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'c67940aa7be7e745a075',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    '084bcbc3593c8b186f64',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    '869d23604024f705d5ba',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'ae8e5d469c4462cff491',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    '76c609ee8dc07edd1a86',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',

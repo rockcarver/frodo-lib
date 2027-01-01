@@ -58,13 +58,15 @@ const VERDICTS: SessionGateVerdict[] = [
 ];
 
 describe('the journey checks', () => {
-  it('are the nine of the first slice and the email link, each with a unique id', () => {
+  it('are the nine of the first slice, the email link, and the two ungated-action checks, each with a unique id', () => {
     expect(JOURNEY_CHECKS.map((check) => check.id).sort()).toEqual([
+      'journey.account-change-ungated',
       'journey.custom-gate-undeclared',
       'journey.email-link-not-bound',
       'journey.gate-condition-reaches-success',
       'journey.gate-outcome-reaches-success',
       'journey.inner-journey-directly-callable',
+      'journey.lockout-unlock-unconditional',
       'journey.open-registration-session',
       'journey.session-bound-ungated',
       'journey.session-gate-unverifiable',
@@ -367,6 +369,8 @@ describe('the journey checks', () => {
       'journey.session-gate-unverifiable': 'review',
       'journey.custom-gate-undeclared': 'info',
       'journey.email-link-not-bound': 'review',
+      'journey.lockout-unlock-unconditional': 'critical',
+      'journey.account-change-ungated': 'critical',
     });
   });
 });
