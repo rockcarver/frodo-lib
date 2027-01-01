@@ -1,0 +1,154 @@
+{
+  "id": "authn.lockout-ineffective",
+  "family": "ATH",
+  "title": "Account lockout is enabled but cannot actually lock anyone",
+  "name": "Lockout silently ineffective",
+  "risk": "high",
+  "explanation": "Login Failure Lockout Mode is on, but the failure count or the failure-counting window is zero or negative, which silently disables lockout with no error: AM accepts and stores a value that low unchanged, with no server-side bound on either property. A realm in this state looks configured, because the on/off switch reads on, but never actually locks anyone out.",
+  "riskRationale": "This is worse than lockout being off and visibly so: an operator who checks only the on/off switch sees it on and believes accounts are protected, when none of them are.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.loginFailureLockoutMode",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "any": [
+          {
+            "path": "accountlockout.loginFailureCount",
+            "op": "lt",
+            "value": 1
+          },
+          {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "lt",
+            "value": 1
+          }
+        ]
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.loginFailureCount",
+    "accountlockout.loginFailureDuration"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "assisted",
+      "summary": "Set the failure count and the failure-counting window to working values (10 and 1440 minutes).",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "The realm starts actually locking accounts out once this change lands; make sure the help desk can reactivate one."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "accountlockout.loginFailureCount",
+          "when": {
+            "path": "accountlockout.loginFailureCount",
+            "op": "lt",
+            "value": 1
+          },
+          "to": 10
+        },
+        {
+          "op": "set",
+          "path": "accountlockout.loginFailureDuration",
+          "when": {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "lt",
+            "value": 1
+          },
+          "to": 1440
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureCount",
+            "op": "gt",
+            "value": 0
+          }
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "a count of 0 disables lockout silently",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 0,
+          "loginFailureDuration": 300
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "a window of 0 disables lockout silently",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 5,
+          "loginFailureDuration": 0
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "a positive count and window are clean",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 5,
+          "loginFailureDuration": 300
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

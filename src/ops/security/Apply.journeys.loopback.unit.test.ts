@@ -178,6 +178,24 @@ describe('the list of the library', () => {
         to: true,
       },
       {
+        check: 'authn.lockout-disabled',
+        path: 'accountlockout.loginFailureCount',
+        from: 5,
+        to: 10,
+      },
+      {
+        check: 'authn.lockout-disabled',
+        path: 'accountlockout.storeInvalidAttemptsInDataStore',
+        from: false,
+        to: true,
+      },
+      {
+        check: 'authn.lockout-disabled',
+        path: 'accountlockout.loginFailureDuration',
+        from: 300,
+        to: 1440,
+      },
+      {
         check: 'oauth2.pkce-not-enforced',
         path: 'advancedOAuth2Config.codeVerifierEnforced',
         from: 'false',

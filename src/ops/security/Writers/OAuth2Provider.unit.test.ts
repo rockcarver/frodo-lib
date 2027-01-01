@@ -72,32 +72,48 @@ describe('the writer of the OAuth2 provider', () => {
 describe.each([
   {
     check: PKCE,
-    path: 'advancedOAuth2Config.codeVerifierEnforced',
-    from: 'false',
-    to: 'true',
+    changes: [
+      {
+        path: 'advancedOAuth2Config.codeVerifierEnforced',
+        from: 'false',
+        to: 'true',
+      },
+    ],
     source: 'providers' as const,
   },
   {
     check: SIGNING,
-    path: 'advancedOAuth2Config.tokenSigningAlgorithm',
-    from: 'RS256',
-    to: 'HS256',
+    changes: [
+      {
+        path: 'advancedOAuth2Config.tokenSigningAlgorithm',
+        from: 'RS256',
+        to: 'HS256',
+      },
+    ],
     source: 'providers' as const,
   },
   {
     check: LOCKOUT,
-    path: 'accountlockout.loginFailureLockoutMode',
-    from: false,
-    to: true,
+    // level 1 of this check also raises the count and widens the window, not
+    // only the lockout mode; storage is already `true` on this fixture, so its
+    // conditional set makes no write
+    changes: [
+      { path: 'accountlockout.loginFailureLockoutMode', from: false, to: true },
+      { path: 'accountlockout.loginFailureCount', from: 5, to: 10 },
+      { path: 'accountlockout.loginFailureDuration', from: 300, to: 1440 },
+    ],
     source: 'held' as const,
   },
-])('the write of $check', ({ check, path, from, to, source }) => {
-  const [section, name] = path.split('.');
-  const value = () => tenant[source].alpha[section][name];
-  const changed = (object: Record<string, any>) => ({
-    ...object,
-    [section]: { ...object[section], [name]: to },
-  });
+])('the write of $check', ({ check, changes, source }) => {
+  const valueAt = (path: string) => {
+    const [section, name] = path.split('.');
+    return tenant[source].alpha[section][name];
+  };
+  const changed = (object: Record<string, any>) =>
+    changes.reduce((acc: Record<string, any>, { path, to }) => {
+      const [section, name] = path.split('.');
+      return { ...acc, [section]: { ...acc[section], [name]: to } };
+    }, object);
 
   async function applied() {
     const frodo = tenant.frodo();
@@ -126,7 +142,7 @@ describe.each([
     const { _rev, ...expected } = changed(before) as Record<string, unknown>;
     expect(_rev).toBeDefined();
     expect(put.body).toEqual(expected);
-    expect(value()).toBe(to);
+    for (const { path, to } of changes) expect(valueAt(path)).toBe(to);
     expect(probe.calls[0].journal.entries[0].status).toBe('pending');
     expect(probe.calls[0].requests).toBe(mark + (check === SIGNING ? 5 : 2));
   });
@@ -141,7 +157,7 @@ describe.each([
       saveJournal: () => undefined,
     });
     expect(reverted.status).toBe('reverted');
-    expect(value()).toBe(from);
+    for (const { path, from } of changes) expect(valueAt(path)).toBe(from);
     const { _rev, ...left } = tenant[source].alpha;
     const { _rev: first, ...was } = before;
     expect(left).toEqual(was);

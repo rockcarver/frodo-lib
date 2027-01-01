@@ -442,6 +442,9 @@ describe('a plan is as fresh as the read it comes from', () => {
     accountlockout: {
       loginFailureLockoutMode: on,
       loginFailureCount: count,
+      lockoutDuration: 0,
+      storeInvalidAttemptsInDataStore: true,
+      loginFailureDuration: 300,
     },
   });
   const lockoutFindings = () =>
@@ -839,6 +842,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -872,6 +878,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -933,6 +942,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -1050,7 +1062,13 @@ describe('data that the writes do not fit', () => {
       }
     );
   const lockout = {
-    accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+    accountlockout: {
+      loginFailureLockoutMode: false,
+      loginFailureCount: 5,
+      lockoutDuration: 0,
+      storeInvalidAttemptsInDataStore: true,
+      loginFailureDuration: 300,
+    },
   };
   const noCopy = { clears: false, remaining: 0, assertsOk: false };
 
@@ -1421,6 +1439,9 @@ describe('several checks of one source, and several sources', () => {
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
       'session-service': { maxIdleTime: 120, maxSessionTime: 1200 },
@@ -1487,7 +1508,13 @@ describe('several checks of one source, and several sources', () => {
 describe('a plan reads only what it needs, once', () => {
   const answers: Answers = {
     'authn-settings': {
-      accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+      accountlockout: {
+        loginFailureLockoutMode: false,
+        loginFailureCount: 5,
+        lockoutDuration: 0,
+        storeInvalidAttemptsInDataStore: true,
+        loginFailureDuration: 300,
+      },
     },
     'session-service': { maxIdleTime: 120, maxSessionTime: 1200 },
     'oauth2-clients': [client('c1', ['implicit', 'password'])],
@@ -1592,6 +1619,9 @@ describe('a plan holds nothing that it should not', () => {
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
         security: { sharedSecret: planted },
       },

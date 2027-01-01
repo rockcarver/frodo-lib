@@ -142,8 +142,11 @@ describe('what was read about the subject of a finding', () => {
         })
       )
     ).toEqual([
+      'accountlockout.lockoutDuration',
       'accountlockout.loginFailureCount',
+      'accountlockout.loginFailureDuration',
       'accountlockout.loginFailureLockoutMode',
+      'accountlockout.storeInvalidAttemptsInDataStore',
     ]);
   });
 

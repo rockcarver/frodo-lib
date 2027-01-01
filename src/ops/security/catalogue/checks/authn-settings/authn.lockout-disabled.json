@@ -34,13 +34,16 @@
   },
   "evidence": [
     "accountlockout.loginFailureLockoutMode",
-    "accountlockout.loginFailureCount"
+    "accountlockout.loginFailureCount",
+    "accountlockout.lockoutDuration",
+    "accountlockout.storeInvalidAttemptsInDataStore",
+    "accountlockout.loginFailureDuration"
   ],
   "mitigation": [
     {
       "level": 1,
       "strategy": "assisted",
-      "summary": "Enable lockout: turn on Login Failure Lockout Mode in the realm's authentication settings. With the duration left at 0 this is persistent lockout, which the guide recommends (a positive duration of at least 15 minutes is the alternative).",
+      "summary": "Enable lockout: turn on Login Failure Lockout Mode, lock after 10 failed attempts, keep it persistent (duration 0, which the guide recommends; a positive duration of at least 15 minutes is the alternative), store invalid attempts centrally, and widen the failure-counting window to 1440 minutes so that old failures are not aged out before the count is reached.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -53,6 +56,14 @@
         {
           "kind": "confirm",
           "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        },
+        {
+          "kind": "confirm",
+          "message": "A sufficiently large burst of simultaneous guesses can still let some through, including the right password: seen on a Cloud development tenant, bursts of 20 to 30 guesses at once under-counted (as few as 3 to 7 of 20 were registered) at every count tested, because the one shared failure count is not updated atomically under that load. This is not a silent, permanent bypass: repeating the burst still locks the account eventually."
         }
       ],
       "reversible": true,
@@ -68,14 +79,166 @@
           "to": true
         },
         {
+          "op": "set",
+          "path": "accountlockout.loginFailureCount",
+          "to": 10
+        },
+        {
+          "op": "set",
+          "path": "accountlockout.storeInvalidAttemptsInDataStore",
+          "when": {
+            "path": "accountlockout.storeInvalidAttemptsInDataStore",
+            "op": "ne",
+            "value": true
+          },
+          "to": true
+        },
+        {
+          "op": "set",
+          "path": "accountlockout.loginFailureDuration",
+          "to": 1440
+        },
+        {
           "op": "assert",
           "that": {
             "path": "accountlockout.loginFailureLockoutMode",
             "op": "eq",
             "value": true
           }
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureCount",
+            "op": "eq",
+            "value": 10
+          }
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.lockoutDuration",
+            "op": "eq",
+            "value": 0
+          }
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.storeInvalidAttemptsInDataStore",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "eq",
+            "value": 1440
+          }
         }
       ]
+    },
+    {
+      "level": 2,
+      "strategy": "manual",
+      "summary": "Lower the threshold to 5 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. A stricter floor than level 1, for a realm that wants fewer free guesses. Not scripted: level 1 already sets Login Failure Lockout Mode, the persistent duration, central storage and the wide window to the one value each of them ever needs, and a mitigation script may not repeat an identical write across two levels, so this level is a manual change of the count alone (set it with level 1 applied, or set every value by hand).",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Persistent lockout sets the account to inactive until an administrator unlocks it. Is the helpdesk process ready?"
+        },
+        {
+          "kind": "confirm",
+          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+        },
+        {
+          "kind": "confirm",
+          "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        },
+        {
+          "kind": "confirm",
+          "message": "A sufficiently large burst of simultaneous guesses can still let some through, including the right password: seen on a Cloud development tenant, bursts of 20 to 30 guesses at once under-counted (as few as 3 to 7 of 20 were registered) at every count tested, because the one shared failure count is not updated atomically under that load. This is not a silent, permanent bypass: repeating the burst still locks the account eventually."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      }
+    },
+    {
+      "level": 3,
+      "strategy": "manual",
+      "summary": "Lower the threshold to 3 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. Stricter still than level 2, for a realm that wants very few free guesses. Not scripted, for the same reason as level 2: this is a manual change of the count alone once the other values are set.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Persistent lockout sets the account to inactive until an administrator unlocks it. Is the helpdesk process ready?"
+        },
+        {
+          "kind": "confirm",
+          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+        },
+        {
+          "kind": "confirm",
+          "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        },
+        {
+          "kind": "confirm",
+          "message": "A sufficiently large burst of simultaneous guesses can still let some through, including the right password: seen on a Cloud development tenant, bursts of 20 to 30 guesses at once under-counted (as few as 3 to 7 of 20 were registered) at every count tested, because the one shared failure count is not updated atomically under that load. This is not a silent, permanent bypass: repeating the burst still locks the account eventually."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      }
+    },
+    {
+      "level": 4,
+      "hardStop": true,
+      "strategy": "manual",
+      "summary": "Lock after exactly 1 failed attempt, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. The strictest setting this check offers, as the hard stop: the fewest free guesses at the cost of the most accidental lockouts. Not scripted, for the same reason as levels 2 and 3.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Persistent lockout sets the account to inactive until an administrator unlocks it. Is the helpdesk process ready?"
+        },
+        {
+          "kind": "confirm",
+          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+        },
+        {
+          "kind": "confirm",
+          "message": "Locking after a single failed attempt lets anyone lock a known user out with one failed guess, including the user's own mistyped password. Decide whether a duration lockout fits better."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        },
+        {
+          "kind": "confirm",
+          "message": "A sufficiently large burst of simultaneous guesses can still let some through, including the right password: seen on a Cloud development tenant, bursts of 20 to 30 guesses at once under-counted (as few as 3 to 7 of 20 were registered) at every count tested, because the one shared failure count is not updated atomically under that load. This is not a silent, permanent bypass: repeating the burst still locks the account eventually."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      }
     }
   ],
   "tests": [
@@ -84,7 +247,10 @@
       "data": {
         "accountlockout": {
           "loginFailureLockoutMode": false,
-          "loginFailureCount": 5
+          "loginFailureCount": 5,
+          "lockoutDuration": 0,
+          "storeInvalidAttemptsInDataStore": true,
+          "loginFailureDuration": 300
         }
       },
       "expect": "finding",
@@ -95,7 +261,10 @@
       "data": {
         "accountlockout": {
           "loginFailureLockoutMode": true,
-          "loginFailureCount": 5
+          "loginFailureCount": 5,
+          "lockoutDuration": 0,
+          "storeInvalidAttemptsInDataStore": true,
+          "loginFailureDuration": 300
         }
       },
       "expect": "none"

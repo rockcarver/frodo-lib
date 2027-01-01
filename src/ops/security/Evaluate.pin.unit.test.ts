@@ -25,6 +25,15 @@
  * and the first test requires every golden case to be in one of the two tables.
  * The golden test next to it follows the whole report, so its digests move when
  * the report does, on purpose and with a line in the pull request; these do not.
+ *
+ * The one exception: a case whose check gained evidence that the fixture's data
+ * did not hold before (not a change of what a plan or a mitigation says). The
+ * fingerprint is a digest of the evidence the check reads, so it moves when a
+ * value that was missing is read as the value the platform would really answer;
+ * the id and the identity, which do not read evidence, do not. `authn.lockout-disabled:
+ * lockout off is a finding` moved once this way, when `lockoutDuration`,
+ * `storeInvalidAttemptsInDataStore` and `loginFailureDuration` joined the evidence
+ * of that check and its fixture gained the values AM answers for them.
  */
 import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
@@ -91,7 +100,7 @@ const namesOf = async (entry: (typeof goldenCases)[number]) => {
 
 /** The digest of the names of the findings of every case, by the name of the case. Written on the code before a finding listed its mitigation as a list of plans. */
 const PIN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': '89ef913b9c3a98df6dec',
+  'authn.lockout-disabled: lockout off is a finding': '2b49d21e32f050fe773a',
   'authn.lockout-disabled: lockout on is clean': '4f53cda18c2baa0c0354',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     'e36e090602afa10f947a',
@@ -387,6 +396,32 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a mapping to a missing secret came after the table was written',
   'secrets.mapping-secret-missing: every secret exists':
     'the check of a mapping to a missing secret came after the table was written',
+  'authn.lockout-ineffective: a count of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a window of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a positive count and window are clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 50 exceeds the policy ceiling':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 10 is at the ceiling, not over it':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 10 minute window is shorter than the policy minimum':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 300 minute window is not short':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count above 0 is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count of 0 is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage off is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage on is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: both set is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: neither set is clean':
+    'the six new account-lockout realm checks came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {
@@ -515,8 +550,11 @@ const WRITTEN_BY_AN_EARLIER_SCAN = {
 /** The digests of what the two checks read, by the id of the record. */
 const WHAT_WAS_READ: Record<string, Record<string, string>> = {
   'SEC-ATH-5A9D4C1D': {
+    'accountlockout.lockoutDuration': '74234e98afe7498f',
     'accountlockout.loginFailureCount': '74234e98afe7498f',
+    'accountlockout.loginFailureDuration': '74234e98afe7498f',
     'accountlockout.loginFailureLockoutMode': 'fcbcf165908dd18a',
+    'accountlockout.storeInvalidAttemptsInDataStore': '74234e98afe7498f',
   },
   'SEC-SES-B998955A': { maxIdleTime: '624b60c58c9d8bfb' },
 };

@@ -233,6 +233,37 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     from: false,
     to: true,
   },
+  // the other properties that level 1 of `authn.lockout-disabled` writes, live-tested
+  // on a Cloud development tenant: the `from` of each
+  // row is the documented AM/Cloud out-of-the-box default (`loginFailureCount` 5,
+  // `loginFailureDuration` 300, both seen in a recorded classic realm export, alongside
+  // `lockoutDuration` 0 and `storeInvalidAttemptsInDataStore` true, which the script only
+  // asserts or conditionally sets, never unconditionally: a `set` step of a fixed value
+  // that the property already has would claim a write that changes nothing, and the one
+  // evidenced default of `lockoutDuration` is 0, its own target, so that property is
+  // asserted, never set. Levels 2 to 4 of this check only lower the count further and are
+  // `manual`: a mitigation script may not repeat an identical write across two levels
+  // (decision 0030), and `loginFailureLockoutMode` and `storeInvalidAttemptsInDataStore`
+  // are the one value level 1 already gives them, at every level, so only level 1 carries
+  // them as a script.
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.loginFailureCount',
+    from: 5,
+    to: 10,
+  },
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.storeInvalidAttemptsInDataStore',
+    from: false,
+    to: true,
+  },
+  {
+    check: 'authn.lockout-disabled',
+    path: 'accountlockout.loginFailureDuration',
+    from: 300,
+    to: 1440,
+  },
   {
     check: 'oauth2.pkce-not-enforced',
     path: 'advancedOAuth2Config.codeVerifierEnforced',

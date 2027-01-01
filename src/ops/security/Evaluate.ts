@@ -504,7 +504,9 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
   for (const entry of securityMitigationEntries(
     securityOwnMember(check, 'mitigation')
   ) ?? [])
-    for (const step of entry.script ?? []) walkStep(step);
+    for (const step of (securityOwnMember(entry, 'script') as
+      SecurityScriptStep[] | undefined) ?? [])
+      walkStep(step);
   return { check: capabilities, mitigation };
 }
 
@@ -1284,10 +1286,15 @@ export async function runSecurityChecks({
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan => {
     const hardStop = securityOwnMember(mitigation, 'hardStop') === true;
-    const steps = interpretSecurityScript(mitigation.script ?? [], data, {
-      policy,
-      param: parameters,
-    });
+    const steps = interpretSecurityScript(
+      (securityOwnMember(mitigation, 'script') as
+        SecurityScriptStep[] | undefined) ?? [],
+      data,
+      {
+        policy,
+        param: parameters,
+      }
+    );
     return structuredClone({
       level: securityOwnMember(mitigation, 'level') as number,
       ...(hardStop ? { hardStop: true } : {}),

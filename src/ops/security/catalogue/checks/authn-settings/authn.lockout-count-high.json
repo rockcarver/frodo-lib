@@ -1,0 +1,108 @@
+{
+  "id": "authn.lockout-count-high",
+  "family": "ATH",
+  "title": "Account lockout allows more than {policy.lockout.maxFailureCount} wrong passwords before it locks",
+  "name": "Lockout threshold too high",
+  "risk": "medium",
+  "explanation": "Lockout is enabled, but the configured failure count lets an attacker try far more wrong passwords than the recommended ceiling before the account locks. A higher count is sometimes a deliberate help-desk choice, to cut down on lockout calls; confirm that before lowering it.",
+  "riskRationale": "A higher ceiling widens the online guessing window; it does not mean lockout is broken. Every count tested live still locks at exactly that number, and never before it.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.loginFailureLockoutMode",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "path": "accountlockout.loginFailureCount",
+        "op": "gt",
+        "value": "${policy.lockout.maxFailureCount}"
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.loginFailureCount"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "assisted",
+      "summary": "Lower the failure count to the policy ceiling.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Lowering the count makes a legitimate user's mistyped passwords more likely to lock the account; make sure the help desk can reactivate one before lowering it."
+        },
+        {
+          "kind": "confirm",
+          "message": "This threshold protects failures counted from now on, never retroactively. Seen on a Cloud development tenant: with 8 failures already stored, lowering the count to below that number did not lock the account on the next wrong password, and the very next right password was still accepted; only a fresh run of wrong passwords up to the new count, after a success or a lock resets the stored count, actually locks it."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "accountlockout.loginFailureCount",
+          "to": "${policy.lockout.maxFailureCount}"
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureCount",
+            "op": "eq",
+            "value": "${policy.lockout.maxFailureCount}"
+          }
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "count 50 exceeds the policy ceiling",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 50
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "count 10 is at the ceiling, not over it",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 10
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

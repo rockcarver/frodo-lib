@@ -45,6 +45,7 @@ import type {
   SecurityDeployment,
   SecurityLoadedCatalogue,
   SecurityOrigin,
+  SecurityScriptStep,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
 import { securityWriteFailureCause } from './Sources/Cause';
@@ -260,10 +261,11 @@ function isOneLevel(
   const levels =
     securityMitigationEntries(securityOwnMember(check, 'mitigation')) ?? [];
   return levels.some((level) => {
+    const script =
+      (securityOwnMember(level, 'script') as
+        SecurityScriptStep[] | undefined) ?? [];
     const set = new Set(
-      (level.script ?? [])
-        .filter((step) => step.op === 'set')
-        .map((step) => step.path)
+      script.filter((step) => step.op === 'set').map((step) => step.path)
     );
     return paths.every((path) => set.has(path));
   });
