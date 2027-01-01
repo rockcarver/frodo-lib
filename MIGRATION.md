@@ -3414,9 +3414,10 @@ releases missed):
   started at all.
 - **A journey can be made inner tree only, or disabled.** `apply` of
   `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
-  of the three journey checks on a Cloud tenant, and refuses level 2 with
-  "This level has not been shown to work yet". `revert` puts both back, so a
-  revert of a hard stop turns the journey on again.
+  of the three journey checks on a Cloud tenant, and from 5.0.1 level 2 (no
+  session) too; 5.0.0 refuses level 2 with "This level has not been shown to
+  work yet". `revert` puts each of them back, so a revert of a hard stop turns
+  the journey on again.
 - **`revert` of `frodo.security.mitigate` (experimental) puts back only what a
   mitigation could have journaled.** It refuses, with no request for it, an
   entry whose changes are not the writes of one level of the mitigation of its

@@ -48,6 +48,10 @@
  * It changed once more on purpose, when level 1 of the journey checks came to
  * be listed for a journey that no journey calls: the same five cases moved, and
  * the pin test again shows that no id, fingerprint or identity did.
+ *
+ * The same five moved once more, on purpose, when level 2 (no session) of the
+ * journey checks was put on the list of writes: the level became assisted and
+ * its confirmation says what was seen.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -754,20 +758,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '254ac76615536dc0bf60',
   'password.no-dictionary: no validator list': '74b1c3619bab4013f743',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'f016c6e4f4b68889057b',
+    'a5ac035ad1e200394089',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '1af7b9dd9794f1bc88e3',
+    '693cc7944befedaecc53',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'a03ec5e4562a5847e5cb',
+    'f05cad4965dafc867319',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '99bda1b5b99cb4d7645c',
+    '867f4e553ffcf6f9562b',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    '83b59b6153e838487b7d',
+    '5df888ab2ec246898cb2',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
