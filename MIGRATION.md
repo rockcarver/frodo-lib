@@ -3406,12 +3406,9 @@ releases missed):
   `journey.session-not-gated-no-subject` of the security scan
   (`frodo.security`, experimental) listed one manual plan at level 1. It now
   lists up to three assisted plans: level 1 (inner tree only), level 2 (no
-  session) and level 3, the hard stop (disable). In 5.0.0 a finding of the first
-  two checks on a journey that no journey calls had no level 1. From 5.0.1 it
-  has one, so a call that asks for level 1, the default, is no longer answered
-  `refused` for such a journey: once approved and applied, the journey can no
-  longer be started by its name, and since no journey calls it, it cannot be
-  started at all.
+  session) and level 3, the hard stop (disable). A finding of the first two
+  checks on a journey that no journey calls has no level 1, so a call that asks
+  for level 1, the default, is answered `refused` with the levels that it has.
 - **A journey can be made inner tree only, or disabled.** `apply` of
   `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
   of the three journey checks on a Cloud tenant, and from 5.0.1 level 2 (no

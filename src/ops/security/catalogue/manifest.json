@@ -22,8 +22,8 @@
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "b7c6a0912183f616267afa59492ef79c73eb87c87f9042435100a39d05ece224",
-    "checks/journeys/journey.session-not-gated.json": "18c03bfbcfc3888b6722a9118b0b5c2ddda1eb7fd234e7379a7a353644912a52",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "61978cb642a11b4ac3e09412166c617c58b4804cd604e4a067aee5219d635252",
+    "checks/journeys/journey.session-not-gated.json": "e911f3f6b5a3358d49fc8b0330cf9bea6ffd4b9894dd723f750d8a8d2e82d89c",
     "checks/journeys/journey.session-not-gated-no-subject.json": "8651d4c70a0cfa6e2149835148143bde5135b0aee7dca2e7d047fca07aae90ff",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
@@ -97,7 +97,7 @@
     },
     {
       "version": "2027.01.01",
-      "note": "level 1 (inner tree only) of the journey checks is also offered for a journey that no journey calls, and level 2 (no session) can be applied on a Cloud tenant; their texts say what was seen there (40 checks)",
+      "note": "level 2 (no session) of the journey checks can be applied on a Cloud tenant, and its text says what was seen there (40 checks)",
       "checks": 40
     }
   ]
