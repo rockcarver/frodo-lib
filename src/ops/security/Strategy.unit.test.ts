@@ -36,9 +36,6 @@ const WHERE =
 
 /** Levels of bundled checks that have a script and that the library does not write, on any type of deployment. */
 const SCRIPT_AND_NOT_WRITTEN = [
-  'journey.gate-outcome-reaches-success 2',
-  'journey.session-not-gated 2',
-  'journey.session-not-gated-no-subject 2',
   'oauth2.client.implicit-grant 1',
   'oauth2.client.password-grant 1',
   'password.min-length 1',

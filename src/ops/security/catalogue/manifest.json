@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 43,
+  "checks": 44,
   "files": {
     "catalogue.json": "8a971ead1ba7d2891b8a56637f02e926f62cee3db54d03945d0b2c301dad6f42",
     "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
@@ -22,9 +22,9 @@
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e84d82d7a95a4cb9cdbe919fd7f3fb768dca2f828231f6c6d4bc52d3e08a499",
-    "checks/journeys/journey.session-not-gated.json": "9d0afe24d3ee5650e3466232ca41c80de6df3cde3e122f105385c1a26691bc56",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "42bc82560886aeb187f58c90ecb3b1a4a4b78ea8f9509e69936521e0d22cec5a",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "61978cb642a11b4ac3e09412166c617c58b4804cd604e4a067aee5219d635252",
+    "checks/journeys/journey.session-not-gated.json": "e911f3f6b5a3358d49fc8b0330cf9bea6ffd4b9894dd723f750d8a8d2e82d89c",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "8651d4c70a0cfa6e2149835148143bde5135b0aee7dca2e7d047fca07aae90ff",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -35,8 +35,9 @@
     "checks/journeys/journey.lockout-unlock-unconditional.json": "b849da9eaf46c787e46d41555504988b623969dd626ff9ec57705a976abe8c03",
     "checks/journeys/journey.account-change-ungated.json": "fb076a675377c597d5b69020595cad4b86c16667463b0af52b56c790675e8f30",
     "checks/journeys/journey.account-change-ungated-session-bound.json": "006b2bdf3c62c4162c9b541eb6ca685322c56b9fa1cdc5072b1bb2a41b011589",
+    "checks/journeys/journey.no-anti-automation-signal.json": "821746c941b4b570ee7ce52d7b8c8180bf1a02ebe2aa1305f3c00d4bd37afced",
     "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
-    "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
+    "guides.json": "053339b23d8280a7e2126d229023dac2a7a6d117ca16e6f0f39c1331cfa9cc1c",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -100,13 +101,23 @@
     },
     {
       "version": "2027.01.01",
-      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, and of an ungated account change (including a journey that issues no session) (42 checks)",
-      "checks": 42
+      "note": "level 2 (no session) of the journey checks can be applied on a Cloud tenant, and its text says what was seen there (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2027.01.01",
+      "note": "adds the journey check of a password check with no anti-automation signal anywhere in its graph: a bot check, a device signal or a risk score (41 checks)",
+      "checks": 41
+    },
+    {
+      "version": "2027.01.01",
+      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, and of an ungated account change (including a journey that issues no session) (43 checks)",
+      "checks": 43
     },
     {
       "version": "2027.01.02",
-      "note": "fixes the two journey checks added in 2027.01.01: an inner journey's own gating is now read instead of ignored, an unread Patch Object or Validated Password node is a missed finding rather than an assumed one, and a doubtful path no longer hides a definite one found elsewhere; splits journey.account-change-ungated so that a session-bound path is its own check, journey.account-change-ungated-session-bound, at review rather than critical (43 checks)",
-      "checks": 43
+      "note": "fixes the two journey checks added in 2027.01.01: an inner journey's own gating is now read instead of ignored, an unread Patch Object or Validated Password node is a missed finding rather than an assumed one, and a doubtful path no longer hides a definite one found elsewhere; splits journey.account-change-ungated so that a session-bound path is its own check, journey.account-change-ungated-session-bound, at review rather than critical (44 checks)",
+      "checks": 44
     }
   ]
 }

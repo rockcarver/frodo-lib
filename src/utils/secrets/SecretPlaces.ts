@@ -172,6 +172,8 @@ export const CONNECTION_PROFILE_SECRET_MEMBERS: readonly (readonly [
   ['logApiSecret', 'encodedLogApiSecret'],
   ['svcacctJwk', 'encodedSvcacctJwk'],
   ['amsterPrivateKey', 'encodedAmsterPrivateKey'],
+  // the client secret of a PingOne platform connection (experimental, see core 0019)
+  ['pingOneClientSecret', 'encodedPingOneClientSecret'],
 ];
 
 /**

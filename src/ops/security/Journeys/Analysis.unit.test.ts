@@ -157,6 +157,77 @@ describe('the synthetic controls of the research prototype', () => {
   });
 });
 
+describe('passwordGate and antiAutomationSignal: the flags of journey.no-anti-automation-signal', () => {
+  const through = (node: ReturnType<typeof ref>): SessionGateRecord =>
+    only(
+      snapshot(
+        [journey('j', 'u', { u: username('x'), x: node })],
+        [config('u', ['outcome'])]
+      )
+    );
+
+  it.each([
+    ['IdentityStoreDecisionNode', 'TRUE'],
+    ['DataStoreDecisionNode', 'True'],
+    ['LdapDecisionNode', 'TRUE'],
+    ['ADDecisionNode', 'True'],
+    ['PassthroughAuthenticationNode', 'Authenticated'],
+  ])('counts %s among the password gate node types', (type, pass) => {
+    expect(
+      through(ref(type, { [pass]: SUCCESS, other: FAILURE })).passwordGate
+    ).toBe(true);
+  });
+
+  it('does not count AgentDataStoreDecisionNode: it authenticates a machine client, not a human at a browser', () => {
+    expect(
+      through(
+        ref('AgentDataStoreDecisionNode', { True: SUCCESS, False: FAILURE })
+      ).passwordGate
+    ).toBe(false);
+  });
+
+  it('does not count a gate that is not one of the password node types, for example WebAuthn', () => {
+    expect(
+      through(
+        ref('WebAuthnAuthenticationNode', {
+          Success: SUCCESS,
+          Failure: FAILURE,
+        })
+      ).passwordGate
+    ).toBe(false);
+  });
+
+  it('sets antiAutomationSignal only for the PingOne Protect node that itself performs a risk evaluation', () => {
+    // Evaluation returns a risk evaluation and so is weak-signal; Initialize only starts signal
+    // collection and Result only reports the outcome back to Protect after it was already decided,
+    // so neither is itself a signal in this journey and both stay neutral.
+    expect(
+      through(
+        ref('product-PingOneProtectEvaluationNode', {
+          true: SUCCESS,
+          false: FAILURE,
+        })
+      ).antiAutomationSignal
+    ).toBe(true);
+    expect(
+      through(
+        ref('product-PingOneProtectInitializeNode', {
+          true: SUCCESS,
+          false: FAILURE,
+        })
+      ).antiAutomationSignal
+    ).toBe(false);
+    expect(
+      through(
+        ref('product-PingOneProtectResultNode', {
+          true: SUCCESS,
+          false: FAILURE,
+        })
+      ).antiAutomationSignal
+    ).toBe(false);
+  });
+});
+
 describe('what a gate protects', () => {
   const login = (outcomes: Record<string, string>, extra = {}) =>
     snapshot(

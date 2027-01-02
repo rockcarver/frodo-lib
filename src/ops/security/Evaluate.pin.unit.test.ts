@@ -259,6 +259,20 @@ const ADDED_LATER: Record<string, string> = {
     'the check of an email link that is not bound came after the table was written',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'the check of an email link that is not bound came after the table was written',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
     'the post-quantum checks of OAuth 2.0 came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':

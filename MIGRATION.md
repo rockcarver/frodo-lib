@@ -379,7 +379,7 @@ releases missed):
   `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
   `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
   `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
-  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_PINGONE_CLIENT_SECRET`, `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
   `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
   `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
   holds for the variable that the value of a secret is looked up in on import.
@@ -3411,9 +3411,10 @@ releases missed):
   for level 1, the default, is answered `refused` with the levels that it has.
 - **A journey can be made inner tree only, or disabled.** `apply` of
   `frodo.security.mitigate` (experimental) now writes level 1 and the hard stop
-  of the three journey checks on a Cloud tenant, and refuses level 2 with
-  "This level has not been shown to work yet". `revert` puts both back, so a
-  revert of a hard stop turns the journey on again.
+  of the three journey checks on a Cloud tenant, and from 5.0.1 level 2 (no
+  session) too; 5.0.0 refuses level 2 with "This level has not been shown to
+  work yet". `revert` puts each of them back, so a revert of a hard stop turns
+  the journey on again.
 - **`revert` of `frodo.security.mitigate` (experimental) puts back only what a
   mitigation could have journaled.** It refuses, with no request for it, an
   entry whose changes are not the writes of one level of the mitigation of its

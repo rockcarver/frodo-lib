@@ -14,6 +14,7 @@ describe('Connection profile debug output', () => {
   const password = 'test-only-profile-password';
   const logApiSecret = 'test-only-log-secret';
   const amsterPrivateKey = 'test-only-amster-private-key';
+  const pingOneClientSecret = 'test-only-pingone-client-secret';
   const svcacctJwk = {
     kty: 'RSA',
     n: 'test-only-modulus',
@@ -63,6 +64,10 @@ describe('Connection profile debug output', () => {
     state.setServiceAccountId('profile-service-account');
     state.setServiceAccountJwk(svcacctJwk);
     state.setAmsterPrivateKey(amsterPrivateKey);
+    state.setPingOneEnvironmentId('profile-pingone-env-id');
+    state.setPingOneRegion('NA');
+    state.setPingOneClientId('profile-pingone-client-id');
+    state.setPingOneClientSecret(pingOneClientSecret);
     state.setAuthenticationHeaderOverrides(authenticationHeaderOverrides);
     state.setConfigurationHeaderOverrides(configurationHeaderOverrides);
   }
@@ -73,6 +78,7 @@ describe('Connection profile debug output', () => {
       password,
       logApiSecret,
       amsterPrivateKey,
+      pingOneClientSecret,
       ...Object.values(svcacctJwk),
       ...Object.values(authenticationHeaderOverrides),
       ...Object.values(configurationHeaderOverrides),
@@ -97,6 +103,10 @@ describe('Connection profile debug output', () => {
       svcacctId: 'profile-service-account',
       svcacctJwk,
       amsterPrivateKey,
+      pingOneEnvironmentId: 'profile-pingone-env-id',
+      pingOneRegion: 'NA',
+      pingOneClientId: 'profile-pingone-client-id',
+      pingOneClientSecret,
       authenticationHeaderOverrides,
       configurationHeaderOverrides,
     });
@@ -108,12 +118,20 @@ describe('Connection profile debug output', () => {
     expect(diagnostic).toContain('"username": "profile-user"');
     expect(diagnostic).toContain('"svcacctId": "profile-service-account"');
     expect(diagnostic).toContain('"logApiKey": "profile-log-key"');
+    expect(diagnostic).toContain(
+      '"pingOneEnvironmentId": "profile-pingone-env-id"'
+    );
+    expect(diagnostic).toContain('"pingOneRegion": "NA"');
+    expect(diagnostic).toContain(
+      '"pingOneClientId": "profile-pingone-client-id"'
+    );
     expect(JSON.parse(diagnostic.slice(diagnostic.indexOf('{')))).toEqual({
       ...profile,
       password: '<present>',
       logApiSecret: '<present>',
       svcacctJwk: '<present>',
       amsterPrivateKey: '<present>',
+      pingOneClientSecret: '<present>',
       authenticationHeaderOverrides: {
         Authorization: '<present>',
         'X-Custom-Auth': '<present>',
@@ -166,6 +184,15 @@ describe('Connection profile debug output', () => {
       authenticationHeaderOverrides: {},
       configurationHeaderOverrides: {},
     });
+    // a profile with no PingOne data at all gets none of the four keys, not four null ones (B1)
+    for (const key of [
+      'pingOneEnvironmentId',
+      'pingOneRegion',
+      'pingOneClientId',
+      'pingOneClientSecret',
+    ]) {
+      expect(profile).not.toHaveProperty(key);
+    }
     expectNoSecrets();
     const diagnostic = debugHandler.mock.calls
       .map(([message]) => String(message))
@@ -173,6 +200,48 @@ describe('Connection profile debug output', () => {
     expect(JSON.parse(diagnostic.slice(diagnostic.indexOf('{')))).toEqual(
       profile
     );
+  });
+
+  test('an AM-only profile has none of the four PingOne keys; a profile with PingOne data has all four (B1)', async () => {
+    const amOnlyHost = 'https://am-only.example.com/am';
+    state.setHost(amOnlyHost);
+    state.setUsername('am-only-user');
+    state.setPassword('am-only-password');
+    expect(await saveConnectionProfile({ host: amOnlyHost, state })).toBe(true);
+    const amOnlyProfile = await getConnectionProfileByHost({
+      host: amOnlyHost,
+      state,
+    });
+    for (const key of [
+      'pingOneEnvironmentId',
+      'pingOneRegion',
+      'pingOneClientId',
+      'pingOneClientSecret',
+    ]) {
+      expect(amOnlyProfile).not.toHaveProperty(key);
+    }
+
+    const pingOneHost = 'https://pingone.example.com/am';
+    state.setHost(pingOneHost);
+    state.setUsername('pingone-user');
+    state.setPassword('pingone-password');
+    state.setPingOneEnvironmentId('pingone-env-id');
+    state.setPingOneRegion('NA');
+    state.setPingOneClientId('pingone-client-id');
+    state.setPingOneClientSecret('pingone-client-secret');
+    expect(await saveConnectionProfile({ host: pingOneHost, state })).toBe(
+      true
+    );
+    const pingOneProfile = await getConnectionProfileByHost({
+      host: pingOneHost,
+      state,
+    });
+    expect(pingOneProfile).toMatchObject({
+      pingOneEnvironmentId: 'pingone-env-id',
+      pingOneRegion: 'NA',
+      pingOneClientId: 'pingone-client-id',
+      pingOneClientSecret: 'pingone-client-secret',
+    });
   });
 
   test.each(['new', 'existing'])(

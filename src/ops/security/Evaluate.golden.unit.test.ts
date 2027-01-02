@@ -39,18 +39,32 @@
  * `guarded` was named `assisted`: the cases that have a finding with such a
  * plan moved, and the table of before held for every case with the old word
  * put back (one of them also for the word "cautious" in the reason of its
- * risk). It changed an eighth time on purpose, when a session-bound account
- * change became its own check, `journey.account-change-ungated-session-bound`,
- * at `review` rather than `critical`: the two cases of
- * `journey.account-change-ungated` that have a finding moved, because its
- * `name` and `explanation` were reworded to say so, a third case (no finding,
- * the session-bound path now belongs to the other check) was added for it, and
- * every case of the new check was added; the pin test again shows that no id,
- * fingerprint or identity moved for a case that already existed.
+ * risk).
  *
  * The digests of the lockout, PKCE and access token signature cases moved when
  * those checks were put on the list of writes: their confirmations, summaries
  * and scripts changed, and no finding id or fingerprint did.
+ *
+ * It changed once more on purpose, when level 2 (no session) of the journey
+ * checks was put on the list of writes: the level became assisted and its
+ * confirmation says what was seen, and the same five cases moved. The table
+ * grew an eighth time, never on purpose to turn a run green, when the
+ * eleventh journey check of a password gate with no anti-automation signal
+ * was added: its seven fixtures are new cases, and no other case moved. It
+ * changed a ninth time on purpose, when that check's `explanation` was
+ * reworded to stop overstating what the analysis actually established (that
+ * Success is reached only through the password gate; that no signal node is
+ * anywhere in the graph, even where a node could not be read): the two cases
+ * of that check that have a finding moved, because a finding copies
+ * `explanation`, and no other case did. It changed a tenth time on purpose,
+ * when a session-bound account change became its own check,
+ * `journey.account-change-ungated-session-bound`, at `review` rather than
+ * `critical`: the two cases of `journey.account-change-ungated` that have a
+ * finding moved, because its `name` and `explanation` were reworded to say
+ * so, a third case (no finding, the session-bound path now belongs to the
+ * other check) was added for it, and every case of the new check was added;
+ * the pin test again shows that no id, fingerprint or identity moved for a
+ * case that already existed.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -757,20 +771,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '254ac76615536dc0bf60',
   'password.no-dictionary: no validator list': '74b1c3619bab4013f743',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'c6f44afd7d304e0f7bad',
+    '44c8edbbab549bd84598',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '31b4065687ce28b5f688',
+    '90d80ea3f01b3cbc0e0e',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'c9c612e6831c2f7b680a',
+    'e2d99d7fbd128a669273',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    'b71dc0495210433e83ec',
+    '78fe863cd3ba5687233c',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'bb3d3e960eb619b48a86',
+    '5df888ab2ec246898cb2',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
@@ -833,6 +847,20 @@ const GOLDEN: Record<string, string> = {
     '1e58732974655bfeeb8b',
   'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
     '1e58732974655bfeeb8b',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    '4d942df06bf29b13fbd2',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    '4d942df06bf29b13fbd2',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'f090c15ea7d89ddf7cca',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',
