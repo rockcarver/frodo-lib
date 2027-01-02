@@ -145,15 +145,13 @@ describe('the journey checks that offer levels', () => {
         expect(confirmations.length).toBeGreaterThan(0);
         const text = confirmations.map((item) => item.message).join(' ');
         expect(text).toContain(PREVENTS_ONLY);
-        if (entry.level === 2) {
-          // the level that no live test has shown says so, and cannot be applied
-          expect(text).toContain('Not confirmed on a real deployment');
-          expect(text).toContain('this level cannot be applied');
-        } else {
-          expect(text).toContain('Seen on a Cloud development tenant');
-          expect(text).toContain('does not check a revision');
-          expect(text).toContain('It is read back after the write.');
-        }
+        expect(text).toContain('Seen on a Cloud development tenant');
+        expect(text).toContain('does not check a revision');
+        expect(text).toContain('It is read back after the write.');
+        if (entry.level === 2)
+          expect(text).toContain(
+            'A journey that evaluates it still gives a session'
+          );
         // the word of the last level is "hard stop", and no other word is used for it
         expect(JSON.stringify(entry)).not.toMatch(/kill.?switch/i);
         // the hard stop sentence is the library's, never the check file's
@@ -162,10 +160,12 @@ describe('the journey checks that offer levels', () => {
     }
   );
 
-  it.each(WITH_LEVELS)(
+  it.each([
+    'journey.session-not-gated',
+    'journey.gate-outcome-reaches-success',
+  ] as const)(
     '%s lists every level of a journey that something calls, and the hard stop is the third',
     async (id) => {
-      if (id === 'journey.session-not-gated-no-subject') return;
       expect(await levelsOf(id, reportedBy[id](1))).toEqual([1, 2, 3]);
     }
   );
@@ -282,7 +282,7 @@ describe('the journey checks that offer levels', () => {
     ]);
   });
 
-  it('has a row for level 1 and for the hard stop of each of them, and none for level 2', () => {
+  it('has a row for level 1, level 2 and the hard stop of each of them', () => {
     for (const id of WITH_LEVELS)
       expect(
         ALLOWED_SECURITY_WRITES.filter((row) => row.check === id).map((row) => [
@@ -292,6 +292,7 @@ describe('the journey checks that offer levels', () => {
         ])
       ).toEqual([
         ['innerTreeOnly', false, true],
+        ['noSession', false, true],
         ['enabled', true, false],
       ]);
   });

@@ -22,9 +22,9 @@
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e84d82d7a95a4cb9cdbe919fd7f3fb768dca2f828231f6c6d4bc52d3e08a499",
-    "checks/journeys/journey.session-not-gated.json": "9d0afe24d3ee5650e3466232ca41c80de6df3cde3e122f105385c1a26691bc56",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "42bc82560886aeb187f58c90ecb3b1a4a4b78ea8f9509e69936521e0d22cec5a",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "61978cb642a11b4ac3e09412166c617c58b4804cd604e4a067aee5219d635252",
+    "checks/journeys/journey.session-not-gated.json": "e911f3f6b5a3358d49fc8b0330cf9bea6ffd4b9894dd723f750d8a8d2e82d89c",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "8651d4c70a0cfa6e2149835148143bde5135b0aee7dca2e7d047fca07aae90ff",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -94,6 +94,11 @@
     {
       "version": "2026.12.30",
       "note": "account lockout, PKCE enforcement and HS256 access token signing can be applied on a Cloud tenant; X25519 and X448 count as quantum-vulnerable, and client overrides count for the access token signatures (40 checks)",
+      "checks": 40
+    },
+    {
+      "version": "2027.01.01",
+      "note": "level 2 (no session) of the journey checks can be applied on a Cloud tenant, and its text says what was seen there (40 checks)",
       "checks": 40
     },
     {
