@@ -43,7 +43,7 @@
     "checks/journeys/journey.account-change-ungated-session-bound.json": "006b2bdf3c62c4162c9b541eb6ca685322c56b9fa1cdc5072b1bb2a41b011589",
     "checks/journeys/journey.no-anti-automation-signal.json": "821746c941b4b570ee7ce52d7b8c8180bf1a02ebe2aa1305f3c00d4bd37afced",
     "checks/journeys/journey.lockout-unbounded-guessing.json": "89d8a72767587b7cba60bf2ee3e61164b7f6d9a7a14b14945ded473fcd4e7e4c",
-    "checks/journeys/journey.lockout-not-enforced.json": "adaeaa0a0aa496f7bc5f5a02f0546abbedf956c3fc5857ee2caea852b591062c",
+    "checks/journeys/journey.lockout-not-enforced.json": "42b64f27afcdb6561708dd70897c058d025247d6f4b1ed8c9d67077f2c9ed47e",
     "policy.defaults.json": "18fabe06d315324e8eee28147ea27d5d445025fe70fe33f1aa1bc8f55577253a",
     "guides.json": "6f0ae55994c015b4cd512cdb5b30e1b6198e334306b658b5699ca4068f305a33",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
