@@ -103,6 +103,16 @@ export const SAFE_SECURITY_PATHS: Record<
     'transactionalOnly',
     'noSession',
     'mustRun',
+    // derived by analyzeLockoutUnlock and analyzeAccountChangeUngated of the same snapshot (./Journeys/UngatedAction)
+    'lockoutUnlockReachable',
+    'lockoutUnlockDoubt',
+    'lockoutUnlockPath',
+    'accountChangeUngated',
+    'accountChangeDoubt',
+    'accountChangePath',
+    'accountChangeSessionBound',
+    'passwordGate',
+    'antiAutomationSignal',
   ]),
   // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
   'idm-access': new Set([

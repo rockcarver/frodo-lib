@@ -1,0 +1,78 @@
+{
+  "id": "journey.lockout-unlock-unconditional",
+  "family": "JRN",
+  "title": "Journey {element._id} can unlock an account before anything proves who is asking",
+  "name": "Unconditional account unlock reachable before a credential check",
+  "risk": "critical",
+  "explanation": "The journey has an Account Lockout node configured to unlock the account, reachable from the entry with no node before it that proves a credential (a gate whose pass, or condition, outcome leads there). Confirmed live on a Cloud development tenant: running such a journey with any password, right or wrong, silently clears the account's lockout state. The unlock itself is the flaw, not a bypass of a later check: nothing needs to be guessed or brute-forced first.",
+  "riskRationale": "A universal, unauthenticated account unlock undoes the protection of account lockout for every account the journey can name, with no attempt limit of its own. It is rated critical whether or not the journey also signs the requester in afterward.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "lockoutUnlockReachable", "op": "eq", "value": true},
+        {"path": "lockoutUnlockDoubt", "op": "eq", "value": false}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["lockoutUnlockPath"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Move the Account Lockout node's unlock action so that it only runs after a successful sign-in, never unconditionally. No live test has shown a safe automated rewrite of the wiring, so this is a judgement call for the journey's owner; until it is made, consider disabling the journey or setting it to inner tree only, checking first that nothing else depends on calling it by name.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["aic:journeys"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "an unconditional unlock reachable with no credential proven first is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnlockReachable": true, "lockoutUnlockDoubt": false, "lockoutUnlockPath": ["ValidatedPasswordNode[ValidatedPasswordNode]outcome", "AccountLockoutNode[AccountLockoutNode]UNLOCKED"]}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "an unlock that rests on a node the table cannot classify is a doubt, never a critical finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 1, "lockoutUnlockReachable": true, "lockoutUnlockDoubt": true, "lockoutUnlockPath": ["SomeVendorDecisionNode[SomeVendorDecisionNode]done"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "an unlock that only runs after the credential gate is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnlockReachable": false, "lockoutUnlockDoubt": false, "lockoutUnlockPath": []}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a fragment that is inner tree only is not reported by this check",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 1, "path": [], "opaqueNodes": 0, "lockoutUnlockReachable": true, "lockoutUnlockDoubt": false, "lockoutUnlockPath": ["AccountLockoutNode[AccountLockoutNode]UNLOCKED"]}
+      ],
+      "expect": "none"
+    }
+  ]
+}

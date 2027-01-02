@@ -259,6 +259,20 @@ const ADDED_LATER: Record<string, string> = {
     'the check of an email link that is not bound came after the table was written',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'the check of an email link that is not bound came after the table was written',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
     'the post-quantum checks of OAuth 2.0 came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
@@ -419,6 +433,34 @@ const ADDED_LATER: Record<string, string> = {
     'this inline fixture came after the table was written',
   'authn.lockout-ineffective: a negative count is flagged defensively':
     'this inline fixture came after the table was written',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'the check of a session-bound account change came after the table was written',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    'the check of a session-bound account change came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

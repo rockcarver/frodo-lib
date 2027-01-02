@@ -181,10 +181,12 @@ describe('the recorded journeys of the library', () => {
       FrodoTestJourney3: ['journey.session-gate-unverifiable'],
       FrodoTestJourney6: ['journey.session-gate-unverifiable'],
       FrodoTestJourney7: ['journey.session-gate-unverifiable'],
+      Login: ['journey.no-anti-automation-signal'],
       OrphanedTest: ['journey.gate-condition-reaches-success'],
       ProgressiveProfile: ['journey.inner-journey-directly-callable'],
       Registration: ['journey.open-registration-session'],
       SocialProviderHandler: ['journey.session-gate-unverifiable'],
+      UpdatePassword: ['journey.no-anti-automation-signal'],
     });
   });
 });

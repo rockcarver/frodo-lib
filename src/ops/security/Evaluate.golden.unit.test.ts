@@ -47,7 +47,24 @@
  *
  * It changed once more on purpose, when level 2 (no session) of the journey
  * checks was put on the list of writes: the level became assisted and its
- * confirmation says what was seen, and the same five cases moved.
+ * confirmation says what was seen, and the same five cases moved. The table
+ * grew an eighth time, never on purpose to turn a run green, when the
+ * eleventh journey check of a password gate with no anti-automation signal
+ * was added: its seven fixtures are new cases, and no other case moved. It
+ * changed a ninth time on purpose, when that check's `explanation` was
+ * reworded to stop overstating what the analysis actually established (that
+ * Success is reached only through the password gate; that no signal node is
+ * anywhere in the graph, even where a node could not be read): the two cases
+ * of that check that have a finding moved, because a finding copies
+ * `explanation`, and no other case did. It changed a tenth time on purpose,
+ * when a session-bound account change became its own check,
+ * `journey.account-change-ungated-session-bound`, at `review` rather than
+ * `critical`: the two cases of `journey.account-change-ungated` that have a
+ * finding moved, because its `name` and `explanation` were reworded to say
+ * so, a third case (no finding, the session-bound path now belongs to the
+ * other check) was added for it, and every case of the new check was added;
+ * the pin test again shows that no id, fingerprint or identity moved for a
+ * case that already existed.
  *
  * It changed once more, on purpose, when `authn.lockout-disabled` gained three
  * more levels (lowering the count further, the strictest as the hard stop):
@@ -855,6 +872,48 @@ const GOLDEN: Record<string, string> = {
     'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'c67940aa7be7e745a075',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    '084bcbc3593c8b186f64',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    '197faa8cfc8cc5b60361',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'b0d9de9d457850435c47',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    '76c609ee8dc07edd1a86',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'a5bfe901cbceced9dcd6',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    '1e58732974655bfeeb8b',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    '4d942df06bf29b13fbd2',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    '4d942df06bf29b13fbd2',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'f090c15ea7d89ddf7cca',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',

@@ -11,11 +11,15 @@ import authnTreeCookieNotHttponly from './authn-settings/authn.tree-cookie-not-h
 import envCertificateExpired from './env-certificates/env.certificate-expired.json' with { type: 'json' };
 import envCertificateExpiring from './env-certificates/env.certificate-expiring.json' with { type: 'json' };
 import idmAccessPolicyWildcard from './idm-access/idm.access-policy-wildcard.json' with { type: 'json' };
+import journeyAccountChangeUngatedSessionBound from './journeys/journey.account-change-ungated-session-bound.json' with { type: 'json' };
+import journeyAccountChangeUngated from './journeys/journey.account-change-ungated.json' with { type: 'json' };
 import journeyCustomGateUndeclared from './journeys/journey.custom-gate-undeclared.json' with { type: 'json' };
 import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.json' with { type: 'json' };
 import journeyGateConditionReachesSuccess from './journeys/journey.gate-condition-reaches-success.json' with { type: 'json' };
 import journeyGateOutcomeReachesSuccess from './journeys/journey.gate-outcome-reaches-success.json' with { type: 'json' };
 import journeyInnerJourneyDirectlyCallable from './journeys/journey.inner-journey-directly-callable.json' with { type: 'json' };
+import journeyLockoutUnlockUnconditional from './journeys/journey.lockout-unlock-unconditional.json' with { type: 'json' };
+import journeyNoAntiAutomationSignal from './journeys/journey.no-anti-automation-signal.json' with { type: 'json' };
 import journeyOpenRegistrationSession from './journeys/journey.open-registration-session.json' with { type: 'json' };
 import journeySessionBoundUngated from './journeys/journey.session-bound-ungated.json' with { type: 'json' };
 import journeySessionGateUnverifiable from './journeys/journey.session-gate-unverifiable.json' with { type: 'json' };
@@ -77,6 +81,10 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeySessionGateUnverifiable,
   journeyCustomGateUndeclared,
   journeyEmailLinkNotBound,
+  journeyLockoutUnlockUnconditional,
+  journeyAccountChangeUngated,
+  journeyAccountChangeUngatedSessionBound,
+  journeyNoAntiAutomationSignal,
   oauth2AccessTokenSigningQuantumVulnerable,
   oauth2ClientIdtokenSigningQuantumVulnerable,
   oauth2ClientEncryptionQuantumVulnerable,

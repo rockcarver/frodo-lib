@@ -243,6 +243,9 @@ describe('connection profiles file: safe writes', () => {
           username: 'legacy',
           password: 'clear-text',
           logApiSecret: 'clear-log-secret',
+          // the client secret of a PingOne platform connection (experimental, see core 0019) is migrated by the
+          // same generic rule, like the other credentials of a profile
+          pingOneClientSecret: 'clear-pingone-secret',
         },
         'https://openam-modern.example.com/am': {
           username: 'modern',
@@ -255,6 +258,7 @@ describe('connection profiles file: safe writes', () => {
     const legacy = converted['https://openam-legacy.example.com/am'];
     expect(legacy.password).toBeUndefined();
     expect(legacy.logApiSecret).toBeUndefined();
+    expect(legacy.pingOneClientSecret).toBeUndefined();
     const dataProtection = new DataProtection({
       pathToMasterKey: MASTER_KEY,
       state,
@@ -265,6 +269,9 @@ describe('connection profiles file: safe writes', () => {
     expect(await dataProtection.decrypt(legacy.encodedLogApiSecret)).toBe(
       'clear-log-secret'
     );
+    expect(
+      await dataProtection.decrypt(legacy.encodedPingOneClientSecret)
+    ).toBe('clear-pingone-secret');
     expect(converted['https://openam-modern.example.com/am']).toEqual({
       username: 'modern',
       encodedPassword: 'already-encrypted',

@@ -329,6 +329,7 @@ describe('the journeys source', () => {
     expect(Object.keys(records[0]).sort()).toEqual(
       [
         '_id',
+        'antiAutomationSignal',
         'callers',
         'createsAccount',
         'denyReachesSuccess',
@@ -338,12 +339,21 @@ describe('the journeys source', () => {
         'mustRun',
         'noSession',
         'opaqueNodes',
+        'passwordGate',
         'path',
         // digests of what was read: nothing of a configuration
         'read',
         'sessionBound',
         'transactionalOnly',
         'verdict',
+        // set by analyzeLockoutUnlock and analyzeAccountChangeUngated of the same snapshot
+        'lockoutUnlockReachable',
+        'lockoutUnlockDoubt',
+        'lockoutUnlockPath',
+        'accountChangeUngated',
+        'accountChangeDoubt',
+        'accountChangePath',
+        'accountChangeSessionBound',
       ].sort()
     );
   });

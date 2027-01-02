@@ -511,6 +511,35 @@ export type State = {
   getLogApiKey(): string;
   setLogApiSecret(secret: string): void;
   getLogApiSecret(): string;
+  /**
+   * @experimental The environment ID of a PingOne platform connection (the Protect, Verify and Authorize services
+   * reached through a PingOne worker application) — a different "PingOne" from the existing Cloud-hosted AM tenant
+   * deployment type, which has its own, unrelated handling. May change or be removed without notice; see
+   * [core 0019](../../decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md).
+   */
+  setPingOneEnvironmentId(environmentId: string): void;
+  /**
+   * @experimental The environment ID of the PingOne platform connection, see `setPingOneEnvironmentId`.
+   */
+  getPingOneEnvironmentId(): string;
+  /** @experimental The region of the PingOne platform connection (for example `NA`, `EU`, `CA`, `AP`). */
+  setPingOneRegion(region: string): void;
+  /** @experimental The region of the PingOne platform connection, see `setPingOneRegion`. */
+  getPingOneRegion(): string;
+  /** @experimental The client ID of the PingOne worker application that authenticates the platform connection. */
+  setPingOneClientId(clientId: string): void;
+  /** @experimental The client ID of the PingOne worker application, see `setPingOneClientId`. */
+  getPingOneClientId(): string;
+  /**
+   * @experimental The client secret of the PingOne worker application. Stored encrypted in a connection profile,
+   * like the other credentials (`password`, `svcacctJwk`, `logApiSecret`, `amsterPrivateKey`) — see
+   * `ConnectionProfileOps.ts`.
+   */
+  setPingOneClientSecret(secret: string): void;
+  /**
+   * @experimental The client secret of the PingOne worker application, see `setPingOneClientSecret`.
+   */
+  getPingOneClientSecret(): string;
   setAmVersion(version: string): void;
   getAmVersion(): string;
   setIdmVersion(version: string): void;
@@ -1302,6 +1331,33 @@ export default (initialState: StateInterface): State => {
       return state.logApiSecret || process.env.FRODO_LOG_SECRET;
     },
 
+    setPingOneEnvironmentId(environmentId: string) {
+      state.pingOneEnvironmentId = environmentId;
+    },
+    getPingOneEnvironmentId() {
+      return state.pingOneEnvironmentId || process.env.FRODO_PINGONE_ENV_ID;
+    },
+    setPingOneRegion(region: string) {
+      state.pingOneRegion = region;
+    },
+    getPingOneRegion() {
+      return state.pingOneRegion || process.env.FRODO_PINGONE_REGION;
+    },
+    setPingOneClientId(clientId: string) {
+      state.pingOneClientId = clientId;
+    },
+    getPingOneClientId() {
+      return state.pingOneClientId || process.env.FRODO_PINGONE_CLIENT_ID;
+    },
+    setPingOneClientSecret(secret: string) {
+      state.pingOneClientSecret = secret;
+    },
+    getPingOneClientSecret() {
+      return (
+        state.pingOneClientSecret || process.env.FRODO_PINGONE_CLIENT_SECRET
+      );
+    },
+
     setAmVersion(version: string) {
       state.amVersion = version;
     },
@@ -1661,6 +1717,16 @@ export interface StateInterface {
   // log api settings
   logApiKey?: string;
   logApiSecret?: string;
+  // PingOne platform connection settings — the Protect/Verify/Authorize platform reached through a PingOne worker
+  // application, not the existing Cloud-hosted AM tenant deployment type
+  /** @experimental */
+  pingOneEnvironmentId?: string;
+  /** @experimental */
+  pingOneRegion?: string;
+  /** @experimental */
+  pingOneClientId?: string;
+  /** @experimental */
+  pingOneClientSecret?: string;
   // versions
   amVersion?: string;
   idmVersion?: string;
