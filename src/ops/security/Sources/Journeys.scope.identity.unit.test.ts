@@ -141,19 +141,23 @@ const RECORDED_LOGS = [
   ],
 ];
 
+// The records of the journeys source now carry two more flags, `passwordGate`
+// and `antiAutomationSignal` (read over a journey's own graph, never by a
+// walked path), so every digest below changed when they were added; the logs
+// above, which are what this file guards, did not.
 const DIGESTS: Record<string, string> = {
-  'corpus0-recorded': '80eef656a9735f79',
-  'corpus0-synth': 'a43fa908e0f8ffa8',
-  'corpus1-recorded': '265e2e15961402b2',
-  'corpus1-synth': '805290c8f269078b',
-  seed1: '1bc1215596e8cea4',
-  seed2: '4b8457a3b629ff46',
-  seed3: 'ab3045b55669139b',
-  seed4: '7a99bcf68ae8ee6e',
-  seed5: 'aa1313c9c79f27ed',
-  seed6: '56eddc04754eee2f',
-  seed7: '39722b7a60612bda',
-  seed8: 'd637948599203b47',
+  'corpus0-recorded': 'd959b0975cbe131f',
+  'corpus0-synth': '67645c23eb6b765a',
+  'corpus1-recorded': 'cf8a862bbdd45e6c',
+  'corpus1-synth': 'e998194ce5eb9e74',
+  seed1: '2ad473a710b2c150',
+  seed2: 'a2451127ee807144',
+  seed3: 'a29c5de1cae54b21',
+  seed4: 'dfdca9de15232257',
+  seed5: '77ea61976147b098',
+  seed6: '576238a544229e69',
+  seed7: 'f50969a06a62be70',
+  seed8: 'ee68202e4e47a87c',
 };
 
 /** Every way of asking for no narrowing at all. */

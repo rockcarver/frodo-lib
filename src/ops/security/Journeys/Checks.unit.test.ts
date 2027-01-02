@@ -3,9 +3,13 @@
  *
  *        npm run test:only Journeys/Checks
  *
- * The ten bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are never
- * reported, and that every journey is reported by at most one check (the more specific finding wins). The fixtures inside
- * each check file show one check at a time; these tests run all ten over the same records.
+ * The thirteen bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are
+ * never reported, and that every journey is reported by at most one of the ten session-gate checks (the more specific
+ * finding wins). Two further checks, `journey.lockout-unlock-unconditional` and `journey.account-change-ungated`, ask a
+ * different question (an unconditional unlock, or an ungated account change) and can fire alongside a session-gate
+ * finding. The thirteenth, `journey.no-anti-automation-signal`, is a different question again and only ever fires
+ * where the other twelve are silent, on a journey verdict `GATED`. The fixtures inside each check file show one check
+ * at a time; these tests run all thirteen over the same records.
  */
 import {
   config,
@@ -44,6 +48,9 @@ const record = (
   callers: 0,
   path: [],
   opaqueNodes: 0,
+  // neither true by default, so that a fixture of the other ten checks never trips the eleventh by accident
+  passwordGate: false,
+  antiAutomationSignal: true,
   ...fields,
 });
 
@@ -67,6 +74,7 @@ describe('the journey checks', () => {
       'journey.gate-outcome-reaches-success',
       'journey.inner-journey-directly-callable',
       'journey.lockout-unlock-unconditional',
+      'journey.no-anti-automation-signal',
       'journey.open-registration-session',
       'journey.session-bound-ungated',
       'journey.session-gate-unverifiable',
@@ -87,7 +95,9 @@ describe('the journey checks', () => {
       // a parent that trusts a fragment without a gate, and the fragment that others evaluate
       'ctl-parent-trusts-ungated-inner': ['journey.session-not-gated'],
       'ctl-inner-ungated': ['journey.inner-journey-directly-callable'],
-      // clean: a correct login, a parent of a correct login, no session issued, disabled
+      // a correct login: no bypass, but a password check with no anti-automation signal
+      'ctl-correct-login': ['journey.no-anti-automation-signal'],
+      // clean: a parent of a correct login, no session issued, disabled
     });
   });
 
@@ -371,6 +381,7 @@ describe('the journey checks', () => {
       'journey.email-link-not-bound': 'review',
       'journey.lockout-unlock-unconditional': 'critical',
       'journey.account-change-ungated': 'critical',
+      'journey.no-anti-automation-signal': 'info',
     });
   });
 });

@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 42,
+  "checks": 43,
   "files": {
     "catalogue.json": "bf36c6246e26fd7efbda3372b69b3f878cc922e7eafbf85ceb8366a9ef3ff0a5",
     "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
@@ -34,8 +34,9 @@
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "checks/journeys/journey.lockout-unlock-unconditional.json": "b849da9eaf46c787e46d41555504988b623969dd626ff9ec57705a976abe8c03",
     "checks/journeys/journey.account-change-ungated.json": "f6965e26c643dcd30609e80d5268270b4ee28eeb9ee215523bfa1bc6e2c174df",
+    "checks/journeys/journey.no-anti-automation-signal.json": "788c1789e8cdf988a5f44e889ce421a9d98e87b010f733300d3366a218609e83",
     "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
-    "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
+    "guides.json": "053339b23d8280a7e2126d229023dac2a7a6d117ca16e6f0f39c1331cfa9cc1c",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -99,8 +100,8 @@
     },
     {
       "version": "2027.01.01",
-      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, and of an ungated account change (including a journey that issues no session) (42 checks)",
-      "checks": 42
+      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, of an ungated account change (including a journey that issues no session), and of a password check with no anti-automation signal anywhere in its graph: a bot check, a device signal or a risk score (43 checks)",
+      "checks": 43
     }
   ]
 }
