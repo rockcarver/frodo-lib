@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 50,
+  "checks": 52,
   "files": {
     "catalogue.json": "8a971ead1ba7d2891b8a56637f02e926f62cee3db54d03945d0b2c301dad6f42",
     "checks/authn-settings/authn.lockout-disabled.json": "9dfba0ce4de15107b97889e616dfe45a73aab7628b2feeeb9b596e1a1a4f8b13",
@@ -42,8 +42,10 @@
     "checks/journeys/journey.account-change-ungated.json": "fb076a675377c597d5b69020595cad4b86c16667463b0af52b56c790675e8f30",
     "checks/journeys/journey.account-change-ungated-session-bound.json": "006b2bdf3c62c4162c9b541eb6ca685322c56b9fa1cdc5072b1bb2a41b011589",
     "checks/journeys/journey.no-anti-automation-signal.json": "821746c941b4b570ee7ce52d7b8c8180bf1a02ebe2aa1305f3c00d4bd37afced",
+    "checks/journeys/journey.lockout-unbounded-guessing.json": "89d8a72767587b7cba60bf2ee3e61164b7f6d9a7a14b14945ded473fcd4e7e4c",
+    "checks/journeys/journey.lockout-not-enforced.json": "42b64f27afcdb6561708dd70897c058d025247d6f4b1ed8c9d67077f2c9ed47e",
     "policy.defaults.json": "18fabe06d315324e8eee28147ea27d5d445025fe70fe33f1aa1bc8f55577253a",
-    "guides.json": "053339b23d8280a7e2126d229023dac2a7a6d117ca16e6f0f39c1331cfa9cc1c",
+    "guides.json": "6f0ae55994c015b4cd512cdb5b30e1b6198e334306b658b5699ca4068f305a33",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -129,6 +131,11 @@
       "version": "2027.01.02",
       "note": "account lockout's mitigation is a full level table (10, 5, 3, a hard stop of 1), worded for non-retroactivity and a concurrent-burst caveat seen on a Cloud tenant; adds six realm checks: lockout silently ineffective, its count too high, its window too short, its warning enabling enumeration, its attempts not stored centrally, and an orphaned custom lockout attribute pair (50 checks)",
       "checks": 50
+    },
+    {
+      "version": "2027.01.02",
+      "note": "adds the journey checks of a failing credential-check path that loops with nothing that ever counts it, and of a Retry Limit Decision node with no Account Lockout node effectively paired to it (52 checks)",
+      "checks": 52
     }
   ]
 }

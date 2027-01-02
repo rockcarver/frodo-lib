@@ -86,6 +86,14 @@
  * fixture of `authn.lockout-disabled` (a customized count and window) proved
  * that level 1 leaves them alone instead of refusing: every other digest
  * stayed as it was.
+ *
+ * It grew once more, on a separate branch merged in alongside all of the
+ * above, never to turn a run green, when the lockout-coverage analysis of the
+ * journeys source (`./Journeys/LockoutCoverage`) added two more journey checks,
+ * of an unbounded failing credential path and of a Retry Limit Decision node
+ * with no effective lock paired to it: their fixtures are new cases, and no
+ * other case moved. Review of that branch, before any release of it, reworded
+ * the two checks' texts more than once; no finding id or fingerprint changed.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -1071,6 +1079,32 @@ const GOLDEN: Record<string, string> = {
   'secrets.mapping-secret-missing: an older secret is missing':
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
+  'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
+    '52cc51702d3c052ec834',
+  'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a disabled journey is not reported':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a fragment that is inner tree only is not reported by this check':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    'ebe0a843e978b08a0193',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
+    'cc458e3c4605dd59b2ce',
+  'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
+    'fcf558dfc253bcba380c',
+  "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a disabled journey is not reported':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a fragment that is inner tree only is not reported by this check':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
+    'fcf558dfc253bcba380c',
 };
 
 describe('what a scan produces does not change', () => {

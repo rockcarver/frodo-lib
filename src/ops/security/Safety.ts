@@ -113,6 +113,14 @@ export const SAFE_SECURITY_PATHS: Record<
     'accountChangeSessionBound',
     'passwordGate',
     'antiAutomationSignal',
+    // derived by analyzeLockoutCoverage of the same snapshot (./Journeys/LockoutCoverage)
+    'lockoutUnbounded',
+    'lockoutUnboundedDoubt',
+    'lockoutUnboundedPath',
+    'lockoutRetryWithoutLock',
+    'lockoutRetryWithoutLockDoubt',
+    'lockoutRetryWithoutLockPath',
+    'lockoutRetryWithoutLockReachesLock',
   ]),
   // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
   'idm-access': new Set([
@@ -199,6 +207,55 @@ export function securityOwnText(
   try {
     const text = securityOwnMember(value, member);
     return typeof text === 'string' && text !== '' ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The finite number that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no such
+ * member, one that is not a number, `NaN`, `Infinity`, and a value that
+ * throws when it is asked (a revoked proxy).
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The number, or `undefined`.
+ */
+export function securityOwnNumber(
+  value: unknown,
+  member: string
+): number | undefined {
+  try {
+    const number = securityOwnMember(value, member);
+    return typeof number === 'number' && Number.isFinite(number)
+      ? number
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The boolean that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no such
+ * member, one that is not literally `true` or `false`, and a value that
+ * throws when it is asked (a revoked proxy). Never coerced: a string `"true"`
+ * or a number `1` reads as `undefined`, not as `true`.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The boolean, or `undefined`.
+ */
+export function securityOwnBoolean(
+  value: unknown,
+  member: string
+): boolean | undefined {
+  try {
+    const flag = securityOwnMember(value, member);
+    return typeof flag === 'boolean' ? flag : undefined;
   } catch {
     return undefined;
   }

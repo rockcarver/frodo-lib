@@ -354,6 +354,14 @@ describe('the journeys source', () => {
         'accountChangeDoubt',
         'accountChangePath',
         'accountChangeSessionBound',
+        // set by analyzeLockoutCoverage of the same snapshot
+        'lockoutUnbounded',
+        'lockoutUnboundedDoubt',
+        'lockoutUnboundedPath',
+        'lockoutRetryWithoutLock',
+        'lockoutRetryWithoutLockDoubt',
+        'lockoutRetryWithoutLockPath',
+        'lockoutRetryWithoutLockReachesLock',
       ].sort()
     );
   });

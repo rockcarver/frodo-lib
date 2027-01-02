@@ -451,6 +451,32 @@ const ADDED_LATER: Record<string, string> = {
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
   'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a disabled journey is not reported':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a fragment that is inner tree only is not reported by this check':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
+    'the lockout-coverage checks came after the table was written',
+  "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a disabled journey is not reported':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a fragment that is inner tree only is not reported by this check':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
+    'the lockout-coverage checks came after the table was written',
   "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
     'the check of a session-bound account change came after the table was written',
   'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':

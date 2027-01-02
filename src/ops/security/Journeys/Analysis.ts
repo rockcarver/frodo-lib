@@ -13,9 +13,9 @@ import {
 import { findOtherWays, type WayMark, type WayStep } from './OtherWays';
 
 /** The id of the Success terminal of every journey. */
-const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
+export const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
 /** The id of the Failure terminal of every journey. */
-const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
+export const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
 /** The node types that the platform renders as one screen; their children decide what the page's own outcomes mean. */
 export const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
 /** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
@@ -39,6 +39,28 @@ export const PATCH_OBJECT_NODE_TYPE = 'PatchObjectNode';
 export const VALIDATED_PASSWORD_NODE_TYPE = 'ValidatedPasswordNode';
 /** The node type that collects a password with no policy check, always into the shared-state key `password`. */
 export const PASSWORD_COLLECTOR_NODE_TYPE = 'PasswordCollectorNode';
+/** The node type that bounds a loop by a count; its own `retryLimit` names the count. Outcomes `Retry` and `Reject` (its default, not confirmed live by this analysis). Never itself a lock: see `journey.lockout-not-enforced`. */
+export const RETRY_LIMIT_DECISION_NODE_TYPE = 'RetryLimitDecisionNode';
+/**
+ * The node types that check a password or another directory-held credential
+ * against a store: whether guessing at a journey has a point at all. See
+ * `passwordGate` of {@link SessionGateRecord} and
+ * `src/ops/security/Journeys/LockoutCoverage.ts`, which both read this list.
+ * Deliberately excludes `AgentDataStoreDecisionNode`: it authenticates a
+ * PingAM agent (a non-interactive machine client, such as a web or J2EE
+ * policy agent or a service account), never a human at a browser, so a
+ * CAPTCHA or device-trust/risk-score signal has nothing to apply to, and
+ * guessing at it has a different shape than guessing a person's password;
+ * counting it here would flag agent-authentication journeys for findings that
+ * are not a meaningful or actionable match for them.
+ */
+export const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+  'IdentityStoreDecisionNode',
+  'DataStoreDecisionNode',
+  'LdapDecisionNode',
+  'ADDecisionNode',
+  'PassthroughAuthenticationNode',
+]);
 /**
  * The node types that may stand in front of an email link that is bound to the
  * subject by value: none of them changes the address that the link goes to, or
@@ -60,7 +82,7 @@ const LINK_KEEPING_NODE_TYPES: ReadonlySet<string> = new Set([
   'AttributePresentDecisionNode',
   'AttributeValueDecisionNode',
   'ProfileCompletenessDecisionNode',
-  'RetryLimitDecisionNode',
+  RETRY_LIMIT_DECISION_NODE_TYPE,
   'MessageNode',
   'product-CaptchaEnterpriseNode',
   'product-CaptchaNode',
@@ -145,6 +167,28 @@ export interface SessionGateNode {
   ignoredFields?: string[];
   /** The shared-state key a Validated Password node writes the password it collects to; `password` when the node does not say. */
   passwordAttribute?: string;
+  /** The count a Retry Limit Decision node bounds its loop by, read from its own configuration; absent when it was not read or is not a finite number. */
+  retryLimit?: number;
+  /**
+   * Whether a Retry Limit Decision node saves its own count to an attribute of
+   * the user ("Save Retry Limit to User" in the platform's own admin UI), so
+   * that the count survives a fresh run of the journey; read from its own
+   * configuration (`securityOwnBoolean`, never coerced: a string `"true"` or a
+   * number reads the same as absent). Live research found that a journey
+   * whose failing path reaches a Retry Limit Decision node with this
+   * literally `false` is not, in practice, bound by that node at all, since a
+   * requester who restarts the journey after every single failing attempt
+   * never reaches the node's own `Reject`. See `journey.lockout-not-enforced`.
+   * A configuration that could not be read, or whose own value is not
+   * literally `true` or `false`, is read as neither set nor unset: the
+   * analysis that reads it (`./LockoutCoverage`) doubts the finding rather
+   * than calling it either a clean pass or a confident high (the same
+   * convention `./UngatedAction`'s own unread-node fix, lib#1564, already
+   * applies to this family): only a lock this analysis never saw reached at
+   * all, never an unreadable save setting on one it did reach, is shown as a
+   * confident `journey.lockout-not-enforced`.
+   */
+  incrementUserAttributeOnFailure?: boolean;
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
@@ -182,6 +226,19 @@ export interface SessionGateLimits {
   maxWayWork: number;
   /** The most bytes of `path` and `otherPaths` of a record together, as JSON in UTF-8; another path that would pass them is counted and not listed. */
   maxPathBytes: number;
+  /**
+   * The most search states that `analyzeLockoutCoverage`'s own walk (every
+   * `searchFailingEdge` and `walkRetryLimitOutcome` call together, see
+   * `./LockoutCoverage`) may spend on one whole journey; once it is reached,
+   * whatever of that journey's walk has not yet run stops where it is and is
+   * reported as a doubt, the same way a single walk capped at `maxStates`
+   * already is. Bounds the journey as a whole, never only one sub-walk:
+   * memoizing `walkRetryLimitOutcome` per Retry Limit Decision node already
+   * keeps the ordinary case far under this, and this is the backstop for
+   * whatever memoizing does not reach (many credential nodes, each with many
+   * failing edges, each walking most of a large journey).
+   */
+  maxLockoutWalkStates: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -197,6 +254,7 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxWays: 1_000,
   maxWayWork: 200_000,
   maxPathBytes: 48 * 1024,
+  maxLockoutWalkStates: 500_000,
 });
 
 export interface SessionGateOptions {
@@ -711,6 +769,15 @@ export interface SecurityJourneyGraph {
     reference: SessionGateNodeReference,
     outcome: string
   ): EdgeClass;
+  /**
+   * What an outcome of a node is called: its stored id and, when the node's
+   * configuration was read and names it, its display name, both in lower
+   * case, filtered to what is not empty. Lets an analysis match a specific
+   * outcome by name (for example Retry Limit Decision's `Reject`) the same
+   * way `edgeClass` matches a pass outcome, without reading a node's
+   * configuration a second way.
+   */
+  outcomeNames(id: string, outcome: string): string[];
 }
 
 /**
@@ -882,7 +949,14 @@ export function createSecurityJourneyGraph(
     return member ? (check(member, true) ?? 'other') : 'other';
   };
 
-  return { journeys, configs, unreadable, membersOf, edgeClass };
+  return {
+    journeys,
+    configs,
+    unreadable,
+    membersOf,
+    edgeClass,
+    outcomeNames: namesOf,
+  };
 }
 
 /**
@@ -972,24 +1046,8 @@ export function analyzeSessionGates(
     return members;
   };
 
-  /**
-   * The node types that check a password or another directory-held credential
-   * against a store: see `passwordGate`. Deliberately excludes
-   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
-   * non-interactive machine client, such as a web or J2EE policy agent or a
-   * service account), never a human at a browser, so a CAPTCHA or
-   * device-trust/risk-score signal has nothing to apply to; counting it here
-   * would flag agent-authentication journeys for a "missing anti-automation
-   * signal" that is not a meaningful or actionable finding.
-   */
-  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
-    'IdentityStoreDecisionNode',
-    'DataStoreDecisionNode',
-    'LdapDecisionNode',
-    'ADDecisionNode',
-    'PassthroughAuthenticationNode',
-  ]);
-
+  // PASSWORD_GATE_NODE_TYPES is the module-level constant above (exported, and already read by
+  // src/ops/security/Journeys/LockoutCoverage.ts): no second, local declaration of the same set here
   const passwordGate = (name: string): boolean =>
     ownMembers(name).some((member) =>
       PASSWORD_GATE_NODE_TYPES.has(member.type)

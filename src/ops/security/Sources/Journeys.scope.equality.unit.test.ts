@@ -5,7 +5,7 @@
  *
  * The definition of done of the scoped read of the journeys source: for every journey of both recorded corpora of the
  * library, and for made-up realms, the record that a read for that journey alone makes equals the record of the full read,
- * the finding that each of the fourteen journey checks makes of it equals the finding of the full read, and the scoped read
+ * the finding that each of the sixteen journey checks makes of it equals the finding of the full read, and the scoped read
  * makes fewer requests where gates lie outside the journeys that it evaluates. A unit test: the readers are injected, no
  * tenant, no recording is written.
  */
@@ -51,7 +51,7 @@ async function read(
   return { ...result, log: counting.log, reads: nodeReadsOf(counting.log) };
 }
 
-/** The findings that the fourteen journey checks make of the records. */
+/** The findings that the sixteen journey checks make of the records. */
 async function findingsOf(records: SessionGateRecord[]) {
   const result = await runSecurityChecks({
     checks: JOURNEY_CHECKS,
@@ -89,7 +89,7 @@ const typesOf = (world: JourneysWorld): Map<string, string> => {
 async function compareAll(world: JourneysWorld) {
   const full = await read(world);
   const fullFindings = await findingsOf(full.records);
-  expect(JOURNEY_CHECKS).toHaveLength(14);
+  expect(JOURNEY_CHECKS).toHaveLength(16);
   const counts = { full: full.reads.length, scoped: [] as number[] };
   let widened = 0;
   let skipping = 0;

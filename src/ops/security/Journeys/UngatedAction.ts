@@ -290,7 +290,8 @@ function stateKey(step: UngatedStep): string {
   ]);
 }
 
-const isUnlockAction = (config: SessionGateNode | undefined): boolean =>
+/** Whether an Account Lockout node's own configuration names it `UNLOCK`; anything else, including a configuration that could not be read, is read as not an unlock. The lockout-coverage analysis (`./LockoutCoverage`) reads the action itself, with its `lockActionOf`, which keeps an unknown action apart from a lock and from an unlock. */
+export const isUnlockAction = (config: SessionGateNode | undefined): boolean =>
   typeof config?.lockAction === 'string' &&
   config.lockAction.trim().toLowerCase() === 'unlock';
 
