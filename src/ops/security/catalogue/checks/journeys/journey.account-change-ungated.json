@@ -1,0 +1,93 @@
+{
+  "id": "journey.account-change-ungated",
+  "family": "JRN",
+  "title": "Journey {element._id} can patch an account with a password it just collected before anything proves who is asking",
+  "name": "Ungated password or account change with no prior session, including journeys that issue no session",
+  "risk": "critical",
+  "explanation": "A Validated Password or Password Collector node writes a password to shared state, and a Patch Object node later on the same path can write it to an existing account's attributes, with no node before the patch that proves a credential, no Session Data node that reads an existing session, and no Create Object node on the path (which would make it registration, not a takeover). Unlike the session-issuing family of checks, this one does not require the journey to issue a session: a journey built to run mid-session, for example a password-change or account-recovery flow, is commonly marked `noSession` precisely because a session is assumed already, which is exactly the journey that every check that asks only 'does this issue a session' never reports. A path that starts from a Session Data node instead is a different, lower-severity finding: `journey.account-change-ungated-session-bound`.",
+  "riskRationale": "A requester who only ever supplies a password, right or wrong, can have it written to an account they never proved control of. It is rated critical like the equivalent session-issuing findings, whether or not the journey also signs the requester in afterward.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "accountChangeUngated", "op": "eq", "value": true},
+        {"path": "accountChangeDoubt", "op": "eq", "value": false},
+        {"path": "accountChangeSessionBound", "op": "eq", "value": false}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["accountChangePath", "noSession"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Gate the patch behind a successful credential check (for example an Identity Store Decision node after the password is verified), or have the Patch Object node list the password attribute in its ignored fields if it should never write it. No live test has shown a safe automated rewrite of the wiring or a confirmed list of the fields a tenant's Patch Object nodes actually write, so this is a judgement call for the journey's owner; until it is made, consider disabling the journey or setting it to inner tree only, checking first that nothing else depends on calling it by name.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["aic:journeys"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a noSession journey that patches a password it just collected is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "accountChangeSessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "accountChangeUngated": true, "accountChangeDoubt": false, "accountChangePath": ["ValidatedPasswordNode[ValidatedPasswordNode]outcome", "PatchObjectNode[PatchObjectNode]PATCHED"]}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "the same shape that issues a session is reported the same way",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "accountChangeSessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "accountChangeUngated": true, "accountChangeDoubt": false, "accountChangePath": ["ValidatedPasswordNode[ValidatedPasswordNode]outcome", "PatchObjectNode[PatchObjectNode]PATCHED"]}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a path that rests on a node the table cannot classify is a doubt, never a critical finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "accountChangeSessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 1, "accountChangeUngated": true, "accountChangeDoubt": true, "accountChangePath": ["SomeVendorDecisionNode[SomeVendorDecisionNode]done"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a patch that only runs after the credential gate is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "accountChangeSessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "accountChangeUngated": false, "accountChangeDoubt": false, "accountChangePath": []}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a fragment that is inner tree only is not reported by this check",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "accountChangeSessionBound": false, "denyReachesSuccess": false, "callers": 1, "path": [], "opaqueNodes": 0, "accountChangeUngated": true, "accountChangeDoubt": false, "accountChangePath": ["PatchObjectNode[PatchObjectNode]PATCHED"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": true, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": true, "accountChangeSessionBound": true, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "accountChangeUngated": true, "accountChangeDoubt": false, "accountChangePath": ["SessionDataNode[SessionDataNode]outcome", "ValidatedPasswordNode[ValidatedPasswordNode]outcome", "PatchObjectNode[PatchObjectNode]PATCHED"]}
+      ],
+      "expect": "none"
+    }
+  ]
+}

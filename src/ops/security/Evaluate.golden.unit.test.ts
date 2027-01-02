@@ -56,7 +56,15 @@
  * Success is reached only through the password gate; that no signal node is
  * anywhere in the graph, even where a node could not be read): the two cases
  * of that check that have a finding moved, because a finding copies
- * `explanation`, and no other case did.
+ * `explanation`, and no other case did. It changed a tenth time on purpose,
+ * when a session-bound account change became its own check,
+ * `journey.account-change-ungated-session-bound`, at `review` rather than
+ * `critical`: the two cases of `journey.account-change-ungated` that have a
+ * finding moved, because its `name` and `explanation` were reworded to say
+ * so, a third case (no finding, the session-bound path now belongs to the
+ * other check) was added for it, and every case of the new check was added;
+ * the pin test again shows that no id, fingerprint or identity moved for a
+ * case that already existed.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -811,6 +819,34 @@ const GOLDEN: Record<string, string> = {
     'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'c67940aa7be7e745a075',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    '084bcbc3593c8b186f64',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    '197faa8cfc8cc5b60361',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'b0d9de9d457850435c47',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    '76c609ee8dc07edd1a86',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'a5bfe901cbceced9dcd6',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    '1e58732974655bfeeb8b',
   'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
     '4d942df06bf29b13fbd2',
   'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':

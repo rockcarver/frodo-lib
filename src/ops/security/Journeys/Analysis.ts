@@ -16,18 +16,29 @@ import { findOtherWays, type WayMark, type WayStep } from './OtherWays';
 const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
 /** The id of the Failure terminal of every journey. */
 const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
-const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
+/** The node types that the platform renders as one screen; their children decide what the page's own outcomes mean. */
+export const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
 /** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
 export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
-const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
-const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
+/** The node type that creates a new identity: the path that reaches it is registration, not a takeover of an existing one. */
+export const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
+/** The node type that reads the existing session: a journey that has one on a path is session-bound (step-up). */
+export const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
 /** The node type whose outcomes are the choices it offers, so that a renamed choice is another outcome id. */
 const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
 /** The node type that finds the account by an attribute of what the requester gave. */
 export const IDENTIFY_USER_NODE_TYPE = 'IdentifyExistingUserNode';
 /** The node type that collects attributes from the requester. */
 export const ATTRIBUTE_COLLECTOR_NODE_TYPE = 'AttributeCollectorNode';
+/** The node type that locks or unlocks an account; its `lockAction` names which. */
+export const ACCOUNT_LOCKOUT_NODE_TYPE = 'AccountLockoutNode';
+/** The node type that patches an identity that was already found or named; its `ignoredFields` names what it never writes. */
+export const PATCH_OBJECT_NODE_TYPE = 'PatchObjectNode';
+/** The node type that collects and validates a new password; its `passwordAttribute` names the shared-state key it writes (default `password`). */
+export const VALIDATED_PASSWORD_NODE_TYPE = 'ValidatedPasswordNode';
+/** The node type that collects a password with no policy check, always into the shared-state key `password`. */
+export const PASSWORD_COLLECTOR_NODE_TYPE = 'PasswordCollectorNode';
 /**
  * The node types that may stand in front of an email link that is bound to the
  * subject by value: none of them changes the address that the link goes to, or
@@ -39,13 +50,13 @@ const LINK_KEEPING_NODE_TYPES: ReadonlySet<string> = new Set([
   IDENTIFY_USER_NODE_TYPE,
   ATTRIBUTE_COLLECTOR_NODE_TYPE,
   'EmailSuspendNode',
-  'ValidatedPasswordNode',
-  'PasswordCollectorNode',
+  VALIDATED_PASSWORD_NODE_TYPE,
+  PASSWORD_COLLECTOR_NODE_TYPE,
   'KbaCreateNode',
   'AcceptTermsAndConditionsNode',
   'TermsAndConditionsDecisionNode',
   'AccountActiveDecisionNode',
-  'AccountLockoutNode',
+  ACCOUNT_LOCKOUT_NODE_TYPE,
   'AttributePresentDecisionNode',
   'AttributeValueDecisionNode',
   'ProfileCompletenessDecisionNode',
@@ -128,6 +139,12 @@ export interface SessionGateNode {
   emailAttribute?: string;
   /** The attributes that an Attribute Collector collects; absent when the list cannot be read. */
   attributesToCollect?: string[];
+  /** What an Account Lockout node does to the account: `LOCK` or `UNLOCK`. */
+  lockAction?: string;
+  /** The identity attributes a Patch Object node never writes. */
+  ignoredFields?: string[];
+  /** The shared-state key a Validated Password node writes the password it collects to; `password` when the node does not say. */
+  passwordAttribute?: string;
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
@@ -291,9 +308,40 @@ export interface SessionGateRecord {
   multipleWays?: boolean;
   /** A digest of each thing that was read of this journey and of those that it evaluates; the journeys source adds it. */
   read?: Record<string, string>;
+  /**
+   * Set by {@link analyzeLockoutUnlock} (in `./UngatedAction`) of the same
+   * snapshot, not by this analysis: an Account Lockout node configured to
+   * `UNLOCK` is reachable from the entry with nothing before it that proves a
+   * credential.
+   */
+  lockoutUnlockReachable?: boolean;
+  /** With `lockoutUnlockReachable`: the reachable path rests on a node that could not be read or classified. */
+  lockoutUnlockDoubt?: boolean;
+  /** With `lockoutUnlockReachable`: the path that shows it, as `path` above. */
+  lockoutUnlockPath?: string[];
+  /**
+   * Set by {@link analyzeAccountChangeUngated} (in `./UngatedAction`) of the
+   * same snapshot, not by this analysis: a Patch Object node that can write a
+   * password collected earlier on the same path, to an account the path did
+   * not just create, is reachable with nothing before it that proves a
+   * credential.
+   */
+  accountChangeUngated?: boolean;
+  /** With `accountChangeUngated`: the reachable path rests on a node that could not be read or classified. */
+  accountChangeDoubt?: boolean;
+  /** With `accountChangeUngated`: the path that shows it, as `path` above. */
+  accountChangePath?: string[];
+  /**
+   * With `accountChangeUngated`: the reachable path starts from a Session
+   * Data node that reads an existing session. Named apart from `sessionBound`
+   * above (a different path, the one to Success that this analysis itself
+   * reports) so that merging the two analyses' records never has one
+   * silently overwrite the other.
+   */
+  accountChangeSessionBound?: boolean;
 }
 
-type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
+export type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
 
 /** What a way to Success that no gate stops is counted as: the verdict that it gives, or a wrong wire. */
 type WayClass =
@@ -497,7 +545,12 @@ interface Step {
   inner?: Inner;
 }
 
-interface Member {
+/**
+ * The node, or one of the nodes of a container, that decides what a reference's
+ * edges mean, with the row of the table that classifies it. Shared by every
+ * analysis that walks the edges of a journey; see {@link createSecurityJourneyGraph}.
+ */
+export interface Member {
   id?: string;
   type: string;
   row: Readonly<NodeClassificationRow>;
@@ -620,6 +673,219 @@ export function securityJourneyCallers(
 }
 
 /**
+ * The graph primitives that every analysis of a journey's edges shares: the
+ * journeys and node configurations of a snapshot, by id, and the two
+ * functions that tell what a node reference's edges mean. `membersOf` is the
+ * node, or the nodes of a container (a Page), that decide that; `edgeClass`
+ * is what leaving a reference by one outcome is: `pass` (a gate's outcome that
+ * proves something about the requester, for example a verified credential),
+ * `cond` (the gate verified it but reports a condition, for example an
+ * expired password: still proven), `deny` (the gate's own outcome for
+ * "not proven") or `other` (neither: an ordinary step, or a node the table
+ * cannot read as a gate). Extracted from {@link analyzeSessionGates} so that a
+ * second analysis of the same snapshot (for example, one that asks whether a
+ * sensitive action is reachable before anything proves the requester, rather
+ * than whether Success is) reads edges exactly the same way, instead of a
+ * second, independently-maintained copy of this logic.
+ *
+ * @internal
+ */
+export interface SecurityJourneyGraph {
+  /** The journeys of the snapshot, by name. */
+  journeys: ReadonlyMap<string, SessionGateJourney>;
+  /** The configuration of every node that could be read, by id. */
+  configs: ReadonlyMap<string, SessionGateNode>;
+  /** The ids of the nodes that could not be read. */
+  unreadable: ReadonlySet<string>;
+  /**
+   * The nodes of a node reference that decide what its edges mean: a container
+   * is its children. A gate counts as a gate only when one of its outcomes is a
+   * pass outcome of its type: if none is, the stored spelling of the outcomes
+   * is not the one of the table (or the configuration that names them was not
+   * read), so what the node decides is not known and it is opaque.
+   */
+  membersOf(id: string, reference: SessionGateNodeReference): Member[];
+  /** What leaving a node reference by one outcome is: see {@link SecurityJourneyGraph} above. */
+  edgeClass(
+    id: string,
+    reference: SessionGateNodeReference,
+    outcome: string
+  ): EdgeClass;
+}
+
+/**
+ * Build the graph primitives of a snapshot once, for every analysis that
+ * walks its edges to share.
+ *
+ * @internal
+ * @param snapshot - The journeys and the node configurations that were read.
+ * @param classify - Classify a node type; the table of known types when left out.
+ * @param limits - The page limits to honour; the defaults for a scan when left out.
+ * @returns The graph primitives.
+ */
+export function createSecurityJourneyGraph(
+  snapshot: SessionGateSnapshot,
+  classify: (
+    nodeType: string
+  ) => Readonly<NodeClassificationRow> = classifyNodeType,
+  limits: Pick<
+    SessionGateLimits,
+    'maxPageChildren' | 'maxPageOutcomes'
+  > = SESSION_GATE_LIMITS
+): SecurityJourneyGraph {
+  const journeys = new Map<string, SessionGateJourney>();
+  for (const journey of snapshot.journeys ?? [])
+    if (journey && typeof journey._id === 'string')
+      journeys.set(journey._id, journey);
+  const configs = new Map<string, SessionGateNode>();
+  for (const node of snapshot.nodes ?? [])
+    if (node && typeof node._id === 'string') configs.set(node._id, node);
+  const unreadable = new Set(snapshot.unreadable ?? []);
+
+  // the display name of each outcome of a node, built once, so that a node with many outcomes costs no more than its size
+  const outcomeNames = new WeakMap<SessionGateNode, Map<string, string>>();
+  const outcomeName = (
+    configuration: SessionGateNode | undefined,
+    outcome: string
+  ): string => {
+    if (!configuration) return '';
+    let names = outcomeNames.get(configuration);
+    if (!names) {
+      names = new Map();
+      for (const entry of Array.isArray(configuration._outcomes)
+        ? configuration._outcomes
+        : [])
+        if (typeof entry?.id === 'string' && !names.has(entry.id))
+          names.set(entry.id, entry.displayName ?? '');
+      outcomeNames.set(configuration, names);
+    }
+    return names.get(outcome) ?? '';
+  };
+
+  /** What an outcome of a node is called: its id and its display name, in lower case. */
+  const namesOf = (id: string, outcome: string): string[] =>
+    [lower(outcome), lower(outcomeName(configs.get(id), outcome))].filter(
+      Boolean
+    );
+
+  /** Whether an outcome name is one of the listed outcomes, plain or prefixed with the id of a node inside a page. */
+  const listed = (
+    names: string[],
+    list: string[] | undefined,
+    childId?: string
+  ): boolean =>
+    (list ?? []).some((outcome) =>
+      names.some(
+        (name) =>
+          name === lower(outcome) ||
+          (childId !== undefined &&
+            name === `${lower(childId)}-${lower(outcome)}`)
+      )
+    );
+
+  // by reference, not by id: two journeys that name one id differently are two different nodes
+  const memberCache = new WeakMap<object, Member[]>();
+  const membersOf = (
+    id: string,
+    reference: SessionGateNodeReference
+  ): Member[] => {
+    const cacheable = reference !== null && typeof reference === 'object';
+    const cached = cacheable ? memberCache.get(reference) : undefined;
+    if (cached) return cached;
+    const type = reference?.nodeType;
+    /** A node that is opaque for a reason that is a doubt: it never decides like a custom gate. */
+    const doubt = (member: Member, reason: OpaqueReason): Member => ({
+      ...member,
+      row: OPAQUE_ROW,
+      reason,
+    });
+    /** The member of a node that was read: a gate whose outcomes match no pass outcome is a doubt, an opaque row says why. */
+    const known = (member: Member): Member =>
+      member.row.nodeClass === 'gate' &&
+      !Object.keys(reference?.connections ?? {}).some((outcome) =>
+        listed(
+          namesOf(id, outcome),
+          member.row.passOutcomes,
+          member.id === id ? undefined : member.id
+        )
+      )
+        ? doubt(member, 'unmatched')
+        : member.row.nodeClass === 'opaque'
+          ? { ...member, reason: member.row.reason ?? 'unknown' }
+          : member;
+    let members: Member[];
+    if (unreadable.has(id))
+      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
+    else if (PAGE_NODE_TYPES.includes(type)) {
+      const page = configs.get(id);
+      const children = page?.nodes;
+      const whole = { id, type, row: OPAQUE_ROW };
+      // the outcomes that a page offers and the outcomes that the journey wires: a page that is larger than a real one is not followed
+      const outcomes = Math.max(
+        Array.isArray(page?._outcomes) ? page._outcomes.length : 0,
+        Object.keys(reference?.connections ?? {}).length
+      );
+      if (!Array.isArray(children) || children.length > limits.maxPageChildren)
+        members = [doubt(whole, 'unreadable')];
+      else if (outcomes > limits.maxPageOutcomes)
+        members = [doubt(whole, 'unknown')];
+      else
+        members = children.map((child) =>
+          unreadable.has(child._id)
+            ? doubt(
+                { id: child._id, type: child.nodeType, row: OPAQUE_ROW },
+                'unreadable'
+              )
+            : known({
+                id: child._id,
+                type: child.nodeType,
+                row: classify(child.nodeType),
+              })
+        );
+    } else if (type === CONFIG_PROVIDER_NODE_TYPE)
+      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unknown')];
+    else members = [known({ id, type, row: classify(type) })];
+    if (cacheable) memberCache.set(reference, members);
+    return members;
+  };
+
+  const edgeClass = (
+    id: string,
+    reference: SessionGateNodeReference,
+    outcome: string
+  ): EdgeClass => {
+    const names = namesOf(id, outcome);
+    const check = (member: Member, owned: boolean): EdgeClass | null => {
+      if (unreadable.has(member.id)) return null;
+      if (member.row.nodeClass === 'gate-suspend')
+        return looksAccountUp(configs.get(member.id)) ? 'pass' : 'other';
+      if (member.row.nodeClass !== 'gate') return null;
+      const childId = member.id === id ? undefined : member.id;
+      if (listed(names, member.row.passOutcomes, childId)) return 'pass';
+      if (listed(names, member.row.conditionOutcomes, childId)) return 'cond';
+      return owned ? 'deny' : 'other';
+    };
+    if (PAGE_NODE_TYPES.includes(reference?.nodeType)) {
+      let best: EdgeClass = 'other';
+      for (const child of membersOf(id, reference)) {
+        const owned = names.some((name) =>
+          name.startsWith(`${lower(child.id)}-`)
+        );
+        const found = check(child, owned);
+        if (found === 'pass') return 'pass';
+        if (found === 'cond') best = 'cond';
+        else if (found === 'deny' && best === 'other') best = 'deny';
+      }
+      return best;
+    }
+    const [member] = membersOf(id, reference);
+    return member ? (check(member, true) ?? 'other') : 'other';
+  };
+
+  return { journeys, configs, unreadable, membersOf, edgeClass };
+}
+
+/**
  * Decide, for every journey of a realm, whether it can issue a session without
  * proving who the requester is. Pure: it reads the snapshot and the table of
  * node types, and nothing else. The question is answered by a search from the
@@ -688,14 +954,49 @@ export function analyzeSessionGates(
     ...SESSION_GATE_LIMITS,
     ...options.limits,
   };
-  const journeys = new Map<string, SessionGateJourney>();
-  for (const journey of snapshot.journeys ?? [])
-    if (journey && typeof journey._id === 'string')
-      journeys.set(journey._id, journey);
-  const configs = new Map<string, SessionGateNode>();
-  for (const node of snapshot.nodes ?? [])
-    if (node && typeof node._id === 'string') configs.set(node._id, node);
-  const unreadable = new Set(snapshot.unreadable ?? []);
+  const { journeys, configs, unreadable, membersOf, edgeClass } =
+    createSecurityJourneyGraph(snapshot, classify, limits);
+
+  /**
+   * The members of every node that a journey itself holds, the children of a
+   * page resolved, in no particular order: never a node of an inner journey
+   * that the journey evaluates, and never filtered by reachability, so that a
+   * node that `path` never visits still counts. Used only for the two flags
+   * below, which read a journey's own graph as a whole and not a walked path.
+   */
+  const ownMembers = (name: string): Member[] => {
+    const journey = journeys.get(name);
+    const members: Member[] = [];
+    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
+      members.push(...membersOf(id, reference));
+    return members;
+  };
+
+  /**
+   * The node types that check a password or another directory-held credential
+   * against a store: see `passwordGate`. Deliberately excludes
+   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
+   * non-interactive machine client, such as a web or J2EE policy agent or a
+   * service account), never a human at a browser, so a CAPTCHA or
+   * device-trust/risk-score signal has nothing to apply to; counting it here
+   * would flag agent-authentication journeys for a "missing anti-automation
+   * signal" that is not a meaningful or actionable finding.
+   */
+  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+    'IdentityStoreDecisionNode',
+    'DataStoreDecisionNode',
+    'LdapDecisionNode',
+    'ADDecisionNode',
+    'PassthroughAuthenticationNode',
+  ]);
+
+  const passwordGate = (name: string): boolean =>
+    ownMembers(name).some((member) =>
+      PASSWORD_GATE_NODE_TYPES.has(member.type)
+    );
+
+  const antiAutomationSignal = (name: string): boolean =>
+    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
 
   /** A name, type or outcome of a path: masked first, then cut, so that a cut never exposes the start of a secret. */
   const text = (value: unknown): string =>
@@ -757,194 +1058,6 @@ export function analyzeSessionGates(
     const result = run(journey, [...stack, name], rules);
     memo.set(name, result);
     return result;
-  };
-
-  // the display name of each outcome of a node, built once, so that a node with many outcomes costs no more than its size
-  const outcomeNames = new WeakMap<SessionGateNode, Map<string, string>>();
-  const outcomeName = (
-    configuration: SessionGateNode | undefined,
-    outcome: string
-  ): string => {
-    if (!configuration) return '';
-    let names = outcomeNames.get(configuration);
-    if (!names) {
-      names = new Map();
-      for (const entry of Array.isArray(configuration._outcomes)
-        ? configuration._outcomes
-        : [])
-        if (typeof entry?.id === 'string' && !names.has(entry.id))
-          names.set(entry.id, entry.displayName ?? '');
-      outcomeNames.set(configuration, names);
-    }
-    return names.get(outcome) ?? '';
-  };
-
-  /** What an outcome of a node is called: its id and its display name, in lower case. */
-  const namesOf = (id: string, outcome: string): string[] =>
-    [lower(outcome), lower(outcomeName(configs.get(id), outcome))].filter(
-      Boolean
-    );
-
-  /** Whether an outcome name is one of the listed outcomes, plain or prefixed with the id of a node inside a page. */
-  const listed = (
-    names: string[],
-    list: string[] | undefined,
-    childId?: string
-  ): boolean =>
-    (list ?? []).some((outcome) =>
-      names.some(
-        (name) =>
-          name === lower(outcome) ||
-          (childId !== undefined &&
-            name === `${lower(childId)}-${lower(outcome)}`)
-      )
-    );
-
-  // by reference, not by id: two journeys that name one id differently are two different nodes
-  const memberCache = new WeakMap<object, Member[]>();
-  /**
-   * The nodes of a node reference that decide what its edges mean: a container
-   * is its children. A gate counts as a gate only when one of its outcomes is a
-   * pass outcome of its type: if none is, the stored spelling of the outcomes
-   * is not the one of the table (or the configuration that names them was not
-   * read), so what the node decides is not known and it is opaque.
-   */
-  const membersOf = (
-    id: string,
-    reference: SessionGateNodeReference
-  ): Member[] => {
-    const cacheable = reference !== null && typeof reference === 'object';
-    const cached = cacheable ? memberCache.get(reference) : undefined;
-    if (cached) return cached;
-    const type = reference?.nodeType;
-    /** A node that is opaque for a reason that is a doubt: it never decides like a custom gate. */
-    const doubt = (member: Member, reason: OpaqueReason): Member => ({
-      ...member,
-      row: OPAQUE_ROW,
-      reason,
-    });
-    /** The member of a node that was read: a gate whose outcomes match no pass outcome is a doubt, an opaque row says why. */
-    const known = (member: Member): Member =>
-      member.row.nodeClass === 'gate' &&
-      !Object.keys(reference?.connections ?? {}).some((outcome) =>
-        listed(
-          namesOf(id, outcome),
-          member.row.passOutcomes,
-          member.id === id ? undefined : member.id
-        )
-      )
-        ? doubt(member, 'unmatched')
-        : member.row.nodeClass === 'opaque'
-          ? { ...member, reason: member.row.reason ?? 'unknown' }
-          : member;
-    let members: Member[];
-    if (unreadable.has(id))
-      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
-    else if (PAGE_NODE_TYPES.includes(type)) {
-      const page = configs.get(id);
-      const children = page?.nodes;
-      const whole = { id, type, row: OPAQUE_ROW };
-      // the outcomes that a page offers and the outcomes that the journey wires: a page that is larger than a real one is not followed
-      const outcomes = Math.max(
-        Array.isArray(page?._outcomes) ? page._outcomes.length : 0,
-        Object.keys(reference?.connections ?? {}).length
-      );
-      if (!Array.isArray(children) || children.length > limits.maxPageChildren)
-        members = [doubt(whole, 'unreadable')];
-      else if (outcomes > limits.maxPageOutcomes)
-        members = [doubt(whole, 'unknown')];
-      else
-        members = children.map((child) =>
-          unreadable.has(child._id)
-            ? doubt(
-                { id: child._id, type: child.nodeType, row: OPAQUE_ROW },
-                'unreadable'
-              )
-            : known({
-                id: child._id,
-                type: child.nodeType,
-                row: classify(child.nodeType),
-              })
-        );
-    } else if (type === CONFIG_PROVIDER_NODE_TYPE)
-      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unknown')];
-    else members = [known({ id, type, row: classify(type) })];
-    if (cacheable) memberCache.set(reference, members);
-    return members;
-  };
-
-  /**
-   * The members of every node that a journey itself holds, the children of a
-   * page resolved, in no particular order: never a node of an inner journey
-   * that the journey evaluates, and never filtered by reachability, so that a
-   * node that `path` never visits still counts. Used only for the two flags
-   * below, which read a journey's own graph as a whole and not a walked path.
-   */
-  const ownMembers = (name: string): Member[] => {
-    const journey = journeys.get(name);
-    const members: Member[] = [];
-    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
-      members.push(...membersOf(id, reference));
-    return members;
-  };
-
-  /**
-   * The node types that check a password or another directory-held credential
-   * against a store: see `passwordGate`. Deliberately excludes
-   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
-   * non-interactive machine client, such as a web or J2EE policy agent or a
-   * service account), never a human at a browser, so a CAPTCHA or
-   * device-trust/risk-score signal has nothing to apply to; counting it here
-   * would flag agent-authentication journeys for a "missing anti-automation
-   * signal" that is not a meaningful or actionable finding.
-   */
-  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
-    'IdentityStoreDecisionNode',
-    'DataStoreDecisionNode',
-    'LdapDecisionNode',
-    'ADDecisionNode',
-    'PassthroughAuthenticationNode',
-  ]);
-
-  const passwordGate = (name: string): boolean =>
-    ownMembers(name).some((member) =>
-      PASSWORD_GATE_NODE_TYPES.has(member.type)
-    );
-
-  const antiAutomationSignal = (name: string): boolean =>
-    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
-
-  const edgeClass = (
-    id: string,
-    reference: SessionGateNodeReference,
-    outcome: string
-  ): EdgeClass => {
-    const names = namesOf(id, outcome);
-    const check = (member: Member, owned: boolean): EdgeClass | null => {
-      if (unreadable.has(member.id)) return null;
-      if (member.row.nodeClass === 'gate-suspend')
-        return looksAccountUp(configs.get(member.id)) ? 'pass' : 'other';
-      if (member.row.nodeClass !== 'gate') return null;
-      const childId = member.id === id ? undefined : member.id;
-      if (listed(names, member.row.passOutcomes, childId)) return 'pass';
-      if (listed(names, member.row.conditionOutcomes, childId)) return 'cond';
-      return owned ? 'deny' : 'other';
-    };
-    if (PAGE_NODE_TYPES.includes(reference?.nodeType)) {
-      let best: EdgeClass = 'other';
-      for (const child of membersOf(id, reference)) {
-        const owned = names.some((name) =>
-          name.startsWith(`${lower(child.id)}-`)
-        );
-        const found = check(child, owned);
-        if (found === 'pass') return 'pass';
-        if (found === 'cond') best = 'cond';
-        else if (found === 'deny' && best === 'other') best = 'deny';
-      }
-      return best;
-    }
-    const [member] = membersOf(id, reference);
-    return member ? (check(member, true) ?? 'other') : 'other';
   };
 
   /** The attribute whose address a node mails a link to, when it is an Email Suspend node that does not look the subject up. */
