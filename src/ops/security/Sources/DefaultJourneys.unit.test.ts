@@ -4,12 +4,13 @@
  *        npm run test:only DefaultJourneys.unit
  *
  * `resolveDefaultJourneys`: which settings name a candidate "default journey",
- * how a candidate's already-computed lockout-coverage flags turn into
- * `unprotected`/`doubt`, and that a read that fails never throws.
- * No recording, no tenant.
+ * how the lockout-coverage flags of a candidate and of its inner journeys turn
+ * into `unprotected`/`doubt`, and that what cannot be read is told as unread and
+ * never throws. No recording, no tenant.
  */
 import { jest } from '@jest/globals';
 import type { State } from '../../../shared/State';
+import { SecuritySourceNotApplicableError } from '../Evaluate';
 import { resolveDefaultJourneys } from './DefaultJourneys';
 
 const state = {} as State;
@@ -30,6 +31,15 @@ const journeyRecord = (id: string, lockout: Record<string, unknown> = {}) => ({
   callers: 0,
   path: [],
   opaqueNodes: 0,
+  lockoutUnbounded: false,
+  lockoutUnboundedDoubt: false,
+  lockoutUnboundedPath: [],
+  lockoutRetryWithoutLock: false,
+  lockoutRetryWithoutLockDoubt: false,
+  lockoutRetryWithoutLockPath: [],
+  innerJourneys: [],
+  innerJourneysUnread: false,
+  nodesUnread: false,
   ...lockout,
 });
 
@@ -52,8 +62,6 @@ describe('resolveDefaultJourneys: which settings name a candidate', () => {
     ['absent', undefined],
     ['empty text', ''],
     ['the "no journey" placeholder', '[Empty]'],
-    ['a number', 7],
-    ['an object', {}],
   ])('treats %s as naming no journey', async (_name, value) => {
     const readJourneys = jest.fn();
     const result = await resolveDefaultJourneys(
@@ -68,6 +76,39 @@ describe('resolveDefaultJourneys: which settings name a candidate', () => {
     );
     expect(result).toEqual({ findings: [], notAssessed: [] });
     expect(readJourneys).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a number', 7],
+    ['an object', {}],
+  ])(
+    'tells %s as unread, never as a setting that names none',
+    async (_n, value) => {
+      const result = await resolveDefaultJourneys(
+        {
+          state,
+          authnSettings: { core: { orgConfig: value } },
+          oauth2Provider: null,
+        },
+        { readJourneys: jest.fn() }
+      );
+      expect(result.unread).toContain('core.orgConfig');
+    }
+  );
+
+  it.each([
+    ['the authentication settings', { authnSettings: {} }, 'core'],
+    [
+      'the provider',
+      { authnSettings: { core: {} }, oauth2Provider: {} },
+      'advancedOAuth2Config',
+    ],
+  ])('tells %s without its section as unread', async (_n, given, section) => {
+    const result = await resolveDefaultJourneys(
+      { state, oauth2Provider: null, ...given },
+      { readJourneys: jest.fn() }
+    );
+    expect(result.unread).toContain(`no \`${section}\` section`);
   });
 
   it('asks the journeys source for each distinct name, once, deduplicated', async () => {
@@ -88,6 +129,7 @@ describe('resolveDefaultJourneys: which settings name a candidate', () => {
     expect(readJourneys).toHaveBeenCalledWith({
       state,
       scope: { subjects: ['Login', 'ROPCLogin'] },
+      innerJourneys: true,
     });
   });
 
@@ -166,13 +208,44 @@ describe('resolveDefaultJourneys: reading the lockout-coverage flags of a resolv
     });
   });
 
-  it('is clean when no lockout-coverage flag fires', async () => {
+  it('is clean when every flag was read and none is raised', async () => {
     const finding = await resolveOne({});
     expect(finding).toMatchObject({
       unprotected: false,
       doubt: false,
       path: [],
     });
+  });
+
+  it.each([
+    ['a walk that was cut short for a loop', { lockoutUnboundedDoubt: true }],
+    ['a walk that was cut short', { lockoutRetryWithoutLockDoubt: true }],
+    ['a flag that is missing', { lockoutUnbounded: undefined }],
+    ['a doubt flag that is missing', { lockoutUnboundedDoubt: undefined }],
+    ['a flag that is a text', { lockoutRetryWithoutLock: 'false' }],
+    ['inner journeys that are not told', { innerJourneys: undefined }],
+    ['an inner journey that cannot be told', { innerJourneysUnread: true }],
+  ])('is a doubt, never clean, with %s', async (_n, flags) => {
+    const finding = await resolveOne(flags);
+    expect(finding).toMatchObject({ unprotected: false, doubt: true });
+  });
+
+  it.each([
+    ['a doubt flag that is missing', { lockoutUnboundedDoubt: undefined }],
+    ['a doubt flag that is a text', { lockoutUnboundedDoubt: 'false' }],
+    ['a disabled journey', { enabled: false }],
+    ['an inner-tree-only journey', { innerTreeOnly: true }],
+    ['a transactional-only journey', { transactionalOnly: true }],
+    [
+      'a journey that does not say whether it is enabled',
+      { enabled: undefined },
+    ],
+  ])('is no definite finding with a raised flag and %s', async (_n, extra) => {
+    const finding = await resolveOne({
+      lockoutUnbounded: true,
+      ...extra,
+    });
+    expect(finding).toMatchObject({ unprotected: false, doubt: true });
   });
 
   it('prefers the unbounded path over the retry-without-lock path when both are definite', async () => {
@@ -188,84 +261,244 @@ describe('resolveDefaultJourneys: reading the lockout-coverage flags of a resolv
   });
 });
 
-describe('resolveDefaultJourneys: best effort, never throws for its own cross-reads', () => {
-  it('reads authn-settings and the OAuth2 provider itself when not given, through the injected readers', async () => {
-    const readAuthenticationSettings = jest.fn(async () => ({
-      core: { orgConfig: 'Login' },
-    }));
-    const readProvider = jest.fn(async () => ({
-      advancedOAuth2Config: {},
-    }));
-    const readJourneys = jest.fn(async () => [journeyRecord('Login')]);
-    const result = await resolveDefaultJourneys(
-      { state },
-      { readAuthenticationSettings, readProvider, readJourneys }
-    );
-    expect(readAuthenticationSettings).toHaveBeenCalledWith({ state });
-    expect(readProvider).toHaveBeenCalledWith({ state });
-    expect(result.findings).toHaveLength(1);
-  });
-
-  it('never reads authn-settings again when it is given, but still reads the OAuth2 provider', async () => {
-    const readAuthenticationSettings = jest.fn();
-    const readProvider = jest.fn(async () => ({
-      advancedOAuth2Config: { passwordGrantAuthService: 'ROPCLogin' },
-    }));
-    const readJourneys = jest.fn(async () => [journeyRecord('ROPCLogin')]);
-    const result = await resolveDefaultJourneys(
-      { state, authnSettings: { core: {} } },
-      { readAuthenticationSettings, readProvider, readJourneys }
-    );
-    expect(readAuthenticationSettings).not.toHaveBeenCalled();
-    expect(readProvider).toHaveBeenCalledTimes(1);
-    expect(result.findings).toHaveLength(1);
-  });
-
-  it('answers nothing, never throws, when the authn-settings read fails and nothing was given', async () => {
-    const readAuthenticationSettings = jest.fn(async () => {
-      throw new Error('down');
-    });
-    const readProvider = jest.fn(async () => ({
-      advancedOAuth2Config: { passwordGrantAuthService: 'ROPCLogin' },
-    }));
-    const readJourneys = jest.fn(async () => [journeyRecord('ROPCLogin')]);
-    const result = await resolveDefaultJourneys(
-      { state },
-      { readAuthenticationSettings, readProvider, readJourneys }
-    );
-    // the org/admin candidates are lost with the failed read, but the password-grant one, from the
-    // independently-read provider, still resolves
-    expect(result.findings).toHaveLength(1);
-    expect(result.findings[0].source).toBe('passwordGrantAuthService');
-  });
-
-  it('answers nothing, never throws, when the OAuth2-provider read fails', async () => {
-    const readAuthenticationSettings = jest.fn(async () => ({
-      core: { orgConfig: 'Login' },
-    }));
-    const readProvider = jest.fn(async () => {
-      throw new Error('down');
-    });
-    const readJourneys = jest.fn(async () => [journeyRecord('Login')]);
-    const result = await resolveDefaultJourneys(
-      { state },
-      { readAuthenticationSettings, readProvider, readJourneys }
-    );
-    expect(result.findings).toHaveLength(1);
-    expect(result.findings[0].source).toBe('orgConfig');
-  });
-
-  it('answers empty, never throws, when the scoped journeys read fails', async () => {
-    const readJourneys = jest.fn(async () => {
-      throw new Error('down');
-    });
+describe('resolveDefaultJourneys: inner journeys', () => {
+  const LOOP = {
+    lockoutUnbounded: true,
+    lockoutUnboundedPath: ['inner-loop'],
+  };
+  const resolveWith = async (
+    root: Record<string, unknown>,
+    ...inner: [string, Record<string, unknown>][]
+  ) => {
+    const readJourneys = jest.fn(async () => [
+      journeyRecord('Login', root),
+      ...inner.map(([id, flags]) => journeyRecord(id, flags)),
+    ]);
     const result = await resolveDefaultJourneys(
       {
         state,
         authnSettings: { core: { orgConfig: 'Login' } },
-        oauth2Provider: { advancedOAuth2Config: {} },
+        oauth2Provider: null,
       },
       { readJourneys }
+    );
+    return result.findings[0];
+  };
+
+  it('reports a loop of an inner journey of an inner journey, and names it', async () => {
+    const finding = await resolveWith(
+      { innerJourneys: ['A'] },
+      ['A', { innerJourneys: ['B', 'Login'], innerTreeOnly: true }],
+      ['B', { ...LOOP, innerTreeOnly: true, innerJourneys: ['A'] }]
+    );
+    expect(finding).toMatchObject({
+      unprotected: true,
+      doubt: false,
+      innerJourneyId: 'B',
+      path: ['inner-loop'],
+    });
+  });
+
+  it('is a doubt, never clean, for a journey that evaluates one with nothing to show', async () => {
+    const finding = await resolveWith({ innerJourneys: ['A'] }, ['A', {}]);
+    expect(finding).toMatchObject({ unprotected: false, doubt: true });
+  });
+
+  it('is a doubt for a Retry Limit without a lock in an inner journey: the journey around it may lock', async () => {
+    const finding = await resolveWith({ innerJourneys: ['A'] }, [
+      'A',
+      { lockoutRetryWithoutLock: true },
+    ]);
+    expect(finding).toMatchObject({ unprotected: false, doubt: true });
+  });
+
+  it.each([
+    ['rests on a doubt', { ...LOOP, lockoutUnboundedDoubt: true }],
+    ['is in a disabled journey', { ...LOOP, enabled: false }],
+  ])('is a doubt for a loop that %s', async (_n, flags) => {
+    const finding = await resolveWith({ innerJourneys: ['A'] }, ['A', flags]);
+    expect(finding).toMatchObject({ unprotected: false, doubt: true });
+  });
+
+  it.each([
+    ['of the journey itself', { nodesUnread: true }, {}],
+    ['of an inner journey', {}, { nodesUnread: true }],
+    ['that the record does not tell of', { nodesUnread: undefined }, {}],
+  ])(
+    'is unread, not clean, with a node %s not read',
+    async (_n, root, inner) => {
+      const result = await resolveDefaultJourneys(
+        {
+          state,
+          authnSettings: { core: { orgConfig: 'Login' } },
+          oauth2Provider: null,
+        },
+        {
+          readJourneys: jest.fn(async () => [
+            journeyRecord('Login', { innerJourneys: ['A'], ...root }),
+            journeyRecord('A', inner),
+          ]),
+        }
+      );
+      expect(result.unread).toContain('`Login`');
+      expect(result.findings[0].unprotected).toBe(false);
+    }
+  );
+
+  it('does not let a doubt of the journey itself hide a loop of an inner one', async () => {
+    const finding = await resolveWith(
+      {
+        innerJourneys: ['A', 'B'],
+        lockoutUnbounded: true,
+        lockoutUnboundedDoubt: true,
+      },
+      ['A', { ...LOOP, lockoutUnboundedDoubt: true }],
+      ['B', LOOP]
+    );
+    expect(finding).toMatchObject({ unprotected: true, innerJourneyId: 'B' });
+  });
+
+  it('follows a long chain of inner journeys once each', async () => {
+    const chain = Array.from(
+      { length: 20_000 },
+      (_, n): [string, Record<string, unknown>] => [
+        `j${n}`,
+        { innerJourneys: [`j${n + 1}`, 'j0'] },
+      ]
+    );
+    chain.push(['j20000', LOOP]);
+    const finding = await resolveWith({ innerJourneys: ['j0'] }, ...chain);
+    expect(finding).toMatchObject({ innerJourneyId: 'j20000' });
+  });
+});
+
+describe('resolveDefaultJourneys: the journey of the password grant', () => {
+  const grant = async (
+    options: Record<string, unknown>,
+    readers: Record<string, unknown> = {}
+  ) => {
+    const readJourneys = jest.fn(async () => [
+      journeyRecord('Org'),
+      journeyRecord('ROPC'),
+    ]);
+    return resolveDefaultJourneys(
+      { state, passwordGrantOnly: true, ...options },
+      { readJourneys, ...readers }
+    );
+  };
+
+  it("is the provider's, and the authentication settings are not read for it", async () => {
+    const readAuthenticationSettings = jest.fn();
+    const result = await grant(
+      {
+        oauth2Provider: {
+          advancedOAuth2Config: { passwordGrantAuthService: 'ROPC' },
+        },
+      },
+      { readAuthenticationSettings }
+    );
+    expect(result.passwordGrant).toEqual({
+      source: 'passwordGrantAuthService',
+      journeyId: 'ROPC',
+    });
+    expect(result.findings).toHaveLength(1);
+    expect(readAuthenticationSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([[undefined], [''], ['[Empty]']])(
+    "is the realm's orgConfig where the provider names %p",
+    async (passwordGrantAuthService) => {
+      const result = await grant({
+        oauth2Provider: {
+          advancedOAuth2Config: { passwordGrantAuthService },
+        },
+        authnSettings: {
+          core: { orgConfig: 'Org', adminAuthModule: 'ROPC' },
+        },
+      });
+      expect(result.passwordGrant).toEqual({
+        source: 'orgConfig',
+        journeyId: 'Org',
+      });
+      expect(result.findings.map((finding) => finding.journeyId)).toEqual([
+        'Org',
+      ]);
+      expect(result.unread).toBeUndefined();
+    }
+  );
+
+  it('is unread where neither names one', async () => {
+    const result = await grant({
+      oauth2Provider: { advancedOAuth2Config: {} },
+      authnSettings: { core: {} },
+    });
+    expect(result.passwordGrant).toBeUndefined();
+    expect(result.unread).toContain('password grant');
+  });
+
+  it('is none, and read, for a realm without an OAuth2 provider', async () => {
+    const result = await grant({}, { readProvider: async () => null });
+    expect(result).toEqual({ findings: [], notAssessed: [] });
+  });
+});
+
+describe('resolveDefaultJourneys: what cannot be read is told, and never thrown', () => {
+  const down = async () => {
+    throw new Error('down (HTTP 500)');
+  };
+  const settings = async () => ({ core: { orgConfig: 'Login' } });
+  const provider = async () => ({
+    advancedOAuth2Config: { passwordGrantAuthService: 'Login' },
+  });
+  const journeys = async () => [journeyRecord('Login')];
+
+  it('reads authn-settings and the OAuth2 provider itself when not given, through the injected readers', async () => {
+    const readAuthenticationSettings = jest.fn(settings);
+    const readProvider = jest.fn(provider);
+    const result = await resolveDefaultJourneys(
+      { state },
+      { readAuthenticationSettings, readProvider, readJourneys: journeys }
+    );
+    expect(readAuthenticationSettings).toHaveBeenCalledWith({ state });
+    expect(readProvider).toHaveBeenCalledWith({ state });
+    expect(result.findings).toHaveLength(2);
+    expect(result.unread).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'the authentication settings',
+      { readAuthenticationSettings: down },
+      ['passwordGrantAuthService'],
+    ],
+    ['the OAuth2 provider', { readProvider: down }, ['orgConfig']],
+    ['the journeys', { readJourneys: down }, []],
+  ])(
+    'tells a failed read of %s and keeps what it can',
+    async (_n, failing, found) => {
+      const result = await resolveDefaultJourneys(
+        { state },
+        {
+          readAuthenticationSettings: settings,
+          readProvider: provider,
+          readJourneys: journeys,
+          ...failing,
+        }
+      );
+      expect(result.unread).toBe('down (HTTP 500)');
+      expect(result.findings.map((finding) => finding.source)).toEqual(found);
+    }
+  );
+
+  it('does not tell a source that the deployment does not offer as unread', async () => {
+    const result = await resolveDefaultJourneys(
+      { state },
+      {
+        readAuthenticationSettings: async () => {
+          throw new SecuritySourceNotApplicableError('not offered');
+        },
+        readProvider: async () => null,
+      }
     );
     expect(result).toEqual({ findings: [], notAssessed: [] });
   });

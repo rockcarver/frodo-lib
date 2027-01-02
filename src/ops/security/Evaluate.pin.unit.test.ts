@@ -489,7 +489,7 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a session-bound account change came after the table was written',
   "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
-  'authn.default-journey-unprotected: every named journey protected is clean':
+  'authn.default-journey-unprotected: no named journey with either gap is clean':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
   'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
@@ -499,11 +499,11 @@ const ADDED_LATER: Record<string, string> = {
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
   'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
-  'oauth2.password-grant-door: a client without the password grant is clean regardless of the journey behind it':
+  'oauth2.password-grant-door: a client without the password grant is not a finding, whatever journey is behind the grant':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
   'oauth2.password-grant-door: a classic chain behind the password grant is not assessed, never a finding':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
-  'oauth2.password-grant-door: a realm that names no password-grant journey at all is clean':
+  'oauth2.password-grant-door: a realm whose password-grant journey cannot be named, as one without an OAuth2 provider, is no finding':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
 };
 

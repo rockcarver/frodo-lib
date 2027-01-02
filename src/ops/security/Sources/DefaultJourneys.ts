@@ -1,10 +1,14 @@
 import type { State } from '../../../shared/State';
+import { SecuritySourceNotApplicableError } from '../Evaluate';
 import type { SessionGateRecord } from '../Journeys/Analysis';
 import type { LockoutCoverageRecord } from '../Journeys/LockoutCoverage';
 import { securityOwnMember } from '../Safety';
 import { readAuthenticationSecuritySource } from './AuthenticationSettings';
-import { readJourneysSecuritySource } from './Journeys';
-import { readProviderSecuritySource } from './OAuth2Provider';
+import {
+  readJourneysSecuritySource,
+  scopedSecurityJourneyReaders,
+} from './Journeys';
+import { readStoredProviderSecuritySource } from './OAuth2ProviderStored';
 
 /**
  * The placeholder that a journey picker of Access Management shows for "no
@@ -24,38 +28,49 @@ interface NamedCandidate {
   journeyId: string;
 }
 
-/**
- * What is known of one candidate default journey once the journeys source has
- * answered for it.
- *
- * `unprotected` and `doubt` are read from the lockout-coverage flags
- * (`LockoutCoverageRecord`); see the field doc of each.
- */
+/** What is known of one candidate default journey once the journeys source has answered for it. */
 export interface DefaultJourneyFinding {
   /** Where the candidate's name was read from. */
   source: DefaultJourneySource;
   /** The journey's name, as the setting names it. */
   journeyId: string;
   /**
-   * The journey's own graph has no protection of its own against guessing on
-   * this door: a failing path either loops with nothing that ever counts it
-   * (`lockoutUnbounded`), or is bounded by a Retry Limit Decision node that no
-   * Account Lockout node of the journey's own follows (`lockoutRetryWithoutLock`).
+   * The lockout-coverage analysis shows one of its two gaps for sure: the
+   * journey's own failing credential check loops back with nothing that ever
+   * counts it (`lockoutUnbounded`), or is bounded by a Retry Limit Decision
+   * node that no effective Account Lockout node follows
+   * (`lockoutRetryWithoutLock`), or an inner journey that it evaluates has a
+   * loop of the first kind. The second kind inside an inner journey is no such
+   * proof: the journey that evaluates it may lock the account after it.
    */
   unprotected: boolean;
-  /** `unprotected` rests on a node the lockout-coverage analysis could not read or classify, so it is not shown as definite. */
+  /**
+   * Not `unprotected`, and not read as free of both gaps either: a flag is
+   * raised or missing on a node the analysis could not read or classify or on a
+   * walk that was cut short, the journey evaluates an inner journey (whose
+   * outcomes the analysis does not follow), or it is disabled, inner tree only
+   * or transactional only while a flag is raised.
+   */
   doubt: boolean;
-  /** The path that shows `unprotected`; empty when none was found. */
+  /** With `unprotected`, the inner journey that holds the loop, when the journey's own graph does not. */
+  innerJourneyId?: string;
+  /** The path that shows `unprotected`, in the journey that holds it; empty when none was found. */
   path: string[];
 }
 
 /**
  * A named candidate that the journeys source could not assess: a classic auth
  * chain (`ldapService` and the like are never journeys) or a name the realm
- * does not list. Never a finding either way; report it as not assessed.
+ * does not list. Never a finding either way.
  */
 export interface DefaultJourneyNotAssessed {
   source: DefaultJourneySource;
+  journeyId: string;
+}
+
+/** The setting that a password grant takes its journey from when the token request names none. */
+export interface PasswordGrantJourney {
+  source: 'passwordGrantAuthService' | 'orgConfig';
   journeyId: string;
 }
 
@@ -65,18 +80,25 @@ export interface DefaultJourneyResolution {
   findings: DefaultJourneyFinding[];
   /** One entry for every named candidate the journeys source could not assess. */
   notAssessed: DefaultJourneyNotAssessed[];
+  /**
+   * The OAuth2 provider's `passwordGrantAuthService`, or else the realm's
+   * `core.orgConfig`. Absent when the realm has no OAuth2 provider, or when it
+   * cannot be told.
+   */
+  passwordGrant?: PasswordGrantJourney;
+  /** Why a setting or the journeys could not be read; what was found without it stands. */
+  unread?: string;
 }
 
 /**
  * The one finding to show as evidence when a realm names more than one
  * candidate: the worst, in the fixed order `unprotected` (confident), doubt,
  * then the first of whatever is left (a clean candidate, so a journey id is
- * still there to show). `undefined` when `findings` is
- * empty. Evidence holds scalars and arrays of scalars only
- * ({@link safeSecurityEvidenceValue} in `../Safety`), never a plain object or
- * an array of them, so a caller that attaches this to a record for a check to
- * read must flatten the fields of the one it picks, never attach the list
- * itself as one evidence path.
+ * still there to show). `undefined` when `findings` is empty. Evidence holds
+ * scalars and arrays of scalars only ({@link safeSecurityEvidenceValue} in
+ * `../Safety`), never a plain object or an array of them, so a caller that
+ * attaches this to a record for a check to read must flatten the fields of the
+ * one it picks, never attach the list itself as one evidence path.
  *
  * @param findings - The findings of a resolution, in the order {@link resolveDefaultJourneys} names its candidates.
  * @returns The one to show, or `undefined`.
@@ -91,143 +113,256 @@ export function worstDefaultJourneyFinding(
   );
 }
 
-const EMPTY_RESOLUTION: DefaultJourneyResolution = {
-  findings: [],
-  notAssessed: [],
-};
+type LockoutRecord = SessionGateRecord &
+  Partial<LockoutCoverageRecord> & {
+    innerJourneys?: string[];
+    innerJourneysUnread?: boolean;
+    nodesUnread?: boolean;
+  };
 
-/** The journey name a field holds, or `undefined` when it names none (absent, empty, or the "no journey" placeholder). */
-function namedJourney(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' && value !== NO_JOURNEY
-    ? value
-    : undefined;
+/** True when a request can run the journey by its name; the journey checks of the two gaps ask the same. */
+const isDoor = (record: LockoutRecord): boolean =>
+  record.enabled === true &&
+  record.innerTreeOnly === false &&
+  record.transactionalOnly === false;
+
+const isUnbounded = (record: LockoutRecord): boolean =>
+  record.lockoutUnbounded === true && record.lockoutUnboundedDoubt === false;
+
+const isRetryWithoutLock = (record: LockoutRecord): boolean =>
+  record.lockoutRetryWithoutLock === true &&
+  record.lockoutRetryWithoutLockDoubt === false;
+
+/** True only when every flag was read and none is raised, and there is no inner journey: a missing or a non-boolean flag is not. */
+const isReadClean = (record: LockoutRecord): boolean =>
+  record.lockoutUnbounded === false &&
+  record.lockoutUnboundedDoubt === false &&
+  record.lockoutRetryWithoutLock === false &&
+  record.lockoutRetryWithoutLockDoubt === false &&
+  record.innerJourneys?.length === 0 &&
+  record.innerJourneysUnread === false;
+
+/** The inner journeys that a journey evaluates, and that those evaluate, each once; a disabled one leads no further. */
+function innerRecordsOf(
+  root: LockoutRecord,
+  byId: ReadonlyMap<string, LockoutRecord>
+): LockoutRecord[] {
+  const seen = new Set<string>([root._id]);
+  const queue: LockoutRecord[] = [root];
+  for (let at = 0; at < queue.length; at++) {
+    for (const name of queue[at].innerJourneys ?? []) {
+      const inner = byId.get(name);
+      if (seen.has(name) || inner?.enabled !== true) continue;
+      seen.add(name);
+      queue.push(inner);
+    }
+  }
+  return queue.slice(1);
 }
 
-type LockoutRecord = SessionGateRecord & Partial<LockoutCoverageRecord>;
+/** True when a node of the journey, or of one that it evaluates, is not known to have been read. */
+const hasUnreadNodes = (
+  record: LockoutRecord,
+  byId: ReadonlyMap<string, LockoutRecord>
+): boolean =>
+  [record, ...innerRecordsOf(record, byId)].some(
+    (journey) => journey.nodesUnread !== false
+  );
 
-/** Build the finding of one candidate from its journeys-source record. */
+/** The gap that a journey shows for sure, and where; `undefined` when none is shown. */
+function gapOf(
+  record: LockoutRecord,
+  byId: ReadonlyMap<string, LockoutRecord>
+): { path: string[]; innerJourneyId?: string } | undefined {
+  if (!isDoor(record)) return undefined;
+  if (isUnbounded(record)) return { path: record.lockoutUnboundedPath ?? [] };
+  if (isRetryWithoutLock(record))
+    return { path: record.lockoutRetryWithoutLockPath ?? [] };
+  const inner = innerRecordsOf(record, byId).find(isUnbounded);
+  return (
+    inner && {
+      path: inner.lockoutUnboundedPath ?? [],
+      innerJourneyId: inner._id,
+    }
+  );
+}
+
+/** Build the finding of one candidate from its journeys-source record and those of its inner journeys. */
 function findingFromRecord(
   candidate: NamedCandidate,
-  record: LockoutRecord
+  record: LockoutRecord,
+  byId: ReadonlyMap<string, LockoutRecord>
 ): DefaultJourneyFinding {
-  const unboundedFires = record.lockoutUnbounded === true;
-  const unboundedDoubt = record.lockoutUnboundedDoubt === true;
-  const retryFires = record.lockoutRetryWithoutLock === true;
-  const retryDoubt = record.lockoutRetryWithoutLockDoubt === true;
-  const unboundedConfident = unboundedFires && !unboundedDoubt;
-  const retryConfident = retryFires && !retryDoubt;
-  const path = unboundedConfident
-    ? (record.lockoutUnboundedPath ?? [])
-    : retryConfident
-      ? (record.lockoutRetryWithoutLockPath ?? [])
-      : [];
+  const gap = gapOf(record, byId);
   return {
     source: candidate.source,
     journeyId: candidate.journeyId,
-    unprotected: unboundedConfident || retryConfident,
-    doubt: (unboundedFires && unboundedDoubt) || (retryFires && retryDoubt),
-    path,
+    unprotected: gap !== undefined,
+    doubt: gap === undefined && !isReadClean(record),
+    ...(gap?.innerJourneyId === undefined
+      ? {}
+      : { innerJourneyId: gap.innerJourneyId }),
+    path: gap?.path ?? [],
   };
+}
+
+/** The journey that a setting names: `undefined` when it names none; an answer that cannot say throws. */
+function journeyOfSetting(
+  answer: unknown,
+  section: string,
+  member: string
+): string | undefined {
+  const cannot = `The journey that \`${section}.${member}\` names cannot be told`;
+  const holder = securityOwnMember(answer, section);
+  if (!holder || typeof holder !== 'object' || Array.isArray(holder))
+    throw new Error(`${cannot}: the answer has no \`${section}\` section`);
+  const value = securityOwnMember(holder, member);
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new Error(`${cannot}: it is not a text`);
+  return value === '' || value === NO_JOURNEY ? undefined : value;
 }
 
 /**
  * Resolve the realm's "default journey" candidates and look up each one's
- * already-computed lockout-coverage flags: `authn-settings`' `core.orgConfig`
- * (the org/default authentication chain) and `core.adminAuthModule` (the
- * admin authentication chain), and `oauth2-provider`'s
- * `advancedOAuth2Config.passwordGrantAuthService` (the journey AM resolves an
- * OAuth2 resource-owner-password-credentials request to, unless the caller
- * overrides it some other way — see the check files that read this for that
- * caveat). A name that is a classic auth chain rather than a journey (the
- * journeys source lists journeys only) or that the realm does not list
- * answers in `notAssessed`, never as a finding.
+ * lockout-coverage flags: `authn-settings`' `core.orgConfig` (the journey of a
+ * sign-in that names none) and `core.adminAuthModule` (the administrators'),
+ * and `oauth2-provider`'s `advancedOAuth2Config.passwordGrantAuthService` (the
+ * journey of a password grant whose request names none in `auth_chain`; where
+ * the provider names none, Access Management takes `core.orgConfig`). A name
+ * that is a classic auth chain rather than a journey (the journeys source
+ * lists journeys only) or that the realm does not list answers in
+ * `notAssessed`, never as a finding.
  *
- * Best-effort and read-only: a failure of the authn-settings read, the
- * OAuth2-provider read or the scoped journeys read never throws. The caller
- * (`Sources/AuthenticationSettings.ts`, `Sources/OAuth2Clients.ts`) already
- * has its own primary read to protect; losing the derived fields here is
- * preferable to failing every other check of that source over a read this
- * function only added. Pass `authnSettings` when the caller already has a
- * fresh read, to avoid reading it twice; `oauth2Provider` is always read
- * again by this function unless given, because neither
- * `Sources/AuthenticationSettings.ts` nor `Sources/OAuth2Clients.ts` read it
- * for their own purpose.
+ * Never throws for what it reads: a failed read, or an answer that does not
+ * say what a setting names, is told in `unread`, and what can be found without
+ * it is found. A realm that has no OAuth2 provider has no password grant, and
+ * a source that the deployment does not offer names nothing; neither is
+ * unread.
  *
- * @param options - The state, and the settings objects already read, when the caller has them.
+ * @param options - The state, the settings objects already read, when the caller has them, and `passwordGrantOnly` to resolve only the journey of the password grant.
  * @param readers - The readers; the library's own when left out (for tests).
- * @returns The findings and the candidates that could not be assessed.
+ * @returns The findings, the candidates that could not be assessed, and what could not be read.
  */
 export async function resolveDefaultJourneys(
   {
     state,
     authnSettings,
     oauth2Provider,
-  }: { state: State; authnSettings?: unknown; oauth2Provider?: unknown },
+    passwordGrantOnly = false,
+  }: {
+    state: State;
+    authnSettings?: unknown;
+    oauth2Provider?: unknown;
+    passwordGrantOnly?: boolean;
+  },
   readers: {
     readAuthenticationSettings?: typeof readAuthenticationSecuritySource;
-    readProvider?: typeof readProviderSecuritySource;
+    readProvider?: typeof readStoredProviderSecuritySource;
     readJourneys?: typeof readJourneysSecuritySource;
   } = {}
 ): Promise<DefaultJourneyResolution> {
-  let settings = authnSettings;
-  if (settings === undefined) {
+  const resolution: DefaultJourneyResolution = {
+    findings: [],
+    notAssessed: [],
+  };
+  /** Run one step; what it cannot read is noted, and it answers `undefined`. */
+  const attempt = async <T>(step: () => T | Promise<T>): Promise<T> => {
     try {
-      const reader =
-        readers.readAuthenticationSettings ?? readAuthenticationSecuritySource;
-      settings = await reader({ state });
-    } catch {
-      settings = undefined;
+      return await step();
+    } catch (error) {
+      if (!(error instanceof SecuritySourceNotApplicableError))
+        resolution.unread ??= (error as Error).message;
+      return undefined;
     }
-  }
-  let provider = oauth2Provider;
-  if (provider === undefined) {
-    try {
-      const reader = readers.readProvider ?? readProviderSecuritySource;
-      provider = await reader({ state });
-    } catch {
-      provider = undefined;
-    }
-  }
+  };
+
+  // `null` is a realm without a provider, `undefined` a read that failed
+  const provider =
+    oauth2Provider !== undefined
+      ? oauth2Provider
+      : await attempt(() =>
+          (readers.readProvider ?? readStoredProviderSecuritySource)({ state })
+        );
+  const grantName = provider
+    ? await attempt(
+        () =>
+          journeyOfSetting(
+            provider,
+            'advancedOAuth2Config',
+            'passwordGrantAuthService'
+          ) ?? NO_JOURNEY
+      )
+    : undefined;
+  // the provider names no journey, so a password grant takes the realm's
+  const fallsBack = grantName === NO_JOURNEY;
+  if (grantName !== undefined && !fallsBack)
+    resolution.passwordGrant = {
+      source: 'passwordGrantAuthService',
+      journeyId: grantName,
+    };
 
   const named: NamedCandidate[] = [];
-  const core = securityOwnMember(settings, 'core');
-  const org = namedJourney(securityOwnMember(core, 'orgConfig'));
-  if (org) named.push({ source: 'orgConfig', journeyId: org });
-  const admin = namedJourney(securityOwnMember(core, 'adminAuthModule'));
-  if (admin) named.push({ source: 'adminAuthModule', journeyId: admin });
-  const advanced = securityOwnMember(provider, 'advancedOAuth2Config');
-  const passwordGrant = namedJourney(
-    securityOwnMember(advanced, 'passwordGrantAuthService')
-  );
-  if (passwordGrant)
-    named.push({
-      source: 'passwordGrantAuthService',
-      journeyId: passwordGrant,
-    });
-  if (!named.length) return EMPTY_RESOLUTION;
-
-  const uniqueIds = [...new Set(named.map((candidate) => candidate.journeyId))];
-  let records: LockoutRecord[];
-  try {
-    const readJourneys = readers.readJourneys ?? readJourneysSecuritySource;
-    records = (await readJourneys({
-      state,
-      scope: { subjects: uniqueIds },
-    })) as LockoutRecord[];
-  } catch {
-    return EMPTY_RESOLUTION;
+  if (!passwordGrantOnly || fallsBack) {
+    const settings =
+      authnSettings !== undefined
+        ? authnSettings
+        : await attempt(() =>
+            (
+              readers.readAuthenticationSettings ??
+              readAuthenticationSecuritySource
+            )({ state })
+          );
+    if (settings !== undefined) {
+      const org = await attempt(() =>
+        journeyOfSetting(settings, 'core', 'orgConfig')
+      );
+      if (fallsBack) {
+        if (org)
+          resolution.passwordGrant = { source: 'orgConfig', journeyId: org };
+        else if (passwordGrantOnly)
+          resolution.unread ??=
+            'The journey of the password grant cannot be told: neither the OAuth2 provider nor the realm names one';
+      }
+      if (!passwordGrantOnly) {
+        if (org) named.push({ source: 'orgConfig', journeyId: org });
+        const admin = await attempt(() =>
+          journeyOfSetting(settings, 'core', 'adminAuthModule')
+        );
+        if (admin) named.push({ source: 'adminAuthModule', journeyId: admin });
+      }
+    }
   }
+  const grant = resolution.passwordGrant;
+  // without `passwordGrantOnly`, a grant that falls back is already the `orgConfig` candidate
+  if (grant && (passwordGrantOnly || !fallsBack)) named.push(grant);
+  if (!named.length) return resolution;
+
+  const records = (await attempt(() => {
+    const options = {
+      state,
+      scope: {
+        subjects: [...new Set(named.map((candidate) => candidate.journeyId))],
+      },
+      innerJourneys: true,
+    };
+    return readers.readJourneys
+      ? readers.readJourneys(options)
+      : readJourneysSecuritySource(options, scopedSecurityJourneyReaders());
+  })) as LockoutRecord[] | undefined;
+  if (!records) return resolution;
   const byId = new Map(records.map((record) => [record._id, record]));
 
-  const findings: DefaultJourneyFinding[] = [];
-  const notAssessed: DefaultJourneyNotAssessed[] = [];
   for (const candidate of named) {
     const record = byId.get(candidate.journeyId);
     if (!record) {
-      notAssessed.push(candidate);
+      resolution.notAssessed.push(candidate);
       continue;
     }
-    findings.push(findingFromRecord(candidate, record));
+    const finding = findingFromRecord(candidate, record, byId);
+    resolution.findings.push(finding);
+    // a gap cannot be ruled out on a node that was never read
+    if (!finding.unprotected && isDoor(record) && hasUnreadNodes(record, byId))
+      resolution.unread ??= `Not every node of the journey \`${candidate.journeyId}\`, or of one it evaluates, could be read`;
   }
-  return { findings, notAssessed };
+  return resolution;
 }

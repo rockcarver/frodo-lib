@@ -60,6 +60,7 @@ export const SAFE_SECURITY_PATHS: Record<
     'defaultJourneyDoubt',
     'defaultJourneySource',
     'defaultJourneyId',
+    'defaultJourneyInnerId',
     'defaultJourneyPath',
     'defaultJourneyNotAssessed',
   ]),
@@ -88,10 +89,12 @@ export const SAFE_SECURITY_PATHS: Record<
     'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
     'signEncOAuth2ClientConfig.userinfoResponseFormat',
     // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the
-    // realm's OAuth2 provider passwordGrantAuthService, the same for every
-    // client of the realm
+    // journey that the realm's password grant takes, the same for every client
+    // of the realm that has the grant
     'passwordGrantJourneyNamed',
+    'passwordGrantJourneySource',
     'passwordGrantJourneyId',
+    'passwordGrantJourneyInnerId',
     'passwordGrantJourneyNotAssessed',
     'passwordGrantJourneyUnprotected',
     'passwordGrantJourneyDoubt',

@@ -47,6 +47,7 @@ import { securityReadFailure } from './Cause';
 import {
   journeyCallees,
   nodesOfClosure,
+  reachedInnerJourneys,
   scopeOfJourneys,
 } from './JourneyClosure';
 import { securityNotApplicable } from './NotApplicable';
@@ -108,6 +109,22 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+
+/**
+ * The library's own readers, with the two that let a read for the subjects of a
+ * scope take only the nodes that it needs, instead of all nodes of the realm.
+ */
+export function scopedSecurityJourneyReaders(): SecurityJourneyReaders {
+  return {
+    readJourneys: readTrees,
+    readNodes: readAllNodes,
+    readNode: readOneNode,
+    readScripts: readAllScripts,
+    readCustomNodes: readNodeTypes,
+    readNodeUnversioned: readOneUnversioned,
+    readNodesByTypeUnversioned: readTypeUnversioned,
+  };
+}
 
 /** Keep what the analysis reads of a journey, and nothing else. */
 function toJourney(tree: unknown): SessionGateJourney | undefined {
@@ -836,7 +853,14 @@ export async function readJourneysSecuritySourceWithCoverage(
     state,
     maxNodeReads = MAX_SECURITY_NODE_READS,
     scope,
-  }: { state: State; maxNodeReads?: number; scope?: SecurityScope },
+    innerJourneys,
+  }: {
+    state: State;
+    maxNodeReads?: number;
+    scope?: SecurityScope;
+    /** With a scope that names subjects: also answer the records of the journeys that they evaluate as inner journeys, and say in each record which those are (see {@link reachedInnerJourneys}) and, in `nodesUnread`, whether a node of the journey was not read. */
+    innerJourneys?: boolean;
+  },
   readers: SecurityJourneyReaders = {
     readJourneys: readTrees,
     readNodes: readAllNodes,
@@ -847,7 +871,7 @@ export async function readJourneysSecuritySourceWithCoverage(
 ): Promise<{ records: SessionGateRecord[]; coverage: JourneysReadCoverage }> {
   // a scope that cannot be read is refused before the first request
   const subjects = subjectsOfScope(scope);
-  const options = { state, maxNodeReads, subjects };
+  const options = { state, maxNodeReads, subjects, innerJourneys };
   if (
     !subjects ||
     !readers.readNodeUnversioned ||
@@ -893,10 +917,12 @@ async function readRecords(
     state,
     maxNodeReads,
     subjects,
+    innerJourneys,
   }: {
     state: State;
     maxNodeReads: number;
     subjects: Set<string> | undefined;
+    innerJourneys?: boolean;
   },
   readers: SecurityJourneyReaders,
   oneByOne: boolean
@@ -1041,8 +1067,11 @@ async function readRecords(
   stayOneByOne();
   // the nodes whose configuration a scoped read needs: those of the journeys that the subjects evaluate, or all of them
   let inside: Set<string> | undefined;
+  /** The journeys that the records are of; every journey without a scope. */
+  let answeredFor = subjects;
   if (subjects) {
     const { closure, widened } = scopeOfJourneys(journeys, known, subjects);
+    if (innerJourneys) answeredFor = closure;
     // a widened read takes the gates of every journey one by one: the bulk read costs less than that
     if (widened && readHeld)
       throw new BulkReadNeeded('the read is widened to every journey');
@@ -1089,6 +1118,8 @@ async function readRecords(
   // gate a session: it comes after every other read that a verdict depends on, so that a realm that names thousands
   // of them never starves the gates' own read, and a node that it does not reach is not opaque, only unread, so
   // these checks find nothing of it rather than doubt it
+  /** The nodes of that pass that were not read: kept apart from `unreadable`, so that no verdict changes, and told in `nodesUnread`. */
+  const extraUnread = new Set<string>();
   {
     const lacking = (): NodeToRead[] =>
       lackingNodes(journeys, known, versions, NONE, needsExtraRead).filter(
@@ -1100,13 +1131,14 @@ async function readRecords(
     const wanted = lacking();
     const allowed = wanted.slice(0, Math.max(0, maxNodeReads - reads));
     if (allowed.length < wanted.length) coverage.capReached = true;
+    for (const { id } of wanted.slice(allowed.length)) extraUnread.add(id);
     reads += allowed.length;
     for (const { id } of allowed) asked.add(id);
     const now = allowed.filter(({ id }) => !inside || inside.has(id));
     coverage.nodeReadsSkipped += skipped(
       allowed.filter((node) => !now.includes(node))
     );
-    await readAll(now, new Set());
+    await readAll(now, extraUnread);
   }
   // every other node that a journey names is read for its digest only: last, so that it takes no read from a verdict, and
   // never for the analysis, so that no verdict depends on it
@@ -1150,9 +1182,20 @@ async function readRecords(
     ...accountChange.get(record._id),
     ...lockoutCoverage.get(record._id),
   }));
-  const records = subjects
-    ? all.filter((record) => subjects.has(record._id))
+  const records = answeredFor
+    ? all.filter((record) => answeredFor.has(record._id))
     : all;
+  if (innerJourneys) {
+    const byName = new Map(journeys.map((journey) => [journey._id, journey]));
+    for (const record of records) {
+      const journey = byName.get(record._id);
+      Object.assign(record, reachedInnerJourneys(journey, known, byName), {
+        nodesUnread: Object.keys(journey?.nodes ?? {}).some(
+          (id) => unreadable.has(id) || extraUnread.has(id)
+        ),
+      });
+    }
+  }
   await addReadDigests(records, {
     trees,
     journeys,
@@ -1183,6 +1226,7 @@ export async function readJourneysSecuritySource(
     state: State;
     maxNodeReads?: number;
     scope?: SecurityScope;
+    innerJourneys?: boolean;
     onCoverage?: (coverage: JourneysReadCoverage) => void;
   },
   readers?: SecurityJourneyReaders

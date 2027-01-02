@@ -2,6 +2,7 @@ import type { State } from '../../../shared/State';
 import type { readAuthenticationSettings } from '../../AuthenticationSettingsOps';
 import { readAuthenticationSettings as readSettings } from '../../AuthenticationSettingsOps';
 import { FrodoError } from '../../FrodoError';
+import { SECURITY_UNREAD } from '../Evaluate';
 import { securityReadFailure } from './Cause';
 import {
   resolveDefaultJourneys,
@@ -56,14 +57,17 @@ export async function readAuthenticationSecuritySource(
  * Read the realm authentication-settings security source, with the flat
  * `defaultJourney*` members added that `authn.default-journey-unprotected`
  * reads: the resolution of {@link resolveDefaultJourneys} over this same
- * realm's `core.orgConfig`, `core.adminAuthModule` and (read again, since
- * this source does not otherwise read it) the OAuth2 provider's
- * `advancedOAuth2Config.passwordGrantAuthService`, flattened to scalars and
- * arrays of scalars (never a nested object) because evidence keeps only
- * those ({@link worstDefaultJourneyFinding}). `defaultJourneyUnprotected` is
- * true when any named candidate is unprotected; the other `defaultJourney*`
- * members describe the one candidate {@link worstDefaultJourneyFinding}
- * picks, to show as evidence, never a second, independent claim.
+ * realm's `core.orgConfig`, `core.adminAuthModule` and (read for this) the
+ * OAuth2 provider's `advancedOAuth2Config.passwordGrantAuthService`, flattened
+ * to scalars and arrays of scalars (never a nested object) because evidence
+ * keeps only those ({@link worstDefaultJourneyFinding}).
+ * `defaultJourneyUnprotected` is true when any named candidate is unprotected;
+ * the other `defaultJourney*` members describe the one candidate
+ * {@link worstDefaultJourneyFinding} picks, to show as evidence, never a
+ * second, independent claim. When no candidate is unprotected and a setting or
+ * the journeys could not be read, the answer says under `SECURITY_UNREAD` that
+ * `defaultJourneyUnprotected` was not read, so that the check is unreadable
+ * and the other checks of the source are not.
  *
  * This is never the function the writer of this source calls:
  * `Writers/AuthenticationSettings.ts` reads and sends back the plain
@@ -81,22 +85,31 @@ export async function readAuthenticationSecuritySourceWithDefaultJourney({
   state: State;
 }): Promise<unknown> {
   const settings = await readAuthenticationSecuritySource({ state });
-  const resolution = await resolveDefaultJourneys({
+  const { findings, notAssessed, unread } = await resolveDefaultJourneys({
     state,
     authnSettings: settings,
   });
-  const worst = worstDefaultJourneyFinding(resolution.findings);
+  const worst = worstDefaultJourneyFinding(findings);
+  const unprotected = findings.some((finding) => finding.unprotected);
   return {
     ...(settings as object),
-    defaultJourneyUnprotected: resolution.findings.some(
-      (finding) => finding.unprotected
-    ),
-    defaultJourneyDoubt: resolution.findings.some((finding) => finding.doubt),
+    defaultJourneyUnprotected: unprotected,
+    defaultJourneyDoubt:
+      unread !== undefined || findings.some((finding) => finding.doubt),
     defaultJourneySource: worst?.source,
     defaultJourneyId: worst?.journeyId,
+    defaultJourneyInnerId: worst?.innerJourneyId,
     defaultJourneyPath: worst?.path ?? [],
-    defaultJourneyNotAssessed: resolution.notAssessed.map(
+    defaultJourneyNotAssessed: notAssessed.map(
       (entry) => `${entry.source}:${entry.journeyId}`
     ),
+    ...(unread !== undefined && !unprotected
+      ? {
+          [SECURITY_UNREAD]: {
+            paths: ['defaultJourneyUnprotected'],
+            reason: unread,
+          },
+        }
+      : {}),
   };
 }

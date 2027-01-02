@@ -42,6 +42,39 @@ export function journeyCallees(
 }
 
 /**
+ * The journeys that a journey evaluates as inner journeys through a node that
+ * the wires from its entry lead to, and whether that cannot be told: the
+ * journey has no entry node, or such a node names no journey of the realm (its
+ * configuration could not be read, for example).
+ *
+ * @internal
+ */
+export function reachedInnerJourneys(
+  journey: SessionGateJourney,
+  known: Map<string, SessionGateNode>,
+  byName: Map<string, SessionGateJourney>
+): { innerJourneys: string[]; innerJourneysUnread: boolean } {
+  const nodes = journey.nodes ?? {};
+  const names = new Set<string>();
+  let unread = journey.entryNodeId === undefined;
+  const seen = new Set<string>();
+  const queue = unread ? [] : [journey.entryNodeId];
+  for (let at = 0; at < queue.length; at++) {
+    const id = queue[at];
+    if (seen.has(id) || !Object.hasOwn(nodes, id)) continue;
+    seen.add(id);
+    if (nodes[id].nodeType === INNER_TREE_NODE_TYPE) {
+      const tree = known.get(id)?.tree;
+      if (typeof tree === 'string' && byName.has(tree)) names.add(tree);
+      else unread = true;
+    }
+    for (const target of Object.values(nodes[id].connections ?? {}))
+      queue.push(target);
+  }
+  return { innerJourneys: [...names], innerJourneysUnread: unread };
+}
+
+/**
  * Whether the journeys that can be reached from `start` hold a cycle of two
  * journeys or more. A journey that names itself is not one: the analysis cuts
  * it at once and nothing in it depends on how it was reached. Iterative, so
