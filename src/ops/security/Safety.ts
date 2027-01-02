@@ -234,6 +234,30 @@ export function securityOwnNumber(
 }
 
 /**
+ * The boolean that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no such
+ * member, one that is not literally `true` or `false`, and a value that
+ * throws when it is asked (a revoked proxy). Never coerced: a string `"true"`
+ * or a number `1` reads as `undefined`, not as `true`.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The boolean, or `undefined`.
+ */
+export function securityOwnBoolean(
+  value: unknown,
+  member: string
+): boolean | undefined {
+  try {
+    const flag = securityOwnMember(value, member);
+    return typeof flag === 'boolean' ? flag : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The list of texts that an object holds itself as data. `undefined` when the
  * member is not a dense list of texts that can be read: a hole, a getter (never
  * called), an entry that is not a text and a value that throws when it is asked

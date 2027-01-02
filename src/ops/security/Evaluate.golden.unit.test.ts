@@ -52,7 +52,14 @@
  * unbounded failing credential path, of a Retry Limit Decision node with no
  * Account Lockout node paired to it, and of such a node's own outcome still
  * diluting a realm's lockout fallback: their nineteen fixtures together are new
- * cases, and no other case moved.
+ * cases, and no other case moved. Four of those nineteen cases moved again,
+ * without becoming new cases, when review corrected the three checks' own
+ * text: internal research labels were removed from the explanation of the
+ * unbounded-guessing check (one case moved) and of the not-enforced check
+ * (one case moved), and the realm-fallback-diluted check's own mitigation no
+ * longer claims to hold independently of the realm, only to reduce the
+ * journey's dependence on it (two cases moved); no finding id or fingerprint
+ * did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -997,7 +1004,7 @@ const GOLDEN: Record<string, string> = {
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
   'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
-    '22061eef3449ed276508',
+    '415143f8ecd4bdda4320',
   'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
@@ -1009,7 +1016,7 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
-    'a3f9f0a0876abdc90a67',
+    '4e297a73b9c8fdd72490',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'fcf558dfc253bcba380c',
   "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
@@ -1021,9 +1028,9 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
   "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'c5179642a169678c351a',
+    'c488d2df8f3f0dae0645',
   'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
-    '9d95d4e7e72ac3bd5859',
+    '71af1baaaf3d02b753da',
   'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
     '88d0d15b3d3d8bf2fdc7',
   'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':

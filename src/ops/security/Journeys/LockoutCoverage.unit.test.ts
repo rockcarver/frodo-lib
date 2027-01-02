@@ -5,10 +5,10 @@
  *
  * The structural analysis of `./LockoutCoverage`, over made-up journeys: whether a failing credential-check path loops
  * with nothing that bounds it, whether a Retry Limit Decision node that does bound it is ever paired with an Account
- * Lockout node of the journey's own, and whether such a node's own path still reaches a top-level Failure (the shape
- * that dilutes whatever a realm's own lockout setting counts, confirmed live by program p1264's LOCKOUT research).
- * Shares its graph reading with `analyzeSessionGates`, but asks a different question of it, exactly as
- * `./UngatedAction` does.
+ * Lockout node of the journey's own that stays effective across a fresh run, and whether such a node's own path still
+ * reaches a top-level Failure (the shape that dilutes whatever a realm's own lockout setting counts, confirmed live by
+ * program p1264's LOCKOUT research). Shares its graph reading with `analyzeSessionGates`, but asks a different question
+ * of it, exactly as `./UngatedAction` does.
  */
 import {
   config,
@@ -39,7 +39,7 @@ const identityStoreGate = (onTrue: string, onFalse: string) =>
   });
 
 describe('analyzeLockoutCoverage: journey.lockout-unbounded-guessing', () => {
-  it('reports a credential node whose failing outcome loops straight back to itself, live-confirmed by J3', () => {
+  it('reports a credential node whose failing outcome loops straight back to itself, live-confirmed by a real tenant', () => {
     const data = snapshot(
       [
         journey('unbounded-self-loop', 'gate', {
@@ -72,7 +72,7 @@ describe('analyzeLockoutCoverage: journey.lockout-unbounded-guessing', () => {
     expect(record.lockoutUnboundedPath.length).toBeGreaterThan(1);
   });
 
-  it('marks the loop a doubt when it closes only through a node the table does not know', () => {
+  it('marks the loop a doubt when it closes only through a node the table does not know, at the very first hop', () => {
     const data = snapshot(
       [
         journey('unbounded-loop-via-unknown', 'gate', {
@@ -81,6 +81,26 @@ describe('analyzeLockoutCoverage: journey.lockout-unbounded-guessing', () => {
         }),
       ],
       [config('gate', IDENTITY_STORE_OUTCOMES), config('mystery', ['done'])]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutUnbounded).toBe(true);
+    expect(record.lockoutUnboundedDoubt).toBe(true);
+  });
+
+  it('marks the loop a doubt when the node the table does not know sits later in the walk, not at the first hop', () => {
+    const data = snapshot(
+      [
+        journey('unbounded-loop-via-unknown-later', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'step'),
+          step: ref('MessageNode', { outcome: 'mystery' }),
+          mystery: ref('SomeVendorDecisionNode', { done: 'gate' }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('step', ['outcome']),
+        config('mystery', ['done']),
+      ]
     );
     const [record] = analyzeLockoutCoverage(data);
     expect(record.lockoutUnbounded).toBe(true);
@@ -118,10 +138,188 @@ describe('analyzeLockoutCoverage: journey.lockout-unbounded-guessing', () => {
     const [record] = analyzeLockoutCoverage(data);
     expect(record.lockoutUnbounded).toBe(false);
   });
+
+  it('marks a loop a doubt, never a clean or a confident finding, when the walk passes an Inner Tree Evaluator node still inside this journey\u2019s own graph', () => {
+    const data = snapshot(
+      [
+        journey('unbounded-via-inner-tree-evaluator', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'inner'),
+          inner: ref('InnerTreeEvaluatorNode', {
+            TRUE: 'gate',
+            FALSE: FAILURE,
+          }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('inner', ['TRUE', 'FALSE'], { tree: 'some-other-journey' }),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    // the loop really does close back on the credential node, by way of the inner evaluator's own TRUE outcome, so it
+    // is not simply absent; but what the inner journey itself would have done is not known, so it is never shown as
+    // a confident critical
+    expect(record.lockoutUnbounded).toBe(true);
+    expect(record.lockoutUnboundedDoubt).toBe(true);
+  });
+
+  it('does not report a loop that never passes through the credential node at all', () => {
+    const data = snapshot(
+      [
+        journey('help-menu-loop-unrelated-to-credential', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'help'),
+          help: ref('MessageNode', { outcome: 'info' }),
+          info: ref('MessageNode', { outcome: 'help' }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('help', ['outcome']),
+        config('info', ['outcome']),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    // help and info loop on each other forever, but that loop never closes back on the credential node itself: it is
+    // not guessing at all, and this check never claims a finding from it
+    expect(record.lockoutUnbounded).toBe(false);
+    expect(record.lockoutUnboundedPath).toEqual([]);
+  });
+
+  it('does not report a loop that starts from the credential node\u2019s own LOCKED outcome: the account is already locked there, not guessed at', () => {
+    const data = snapshot(
+      [
+        journey('locked-outcome-not-guessing', 'gate', {
+          gate: ref('IdentityStoreDecisionNode', {
+            TRUE: SUCCESS,
+            FALSE: 'retry',
+            LOCKED: 'message',
+            CANCELLED: FAILURE,
+            EXPIRED: FAILURE,
+          }),
+          retry: ref('RetryLimitDecisionNode', {
+            Retry: 'gate',
+            Reject: 'lock',
+          }),
+          lock: ref('AccountLockoutNode', { LOCKED: FAILURE }),
+          // the LOCKED outcome leads into a real, undeniable loop back to the credential node, by way of a plain
+          // message: if this check ever walked from LOCKED, it would wrongly call this unbounded guessing
+          message: ref('MessageNode', { outcome: 'gate' }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
+        config('lock', ['LOCKED'], { lockAction: 'LOCK' }),
+        config('message', ['outcome']),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutUnbounded).toBe(false);
+    expect(record.lockoutUnboundedPath).toEqual([]);
+    // the FALSE path is properly bounded and locked, so this journey is otherwise clean
+    expect(record.lockoutRetryWithoutLock).toBe(false);
+  });
+
+  it('does not report a lock reached on the very first wrong password, even though the lock node\u2019s own wiring loops back afterwards', () => {
+    const data = snapshot(
+      [
+        journey('lock-on-first-failure-then-loop', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'lock'),
+          // locks immediately, no Retry Limit Decision node anywhere; the lock node's own outcome loops back to the
+          // credential node, but the walk never follows past a lock it could read as a lock
+          lock: ref('AccountLockoutNode', { LOCKED: 'gate' }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('lock', ['LOCKED'], { lockAction: 'LOCK' }),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutUnbounded).toBe(false);
+    expect(record.lockoutUnboundedPath).toEqual([]);
+    // no Retry Limit Decision node exists on this path at all, so neither of the other two checks claims this shape
+    // either; it is a different, narrower shape than either names
+    expect(record.lockoutRetryWithoutLock).toBe(false);
+    expect(record.lockoutRealmDiluted).toBe(false);
+  });
+
+  it('marks an unreadable credential node a doubt even on its own direct self-loop, not a confident finding', () => {
+    const data = snapshot(
+      [
+        journey('unbounded-self-loop-unreadable-gate', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'gate'),
+        }),
+      ],
+      [],
+      ['gate']
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutUnbounded).toBe(true);
+    expect(record.lockoutUnboundedDoubt).toBe(true);
+  });
+
+  it('reports both a loop and a Retry Limit Decision node from the same failing edge, regardless of which branch sorts first by outcome name', () => {
+    const data = snapshot(
+      [
+        journey('branch-retry-and-loop', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'branch'),
+          // outcome "a" (to the bounded branch) sorts before "b" (to the unbounded loop): a walk that stopped at
+          // its first find, in that order, would only ever see the Retry Limit Decision node and miss the loop
+          branch: ref('ChoiceCollectorNode', { a: 'retry', b: 'gate' }),
+          retry: ref('RetryLimitDecisionNode', {
+            Retry: 'gate',
+            Reject: FAILURE,
+          }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('branch', ['a', 'b']),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 2,
+          incrementUserAttributeOnFailure: true,
+        }),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutUnbounded).toBe(true);
+    expect(record.lockoutUnboundedDoubt).toBe(false);
+    expect(record.lockoutRealmDiluted).toBe(true);
+    expect(record.lockoutRetryLimit).toBe(2);
+  });
+
+  it('reports a doubt, never a silent clean result, when the walk is cut short by the state bound before it could show there is no loop', () => {
+    const data = snapshot(
+      [
+        journey('capped-search-is-a-doubt-not-clean', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'a'),
+          a: ref('MessageNode', { outcome: 'b' }),
+          b: ref('MessageNode', { outcome: 'c' }),
+          // never reached once the walk is capped at two states: without the fix, a walk that stops here for
+          // running out of budget would silently report clean, hiding that a loop might (and here, does) exist
+          // past the point it could still see
+          c: ref('MessageNode', { outcome: 'gate' }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('a', ['outcome']),
+        config('b', ['outcome']),
+        config('c', ['outcome']),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data, { limits: { maxStates: 2 } });
+    expect(record.lockoutUnbounded).toBe(true);
+    expect(record.lockoutUnboundedDoubt).toBe(true);
+  });
 });
 
 describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
-  it('reports a Retry Limit Decision node whose Reject never reaches an Account Lockout node, live-confirmed by J4/J5', () => {
+  it('reports a Retry Limit Decision node whose Reject never reaches an Account Lockout node, live-confirmed by a real tenant', () => {
     const data = snapshot(
       [
         journey('retry-without-lock', 'gate', {
@@ -148,10 +346,10 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
     expect(record.lockoutRetryLimit).toBe(3);
   });
 
-  it('does not report a Retry Limit Decision node whose Reject reaches an Account Lockout node configured to LOCK', () => {
+  it('does not report a Retry Limit Decision node whose Reject reaches an Account Lockout node configured to LOCK, when the node\u2019s own count is saved to the user', () => {
     const data = snapshot(
       [
-        journey('retry-with-lock', 'gate', {
+        journey('retry-with-lock-that-persists', 'gate', {
           gate: identityStoreGate(SUCCESS, 'retry'),
           retry: ref('RetryLimitDecisionNode', {
             Retry: 'gate',
@@ -162,16 +360,43 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
       ],
       [
         config('gate', IDENTITY_STORE_OUTCOMES),
-        config('retry', ['Retry', 'Reject'], { retryLimit: 5 }),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 5,
+          incrementUserAttributeOnFailure: true,
+        }),
         config('lock', ['LOCKED'], { lockAction: 'LOCK' }),
       ]
     );
     const [record] = analyzeLockoutCoverage(data);
     expect(record.lockoutRetryWithoutLock).toBe(false);
     // the journey's own lock still does not change the realm-dilution shape: Reject still reaches Failure, now
-    // through the lock node, which is the J6/J7 shape the fallback-diluted check names separately
+    // through the lock node, which is the shape the fallback-diluted check names separately
     expect(record.lockoutRealmDiluted).toBe(true);
     expect(record.lockoutRetryLimit).toBe(5);
+  });
+
+  it('still reports a Retry Limit Decision node whose Reject reaches a lock, when the node\u2019s own count is not saved to the user: a requester who restarts after every attempt never reaches Reject at all', () => {
+    const data = snapshot(
+      [
+        journey('retry-with-lock-that-does-not-persist', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'retry'),
+          retry: ref('RetryLimitDecisionNode', {
+            Retry: 'gate',
+            Reject: 'lock',
+          }),
+          lock: ref('AccountLockoutNode', { LOCKED: FAILURE }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        // incrementUserAttributeOnFailure is not set: the count starts over on every fresh run
+        config('retry', ['Retry', 'Reject'], { retryLimit: 5 }),
+        config('lock', ['LOCKED'], { lockAction: 'LOCK' }),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutRetryWithoutLock).toBe(true);
+    expect(record.lockoutRetryWithoutLockDoubt).toBe(false);
   });
 
   it('treats an Account Lockout node configured to UNLOCK as not a lock', () => {
@@ -188,7 +413,10 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
       ],
       [
         config('gate', IDENTITY_STORE_OUTCOMES),
-        config('retry', ['Retry', 'Reject'], { retryLimit: 3 }),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
         config('unlock', ['UNLOCKED'], { lockAction: 'UNLOCK' }),
       ]
     );
@@ -210,7 +438,10 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
       ],
       [
         config('gate', IDENTITY_STORE_OUTCOMES),
-        config('retry', ['Retry', 'Reject'], { retryLimit: 3 }),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
         // no configuration for `lock`: its lockAction cannot be read
       ]
     );
@@ -219,7 +450,35 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
     expect(record.lockoutRetryWithoutLockDoubt).toBe(true);
   });
 
-  it('marks the finding a doubt when the node’s own outcomes cannot be told apart from its Retry outcome by name', () => {
+  it('marks the finding a doubt when the doubtful node past Reject sits later in the walk, not the one right after it', () => {
+    const data = snapshot(
+      [
+        journey('retry-doubt-later-in-walk', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'retry'),
+          retry: ref('RetryLimitDecisionNode', {
+            Retry: 'gate',
+            Reject: 'step',
+          }),
+          step: ref('MessageNode', { outcome: 'mystery' }),
+          mystery: ref('SomeVendorDecisionNode', { done: FAILURE }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
+        config('step', ['outcome']),
+        config('mystery', ['done']),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutRetryWithoutLockDoubt).toBe(true);
+    expect(record.lockoutRealmDilutedDoubt).toBe(true);
+  });
+
+  it('marks the finding a doubt when the node\u2019s own outcomes cannot be told apart from its Retry outcome by name', () => {
     const data = snapshot(
       [
         journey('retry-outcomes-unnamed', 'gate', {
@@ -229,17 +488,51 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
       ],
       [
         config('gate', IDENTITY_STORE_OUTCOMES),
-        config('retry', ['A', 'B'], { retryLimit: 3 }),
+        config('retry', ['A', 'B'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
       ]
     );
     const [record] = analyzeLockoutCoverage(data);
     expect(record.lockoutRetryWithoutLockDoubt).toBe(true);
     expect(record.lockoutRealmDilutedDoubt).toBe(true);
   });
+
+  it('marks the finding a doubt, never a confident high finding, when the walk past Reject reaches an Inner Tree Evaluator node still inside this journey\u2019s own graph', () => {
+    const data = snapshot(
+      [
+        journey('retry-then-inner-tree-evaluator', 'gate', {
+          gate: identityStoreGate(SUCCESS, 'retry'),
+          retry: ref('RetryLimitDecisionNode', {
+            Retry: 'gate',
+            Reject: 'inner',
+          }),
+          // the inner journey might itself lock the account; this analysis cannot see into it, so the node is read
+          // as a doubt, not as a clean pass
+          inner: ref('InnerTreeEvaluatorNode', {
+            TRUE: FAILURE,
+            FALSE: FAILURE,
+          }),
+        }),
+      ],
+      [
+        config('gate', IDENTITY_STORE_OUTCOMES),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
+        config('inner', ['TRUE', 'FALSE'], { tree: 'some-other-journey' }),
+      ]
+    );
+    const [record] = analyzeLockoutCoverage(data);
+    expect(record.lockoutRetryWithoutLock).toBe(true);
+    expect(record.lockoutRetryWithoutLockDoubt).toBe(true);
+  });
 });
 
 describe('analyzeLockoutCoverage: journey.lockout-realm-fallback-diluted', () => {
-  it('does not report dilution once the Retry Limit Decision node’s Reject never reaches a top-level Failure', () => {
+  it('does not report dilution once the Retry Limit Decision node\u2019s Reject never reaches a top-level Failure', () => {
     const data = snapshot(
       [
         journey('retry-lock-never-fails', 'gate', {
@@ -253,7 +546,10 @@ describe('analyzeLockoutCoverage: journey.lockout-realm-fallback-diluted', () =>
       ],
       [
         config('gate', IDENTITY_STORE_OUTCOMES),
-        config('retry', ['Retry', 'Reject'], { retryLimit: 3 }),
+        config('retry', ['Retry', 'Reject'], {
+          retryLimit: 3,
+          incrementUserAttributeOnFailure: true,
+        }),
         config('lock', ['LOCKED'], { lockAction: 'LOCK' }),
       ]
     );

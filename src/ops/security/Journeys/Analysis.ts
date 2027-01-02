@@ -168,6 +168,19 @@ export interface SessionGateNode {
   passwordAttribute?: string;
   /** The count a Retry Limit Decision node bounds its loop by, read from its own configuration; absent when it was not read or is not a finite number. */
   retryLimit?: number;
+  /**
+   * Whether a Retry Limit Decision node saves its own count to an attribute of
+   * the user ("Save Retry Limit to User" in the platform's own admin UI), so
+   * that the count survives a fresh run of the journey; read from its own
+   * configuration. Absent when it was not read or is not literally `true` or
+   * `false`, which the analysis that reads it treats as not set (`false`):
+   * live research found that a journey whose failing path reaches a Retry
+   * Limit Decision node with this unset is not, in practice, bound by that
+   * node at all, since a requester who restarts the journey after every
+   * single failing attempt never reaches the node's own `Reject`. See
+   * `journey.lockout-not-enforced`.
+   */
+  incrementUserAttributeOnFailure?: boolean;
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
