@@ -181,13 +181,9 @@ describe('the recorded journeys of the library', () => {
       FrodoTestJourney3: ['journey.session-gate-unverifiable'],
       FrodoTestJourney6: ['journey.session-gate-unverifiable'],
       FrodoTestJourney7: ['journey.session-gate-unverifiable'],
-      // Login has the textbook Identity Store Decision -> Retry Limit -> (Reject) Account Lockout pattern: the Retry
-      // Limit Decision node's own Reject still reaches a top-level Failure, through the lock, which is exactly the
-      // realm-dilution shape even though the journey also locks the account itself (see journey.lockout-realm-fallback-diluted)
-      Login: [
-        'journey.lockout-realm-fallback-diluted',
-        'journey.no-anti-automation-signal',
-      ],
+      // Login has the textbook Identity Store Decision -> Retry Limit -> (Reject) Account Lockout pattern: it locks
+      // the account itself, so journey.lockout-realm-fallback-diluted does not report it
+      Login: ['journey.no-anti-automation-signal'],
       OrphanedTest: ['journey.gate-condition-reaches-success'],
       ProgressiveProfile: ['journey.inner-journey-directly-callable'],
       Registration: ['journey.open-registration-session'],

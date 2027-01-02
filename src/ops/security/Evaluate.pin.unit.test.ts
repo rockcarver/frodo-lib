@@ -479,7 +479,7 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
     'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
+  'journey.lockout-realm-fallback-diluted: a journey that locks the account itself is not reported: its record carries no dilution':
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
     'the lockout-coverage checks came after the table was written',
