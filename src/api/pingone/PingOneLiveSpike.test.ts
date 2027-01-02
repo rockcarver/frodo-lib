@@ -13,18 +13,16 @@
  *
  *     npm run test:only -- src/api/pingone/PingOneLiveSpike.test.ts
  *
- * STATUS AT THE TIME THIS WAS WRITTEN: the worker application named by the
- * credentials above answered the token endpoint with
- * `invalid_client: Client is disabled` — a live 400 from PingOne's own
- * token endpoint, not a code or sandbox problem. No recording exists yet,
- * so replay currently fails every test below with "Recording for the
- * following request is not found". This mirrors the `create-test-
- * recordings` skill's own guidance for exactly this situation ("write the
- * test, say in the pull request that it needs a recording, and stop"):
- * enable the worker application in the PingOne admin console, then run the
- * record command above once. Afterwards, scan the new recordings exactly
- * as this spike's own report did (`grep` for the real secret and for any
- * `Bearer `/`Basic ` value) before committing them.
+ * STATUS: recorded against one real PingOne trial environment (`solutionType:
+ * WF_TRIAL`) once the worker application was enabled and given the
+ * "Identity Data Read Only" role the environment's `p1-spike.env.template`
+ * suggested (role name inferred from behavior, not read back — see test 5's
+ * own remarks). That role reads the Bill of Materials and lists risk
+ * predictors, risk policy sets and verify policies, but cannot read the
+ * worker's own role assignments (403 `ACCESS_FAILED`) or list applications
+ * — `recordFailedRequests: true` (set in `PingOneAutoSetupPolly.ts`, same as
+ * every other recorded test in this codebase) captured that failure too, so
+ * test 5 asserts it rather than assuming success.
  *
  * This one file exercises every read this spike covers (PLAN.md P1-02),
  * against one set of credentials, rather than splitting across five
@@ -33,6 +31,7 @@
  * independent features. The per-module `*.unit.test.ts` files next to each
  * `*Api.ts` already cover each module's own logic offline.
  */
+import { FrodoError } from '../../ops/FrodoError';
 import { readBillOfMaterials } from './BillOfMaterialsApi';
 import { autoSetupPollyForPingOne } from './PingOneAutoSetupPolly';
 import type { PingOneCredentials } from './PingOneTypes';
@@ -107,8 +106,27 @@ describe('PingOne read-only spike (P1-02)', () => {
     expect(policies).toMatchSnapshot();
   });
 
-  test('5: reads the role assignments of the worker application itself', async () => {
-    const roles = await readWorkerRoleAssignments({ credentials });
-    expect(roles).toMatchSnapshot();
+  test('5: the worker cannot read its own role assignments under the least-privileged read role', async () => {
+    // Confirmed live: "Identity Data Read Only" (the role the environment's
+    // p1-spike.env.template suggested) reads the Bill of Materials and lists
+    // Protect/Verify data (tests 1-4), but PingOne answers this call with a
+    // 403 `ACCESS_FAILED` ("The actor attempting to perform the request is
+    // not authorized"), not a 404 -- the path itself is plausible (PingOne
+    // evaluated authorization for a real resource, rather than saying the
+    // route does not exist), but reading an application's own role
+    // assignments needs a broader role than the one this worker holds. A
+    // future PR-01/P1-04 credential, or a read of this specific endpoint,
+    // needs a role with that right (candidates from the organization's own
+    // role catalog: "Environment Admin" or "Configuration Read Only" -- not
+    // tried here, out of scope for a read-only spike that must not change
+    // what this worker can do).
+    let caught: InstanceType<typeof FrodoError> | undefined;
+    try {
+      await readWorkerRoleAssignments({ credentials });
+    } catch (error) {
+      caught = error as InstanceType<typeof FrodoError>;
+    }
+    expect(caught).toBeInstanceOf(FrodoError);
+    expect(caught?.httpStatus).toBe(403);
   });
 });

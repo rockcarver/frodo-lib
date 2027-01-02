@@ -17,12 +17,21 @@
  * Everything else here is the exact same mechanism: the same Polly.js
  * packages (`@pollyjs/core`, `@pollyjs/adapter-node-http`,
  * `@pollyjs/persister-fs`), registered through the same
- * `createFrodoNodeHttpAdapter`, the same `recordingsDir` resolution (found
- * through the `frodo-lib` path segment, so a clone must be named exactly
- * that, same as every other recorded test), the same
- * `defaultMatchRequestsBy`, and the same `filterRecording` secret scrub
- * that every other recorded test in this codebase runs before a recording
- * is written.
+ * `createFrodoNodeHttpAdapter`, the same `defaultMatchRequestsBy`, and the
+ * same `filterRecording` secret scrub that every other recorded test in
+ * this codebase runs before a recording is written.
+ *
+ * One deliberate difference: `recordingsDir` here is computed relative to
+ * this file (`path.join(__dirname, '..', '..', 'test', 'mock-recordings')`),
+ * not by `utils/AutoSetupPolly.ts`'s regex that finds the nearest `frodo-\w
+ * {3}` path segment. That regex is greedy and matches the *first* such
+ * segment, which is correct in a plain clone (named `frodo-lib`, with
+ * nothing else in its path that matches `frodo-\w{3}`), but resolves to the
+ * outer checkout's `src/test/mock-recordings`, not this worktree's own, when
+ * run from a nested git worktree whose own path also contains the literal
+ * segment `frodo-lib` (for example `frodo-lib/.claude/worktrees/<id>/...`,
+ * as a coding agent's workspace commonly is) — the exact scenario this
+ * spike was recorded in. A relative join has no such ambiguity.
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,15 +55,39 @@ Polly.register(FSPersister);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Same recordings root as every other recorded test in this codebase.
-const recordingsDir = __dirname.replace(
-  /^(.*\/frodo-\w{3})(.*)$/gi,
-  '$1/src/test/mock-recordings'
+// Same recordings root as every other recorded test in this codebase
+// (`src/test/mock-recordings`), reached by a plain relative join instead of
+// `utils/AutoSetupPolly.ts`'s path-segment regex -- see this file's remarks.
+const recordingsDir = path.join(
+  __dirname,
+  '..',
+  '..',
+  'test',
+  'mock-recordings'
 );
 
 const mode =
   process.env.FRODO_POLLY_MODE === 'record' ? MODES.RECORD : MODES.REPLAY;
 const recordIfMissing = mode === MODES.RECORD;
+
+// Every id this spike scrubs (environment, organization, worker client) is a
+// UUID. Polly computes a request's match identifier from its *live* pathname
+// before `beforePersist` ever runs (see `obfuscateIdentifiers` below) -- by
+// the time a recording is scrubbed for commit, the identifier used to look
+// it up again is already frozen. A recording run's pathname necessarily
+// carries the real ids (the live call has to reach the real environment); a
+// replaying run's pathname carries this file's fixed placeholders instead.
+// Matching on the literal pathname would then never find the recording it
+// just made. Normalizing every UUID-shaped segment to one fixed token before
+// Polly hashes it sidesteps that: both a real id and its placeholder are
+// UUID-shaped, so the normalized pathname is identical either way, and
+// nothing about *which* ids are present ever affects matching.
+const UUID_PATTERN =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+function normalizePingOnePathname(pathname: string): string {
+  return pathname.replace(UUID_PATTERN, '<uuid>');
+}
 
 /**
  * A real value to replace with a fixed placeholder before a recording is
@@ -107,7 +140,13 @@ export function autoSetupPollyForPingOne(
     persisterOptions: {
       fs: { recordingsDir },
     },
-    matchRequestsBy: defaultMatchRequestsBy(),
+    matchRequestsBy: {
+      ...defaultMatchRequestsBy(),
+      url: {
+        ...defaultMatchRequestsBy().url,
+        pathname: normalizePingOnePathname,
+      },
+    },
   });
   if (mode === MODES.RECORD) {
     beforeEach(() => {
