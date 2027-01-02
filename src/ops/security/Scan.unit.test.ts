@@ -1470,7 +1470,10 @@ describe('a scan limited to families', () => {
     { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [probe] },
   ];
   const bundledAth = BUILTIN_SECURITY_CATALOGUE.checks
-    .filter((check) => check.family === 'ATH')
+    .filter(
+      (check) =>
+        check.family === 'ATH' && check.applies.deployments.includes('cloud')
+    )
     .map((check) => check.id)
     .sort();
 

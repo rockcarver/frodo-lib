@@ -89,6 +89,7 @@ async function readLogged(
             accountChangeUngated: _accountChangeUngated,
             accountChangeDoubt: _accountChangeDoubt,
             accountChangePath: _accountChangePath,
+            accountChangeSessionBound: _accountChangeSessionBound,
             // set by analyzeLockoutCoverage of the same snapshot, which did not exist when these digests were pinned
             lockoutUnbounded: _lockoutUnbounded,
             lockoutUnboundedDoubt: _lockoutUnboundedDoubt,

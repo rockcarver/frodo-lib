@@ -74,19 +74,24 @@ describe('what a scan makes of the mitigation of a finding', () => {
   it.each(
     fixturesWithFindings.filter(([, check]) => check.mitigation.length > 1)
   )(
-    'lists the levels that apply, the third as the hard stop, for %s',
+    'lists the levels that apply, the declared hard stop among them, for %s',
     async (_name, check, fixture) => {
       const findings = await runFixture(check, fixture);
       expect(findings.length).toBeGreaterThan(0);
+      // every level of the check, and what it is without its first entry: the
+      // only entry any bundled check conditions on `when` today, so the only
+      // way a level can be missing from a finding's plan is at the front.
+      const full = check.mitigation.map((entry) => entry.level);
+      const droppingFirst = full.slice(1);
+      const hardStopLevel = check.mitigation.find(
+        (entry) => entry.hardStop === true
+      )?.level;
       for (const finding of findings) {
         const levels = finding.mitigation.map((plan) => plan.level);
-        expect([
-          [1, 2, 3],
-          [2, 3],
-        ]).toContainEqual(levels);
+        expect([full, droppingFirst]).toContainEqual(levels);
         expect(
           finding.mitigation.map((plan) => plan.hardStop === true)
-        ).toEqual(levels.map((level) => level === 3));
+        ).toEqual(levels.map((level) => level === hardStopLevel));
         expect(securityMitigationPlansOf(finding)).toBe(finding.mitigation);
       }
     }

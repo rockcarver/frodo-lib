@@ -56,7 +56,13 @@ const settings = (httpOnly: boolean) => ({
   _rev: '7',
   trees: { authenticationTreeCookieHttpOnly: httpOnly, other: 'kept' },
   security: { sharedSecret: { $string: '&{am.authentication.shared.secret}' } },
-  accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  accountlockout: {
+    loginFailureLockoutMode: false,
+    loginFailureCount: 5,
+    lockoutDuration: 0,
+    storeInvalidAttemptsInDataStore: true,
+    loginFailureDuration: 300,
+  },
 });
 
 const scan = async (

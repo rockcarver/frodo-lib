@@ -401,6 +401,38 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a mapping to a missing secret came after the table was written',
   'secrets.mapping-secret-missing: every secret exists':
     'the check of a mapping to a missing secret came after the table was written',
+  'authn.lockout-ineffective: a count of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a window of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a positive count and window are clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 50 exceeds the policy ceiling':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 10 is at the ceiling, not over it':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 10 minute window is shorter than the policy minimum':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 300 minute window is not short':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count above 0 is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count of 0 is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage off is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage on is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: both set is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: neither set is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-disabled: lockout off is still a finding with a customized count and window':
+    'this inline fixture came after the table was written',
+  "authn.lockout-window-short: a window of 0 is authn.lockout-ineffective's finding, not this one":
+    'this inline fixture came after the table was written',
+  'authn.lockout-ineffective: a negative count is flagged defensively':
+    'this inline fixture came after the table was written',
   'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
   'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
@@ -459,6 +491,16 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'the check of a session-bound account change came after the table was written',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    'the check of a session-bound account change came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

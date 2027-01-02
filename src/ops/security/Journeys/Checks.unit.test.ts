@@ -3,16 +3,17 @@
  *
  *        npm run test:only Journeys/Checks
  *
- * The sixteen bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are
- * never reported, and that every journey is reported by at most one of the ten session-gate checks (the more specific
- * finding wins). Two further checks, `journey.lockout-unlock-unconditional` and `journey.account-change-ungated`, ask a
- * different question (an unconditional unlock, or an ungated account change) and can fire alongside a session-gate
+ * The seventeen bundled journey checks together: what the analysis reports for the synthetic controls, which journeys
+ * are never reported, and that every journey is reported by at most one of the ten session-gate checks (the more
+ * specific finding wins). Three further checks, `journey.lockout-unlock-unconditional`,
+ * `journey.account-change-ungated` and `journey.account-change-ungated-session-bound`, ask a different question (an
+ * unconditional unlock, or an ungated account change, session-bound or not) and can fire alongside a session-gate
  * finding. `journey.no-anti-automation-signal` is a different question again and only ever fires where the ten
  * session-gate checks are silent, on a journey verdict `GATED`. The last three, built on the lockout-coverage
  * analysis of a journey's own failing credential-check path (`journey.lockout-unbounded-guessing`,
  * `journey.lockout-not-enforced` and `journey.lockout-realm-fallback-diluted`), ask yet another question again and
  * can also fire alongside a session-gate finding, or each other. The fixtures inside each check file show one check
- * at a time; these tests run all sixteen over the same records.
+ * at a time; these tests run all seventeen over the same records.
  */
 import {
   config,
@@ -51,7 +52,8 @@ const record = (
   callers: 0,
   path: [],
   opaqueNodes: 0,
-  // neither true by default, so that a fixture of the other ten checks never trips the eleventh by accident
+  // passwordGate false and antiAutomationSignal true by default, so that a fixture of the
+  // other ten checks never trips the eleventh (passwordGate true, antiAutomationSignal false) by accident
   passwordGate: false,
   antiAutomationSignal: true,
   ...fields,
@@ -68,9 +70,10 @@ const VERDICTS: SessionGateVerdict[] = [
 ];
 
 describe('the journey checks', () => {
-  it('are the nine of the first slice, the email link, and the two ungated-action checks, each with a unique id', () => {
+  it('are the nine of the first slice, the email link, and the seven others, each with a unique id', () => {
     expect(JOURNEY_CHECKS.map((check) => check.id).sort()).toEqual([
       'journey.account-change-ungated',
+      'journey.account-change-ungated-session-bound',
       'journey.custom-gate-undeclared',
       'journey.email-link-not-bound',
       'journey.gate-condition-reaches-success',
@@ -387,6 +390,7 @@ describe('the journey checks', () => {
       'journey.email-link-not-bound': 'review',
       'journey.lockout-unlock-unconditional': 'critical',
       'journey.account-change-ungated': 'critical',
+      'journey.account-change-ungated-session-bound': 'review',
       'journey.no-anti-automation-signal': 'info',
       'journey.lockout-unbounded-guessing': 'critical',
       'journey.lockout-not-enforced': 'high',

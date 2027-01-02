@@ -23,7 +23,8 @@ export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
 /** The node type that creates a new identity: the path that reaches it is registration, not a takeover of an existing one. */
 export const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
-const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
+/** The node type that reads the existing session: a journey that has one on a path is session-bound (step-up). */
+export const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
 /** The node type whose outcomes are the choices it offers, so that a renamed choice is another outcome id. */
 const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
 /** The node type that finds the account by an attribute of what the requester gave. */
@@ -321,12 +322,13 @@ export interface SessionGateRecord {
    * A node of this journey's own graph, the children of a page included, is
    * one of the gates that check a password or another directory-held
    * credential (`IdentityStoreDecisionNode`, `DataStoreDecisionNode`,
-   * `LdapDecisionNode`, `ADDecisionNode`): whether guessing at this journey
-   * has a point at all. Read over every node that the journey itself holds,
-   * whatever its place in the graph and whether or not it lies on `path`;
-   * never over a node of an inner journey that this one evaluates, and never
-   * true of a node that the table cannot resolve to one of these four types,
-   * however it is written (a script, a remote call).
+   * `LdapDecisionNode`, `ADDecisionNode`, `PassthroughAuthenticationNode`):
+   * whether guessing at this journey has a point at all. Read over every node
+   * that the journey itself holds, whatever its place in the graph and
+   * whether or not it lies on `path`; never over a node of an inner journey
+   * that this one evaluates, and never true of a node that the table cannot
+   * resolve to one of these five types, however it is written (a script, a
+   * remote call).
    */
   passwordGate: boolean;
   /**
@@ -387,6 +389,14 @@ export interface SessionGateRecord {
   accountChangeDoubt?: boolean;
   /** With `accountChangeUngated`: the path that shows it, as `path` above. */
   accountChangePath?: string[];
+  /**
+   * With `accountChangeUngated`: the reachable path starts from a Session
+   * Data node that reads an existing session. Named apart from `sessionBound`
+   * above (a different path, the one to Success that this analysis itself
+   * reports) so that merging the two analyses' records never has one
+   * silently overwrite the other.
+   */
+  accountChangeSessionBound?: boolean;
 }
 
 export type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
@@ -1036,6 +1046,8 @@ export function analyzeSessionGates(
     return members;
   };
 
+  // PASSWORD_GATE_NODE_TYPES is the module-level constant above (exported, and already read by
+  // src/ops/security/Journeys/LockoutCoverage.ts): no second, local declaration of the same set here
   const passwordGate = (name: string): boolean =>
     ownMembers(name).some((member) =>
       PASSWORD_GATE_NODE_TYPES.has(member.type)

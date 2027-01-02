@@ -188,10 +188,13 @@ describe('every bundled check plans from its own fixtures', () => {
   const cases: [string, Fixture][] = [];
   // the mitigation of a finding that belongs to no realm is not offered, and a
   // journey check with levels also reads what names the journey: it is planned,
-  // at every level of every fixture, in the tests of the journey levels
+  // at every level of every fixture, in the tests of the journey levels.
+  // `authn.lockout-attempts-not-stored` does not apply to the `cloud` deployment
+  // that this suite's `state` uses, so it has its own test below, under `classic`.
   const inRealm = loaded.checks.filter(
     (check) =>
       check.component === 'am' &&
+      check.id !== 'authn.lockout-attempts-not-stored' &&
       !(check.read === 'journeys' && check.mitigation[0].strategy !== 'manual')
   );
   for (const check of inRealm)
@@ -269,6 +272,38 @@ describe('every bundled check plans from its own fixtures', () => {
           );
       }
     }
+  });
+
+  it('plans authn.lockout-attempts-not-stored on a classic deployment, where it applies', async () => {
+    const check = bundled('authn.lockout-attempts-not-stored');
+    const classicState = StateImpl({
+      deploymentType: 'classic',
+      host: 'https://example.invalid/am',
+      realm: 'alpha',
+    });
+    const data = {
+      accountlockout: {
+        loginFailureLockoutMode: true,
+        storeInvalidAttemptsInDataStore: false,
+      },
+    };
+    const readSource = readerOf({ [check.read]: data });
+    const { findings } = await scanSecurity({
+      state: classicState,
+      realm: 'alpha',
+      versions,
+      checks: [check.id],
+      readSource,
+    });
+    expect(findings).toHaveLength(1);
+    const [found] = await planMitigation({
+      state: classicState,
+      findings,
+      versions,
+      readSource,
+    });
+    expect(found.status).toBe('ready');
+    expect(found.writes.some((step) => step.writes)).toBe(true);
   });
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {
@@ -442,6 +477,9 @@ describe('a plan is as fresh as the read it comes from', () => {
     accountlockout: {
       loginFailureLockoutMode: on,
       loginFailureCount: count,
+      lockoutDuration: 0,
+      storeInvalidAttemptsInDataStore: true,
+      loginFailureDuration: 300,
     },
   });
   const lockoutFindings = () =>
@@ -839,6 +877,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -872,6 +913,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -933,6 +977,9 @@ describe('the finding that is passed in is trusted for four things only', () => 
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
     });
@@ -1050,7 +1097,13 @@ describe('data that the writes do not fit', () => {
       }
     );
   const lockout = {
-    accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+    accountlockout: {
+      loginFailureLockoutMode: false,
+      loginFailureCount: 5,
+      lockoutDuration: 0,
+      storeInvalidAttemptsInDataStore: true,
+      loginFailureDuration: 300,
+    },
   };
   const noCopy = { clears: false, remaining: 0, assertsOk: false };
 
@@ -1421,6 +1474,9 @@ describe('several checks of one source, and several sources', () => {
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
       },
       'session-service': { maxIdleTime: 120, maxSessionTime: 1200 },
@@ -1487,7 +1543,13 @@ describe('several checks of one source, and several sources', () => {
 describe('a plan reads only what it needs, once', () => {
   const answers: Answers = {
     'authn-settings': {
-      accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+      accountlockout: {
+        loginFailureLockoutMode: false,
+        loginFailureCount: 5,
+        lockoutDuration: 0,
+        storeInvalidAttemptsInDataStore: true,
+        loginFailureDuration: 300,
+      },
     },
     'session-service': { maxIdleTime: 120, maxSessionTime: 1200 },
     'oauth2-clients': [client('c1', ['implicit', 'password'])],
@@ -1592,6 +1654,9 @@ describe('a plan holds nothing that it should not', () => {
         accountlockout: {
           loginFailureLockoutMode: false,
           loginFailureCount: 5,
+          lockoutDuration: 0,
+          storeInvalidAttemptsInDataStore: true,
+          loginFailureDuration: 300,
         },
         security: { sharedSecret: planted },
       },

@@ -1,10 +1,17 @@
 import type { SecurityCheck } from '../../SecurityTypes';
 import authnDemoKeyAlias from './authn-settings/authn.demo-key-alias.json' with { type: 'json' };
+import authnLockoutAttemptsNotStored from './authn-settings/authn.lockout-attempts-not-stored.json' with { type: 'json' };
+import authnLockoutCountHigh from './authn-settings/authn.lockout-count-high.json' with { type: 'json' };
+import authnLockoutCustomAttributeOrphaned from './authn-settings/authn.lockout-custom-attribute-orphaned.json' with { type: 'json' };
 import authnLockoutDisabled from './authn-settings/authn.lockout-disabled.json' with { type: 'json' };
+import authnLockoutIneffective from './authn-settings/authn.lockout-ineffective.json' with { type: 'json' };
+import authnLockoutWarningEnumeration from './authn-settings/authn.lockout-warning-enumeration.json' with { type: 'json' };
+import authnLockoutWindowShort from './authn-settings/authn.lockout-window-short.json' with { type: 'json' };
 import authnTreeCookieNotHttponly from './authn-settings/authn.tree-cookie-not-httponly.json' with { type: 'json' };
 import envCertificateExpired from './env-certificates/env.certificate-expired.json' with { type: 'json' };
 import envCertificateExpiring from './env-certificates/env.certificate-expiring.json' with { type: 'json' };
 import idmAccessPolicyWildcard from './idm-access/idm.access-policy-wildcard.json' with { type: 'json' };
+import journeyAccountChangeUngatedSessionBound from './journeys/journey.account-change-ungated-session-bound.json' with { type: 'json' };
 import journeyAccountChangeUngated from './journeys/journey.account-change-ungated.json' with { type: 'json' };
 import journeyCustomGateUndeclared from './journeys/journey.custom-gate-undeclared.json' with { type: 'json' };
 import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.json' with { type: 'json' };
@@ -49,6 +56,12 @@ import sessionMaxTimeLong from './session-service/session.max-time-long.json' wi
 /** Complete bundled check set, assembled from individually maintained data files. */
 export const BUILTIN_SECURITY_CHECKS = [
   authnLockoutDisabled,
+  authnLockoutIneffective,
+  authnLockoutCountHigh,
+  authnLockoutWindowShort,
+  authnLockoutWarningEnumeration,
+  authnLockoutAttemptsNotStored,
+  authnLockoutCustomAttributeOrphaned,
   authnTreeCookieNotHttponly,
   authnDemoKeyAlias,
   sessionIdleTimeoutLong,
@@ -73,6 +86,7 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeyEmailLinkNotBound,
   journeyLockoutUnlockUnconditional,
   journeyAccountChangeUngated,
+  journeyAccountChangeUngatedSessionBound,
   journeyNoAntiAutomationSignal,
   journeyLockoutUnboundedGuessing,
   journeyLockoutNotEnforced,

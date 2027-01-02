@@ -13,6 +13,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
 import { SKIPPED_REASON, UNKNOWN_ERROR } from './Apply';
 import { BUILTIN_SECURITY_CATALOGUE, loadSecurityCatalogue } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
@@ -327,6 +328,92 @@ describe('an entry that no mitigation could have written', () => {
         ],
       })
     ).toBe(NOT_ONE_LEVEL);
+  });
+
+  it('does not let a prototype `script` make a scriptless manual level cover what only two levels write together', async () => {
+    // `isOneLevel` asks, for each level of the check, whether that one level's
+    // own `script` covers every path the entry changes. Build a check, under
+    // the real `authn.lockout-disabled` id so its rows of `ALLOWED_SECURITY_WRITES`
+    // still apply, whose level 1 covers only the mode flag and whose level 2 is
+    // `manual` with no `script` member at all, like the real levels 2-4 of this
+    // check. An entry that changes both the mode flag and the count (each a
+    // real row, so `securityRevertProblem` lets it through) is one that no
+    // level of this mitigation covers by itself, so it must be refused.
+    const realLoaded = loadSecurityCatalogue({ policy, versions });
+    const realCheck = realLoaded.checks.find((item) => item.id === LOCKOUT)!;
+    const COUNT_PATH = 'accountlockout.loginFailureCount';
+    const splitCheck = {
+      ...realCheck,
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'assisted',
+          summary: 'Turn lockout on.',
+          preconditions: [],
+          reversible: true,
+          manual: { docs: [] },
+          script: [{ op: 'set', path: LOCKOUT_ROW.path, to: true }],
+        },
+        {
+          level: 2,
+          strategy: 'manual',
+          summary: 'Lower the count by hand.',
+          preconditions: [],
+          reversible: true,
+          manual: { docs: [] },
+          // no `script`: like the real levels 2-4 of this check
+        },
+      ],
+    };
+    const loaded = {
+      ...realLoaded,
+      checks: realLoaded.checks.map((item) =>
+        item.id === LOCKOUT ? splitCheck : item
+      ),
+    };
+    const entry: SecurityJournalEntry = {
+      ...lockoutEntry(),
+      changes: [
+        { path: LOCKOUT_ROW.path, from: false, to: true },
+        { path: COUNT_PATH, from: 5, to: 10 },
+      ],
+    };
+    const run = async () => {
+      const writer = memoryWriter();
+      const [result] = await revertSecurityMitigations(
+        {
+          journal: journalOf(entry),
+          selector: { run: 'run-1' },
+          realm: '/alpha',
+          loaded:
+            loaded as unknown as RevertSecurityMitigationsOptions['loaded'],
+          deployment: 'cloud',
+          versions: {
+            lib: NEWEST_VERSION,
+            catalogue: BUILTIN_SECURITY_CATALOGUE.catalogue,
+          },
+          saveJournal: () => {},
+          state: stateOf(),
+        },
+        { readEnvInfo: open, writerFor: () => writer }
+      );
+      return { status: result.status, reason: result.reason };
+    };
+    const clean = await run();
+    expect(clean).toEqual({ status: 'refused', reason: NOT_ONE_LEVEL });
+    // a prototype that hands a `script` to every plain object, covering both
+    // paths together, must not let level 2 (which has none of its own) pass
+    // as if it did
+    const polluted = await withPollutedPrototypes(
+      {
+        script: [
+          { op: 'set', path: LOCKOUT_ROW.path, to: true },
+          { op: 'set', path: COUNT_PATH, to: 10 },
+        ],
+      },
+      run
+    );
+    expect(polluted).toEqual(clean);
   });
 });
 

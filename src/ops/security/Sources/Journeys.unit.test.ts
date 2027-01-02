@@ -353,6 +353,7 @@ describe('the journeys source', () => {
         'accountChangeUngated',
         'accountChangeDoubt',
         'accountChangePath',
+        'accountChangeSessionBound',
         // set by analyzeLockoutCoverage of the same snapshot
         'lockoutUnbounded',
         'lockoutUnboundedDoubt',
