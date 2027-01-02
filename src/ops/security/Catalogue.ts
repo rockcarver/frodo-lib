@@ -415,7 +415,13 @@ export function validateSecurityCheck(
         !mitigation.manual?.docs?.length
       )
         atPlace(`${label}.manual needs a console path, REST call, or docs`);
-      if (strategy !== 'manual' && !(mitigation.script ?? []).length)
+      // read as an own member: a level without one (every `manual` level may lack
+      // it) must not pick up a polluted `Object.prototype.script` instead
+      const script = securityOwnMember(mitigation, 'script');
+      if (
+        strategy !== 'manual' &&
+        !(Array.isArray(script) ? script : []).length
+      )
         at('assisted mitigations need a script');
       if (
         strategy !== 'manual' &&
@@ -486,10 +492,11 @@ export function validateSecurityCheck(
         if (value.op === 'set-in-element')
           predicate(value.where, 'script set-in-element.where', inList);
       };
-      if (mitigation.script !== undefined && !Array.isArray(mitigation.script))
+      if (script !== undefined && !Array.isArray(script))
         atPlace(`${label}.script must be a list`);
       else
-        for (const value of mitigation.script ?? []) step(value, 0, new Map());
+        for (const value of (script as SecurityScriptStep[] | undefined) ?? [])
+          step(value, 0, new Map());
       for (const [name, specification] of Object.entries(
         (securityOwnMember(mitigation, 'params') ?? {}) as NonNullable<
           SecurityMitigationEntry['params']

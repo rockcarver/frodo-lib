@@ -328,7 +328,13 @@ describe('the failure threshold of a baseline comparison', () => {
 
 describe('the planning of mitigations on the facade', () => {
   const lockoutSource = () => ({
-    accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+    accountlockout: {
+      loginFailureLockoutMode: false,
+      loginFailureCount: 5,
+      lockoutDuration: 0,
+      storeInvalidAttemptsInDataStore: true,
+      loginFailureDuration: 300,
+    },
   });
 
   it('is the function that the module exports, and the facade has plan, apply and revert', async () => {

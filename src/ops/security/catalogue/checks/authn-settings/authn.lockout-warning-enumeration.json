@@ -1,0 +1,104 @@
+{
+  "id": "authn.lockout-warning-enumeration",
+  "family": "ATH",
+  "title": "Account lockout warns before the limit, which can reveal whether a name is a real account",
+  "name": "Lockout warning enables enumeration",
+  "risk": "low",
+  "explanation": "When the realm's Warn User After N Attempts count is greater than 0, AM returns a distinct warning once a real account has made that many wrong guesses and is nearing lockout; live testing confirmed the warning appears only after that many wrong passwords, never before the first one. Whether a name that is not a real account ever reaches this warning was not confirmed live; if it does not, an attacker who is willing to spend that many guesses on a name can use the warning's presence or absence to learn whether it is a real account.",
+  "riskRationale": "On its own this only helps enumerate account names, not sign in; it raises the value of any accompanying guessing attack by confirming ahead of time which names are worth attacking.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.loginFailureLockoutMode",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "path": "accountlockout.lockoutWarnUserCount",
+        "op": "gt",
+        "value": 0
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.lockoutWarnUserCount"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "assisted",
+      "summary": "Turn the warning off.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Users stop seeing a warning before lockout once their attempts are running low."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "accountlockout.lockoutWarnUserCount",
+          "to": 0
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.lockoutWarnUserCount",
+            "op": "eq",
+            "value": 0
+          }
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "a warning count above 0 is a finding",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutWarnUserCount": 3
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "a warning count of 0 is clean",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutWarnUserCount": 0
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

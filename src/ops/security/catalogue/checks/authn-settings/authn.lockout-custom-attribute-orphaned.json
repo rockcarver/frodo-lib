@@ -1,0 +1,93 @@
+{
+  "id": "authn.lockout-custom-attribute-orphaned",
+  "family": "ATH",
+  "title": "The realm's custom lockout attribute can leave an account orphaned when locked",
+  "name": "Custom lockout attribute set",
+  "risk": "info",
+  "explanation": "When `lockoutAttributeName` and `lockoutAttributeValue` are both set, AM tracks a lockout using that custom directory attribute and value, in addition to the account's `accountStatus`. An admin action or another tool that resets only `accountStatus` back to active, the usual way to reactivate an account, then silently fails to unlock it: the custom attribute still marks it locked. Confirmed on a Cloud development tenant: resetting `accountStatus` alone left a test account still refused, because its custom attribute was still set.",
+  "riskRationale": "This is not itself a vulnerability: it is a trap for whoever unlocks accounts. A plausible, commonly used reactivation step quietly does not work, and nothing reports why.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.lockoutAttributeName",
+        "op": "present"
+      },
+      {
+        "path": "accountlockout.lockoutAttributeName",
+        "op": "ne",
+        "value": ""
+      },
+      {
+        "path": "accountlockout.lockoutAttributeValue",
+        "op": "present"
+      },
+      {
+        "path": "accountlockout.lockoutAttributeValue",
+        "op": "ne",
+        "value": ""
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.lockoutAttributeName",
+    "accountlockout.lockoutAttributeValue"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Report only: clear lockoutAttributeName, lockoutAttributeValue and accountStatus together, never just one of them, or stop using the custom pair at all. frodo does not change this pair itself: a partial clear leaves the account still refused.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": []
+    }
+  ],
+  "tests": [
+    {
+      "name": "both set is a finding",
+      "data": {
+        "accountlockout": {
+          "lockoutAttributeName": "frIndexedString2",
+          "lockoutAttributeValue": "LKTEST"
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "neither set is clean",
+      "data": {
+        "accountlockout": {
+          "lockoutAttributeName": "",
+          "lockoutAttributeValue": ""
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

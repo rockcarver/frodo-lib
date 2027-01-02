@@ -1,0 +1,98 @@
+{
+  "id": "authn.lockout-attempts-not-stored",
+  "family": "ATH",
+  "title": "Account lockout is not storing invalid attempts in the data store",
+  "name": "Lockout attempts not stored centrally",
+  "risk": "low",
+  "explanation": "Lockout is enabled, but Store Invalid Attempts In Data Store is off. This setting is documented as necessary for a classic AM deployment that still uses authentication modules or chains rather than journeys/trees, where lockout state can otherwise desynchronize per server. Confirmed inert for AIC journeys on Cloud, where this check does not apply: toggling it produced byte-identical lockout behaviour in live testing on a Cloud development tenant (the same block point, the same stored counters, the same messages, switch on or off), so it is not reported there. It is free to turn on either way.",
+  "riskRationale": "A classic or module deployment without it can desynchronize lockout state per server; the exposure is a correctness gap under load, not a bypass of lockout itself, so a low rating with an easy, reversible fix fits it.",
+  "applies": {
+    "deployments": [
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.loginFailureLockoutMode",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "path": "accountlockout.storeInvalidAttemptsInDataStore",
+        "op": "eq",
+        "value": false
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.storeInvalidAttemptsInDataStore"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "assisted",
+      "summary": "Turn on central storage of invalid attempts.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "accountlockout.storeInvalidAttemptsInDataStore",
+          "to": true
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.storeInvalidAttemptsInDataStore",
+            "op": "eq",
+            "value": true
+          }
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "storage off is a finding",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "storeInvalidAttemptsInDataStore": false
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "storage on is clean",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "storeInvalidAttemptsInDataStore": true
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "id": "authn.lockout-window-short",
+  "family": "ATH",
+  "title": "Account lockout's failure-counting window is shorter than {policy.lockout.minFailureDurationMinutes} minutes",
+  "name": "Lockout window too short",
+  "risk": "medium",
+  "explanation": "Lockout is enabled and persistent, but the failure-counting window (the realm's Login Failure Duration, in minutes) is short enough that a patient attacker who paces wrong guesses further apart than the window never builds up enough failures to trigger the lock: the stored count resets whenever the window elapses since the last failure. A window of zero is not this check's concern: that disables lockout outright and is reported once, by authn.lockout-ineffective, not twice.",
+  "riskRationale": "A short window does not disable lockout for a fast-guessing attacker, who still locks at the configured count; it opens a slow, low-and-slow guessing path around it for a patient one.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "all": [
+      {
+        "path": "accountlockout.loginFailureLockoutMode",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "path": "accountlockout.lockoutDuration",
+        "op": "eq",
+        "value": 0
+      },
+      {
+        "path": "accountlockout.loginFailureDuration",
+        "op": "gt",
+        "value": 0
+      },
+      {
+        "path": "accountlockout.loginFailureDuration",
+        "op": "lt",
+        "value": "${policy.lockout.minFailureDurationMinutes}"
+      }
+    ]
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.lockoutDuration",
+    "accountlockout.loginFailureDuration"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "assisted",
+      "summary": "Widen the failure-counting window to the policy minimum.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "The window restarts at every new wrong password, seen live on a Cloud development tenant. Widening it mainly stops a patient attacker from pacing guesses apart to avoid ever reaching the count; it does not change what happens once the count is reached."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "docs": [
+          "am:security/account-lockout"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "accountlockout.loginFailureDuration",
+          "to": "${policy.lockout.minFailureDurationMinutes}"
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "eq",
+            "value": "${policy.lockout.minFailureDurationMinutes}"
+          }
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "a 10 minute window is shorter than the policy minimum",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutDuration": 0,
+          "loginFailureDuration": 10
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "a 300 minute window is not short",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutDuration": 0,
+          "loginFailureDuration": 300
+        }
+      },
+      "expect": "none"
+    },
+    {
+      "name": "a window of 0 is authn.lockout-ineffective's finding, not this one",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutDuration": 0,
+          "loginFailureDuration": 0
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

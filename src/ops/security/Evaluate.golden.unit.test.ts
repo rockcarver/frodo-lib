@@ -65,6 +65,27 @@
  * other check) was added for it, and every case of the new check was added;
  * the pin test again shows that no id, fingerprint or identity moved for a
  * case that already existed.
+ *
+ * It changed once more, on purpose, when `authn.lockout-disabled` gained three
+ * more levels (lowering the count further, the strictest as the hard stop):
+ * the one case of that check with a finding moved, and
+ * `Evaluate.pin.unit.test.ts` again shows that no id, fingerprint or identity
+ * did. Its evidence did not change: the count and window that level 1 also
+ * raises are read from the same two evidence paths the check always had, each
+ * guarded so the write only fires, and is only claimed, on the one documented
+ * AM/Cloud default value a row of the allow-list lists as `from`.
+ *
+ * The table gained thirteen new rows, not moved ones, when six more
+ * account-lockout realm checks were added (`authn.lockout-ineffective`,
+ * `authn.lockout-count-high`, `authn.lockout-window-short`,
+ * `authn.lockout-warning-enumeration`, `authn.lockout-attempts-not-stored`,
+ * `authn.lockout-custom-attribute-orphaned`): every other digest in the table
+ * stayed as it was.
+ *
+ * The table gained one more new row, not a moved one, when a second inline
+ * fixture of `authn.lockout-disabled` (a customized count and window) proved
+ * that level 1 leaves them alone instead of refusing: every other digest
+ * stayed as it was.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -709,8 +730,40 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': '997336f7c54fabb20ac0',
+  'authn.lockout-disabled: lockout off is a finding': 'b10c62fdba40d7574a6f',
+  'authn.lockout-disabled: lockout off is still a finding with a customized count and window':
+    '15b1979d5a947d5ed893',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
+  'authn.lockout-ineffective: a count of 0 disables lockout silently':
+    'c9aa880275a83979316e',
+  'authn.lockout-ineffective: a window of 0 disables lockout silently':
+    '4ed5d72e3e051a6cb6ad',
+  'authn.lockout-ineffective: a negative count is flagged defensively':
+    '269daf55ef448c144d47',
+  'authn.lockout-ineffective: a positive count and window are clean':
+    '4ebf1e753dd9405d0650',
+  'authn.lockout-count-high: count 50 exceeds the policy ceiling':
+    '134e390ca748dc923931',
+  'authn.lockout-count-high: count 10 is at the ceiling, not over it':
+    'c857ea97478dbaa4c2ec',
+  'authn.lockout-window-short: a 10 minute window is shorter than the policy minimum':
+    'd68f5a2f65c8cea3a203',
+  'authn.lockout-window-short: a 300 minute window is not short':
+    'fd777f24414d71f4725c',
+  "authn.lockout-window-short: a window of 0 is authn.lockout-ineffective's finding, not this one":
+    'fd777f24414d71f4725c',
+  'authn.lockout-warning-enumeration: a warning count above 0 is a finding':
+    '9756687b34e43b0931ec',
+  'authn.lockout-warning-enumeration: a warning count of 0 is clean':
+    '41f35f2fc3f017f6b913',
+  'authn.lockout-attempts-not-stored: storage off is a finding':
+    'c76fb82d4a2fd353a6ff',
+  'authn.lockout-attempts-not-stored: storage on is clean':
+    '6f19afe24ed80932dd58',
+  'authn.lockout-custom-attribute-orphaned: both set is a finding':
+    'eb9cfe175d76339abba9',
+  'authn.lockout-custom-attribute-orphaned: neither set is clean':
+    '170951a956c25afd3fe0',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     '125972fcda15f04e25e5',
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':

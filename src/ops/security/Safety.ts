@@ -45,6 +45,12 @@ export const SAFE_SECURITY_PATHS: Record<
   'authn-settings': new Set([
     'accountlockout.loginFailureLockoutMode',
     'accountlockout.loginFailureCount',
+    'accountlockout.loginFailureDuration',
+    'accountlockout.lockoutDuration',
+    'accountlockout.storeInvalidAttemptsInDataStore',
+    'accountlockout.lockoutWarnUserCount',
+    'accountlockout.lockoutAttributeName',
+    'accountlockout.lockoutAttributeValue',
     'trees.authenticationTreeCookieHttpOnly',
     'security.keyAlias',
   ]),

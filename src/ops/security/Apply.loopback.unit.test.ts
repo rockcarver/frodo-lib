@@ -320,7 +320,12 @@ describe('what the read-back compares', () => {
         ...body,
         accountlockout: { loginFailureLockoutMode: false },
       }),
-      ['accountlockout.loginFailureCount'],
+      [
+        'accountlockout.loginFailureCount',
+        'accountlockout.lockoutDuration',
+        'accountlockout.storeInvalidAttemptsInDataStore',
+        'accountlockout.loginFailureDuration',
+      ],
     ],
   ])(
     'is not applied when the platform changes %s, and only the top-level revision is left out',
@@ -1034,6 +1039,10 @@ describe('two findings of one object', () => {
     // the second request holds the change of the first and its own, and nothing else
     const expected = withCookie(before);
     expected.accountlockout.loginFailureLockoutMode = true;
+    // level 1 of this check also raises the count and widens the window;
+    // storage is already `true` on this fixture, so that set makes no write
+    expected.accountlockout.loginFailureCount = 10;
+    expected.accountlockout.loginFailureDuration = 1440;
     expect(second.body).toEqual(sent(expected));
     // two writes, and the tenant gave the object a new revision at each
     expect(tenant.held.alpha).toEqual({ ...expected, _rev: '1++' });
