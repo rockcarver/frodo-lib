@@ -106,7 +106,9 @@ describe('the last pass of the journeys source', () => {
       'matrix-main': 'GATED',
       'matrix-registration': 'GATED',
     });
-    expect(await journeyFindings(records)).toEqual({});
+    expect(await journeyFindings(records)).toEqual({
+      'matrix-login': ['journey.no-anti-automation-signal'],
+    });
     // after every other read that a verdict depends on, and before the reads that are made for a digest only: a limit
     // that stops after them gives the same verdicts
     const at = reads.findIndex((id) => ASKED.includes(id));

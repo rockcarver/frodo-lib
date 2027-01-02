@@ -329,6 +329,7 @@ describe('the journeys source', () => {
     expect(Object.keys(records[0]).sort()).toEqual(
       [
         '_id',
+        'antiAutomationSignal',
         'callers',
         'createsAccount',
         'denyReachesSuccess',
@@ -338,6 +339,7 @@ describe('the journeys source', () => {
         'mustRun',
         'noSession',
         'opaqueNodes',
+        'passwordGate',
         'path',
         // digests of what was read: nothing of a configuration
         'read',

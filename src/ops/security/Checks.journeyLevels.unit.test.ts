@@ -92,11 +92,11 @@ const levelsOf = async (id: string, data: ReturnType<typeof record>) =>
   );
 
 describe('the journey checks that offer levels', () => {
-  it('are these three, and the other seven offer one manual way at level 1', () => {
+  it('are these three, and the other eight offer one manual way at level 1', () => {
     const journeys = BUILTIN_SECURITY_CATALOGUE.checks.filter(
       (check) => check.read === 'journeys'
     );
-    expect(journeys).toHaveLength(10);
+    expect(journeys).toHaveLength(11);
     for (const check of journeys) {
       const entries = checkOf(check.id).mitigation;
       if ((WITH_LEVELS as readonly string[]).includes(check.id)) {

@@ -75,7 +75,11 @@ describe('a registration that mails a link to the address the requester typed', 
   it('is gated, and so is the journey that calls it: no finding for either', async () => {
     for (const record of analyzeSessionGates(data))
       expect([record._id, record.verdict]).toEqual([record._id, 'GATED']);
-    expect(await journeyFindings(analyzeSessionGates(data))).toEqual({});
+    // no bypass finding for either; matrix-login still reports the informational
+    // anti-automation check, because its own graph is a password gate with no such signal
+    expect(await journeyFindings(analyzeSessionGates(data))).toEqual({
+      'matrix-login': ['journey.no-anti-automation-signal'],
+    });
   });
 
   it('was a critical finding and a high one before the rules', async () => {
@@ -84,6 +88,7 @@ describe('a registration that mails a link to the address the requester typed', 
     ).toEqual({
       'matrix-registration': [NOT_GATED],
       'matrix-main': [NO_SUBJECT],
+      'matrix-login': ['journey.no-anti-automation-signal'],
     });
   });
 
@@ -537,7 +542,9 @@ describe('a link and the journeys around it', () => {
       matrixRegistration,
       matrixLogin
     );
-    expect(await journeyFindings(analyzeSessionGates(data))).toEqual({});
+    expect(await journeyFindings(analyzeSessionGates(data))).toEqual({
+      'matrix-login': ['journey.no-anti-automation-signal'],
+    });
   });
 
   it('passes a link that is not bound on to the parent as a review', async () => {
