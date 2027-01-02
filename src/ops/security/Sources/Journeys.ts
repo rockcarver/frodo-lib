@@ -16,6 +16,7 @@ import {
   ATTRIBUTE_COLLECTOR_NODE_TYPE,
   IDENTIFY_USER_NODE_TYPE,
   PATCH_OBJECT_NODE_TYPE,
+  RETRY_LIMIT_DECISION_NODE_TYPE,
   securityJourneyCallers,
   SESSION_GATE_READ_TYPES,
   VALIDATED_PASSWORD_NODE_TYPE,
@@ -23,6 +24,7 @@ import {
   type SessionGateNode,
   type SessionGateRecord,
 } from '../Journeys/Analysis';
+import { analyzeLockoutCoverage } from '../Journeys/LockoutCoverage';
 import { classifyNodeType } from '../Journeys/NodeClassification';
 import {
   analyzeAccountChangeUngated,
@@ -35,6 +37,7 @@ import {
 } from '../ReadHash';
 import {
   securityOwnMember,
+  securityOwnNumber,
   securityOwnText,
   securityOwnTexts,
 } from '../Safety';
@@ -181,6 +184,7 @@ function toNode(node: unknown): SessionGateNode | undefined {
     lockAction: securityOwnText(config, 'lockAction'),
     ignoredFields: securityOwnTexts(config, 'ignoredFields'),
     passwordAttribute: securityOwnText(config, 'passwordAttribute'),
+    retryLimit: securityOwnNumber(config, 'retryLimit'),
   };
 }
 
@@ -191,18 +195,20 @@ const isGate = (nodeType: string): boolean =>
 /**
  * Node types that the session-gate analysis does not itself need read (none of
  * these is a page, an inner evaluator or a gate), but that the ungated-action
- * analyses do: an Account Lockout node's `lockAction`, a Patch Object node's
- * `ignoredFields`, and a Validated Password node's `passwordAttribute`. A
- * Password Collector node needs no configuration of its own (it always writes
- * the shared-state key `password`), so it is not in this list. Purely
- * additive: on a realm small enough for the one bulk read to list every node,
- * which every read of a bundled corpus and every test is, these are read
- * already and this changes nothing.
+ * and the lockout-coverage analyses do: an Account Lockout node's
+ * `lockAction`, a Patch Object node's `ignoredFields`, a Validated Password
+ * node's `passwordAttribute`, and a Retry Limit Decision node's `retryLimit`.
+ * A Password Collector node needs no configuration of its own (it always
+ * writes the shared-state key `password`), so it is not in this list.
+ * Purely additive: on a realm small enough for the one bulk read to list
+ * every node, which every read of a bundled corpus and every test is, these
+ * are read already and this changes nothing.
  */
 const EXTRA_OWN_READ_TYPES: readonly string[] = Object.freeze([
   ACCOUNT_LOCKOUT_NODE_TYPE,
   PATCH_OBJECT_NODE_TYPE,
   VALIDATED_PASSWORD_NODE_TYPE,
+  RETRY_LIMIT_DECISION_NODE_TYPE,
 ]);
 
 /** Whether the analysis needs the configuration of a node of this type: a page, an inner evaluator, or a gate. */
@@ -210,12 +216,12 @@ const needsOwnRead = (nodeType: string): boolean =>
   SESSION_GATE_READ_TYPES.includes(nodeType) || isGate(nodeType);
 
 /**
- * Whether the lockout and the ungated-action analyses need the configuration
- * of a node of this type: one of {@link EXTRA_OWN_READ_TYPES}. None of these
- * gate a session, so a realm that names thousands of them (a hostile one, or
- * simply a large one) never starves the read that this module's own verdict
- * needs: see the pass of {@link readJourneysSecuritySourceWithCoverage} that
- * reads them.
+ * Whether the lockout, the ungated-action or the lockout-coverage analyses
+ * need the configuration of a node of this type: one of
+ * {@link EXTRA_OWN_READ_TYPES}. None of these gate a session, so a realm that
+ * names thousands of them (a hostile one, or simply a large one) never
+ * starves the read that this module's own verdict needs: see the pass of
+ * {@link readJourneysSecuritySourceWithCoverage} that reads them.
  */
 const needsExtraRead = (nodeType: string): boolean =>
   EXTRA_OWN_READ_TYPES.includes(nodeType);
@@ -1071,11 +1077,12 @@ async function readRecords(
     );
     await readAll(now, new Set());
   }
-  // a pass for the Account Lockout, the Patch Object and the Validated Password nodes that the lockout and the
-  // ungated-action analyses read (see analyzeLockoutUnlock and analyzeAccountChangeUngated of ./UngatedAction), none of
-  // which gate a session: it comes after every other read that a verdict depends on, so that a realm that names
-  // thousands of them never starves the gates' own read, and a node that it does not reach is not opaque, only unread,
-  // so the lockout and the ungated-action checks find nothing of it rather than doubt it
+  // a pass for the Account Lockout, the Patch Object, the Validated Password and the Retry Limit Decision nodes that
+  // the lockout, the ungated-action and the lockout-coverage analyses read (see analyzeLockoutUnlock and
+  // analyzeAccountChangeUngated of ./UngatedAction, and analyzeLockoutCoverage of ./LockoutCoverage), none of which
+  // gate a session: it comes after every other read that a verdict depends on, so that a realm that names thousands
+  // of them never starves the gates' own read, and a node that it does not reach is not opaque, only unread, so
+  // these checks find nothing of it rather than doubt it
   {
     const lacking = (): NodeToRead[] =>
       lackingNodes(journeys, known, versions, NONE, needsExtraRead).filter(
@@ -1118,18 +1125,24 @@ async function readRecords(
     unreadable: [...unreadable],
   };
   const gated = analyzeSessionGates(snapshot, { ways: true });
-  // two further analyses of the same snapshot, sharing its graph reading (createSecurityJourneyGraph):
-  // whether an unconditional account-unlock, or an ungated patch of a password collected on the path, is reachable
+  // three further analyses of the same snapshot, sharing its graph reading (createSecurityJourneyGraph):
+  // whether an unconditional account-unlock, or an ungated patch of a password collected on the path, is reachable,
+  // and whether a failing credential-check path is unbounded, bounded by a Retry Limit Decision node that no Account
+  // Lockout node follows, or bounded by one whose Reject still reaches a top-level Failure (see ./LockoutCoverage)
   const lockoutUnlock = new Map(
     analyzeLockoutUnlock(snapshot).map((record) => [record._id, record])
   );
   const accountChange = new Map(
     analyzeAccountChangeUngated(snapshot).map((record) => [record._id, record])
   );
+  const lockoutCoverage = new Map(
+    analyzeLockoutCoverage(snapshot).map((record) => [record._id, record])
+  );
   const all = gated.map((record) => ({
     ...record,
     ...lockoutUnlock.get(record._id),
     ...accountChange.get(record._id),
+    ...lockoutCoverage.get(record._id),
   }));
   const records = subjects
     ? all.filter((record) => subjects.has(record._id))

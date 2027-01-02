@@ -1,0 +1,92 @@
+{
+  "id": "journey.lockout-not-enforced",
+  "family": "JRN",
+  "title": "Journey {element._id} bounds a failing credential check but never locks it",
+  "name": "Retry Limit Decision node with no Account Lockout node paired to it",
+  "risk": "high",
+  "explanation": "The journey's own graph has a Retry Limit Decision node on a failing path from a credential check, but no node that the walk from its own outcome other than `Retry` reaches is an Account Lockout node configured to lock the account. A Retry Limit Decision node only shapes the journey's own flow: it counts and bounds a loop, then moves on; it is never itself a lock. Live-confirmed this session by J4 and J5: a Retry Limit Decision node alone, whether or not it is set to save its count to the profile, never blocked sign-in on its own for five fresh-wrong or ten-in-one-journey attempts. Whatever protects this credential check, if anything does, is entirely outside this journey's own configuration.",
+  "riskRationale": "A journey with a Retry Limit Decision node looks, at a glance, as though it locks out a guessed credential; it does not. Rated high: this journey contributes no lockout of its own to the credential it checks, leaving that entirely to whatever a realm's own fallback setting provides, which may be off, and which, see `journey.lockout-realm-fallback-diluted`, counts this journey's failures at a diluted rate even where it is on.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "lockoutRetryWithoutLock", "op": "eq", "value": true},
+        {"path": "lockoutRetryWithoutLockDoubt", "op": "eq", "value": false}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["lockoutRetryWithoutLockPath", "callers"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Pair the Retry Limit Decision node's own outcome other than `Retry` with an Account Lockout node configured to lock the account, or rely explicitly on a realm's own persistent lockout setting as the only layer of protection for this credential check, checking that the realm's own counter actually advances on this journey's failures and at what effective threshold (see `journey.lockout-realm-fallback-diluted`). No live test has shown a safe automated rewrite of the wiring, so this is a judgement call for the journey's owner; until it is made, consider disabling the journey or setting it to inner tree only, checking first that nothing else depends on calling it by name.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["node:retry-limit-decision", "node:account-lockout", "aic:journeys"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutRetryWithoutLock": true, "lockoutRetryWithoutLockDoubt": false, "lockoutRetryWithoutLockPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE", "RetryLimitDecisionNode[RetryLimitDecisionNode]Retry"]}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 1, "lockoutRetryWithoutLock": true, "lockoutRetryWithoutLockDoubt": true, "lockoutRetryWithoutLockPath": ["SomeVendorDecisionNode[SomeVendorDecisionNode]done"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutRetryWithoutLock": false, "lockoutRetryWithoutLockDoubt": false, "lockoutRetryWithoutLockPath": []}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a disabled journey is not reported",
+      "data": [
+        {"_id": "j1", "enabled": false, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutRetryWithoutLock": true, "lockoutRetryWithoutLockDoubt": false, "lockoutRetryWithoutLockPath": ["RetryLimitDecisionNode[RetryLimitDecisionNode]Reject"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a fragment that is inner tree only is not reported by this check",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 1, "path": [], "opaqueNodes": 0, "lockoutRetryWithoutLock": true, "lockoutRetryWithoutLockDoubt": false, "lockoutRetryWithoutLockPath": ["RetryLimitDecisionNode[RetryLimitDecisionNode]Reject"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a transactional-only journey is not reported: its failures do not count",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": true, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutRetryWithoutLock": true, "lockoutRetryWithoutLockDoubt": false, "lockoutRetryWithoutLockPath": ["RetryLimitDecisionNode[RetryLimitDecisionNode]Reject"]}
+      ],
+      "expect": "none"
+    }
+  ]
+}

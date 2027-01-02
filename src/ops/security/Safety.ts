@@ -106,8 +106,17 @@ export const SAFE_SECURITY_PATHS: Record<
     'accountChangePath',
     'passwordGate',
     'antiAutomationSignal',
-    // derived by the retry-limit / account-lockout lockout coverage analysis (./Journeys/Analysis)
-    'retryLimit',
+    // derived by analyzeLockoutCoverage of the same snapshot (./Journeys/LockoutCoverage)
+    'lockoutUnbounded',
+    'lockoutUnboundedDoubt',
+    'lockoutUnboundedPath',
+    'lockoutRetryWithoutLock',
+    'lockoutRetryWithoutLockDoubt',
+    'lockoutRetryWithoutLockPath',
+    'lockoutRealmDiluted',
+    'lockoutRealmDilutedDoubt',
+    'lockoutRealmDilutedPath',
+    'lockoutRetryLimit',
   ]),
   // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
   'idm-access': new Set([
@@ -194,6 +203,31 @@ export function securityOwnText(
   try {
     const text = securityOwnMember(value, member);
     return typeof text === 'string' && text !== '' ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The finite number that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no such
+ * member, one that is not a number, `NaN`, `Infinity`, and a value that
+ * throws when it is asked (a revoked proxy).
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The number, or `undefined`.
+ */
+export function securityOwnNumber(
+  value: unknown,
+  member: string
+): number | undefined {
+  try {
+    const number = securityOwnMember(value, member);
+    return typeof number === 'number' && Number.isFinite(number)
+      ? number
+      : undefined;
   } catch {
     return undefined;
   }

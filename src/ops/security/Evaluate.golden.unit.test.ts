@@ -46,7 +46,13 @@
  * and scripts changed, and no finding id or fingerprint did. The table grew an
  * eighth time, never on purpose to turn a run green, when the eleventh journey
  * check of a password gate with no anti-automation signal was added: its seven
- * fixtures are new cases, and no other case moved.
+ * fixtures are new cases, and no other case moved. It grew a ninth time, again
+ * never to turn a run green, when the lockout-coverage analysis of the journeys
+ * source (`./Journeys/LockoutCoverage`) added three more journey checks, of an
+ * unbounded failing credential path, of a Retry Limit Decision node with no
+ * Account Lockout node paired to it, and of such a node's own outcome still
+ * diluting a realm's lockout fallback: their nineteen fixtures together are new
+ * cases, and no other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -990,6 +996,44 @@ const GOLDEN: Record<string, string> = {
   'secrets.mapping-secret-missing: an older secret is missing':
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
+  'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
+    '22061eef3449ed276508',
+  'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a disabled journey is not reported':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a fragment that is inner tree only is not reported by this check':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
+    'a3f9f0a0876abdc90a67',
+  'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
+    'fcf558dfc253bcba380c',
+  "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a disabled journey is not reported':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a fragment that is inner tree only is not reported by this check':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
+    'fcf558dfc253bcba380c',
+  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
+    'c5179642a169678c351a',
+  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
+    '9d95d4e7e72ac3bd5859',
+  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
+    '88d0d15b3d3d8bf2fdc7',
 };
 
 describe('what a scan produces does not change', () => {

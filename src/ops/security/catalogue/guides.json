@@ -126,5 +126,13 @@
   "node:captcha": {
     "title": "CAPTCHA node",
     "url": "https://docs.pingidentity.com/auth-node-ref/latest/captcha.html"
+  },
+  "node:retry-limit-decision": {
+    "title": "Retry Limit Decision node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/retry-limit-decision.html"
+  },
+  "node:account-lockout": {
+    "title": "Account Lockout node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/account-lockout.html"
   }
 }

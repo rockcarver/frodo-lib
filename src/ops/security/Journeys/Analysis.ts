@@ -13,9 +13,9 @@ import {
 import { findOtherWays, type WayMark, type WayStep } from './OtherWays';
 
 /** The id of the Success terminal of every journey. */
-const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
+export const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
 /** The id of the Failure terminal of every journey. */
-const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
+export const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
 /** The node types that the platform renders as one screen; their children decide what the page's own outcomes mean. */
 export const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
 /** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
@@ -38,6 +38,20 @@ export const PATCH_OBJECT_NODE_TYPE = 'PatchObjectNode';
 export const VALIDATED_PASSWORD_NODE_TYPE = 'ValidatedPasswordNode';
 /** The node type that collects a password with no policy check, always into the shared-state key `password`. */
 export const PASSWORD_COLLECTOR_NODE_TYPE = 'PasswordCollectorNode';
+/** The node type that bounds a loop by a count; its own `retryLimit` names the count. Outcomes `Retry` and `Reject` (its default, not confirmed live by this analysis). Never itself a lock: see `journey.lockout-not-enforced`. */
+export const RETRY_LIMIT_DECISION_NODE_TYPE = 'RetryLimitDecisionNode';
+/**
+ * The node types that check a password or another directory-held credential
+ * against a store: whether guessing at a journey has a point at all. See
+ * `passwordGate` of {@link SessionGateRecord} and
+ * `src/ops/security/Journeys/LockoutCoverage.ts`, which both read this list.
+ */
+export const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+  'IdentityStoreDecisionNode',
+  'DataStoreDecisionNode',
+  'LdapDecisionNode',
+  'ADDecisionNode',
+]);
 /**
  * The node types that may stand in front of an email link that is bound to the
  * subject by value: none of them changes the address that the link goes to, or
@@ -59,7 +73,7 @@ const LINK_KEEPING_NODE_TYPES: ReadonlySet<string> = new Set([
   'AttributePresentDecisionNode',
   'AttributeValueDecisionNode',
   'ProfileCompletenessDecisionNode',
-  'RetryLimitDecisionNode',
+  RETRY_LIMIT_DECISION_NODE_TYPE,
   'MessageNode',
   'product-CaptchaEnterpriseNode',
   'product-CaptchaNode',
@@ -144,6 +158,8 @@ export interface SessionGateNode {
   ignoredFields?: string[];
   /** The shared-state key a Validated Password node writes the password it collects to; `password` when the node does not say. */
   passwordAttribute?: string;
+  /** The count a Retry Limit Decision node bounds its loop by, read from its own configuration; absent when it was not read or is not a finite number. */
+  retryLimit?: number;
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
@@ -701,6 +717,15 @@ export interface SecurityJourneyGraph {
     reference: SessionGateNodeReference,
     outcome: string
   ): EdgeClass;
+  /**
+   * What an outcome of a node is called: its stored id and, when the node's
+   * configuration was read and names it, its display name, both in lower
+   * case, filtered to what is not empty. Lets an analysis match a specific
+   * outcome by name (for example Retry Limit Decision's `Reject`) the same
+   * way `edgeClass` matches a pass outcome, without reading a node's
+   * configuration a second way.
+   */
+  outcomeNames(id: string, outcome: string): string[];
 }
 
 /**
@@ -872,7 +897,14 @@ export function createSecurityJourneyGraph(
     return member ? (check(member, true) ?? 'other') : 'other';
   };
 
-  return { journeys, configs, unreadable, membersOf, edgeClass };
+  return {
+    journeys,
+    configs,
+    unreadable,
+    membersOf,
+    edgeClass,
+    outcomeNames: namesOf,
+  };
 }
 
 /**
@@ -961,14 +993,6 @@ export function analyzeSessionGates(
       members.push(...membersOf(id, reference));
     return members;
   };
-
-  /** The node types that check a password or another directory-held credential against a store: see `passwordGate`. */
-  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
-    'IdentityStoreDecisionNode',
-    'DataStoreDecisionNode',
-    'LdapDecisionNode',
-    'ADDecisionNode',
-  ]);
 
   const passwordGate = (name: string): boolean =>
     ownMembers(name).some((member) =>

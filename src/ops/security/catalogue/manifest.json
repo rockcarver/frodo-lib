@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 43,
+  "checks": 46,
   "files": {
     "catalogue.json": "bf36c6246e26fd7efbda3372b69b3f878cc922e7eafbf85ceb8366a9ef3ff0a5",
     "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
@@ -35,8 +35,11 @@
     "checks/journeys/journey.lockout-unlock-unconditional.json": "b849da9eaf46c787e46d41555504988b623969dd626ff9ec57705a976abe8c03",
     "checks/journeys/journey.account-change-ungated.json": "f6965e26c643dcd30609e80d5268270b4ee28eeb9ee215523bfa1bc6e2c174df",
     "checks/journeys/journey.no-anti-automation-signal.json": "788c1789e8cdf988a5f44e889ce421a9d98e87b010f733300d3366a218609e83",
+    "checks/journeys/journey.lockout-unbounded-guessing.json": "8e1fb45dc054121e2190338395c19ef7734999a38b85ff3a654ec8b8a00832ea",
+    "checks/journeys/journey.lockout-not-enforced.json": "2c689ae040679d925bca57269d1452ad41cabcffac3007931f4cd43a64737456",
+    "checks/journeys/journey.lockout-realm-fallback-diluted.json": "18d8d573d70eed4957364a35e8b739f889c2246679de745bc84486d4dab1afac",
     "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
-    "guides.json": "053339b23d8280a7e2126d229023dac2a7a6d117ca16e6f0f39c1331cfa9cc1c",
+    "guides.json": "6f0ae55994c015b4cd512cdb5b30e1b6198e334306b658b5699ca4068f305a33",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
     "checks/oauth2-clients/oauth2.client.encryption-quantum-vulnerable.json": "f8803bf991a907885d0fe608f627e83021b81085983372a6f926bf5ff2ce927e",
@@ -100,8 +103,8 @@
     },
     {
       "version": "2027.01.01",
-      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, of an ungated account change (including a journey that issues no session), and of a password check with no anti-automation signal anywhere in its graph: a bot check, a device signal or a risk score (43 checks)",
-      "checks": 43
+      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, of an ungated account change (including a journey that issues no session), of a password check with no anti-automation signal anywhere in its graph (a bot check, a device signal or a risk score), of a failing credential-check path that loops with nothing that ever counts it, of a Retry Limit Decision node with no Account Lockout node paired to it, and of a Retry Limit Decision node whose own outcome still reaches a top-level Failure, diluting whatever a realm's own lockout setting counts for it (46 checks)",
+      "checks": 46
     }
   ]
 }

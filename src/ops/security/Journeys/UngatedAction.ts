@@ -213,7 +213,8 @@ function stateKey(step: UngatedStep): string {
   ]);
 }
 
-const isUnlockAction = (config: SessionGateNode | undefined): boolean =>
+/** Whether an Account Lockout node's own configuration names it `UNLOCK`; anything else, including a configuration that could not be read, is read as not an unlock (see `journey.lockout-not-enforced` and `journey.lockout-realm-fallback-diluted` in `./LockoutCoverage`, which use the complement to look for a lock). */
+export const isUnlockAction = (config: SessionGateNode | undefined): boolean =>
   typeof config?.lockAction === 'string' &&
   config.lockAction.trim().toLowerCase() === 'unlock';
 

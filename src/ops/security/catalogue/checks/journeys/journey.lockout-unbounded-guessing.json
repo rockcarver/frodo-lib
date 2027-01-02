@@ -1,0 +1,92 @@
+{
+  "id": "journey.lockout-unbounded-guessing",
+  "family": "JRN",
+  "title": "Journey {element._id} lets a wrong credential loop back with nothing that ever counts it",
+  "name": "Unbounded credential guessing on a failing path",
+  "risk": "critical",
+  "explanation": "The journey's own graph (the children of a page included) has a node that checks a password or another directory-held credential against a store (Identity Store, Data Store, LDAP or AD Decision), and a failing outcome of that node leads forward, with no proven edge in between, back to that node or to an earlier node of the same walk, with no Retry Limit Decision node anywhere on the loop. The loop is visited again and again with nothing that ever reaches a terminal Failure, so nothing ever counts the wrong attempts: not a bounding node of the journey's own, and not a realm's own fallback counter either, which only ever advances on a run that reaches Failure. Live-confirmed this session by a direct self-loop of the credential node (J3). This analysis follows only the journey's own graph, the same boundary `journey.lockout-unlock-unconditional` and `journey.account-change-ungated` keep: a loop that closes only by returning to a wrapping Inner Tree Evaluator node, rather than to a credential node of this journey's own graph, is not found by this check, even though the same absence of a bound makes it just as unbounded (live-confirmed not caught this session: J11).",
+  "riskRationale": "An unbounded loop around a password or directory-credential check can be guessed against without limit: no session is ever issued on the failing path, but nothing else stops it either, because nothing on the loop ever reaches a terminal Failure for a realm's own fallback counter to see. Rated critical for the credential node types this check reads; an equivalent loop around a second-factor check, where an attacker already needs a first factor, would be a lesser finding, but that is a different check's scope.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "lockoutUnbounded", "op": "eq", "value": true},
+        {"path": "lockoutUnboundedDoubt", "op": "eq", "value": false}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["lockoutUnboundedPath", "callers"],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Add a Retry Limit Decision node on this failing path, paired with an Account Lockout node configured to lock the account (or an equivalent bounding mechanism), so the loop ends at a counted, terminal outcome instead of returning to the credential check indefinitely. No live test has shown a safe automated rewrite of the wiring, so this is a judgement call for the journey's owner; until it is made, consider disabling the journey or setting it to inner tree only, checking first that nothing else depends on calling it by name and that no caller of it can still drive the same unbounded loop through it, since inner tree only does not by itself close the loop.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["node:retry-limit-decision", "node:account-lockout", "aic:journeys"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnbounded": true, "lockoutUnboundedDoubt": false, "lockoutUnboundedPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"]}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a loop that closes only through a node the table cannot classify is a doubt, never a critical finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 1, "lockoutUnbounded": true, "lockoutUnboundedDoubt": true, "lockoutUnboundedPath": ["SomeVendorDecisionNode[SomeVendorDecisionNode]done"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a credential check with no loop at all is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnbounded": false, "lockoutUnboundedDoubt": false, "lockoutUnboundedPath": []}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a disabled journey is not reported",
+      "data": [
+        {"_id": "j1", "enabled": false, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnbounded": true, "lockoutUnboundedDoubt": false, "lockoutUnboundedPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a fragment that is inner tree only is not reported by this check",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 1, "path": [], "opaqueNodes": 0, "lockoutUnbounded": true, "lockoutUnboundedDoubt": false, "lockoutUnboundedPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"]}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a transactional-only journey is not reported: its failures do not count",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": true, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0, "lockoutUnbounded": true, "lockoutUnboundedDoubt": false, "lockoutUnboundedPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"]}
+      ],
+      "expect": "none"
+    }
+  ]
+}

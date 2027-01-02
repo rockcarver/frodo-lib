@@ -11,6 +11,9 @@ import journeyEmailLinkNotBound from './journeys/journey.email-link-not-bound.js
 import journeyGateConditionReachesSuccess from './journeys/journey.gate-condition-reaches-success.json' with { type: 'json' };
 import journeyGateOutcomeReachesSuccess from './journeys/journey.gate-outcome-reaches-success.json' with { type: 'json' };
 import journeyInnerJourneyDirectlyCallable from './journeys/journey.inner-journey-directly-callable.json' with { type: 'json' };
+import journeyLockoutNotEnforced from './journeys/journey.lockout-not-enforced.json' with { type: 'json' };
+import journeyLockoutRealmFallbackDiluted from './journeys/journey.lockout-realm-fallback-diluted.json' with { type: 'json' };
+import journeyLockoutUnboundedGuessing from './journeys/journey.lockout-unbounded-guessing.json' with { type: 'json' };
 import journeyLockoutUnlockUnconditional from './journeys/journey.lockout-unlock-unconditional.json' with { type: 'json' };
 import journeyNoAntiAutomationSignal from './journeys/journey.no-anti-automation-signal.json' with { type: 'json' };
 import journeyOpenRegistrationSession from './journeys/journey.open-registration-session.json' with { type: 'json' };
@@ -71,6 +74,9 @@ export const BUILTIN_SECURITY_CHECKS = [
   journeyLockoutUnlockUnconditional,
   journeyAccountChangeUngated,
   journeyNoAntiAutomationSignal,
+  journeyLockoutUnboundedGuessing,
+  journeyLockoutNotEnforced,
+  journeyLockoutRealmFallbackDiluted,
   oauth2AccessTokenSigningQuantumVulnerable,
   oauth2ClientIdtokenSigningQuantumVulnerable,
   oauth2ClientEncryptionQuantumVulnerable,

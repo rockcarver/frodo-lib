@@ -3,13 +3,16 @@
  *
  *        npm run test:only Journeys/Checks
  *
- * The thirteen bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are
+ * The sixteen bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are
  * never reported, and that every journey is reported by at most one of the ten session-gate checks (the more specific
  * finding wins). Two further checks, `journey.lockout-unlock-unconditional` and `journey.account-change-ungated`, ask a
  * different question (an unconditional unlock, or an ungated account change) and can fire alongside a session-gate
- * finding. The thirteenth, `journey.no-anti-automation-signal`, is a different question again and only ever fires
- * where the other twelve are silent, on a journey verdict `GATED`. The fixtures inside each check file show one check
- * at a time; these tests run all thirteen over the same records.
+ * finding. `journey.no-anti-automation-signal` is a different question again and only ever fires where the ten
+ * session-gate checks are silent, on a journey verdict `GATED`. The last three, built on the lockout-coverage
+ * analysis of a journey's own failing credential-check path (`journey.lockout-unbounded-guessing`,
+ * `journey.lockout-not-enforced` and `journey.lockout-realm-fallback-diluted`), ask yet another question again and
+ * can also fire alongside a session-gate finding, or each other. The fixtures inside each check file show one check
+ * at a time; these tests run all sixteen over the same records.
  */
 import {
   config,
@@ -73,6 +76,9 @@ describe('the journey checks', () => {
       'journey.gate-condition-reaches-success',
       'journey.gate-outcome-reaches-success',
       'journey.inner-journey-directly-callable',
+      'journey.lockout-not-enforced',
+      'journey.lockout-realm-fallback-diluted',
+      'journey.lockout-unbounded-guessing',
       'journey.lockout-unlock-unconditional',
       'journey.no-anti-automation-signal',
       'journey.open-registration-session',
@@ -382,6 +388,9 @@ describe('the journey checks', () => {
       'journey.lockout-unlock-unconditional': 'critical',
       'journey.account-change-ungated': 'critical',
       'journey.no-anti-automation-signal': 'info',
+      'journey.lockout-unbounded-guessing': 'critical',
+      'journey.lockout-not-enforced': 'high',
+      'journey.lockout-realm-fallback-diluted': 'medium',
     });
   });
 });

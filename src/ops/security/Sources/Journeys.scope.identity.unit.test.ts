@@ -89,6 +89,17 @@ async function readLogged(
             accountChangeUngated: _accountChangeUngated,
             accountChangeDoubt: _accountChangeDoubt,
             accountChangePath: _accountChangePath,
+            // set by analyzeLockoutCoverage of the same snapshot, which did not exist when these digests were pinned
+            lockoutUnbounded: _lockoutUnbounded,
+            lockoutUnboundedDoubt: _lockoutUnboundedDoubt,
+            lockoutUnboundedPath: _lockoutUnboundedPath,
+            lockoutRetryWithoutLock: _lockoutRetryWithoutLock,
+            lockoutRetryWithoutLockDoubt: _lockoutRetryWithoutLockDoubt,
+            lockoutRetryWithoutLockPath: _lockoutRetryWithoutLockPath,
+            lockoutRealmDiluted: _lockoutRealmDiluted,
+            lockoutRealmDilutedDoubt: _lockoutRealmDilutedDoubt,
+            lockoutRealmDilutedPath: _lockoutRealmDilutedPath,
+            lockoutRetryLimit: _lockoutRetryLimit,
             ...record
           }) => record
         ),
