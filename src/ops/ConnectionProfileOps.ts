@@ -383,6 +383,15 @@ export interface SecureConnectionProfileInterface {
   svcacctName?: string | null;
   svcacctScope?: string | null;
   encodedAmsterPrivateKey?: string | null;
+  // a PingOne platform connection (experimental, see core 0019): the Protect, Verify and Authorize services reached
+  // through a PingOne worker application, not the Cloud-hosted AM tenant that the fields above are about. The
+  // environment ID, the region and the client ID are not secrets, like adminClientId above; the client secret is
+  // encrypted like the other credentials of this profile. Not wired into the upper-environment credential storage
+  // rule above (core 0039, proposed) — see ConnectionProfileOps.ts's saveConnectionProfile() for why.
+  pingOneEnvironmentId?: string | null;
+  pingOneRegion?: string | null;
+  pingOneClientId?: string | null;
+  encodedPingOneClientSecret?: string | null;
   // browser-login settings — none of these are secrets (unlike
   // username/password above), so no encoded variant is needed.
   // authMode is frozen legacy-read-only (see saveConnectionProfile()) --
@@ -458,6 +467,12 @@ export interface ConnectionProfileInterface {
   svcacctName?: string | null;
   svcacctScope?: string | null;
   amsterPrivateKey?: string | null;
+  // a PingOne platform connection (experimental, see core 0019) — see the matching comment on
+  // SecureConnectionProfileInterface
+  pingOneEnvironmentId?: string | null;
+  pingOneRegion?: string | null;
+  pingOneClientId?: string | null;
+  pingOneClientSecret?: string | null;
   authMode?: 'noninteractive' | 'interactive';
   browserLoginClientId?: string | null;
   browserLoginScope?: string | null;
@@ -998,6 +1013,18 @@ export async function getConnectionProfileByHost({
       amsterPrivateKey: profiles[0].encodedAmsterPrivateKey
         ? await dataProtection.decrypt(profiles[0].encodedAmsterPrivateKey)
         : null,
+      pingOneEnvironmentId: profiles[0].pingOneEnvironmentId
+        ? profiles[0].pingOneEnvironmentId
+        : null,
+      pingOneRegion: profiles[0].pingOneRegion
+        ? profiles[0].pingOneRegion
+        : null,
+      pingOneClientId: profiles[0].pingOneClientId
+        ? profiles[0].pingOneClientId
+        : null,
+      pingOneClientSecret: profiles[0].encodedPingOneClientSecret
+        ? await dataProtection.decrypt(profiles[0].encodedPingOneClientSecret)
+        : null,
       authMode: profiles[0].authMode,
       browserLoginClientId: profiles[0].browserLoginClientId
         ? profiles[0].browserLoginClientId
@@ -1123,6 +1150,10 @@ export async function loadConnectionProfileByHost({
   state.setPassword(conn.password);
   state.setLogApiKey(conn.logApiKey);
   state.setLogApiSecret(conn.logApiSecret);
+  state.setPingOneEnvironmentId(conn.pingOneEnvironmentId);
+  state.setPingOneRegion(conn.pingOneRegion);
+  state.setPingOneClientId(conn.pingOneClientId);
+  state.setPingOneClientSecret(conn.pingOneClientSecret);
   if (conn.authenticationService && !state.getAuthenticationService()) {
     state.setAuthenticationService(conn.authenticationService, true);
   }
@@ -1502,6 +1533,26 @@ export async function saveConnectionProfile({
     const serviceAccountJwk = accountOfVariable
       ? undefined
       : state.getServiceAccountJwk();
+    // the environment, the client ID and the client secret of a PingOne platform connection belong together, the
+    // same way: if only a variable gives one of them, none of them is written (experimental, see core 0019)
+    const pingOneOfVariable =
+      automatic &&
+      ((!held.pingOneEnvironmentId && !!process.env.FRODO_PINGONE_ENV_ID) ||
+        (!held.pingOneClientId && !!process.env.FRODO_PINGONE_CLIENT_ID) ||
+        (!held.pingOneClientSecret &&
+          !!process.env.FRODO_PINGONE_CLIENT_SECRET));
+    const pingOneEnvironmentId = pingOneOfVariable
+      ? undefined
+      : state.getPingOneEnvironmentId();
+    const pingOneRegion = automatic
+      ? held.pingOneRegion
+      : state.getPingOneRegion();
+    const pingOneClientId = pingOneOfVariable
+      ? undefined
+      : state.getPingOneClientId();
+    const pingOneClientSecret = pingOneOfVariable
+      ? undefined
+      : state.getPingOneClientSecret();
 
     // idm host
     if (idmHost) profile.idmHost = idmHost;
@@ -1645,6 +1696,22 @@ export async function saveConnectionProfile({
         amsterPrivateKey
       );
     }
+
+    // PingOne platform connection (experimental, see core 0019). The environment ID and the client ID are not
+    // secrets, like adminClientId above; the client secret is encrypted like the other credentials. Deliberately not
+    // run through the upper-environment credential storage rule above (core 0039, proposed): that rule has no
+    // equivalent tier detection for a PingOne environment, only for the Cloud-hosted AM tenant deployment type — see
+    // the PR description for this deferred, open question.
+    if (pingOneEnvironmentId)
+      profile.pingOneEnvironmentId = pingOneEnvironmentId;
+    if (pingOneRegion) profile.pingOneRegion = pingOneRegion;
+    if (pingOneClientId) profile.pingOneClientId = pingOneClientId;
+    if (pingOneClientSecret)
+      profile.encodedPingOneClientSecret = await encryptUnlessUnchanged(
+        dataProtection,
+        profile.encodedPingOneClientSecret,
+        pingOneClientSecret
+      );
 
     // advanced settings
     if (authenticationService) {

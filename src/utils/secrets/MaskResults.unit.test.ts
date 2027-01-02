@@ -148,6 +148,21 @@ describe('the mask', () => {
       })
     ).toEqual({ properties: { apiKey: { type: 'string', defaultValue: M } } });
   });
+
+  test('13: masks a PingOne platform connection client secret by the "secret" ending, and leaves its other fields visible', () => {
+    const value = {
+      tenant: 'https://am.example.com/am',
+      pingOneEnvironmentId: 'made-up-environment-id',
+      pingOneRegion: 'NA',
+      pingOneClientId: 'made-up-client-id',
+      pingOneClientSecret: 'made-up-client-secret',
+    };
+    expect(masked(value)).toEqual({
+      ...value,
+      pingOneClientSecret: M,
+    });
+    expect(maskToolResult(value).masked).toBe(1);
+  });
 });
 
 describe('the places that a name says wrong', () => {

@@ -14,6 +14,7 @@ describe('Connection profile debug output', () => {
   const password = 'test-only-profile-password';
   const logApiSecret = 'test-only-log-secret';
   const amsterPrivateKey = 'test-only-amster-private-key';
+  const pingOneClientSecret = 'test-only-pingone-client-secret';
   const svcacctJwk = {
     kty: 'RSA',
     n: 'test-only-modulus',
@@ -63,6 +64,10 @@ describe('Connection profile debug output', () => {
     state.setServiceAccountId('profile-service-account');
     state.setServiceAccountJwk(svcacctJwk);
     state.setAmsterPrivateKey(amsterPrivateKey);
+    state.setPingOneEnvironmentId('profile-pingone-env-id');
+    state.setPingOneRegion('NA');
+    state.setPingOneClientId('profile-pingone-client-id');
+    state.setPingOneClientSecret(pingOneClientSecret);
     state.setAuthenticationHeaderOverrides(authenticationHeaderOverrides);
     state.setConfigurationHeaderOverrides(configurationHeaderOverrides);
   }
@@ -73,6 +78,7 @@ describe('Connection profile debug output', () => {
       password,
       logApiSecret,
       amsterPrivateKey,
+      pingOneClientSecret,
       ...Object.values(svcacctJwk),
       ...Object.values(authenticationHeaderOverrides),
       ...Object.values(configurationHeaderOverrides),
@@ -97,6 +103,10 @@ describe('Connection profile debug output', () => {
       svcacctId: 'profile-service-account',
       svcacctJwk,
       amsterPrivateKey,
+      pingOneEnvironmentId: 'profile-pingone-env-id',
+      pingOneRegion: 'NA',
+      pingOneClientId: 'profile-pingone-client-id',
+      pingOneClientSecret,
       authenticationHeaderOverrides,
       configurationHeaderOverrides,
     });
@@ -108,12 +118,20 @@ describe('Connection profile debug output', () => {
     expect(diagnostic).toContain('"username": "profile-user"');
     expect(diagnostic).toContain('"svcacctId": "profile-service-account"');
     expect(diagnostic).toContain('"logApiKey": "profile-log-key"');
+    expect(diagnostic).toContain(
+      '"pingOneEnvironmentId": "profile-pingone-env-id"'
+    );
+    expect(diagnostic).toContain('"pingOneRegion": "NA"');
+    expect(diagnostic).toContain(
+      '"pingOneClientId": "profile-pingone-client-id"'
+    );
     expect(JSON.parse(diagnostic.slice(diagnostic.indexOf('{')))).toEqual({
       ...profile,
       password: '<present>',
       logApiSecret: '<present>',
       svcacctJwk: '<present>',
       amsterPrivateKey: '<present>',
+      pingOneClientSecret: '<present>',
       authenticationHeaderOverrides: {
         Authorization: '<present>',
         'X-Custom-Auth': '<present>',
@@ -163,6 +181,10 @@ describe('Connection profile debug output', () => {
       logApiSecret: null,
       svcacctJwk: null,
       amsterPrivateKey: null,
+      pingOneEnvironmentId: null,
+      pingOneRegion: null,
+      pingOneClientId: null,
+      pingOneClientSecret: null,
       authenticationHeaderOverrides: {},
       configurationHeaderOverrides: {},
     });
