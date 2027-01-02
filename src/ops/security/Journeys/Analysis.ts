@@ -887,12 +887,22 @@ export function analyzeSessionGates(
     return members;
   };
 
-  /** The node types that check a password or another directory-held credential against a store: see `passwordGate`. */
+  /**
+   * The node types that check a password or another directory-held credential
+   * against a store: see `passwordGate`. Deliberately excludes
+   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
+   * non-interactive machine client, such as a web or J2EE policy agent or a
+   * service account), never a human at a browser, so a CAPTCHA or
+   * device-trust/risk-score signal has nothing to apply to; counting it here
+   * would flag agent-authentication journeys for a "missing anti-automation
+   * signal" that is not a meaningful or actionable finding.
+   */
   const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
     'IdentityStoreDecisionNode',
     'DataStoreDecisionNode',
     'LdapDecisionNode',
     'ADDecisionNode',
+    'PassthroughAuthenticationNode',
   ]);
 
   const passwordGate = (name: string): boolean =>
