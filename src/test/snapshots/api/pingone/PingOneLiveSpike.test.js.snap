@@ -1,0 +1,1329 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`PingOne read-only spike (P1-02) 1: reads the Bill of Materials of the environment 1`] = `
+{
+  "_links": {
+    "environment": {
+      "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+    },
+    "self": {
+      "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/billOfMaterials",
+    },
+  },
+  "createdAt": "2027-01-02T00:55:39.055Z",
+  "products": [
+    {
+      "console": {
+        "href": "https://console.pingone.com/index.html?env=30d68e99-0d75-465d-bc38-026e5e3f14b4&login_hint=3814137f-2cfd-4922-9572-2c64bebf798e#/30d68e99-0d75-465d-bc38-026e5e3f14b4/userActivityDashboard",
+      },
+      "id": "3d6ad13e-90ae-4466-b177-b86a2bc97125",
+      "type": "PING_ONE_BASE",
+    },
+    {
+      "console": {
+        "href": "https://admin.pingone.com/web-portal/cas/config/pingid",
+      },
+      "deployment": {
+        "id": "7e14f2b6-8175-4b12-859e-f33d6b3b4c8c",
+      },
+      "id": "1ffe69ec-3d89-4991-8d68-a1c553825c14",
+      "subtype": "WORKFORCE",
+      "type": "PING_ONE_ID",
+    },
+    {
+      "console": {
+        "href": "https://console.pingone.com/index.html?env=30d68e99-0d75-465d-bc38-026e5e3f14b4&login_hint=3814137f-2cfd-4922-9572-2c64bebf798e#/30d68e99-0d75-465d-bc38-026e5e3f14b4/p1riskdashboard",
+      },
+      "id": "18e7c3b1-36bb-49a0-b73a-d2a39e97aeed",
+      "type": "PING_ONE_RISK",
+    },
+    {
+      "console": {
+        "href": "https://console.pingone.com/index.html?env=30d68e99-0d75-465d-bc38-026e5e3f14b4&login_hint=3814137f-2cfd-4922-9572-2c64bebf798e#/30d68e99-0d75-465d-bc38-026e5e3f14b4/verifypolicies",
+      },
+      "id": "d1d32e3c-edc7-480e-a888-c3590fff14c4",
+      "type": "PING_ONE_VERIFY",
+    },
+    {
+      "console": {
+        "href": "https://console.pingone.com/index.html?env=30d68e99-0d75-465d-bc38-026e5e3f14b4&login_hint=3814137f-2cfd-4922-9572-2c64bebf798e#/30d68e99-0d75-465d-bc38-026e5e3f14b4/cards",
+      },
+      "id": "5e739d78-6b75-43fb-83ac-0356963d29a5",
+      "type": "PING_ONE_CREDENTIALS",
+    },
+    {
+      "console": {
+        "href": "https://console.pingone.com/index.html?env=30d68e99-0d75-465d-bc38-026e5e3f14b4&login_hint=3814137f-2cfd-4922-9572-2c64bebf798e#/30d68e99-0d75-465d-bc38-026e5e3f14b4/p1AuthorizeDashboard",
+      },
+      "id": "08f8e6a5-db98-49de-a532-0bd286defb49",
+      "type": "PING_ONE_AUTHORIZE",
+    },
+    {
+      "console": {},
+      "id": "1ef46676-75f5-4efe-beb9-948a27fb300d",
+      "type": "PING_ONE_DAVINCI",
+    },
+    {
+      "id": "9ddee88a-5210-41cf-b624-34085d721190",
+      "tags": [
+        "AUTHENTICATION_MODE_AGENTLESS",
+      ],
+      "type": "PING_ONE_PAM",
+    },
+    {
+      "id": "693ca1c0-6f87-4f9f-9bcf-09d3e4f62cbb",
+      "type": "PING_ONE_RECOGNIZE",
+    },
+  ],
+  "solutionType": "WF_TRIAL",
+  "updatedAt": "2027-01-02T00:55:39.055Z",
+}
+`;
+
+exports[`PingOne read-only spike (P1-02) 2: lists risk predictors 1`] = `
+[
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/d878ca54-93e4-03c9-2d0a-cabac55b94fa",
+      },
+    },
+    "by": [
+      "\${event.user.id}",
+    ],
+    "compactName": "ipVelocityByUser",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 75,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "every": {
+      "minSample": 5,
+      "quantity": 1,
+      "unit": "HOUR",
+    },
+    "fallback": {
+      "high": 7,
+      "medium": 5,
+      "strategy": "DEFAULT_FALLBACK",
+    },
+    "id": "d878ca54-93e4-03c9-2d0a-cabac55b94fa",
+    "licensed": true,
+    "measure": "DISTINCT_COUNT",
+    "name": "IP Velocity",
+    "of": "\${event.ip}",
+    "slidingWindow": {
+      "minSample": 3,
+      "quantity": 14,
+      "unit": "DAY",
+    },
+    "tooltip": "predictor.tooltip.velocity.event.ip.by.event.user.id",
+    "type": "VELOCITY",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+    "use": {
+      "high": 0.995,
+      "medium": 0.96,
+      "type": "POISSON_WITH_MAX",
+    },
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/99e3df08-0c84-0b37-1bf4-f5a8ac1285d3",
+      },
+    },
+    "by": [
+      "\${event.ip}",
+    ],
+    "compactName": "userVelocityByIp",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 75,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "every": {
+      "minSample": 5,
+      "quantity": 1,
+      "unit": "HOUR",
+    },
+    "fallback": {
+      "high": 10,
+      "medium": 5,
+      "strategy": "DEFAULT_FALLBACK",
+    },
+    "id": "99e3df08-0c84-0b37-1bf4-f5a8ac1285d3",
+    "licensed": true,
+    "measure": "DISTINCT_COUNT",
+    "name": "User Velocity",
+    "of": "\${event.user.id}",
+    "slidingWindow": {
+      "minSample": 3,
+      "quantity": 14,
+      "unit": "DAY",
+    },
+    "tooltip": "predictor.tooltip.velocity.event.user.id.by.event.ip",
+    "type": "VELOCITY",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+    "use": {
+      "high": 0.995,
+      "medium": 0.96,
+      "type": "POISSON_WITH_MAX",
+    },
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/c469d792-b6a1-0f32-3608-39e832e2d659",
+      },
+    },
+    "compactName": "userBasedRiskBehavior",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 75,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "c469d792-b6a1-0f32-3608-39e832e2d659",
+    "licensed": true,
+    "name": "User-Based Risk Behavior",
+    "predictionModel": {
+      "name": "points",
+    },
+    "shouldDetectCompromisedAccount": false,
+    "tooltip": "predictor.tooltip.user.risk.behavior.points",
+    "type": "USER_RISK_BEHAVIOR",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/87bc0e96-d2cc-0cea-10ad-82f678760cb4",
+      },
+    },
+    "compactName": "newDevice",
+    "condition": {
+      "scores": [
+        {
+          "name": "true",
+          "value": "HIGH",
+        },
+        {
+          "name": "false",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 75,
+      "weight": 5,
+    },
+    "deletable": false,
+    "detect": "NEW_DEVICE",
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "87bc0e96-d2cc-0cea-10ad-82f678760cb4",
+    "licensed": true,
+    "name": "New Device",
+    "tooltip": "predictor.tooltip.device.new.device",
+    "type": "DEVICE",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/2937f928-2b0d-0cb2-0347-077181c9006a",
+      },
+    },
+    "compactName": "anonymousNetwork",
+    "condition": {
+      "scores": [
+        {
+          "name": "true",
+          "value": "HIGH",
+        },
+        {
+          "name": "false",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 50,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "2937f928-2b0d-0cb2-0347-077181c9006a",
+    "licensed": true,
+    "name": "Anonymous Network Detection",
+    "tooltip": "predictor.tooltip.anonymous.network",
+    "type": "ANONYMOUS_NETWORK",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+    "whiteList": [],
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/f0faa2d7-bdf0-00a0-29da-94402cced00f",
+      },
+    },
+    "compactName": "ipRisk",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 50,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "f0faa2d7-bdf0-00a0-29da-94402cced00f",
+    "licensed": true,
+    "name": "IP Reputation",
+    "tooltip": "predictor.tooltip.ip.reputation",
+    "type": "IP_REPUTATION",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+    "whiteList": [],
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/214e6a8e-93d8-0c40-37c0-85b8fa9435e9",
+      },
+    },
+    "compactName": "geoVelocity",
+    "condition": {
+      "scores": [
+        {
+          "name": "true",
+          "value": "HIGH",
+        },
+        {
+          "name": "false",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 50,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "214e6a8e-93d8-0c40-37c0-85b8fa9435e9",
+    "licensed": true,
+    "name": "Geovelocity Anomaly",
+    "tooltip": "predictor.tooltip.geo.velocity",
+    "type": "GEO_VELOCITY",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+    "whiteList": [],
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/5ea5f00e-6f05-0393-2872-c752ab7d9c2c",
+      },
+    },
+    "compactName": "userLocationAnomaly",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "days": 90,
+    "default": {
+      "evaluated": true,
+      "score": 50,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "5ea5f00e-6f05-0393-2872-c752ab7d9c2c",
+    "licensed": true,
+    "name": "User Location Anomaly",
+    "radius": {
+      "distance": 50,
+      "unit": "kilometers",
+    },
+    "tooltip": "predictor.tooltip.user.location.anomaly",
+    "type": "USER_LOCATION_ANOMALY",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/b3022bff-bcdf-0741-0433-be9042b49621",
+      },
+    },
+    "compactName": "botDetection",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 80,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "b3022bff-bcdf-0741-0433-be9042b49621",
+    "licensed": true,
+    "name": "Bot Detection",
+    "tooltip": "predictor.tooltip.bot",
+    "type": "BOT",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/efdc4c18-5fab-0db0-2637-47cde0c6bf72",
+      },
+    },
+    "compactName": "suspiciousDevice",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 80,
+      "weight": 5,
+    },
+    "deletable": false,
+    "detect": "SUSPICIOUS_DEVICE",
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "efdc4c18-5fab-0db0-2637-47cde0c6bf72",
+    "licensed": true,
+    "name": "Suspicious Device",
+    "tooltip": "predictor.tooltip.device.suspicious.device",
+    "type": "DEVICE",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/bc15957e-fde8-0291-3727-b6c62e0a0afe",
+      },
+    },
+    "compactName": "adversaryInTheMiddle",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 80,
+      "weight": 5,
+    },
+    "deletable": false,
+    "domainWhiteList": [],
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "bc15957e-fde8-0291-3727-b6c62e0a0afe",
+    "isDomainRecorded": false,
+    "licensed": true,
+    "name": "Adversary In The Middle",
+    "tooltip": "predictor.tooltip.adversary.in.the.middle",
+    "type": "ADVERSARY_IN_THE_MIDDLE",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/66af2a38-55f1-0bd0-0b71-44aca5afa893",
+      },
+    },
+    "compactName": "trafficAnomaly",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": true,
+      "score": 80,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "66af2a38-55f1-0bd0-0b71-44aca5afa893",
+    "licensed": true,
+    "name": "Traffic Anomaly",
+    "rules": [
+      {
+        "enabled": true,
+        "interval": {
+          "quantity": 1,
+          "unit": "DAY",
+        },
+        "threshold": {
+          "high": 4,
+          "medium": 3,
+        },
+        "type": "UNIQUE_USERS_PER_DEVICE",
+      },
+    ],
+    "tooltip": "predictor.tooltip.traffic.anomaly",
+    "type": "TRAFFIC_ANOMALY",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/38d6289f-7b32-0add-3dc6-e9815c7f5bbb",
+      },
+    },
+    "compactName": "emailReputation",
+    "condition": {
+      "scores": [
+        {
+          "name": "HIGH",
+          "value": "HIGH",
+        },
+        {
+          "name": "MEDIUM",
+          "value": "MEDIUM",
+        },
+        {
+          "name": "LOW",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": false,
+      "score": 80,
+      "weight": 5,
+    },
+    "deletable": false,
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "38d6289f-7b32-0add-3dc6-e9815c7f5bbb",
+    "licensed": true,
+    "name": "Email Reputation",
+    "tooltip": "predictor.tooltip.email.reputation",
+    "type": "EMAIL_REPUTATION",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPredictors/fc4bd13f-1555-0435-35ee-c7ecbe251412",
+      },
+    },
+    "compactName": "trustedDevice",
+    "condition": {
+      "scores": [
+        {
+          "name": "true",
+          "value": "HIGH",
+        },
+        {
+          "name": "false",
+          "value": "LOW",
+        },
+      ],
+    },
+    "createdAt": "2027-01-02T00:55:38.994Z",
+    "createdBy": "SYSTEM_GENERATED",
+    "default": {
+      "evaluated": false,
+      "score": 75,
+      "weight": 5,
+    },
+    "deletable": false,
+    "detect": "PINGID_TRUSTED_DEVICE",
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "id": "fc4bd13f-1555-0435-35ee-c7ecbe251412",
+    "licensed": true,
+    "name": "PingID Device Trust",
+    "tooltip": "predictor.tooltip.device.pingid.trusted.device",
+    "type": "DEVICE",
+    "updatedAt": "2027-01-02T00:55:38.994Z",
+  },
+]
+`;
+
+exports[`PingOne read-only spike (P1-02) 3: lists risk policy sets 1`] = `
+[
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPolicySets/c0f848f3-7c33-05bc-0784-c134631c773b",
+      },
+    },
+    "createdAt": "2027-01-02T00:55:51.591Z",
+    "default": true,
+    "defaultResult": {
+      "level": "LOW",
+      "type": "VALUE",
+    },
+    "description": "Those are the default values for the risk policy. We recommend changing them according to your organization's need and adding relevant IP ranges to a whitelist, using the Overrides.",
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "evaluatedPredictors": [
+      {
+        "id": "d878ca54-93e4-03c9-2d0a-cabac55b94fa",
+      },
+      {
+        "id": "99e3df08-0c84-0b37-1bf4-f5a8ac1285d3",
+      },
+      {
+        "id": "c469d792-b6a1-0f32-3608-39e832e2d659",
+      },
+      {
+        "id": "87bc0e96-d2cc-0cea-10ad-82f678760cb4",
+      },
+      {
+        "id": "2937f928-2b0d-0cb2-0347-077181c9006a",
+      },
+      {
+        "id": "f0faa2d7-bdf0-00a0-29da-94402cced00f",
+      },
+      {
+        "id": "214e6a8e-93d8-0c40-37c0-85b8fa9435e9",
+      },
+      {
+        "id": "5ea5f00e-6f05-0393-2872-c752ab7d9c2c",
+      },
+      {
+        "id": "b3022bff-bcdf-0741-0433-be9042b49621",
+      },
+      {
+        "id": "efdc4c18-5fab-0db0-2637-47cde0c6bf72",
+      },
+      {
+        "id": "bc15957e-fde8-0291-3727-b6c62e0a0afe",
+      },
+      {
+        "id": "66af2a38-55f1-0bd0-0b71-44aca5afa893",
+      },
+    ],
+    "id": "c0f848f3-7c33-05bc-0784-c134631c773b",
+    "name": "Default Risk Policy",
+    "riskPolicies": [
+      {
+        "condition": {
+          "aggregatedScores": [
+            {
+              "score": 75,
+              "value": "\${details.ipVelocityByUser.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userVelocityByIp.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userBasedRiskBehavior.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.newDevice.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.anonymousNetwork.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.ipRisk.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.geoVelocity.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.userLocationAnomaly.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.botDetection.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.suspiciousDevice.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.adversaryInTheMiddle.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.trafficAnomaly.level}",
+            },
+          ],
+          "between": {
+            "maxScore": 1000,
+            "minScore": 75,
+          },
+          "type": "AGGREGATED_SCORES",
+        },
+        "createdAt": "2027-01-02T00:55:51.595Z",
+        "environment": {
+          "id": "00000000-0000-0000-0000-0000000000e1",
+        },
+        "id": "3f444e17-985e-4713-b51f-d413da04ac03",
+        "name": "HIGH_AGGREGATED_SCORES_POLICY",
+        "policySet": {
+          "id": "c0f848f3-7c33-05bc-0784-c134631c773b",
+        },
+        "priority": 1,
+        "result": {
+          "level": "HIGH",
+          "type": "VALUE",
+        },
+        "updatedAt": "2027-01-02T00:55:51.595Z",
+      },
+      {
+        "condition": {
+          "aggregatedScores": [
+            {
+              "score": 75,
+              "value": "\${details.ipVelocityByUser.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userVelocityByIp.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userBasedRiskBehavior.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.newDevice.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.anonymousNetwork.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.ipRisk.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.geoVelocity.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.userLocationAnomaly.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.botDetection.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.suspiciousDevice.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.adversaryInTheMiddle.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.trafficAnomaly.level}",
+            },
+          ],
+          "between": {
+            "maxScore": 75,
+            "minScore": 40,
+          },
+          "type": "AGGREGATED_SCORES",
+        },
+        "createdAt": "2027-01-02T00:55:51.595Z",
+        "environment": {
+          "id": "00000000-0000-0000-0000-0000000000e1",
+        },
+        "id": "db50343f-d84b-4c9c-a0f9-472a8f8f8602",
+        "name": "MEDIUM_AGGREGATED_SCORES_POLICY",
+        "policySet": {
+          "id": "c0f848f3-7c33-05bc-0784-c134631c773b",
+        },
+        "priority": 2,
+        "result": {
+          "level": "MEDIUM",
+          "type": "VALUE",
+        },
+        "updatedAt": "2027-01-02T00:55:51.595Z",
+      },
+    ],
+    "source": {
+      "type": "DEFAULT",
+    },
+    "updatedAt": "2027-01-02T00:55:51.591Z",
+  },
+  {
+    "_links": {
+      "environment": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1",
+      },
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/riskPolicySets/d4ff31e4-685a-0985-3efc-c324a1fe5743",
+      },
+    },
+    "createdAt": "2027-01-02T00:55:51.540Z",
+    "default": false,
+    "defaultResult": {
+      "level": "LOW",
+      "type": "VALUE",
+    },
+    "description": "The FallBack Risk Policy is triggered when conditioned policy is called, but none of the condition is met.",
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "evaluatedPredictors": [
+      {
+        "id": "d878ca54-93e4-03c9-2d0a-cabac55b94fa",
+      },
+      {
+        "id": "99e3df08-0c84-0b37-1bf4-f5a8ac1285d3",
+      },
+      {
+        "id": "c469d792-b6a1-0f32-3608-39e832e2d659",
+      },
+      {
+        "id": "87bc0e96-d2cc-0cea-10ad-82f678760cb4",
+      },
+      {
+        "id": "2937f928-2b0d-0cb2-0347-077181c9006a",
+      },
+      {
+        "id": "f0faa2d7-bdf0-00a0-29da-94402cced00f",
+      },
+      {
+        "id": "214e6a8e-93d8-0c40-37c0-85b8fa9435e9",
+      },
+      {
+        "id": "5ea5f00e-6f05-0393-2872-c752ab7d9c2c",
+      },
+      {
+        "id": "b3022bff-bcdf-0741-0433-be9042b49621",
+      },
+      {
+        "id": "efdc4c18-5fab-0db0-2637-47cde0c6bf72",
+      },
+      {
+        "id": "bc15957e-fde8-0291-3727-b6c62e0a0afe",
+      },
+      {
+        "id": "66af2a38-55f1-0bd0-0b71-44aca5afa893",
+      },
+    ],
+    "id": "d4ff31e4-685a-0985-3efc-c324a1fe5743",
+    "name": "Fallback Risk Policy",
+    "riskPolicies": [
+      {
+        "condition": {
+          "aggregatedScores": [
+            {
+              "score": 75,
+              "value": "\${details.ipVelocityByUser.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userVelocityByIp.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userBasedRiskBehavior.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.newDevice.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.anonymousNetwork.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.ipRisk.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.geoVelocity.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.userLocationAnomaly.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.botDetection.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.suspiciousDevice.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.adversaryInTheMiddle.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.trafficAnomaly.level}",
+            },
+          ],
+          "between": {
+            "maxScore": 1000,
+            "minScore": 75,
+          },
+          "type": "AGGREGATED_SCORES",
+        },
+        "createdAt": "2027-01-02T00:55:51.554Z",
+        "environment": {
+          "id": "00000000-0000-0000-0000-0000000000e1",
+        },
+        "id": "d52535cc-e14a-4ec1-9c8d-0a8f2b20b006",
+        "name": "HIGH_AGGREGATED_SCORES_POLICY",
+        "policySet": {
+          "id": "d4ff31e4-685a-0985-3efc-c324a1fe5743",
+        },
+        "priority": 1,
+        "result": {
+          "level": "HIGH",
+          "type": "VALUE",
+        },
+        "updatedAt": "2027-01-02T00:55:51.554Z",
+      },
+      {
+        "condition": {
+          "aggregatedScores": [
+            {
+              "score": 75,
+              "value": "\${details.ipVelocityByUser.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userVelocityByIp.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.userBasedRiskBehavior.level}",
+            },
+            {
+              "score": 75,
+              "value": "\${details.newDevice.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.anonymousNetwork.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.ipRisk.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.geoVelocity.level}",
+            },
+            {
+              "score": 50,
+              "value": "\${details.userLocationAnomaly.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.botDetection.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.suspiciousDevice.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.adversaryInTheMiddle.level}",
+            },
+            {
+              "score": 80,
+              "value": "\${details.trafficAnomaly.level}",
+            },
+          ],
+          "between": {
+            "maxScore": 75,
+            "minScore": 40,
+          },
+          "type": "AGGREGATED_SCORES",
+        },
+        "createdAt": "2027-01-02T00:55:51.554Z",
+        "environment": {
+          "id": "00000000-0000-0000-0000-0000000000e1",
+        },
+        "id": "40e3a299-fba2-44e8-be5a-11876d5ce945",
+        "name": "MEDIUM_AGGREGATED_SCORES_POLICY",
+        "policySet": {
+          "id": "d4ff31e4-685a-0985-3efc-c324a1fe5743",
+        },
+        "priority": 2,
+        "result": {
+          "level": "MEDIUM",
+          "type": "VALUE",
+        },
+        "updatedAt": "2027-01-02T00:55:51.554Z",
+      },
+      {
+        "createdAt": "2027-01-02T00:55:51.554Z",
+        "environment": {
+          "id": "00000000-0000-0000-0000-0000000000e1",
+        },
+        "id": "fc237dda-61a5-4f75-8184-88c0120d052e",
+        "name": "FALLBACK",
+        "policySet": {
+          "id": "d4ff31e4-685a-0985-3efc-c324a1fe5743",
+        },
+        "result": {
+          "mitigations": [
+            {
+              "action": "MFA",
+            },
+          ],
+          "type": "MITIGATION_FALLBACK",
+        },
+        "updatedAt": "2027-01-02T00:55:51.554Z",
+      },
+    ],
+    "source": {
+      "type": "DEFAULT",
+    },
+    "targets": {
+      "fallback": true,
+    },
+    "updatedAt": "2027-01-02T00:55:51.540Z",
+  },
+]
+`;
+
+exports[`PingOne read-only spike (P1-02) 4: lists verify policies 1`] = `
+[
+  {
+    "_links": {
+      "self": {
+        "href": "https://api.pingone.com/v1/environments/00000000-0000-0000-0000-0000000000e1/verifyPolicies/2ba83ca9-3c94-4eb6-9179-82d0ab968979",
+      },
+    },
+    "createdAt": "2027-01-02T01:35:58.055Z",
+    "default": true,
+    "description": "Default Verify Policy based on Environment Capabilities",
+    "email": {
+      "createMfaDevice": false,
+      "otp": {
+        "attempts": {
+          "count": 5,
+        },
+        "deliveries": {
+          "cooldown": {
+            "duration": 30,
+            "timeUnit": "SECONDS",
+          },
+          "count": 3,
+        },
+        "lifeTime": {
+          "duration": 10,
+          "timeUnit": "MINUTES",
+        },
+        "notification": {
+          "templateName": "email_phone_verification",
+        },
+      },
+      "verify": "DISABLED",
+    },
+    "environment": {
+      "id": "00000000-0000-0000-0000-0000000000e1",
+    },
+    "facialComparison": {
+      "threshold": "MEDIUM",
+      "verify": "REQUIRED",
+    },
+    "geolocation": {
+      "verify": "DISABLED",
+    },
+    "governmentId": {
+      "documentImages": {
+        "enabled": true,
+      },
+      "failExpiredId": false,
+      "inspectionType": "STEP_UP",
+      "provider": {
+        "auto": "MITEK",
+        "manual": "MITEK",
+      },
+      "verify": "REQUIRED",
+      "verifyAamva": true,
+    },
+    "id": "2ba83ca9-3c94-4eb6-9179-82d0ab968979",
+    "liveness": {
+      "threshold": "MEDIUM",
+      "verify": "REQUIRED",
+    },
+    "name": "Default Verify Policy",
+    "phone": {
+      "createMfaDevice": false,
+      "otp": {
+        "attempts": {
+          "count": 5,
+        },
+        "deliveries": {
+          "cooldown": {
+            "duration": 30,
+            "timeUnit": "SECONDS",
+          },
+          "count": 3,
+        },
+        "lifeTime": {
+          "duration": 5,
+          "timeUnit": "MINUTES",
+        },
+        "notification": {
+          "templateName": "email_phone_verification",
+        },
+      },
+      "verify": "DISABLED",
+    },
+    "systemProvided": false,
+    "transaction": {
+      "authenticationMode": false,
+      "dataCollection": {
+        "timeout": {
+          "duration": 15,
+          "timeUnit": "MINUTES",
+        },
+      },
+      "dataCollectionOnly": false,
+      "timeout": {
+        "duration": 30,
+        "timeUnit": "MINUTES",
+      },
+    },
+    "updatedAt": "2027-01-02T01:35:58.055Z",
+    "verifiableCredential": {
+      "protocol": "NATIVE",
+      "verify": "DISABLED",
+    },
+  },
+]
+`;
