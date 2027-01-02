@@ -514,6 +514,10 @@ export const CREDENTIAL_VARIABLES: ReadonlySet<string> = new Set([
   // the log API key
   'FRODO_LOG_KEY',
   'FRODO_LOG_SECRET',
+  // the client secret of a PingOne platform connection (experimental, see core 0019); the environment ID, the region
+  // and the client ID (FRODO_PINGONE_ENV_ID, FRODO_PINGONE_REGION, FRODO_PINGONE_CLIENT_ID) are not credentials, like
+  // FRODO_SA_ID and FRODO_LOGIN_CLIENT_ID above
+  'FRODO_PINGONE_CLIENT_SECRET',
   // headers that a gateway in front of the tenant may ask for
   'FRODO_AUTHENTICATION_HEADER_OVERRIDES',
   'FRODO_CONFIGURATION_HEADER_OVERRIDES',

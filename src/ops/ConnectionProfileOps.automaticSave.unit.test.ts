@@ -40,6 +40,10 @@ const VARIABLES: Record<string, string> = {
   FRODO_AUTHENTICATION_SERVICE: 'VariableLogin',
   FRODO_LOGIN_CLIENT_ID: 'variable-client',
   FRODO_LOGIN_REDIRECT_URI: 'https://openam-matrix.example.com/variable.html',
+  FRODO_PINGONE_ENV_ID: 'variable-pingone-env-id',
+  FRODO_PINGONE_REGION: 'NA',
+  FRODO_PINGONE_CLIENT_ID: 'variable-pingone-client-id',
+  FRODO_PINGONE_CLIENT_SECRET: 'made-up-pingone-client-secret',
 };
 
 /** The members of a saved profile that hold what the variables give. */
@@ -55,6 +59,10 @@ const MEMBERS = [
   'authenticationService',
   'adminClientId',
   'adminClientRedirectUri',
+  'pingOneEnvironmentId',
+  'pingOneRegion',
+  'pingOneClientId',
+  'encodedPingOneClientSecret',
 ];
 
 describe('what only an environment variable gives', () => {
@@ -130,6 +138,10 @@ describe('what only an environment variable gives', () => {
     state.setAuthenticationService('TypedLogin');
     state.setAdminClientId('typed-client');
     state.setAdminClientRedirectUri('https://openam-matrix.example.com/typed');
+    state.setPingOneEnvironmentId('typed-pingone-env-id');
+    state.setPingOneRegion('EU');
+    state.setPingOneClientId('typed-pingone-client-id');
+    state.setPingOneClientSecret('typed-pingone-client-secret');
 
     await saveConnectionProfile({ host, automatic: true, state });
 
@@ -146,6 +158,10 @@ describe('what only an environment variable gives', () => {
       authenticationService: 'TypedLogin',
       adminClientId: 'typed-client',
       adminClientRedirectUri: 'https://openam-matrix.example.com/typed',
+      pingOneEnvironmentId: 'typed-pingone-env-id',
+      pingOneRegion: 'EU',
+      pingOneClientId: 'typed-pingone-client-id',
+      pingOneClientSecret: 'typed-pingone-client-secret',
     });
   });
 
@@ -201,7 +217,46 @@ describe('what only an environment variable gives', () => {
     }
   );
 
-  test('6: the client ID of a browser login that the variable gave is not written', async () => {
+  test.each([
+    [
+      'FRODO_PINGONE_ENV_ID',
+      'the client ID and the secret that the caller set',
+    ],
+    [
+      'FRODO_PINGONE_CLIENT_ID',
+      'the environment ID and the secret that the caller set',
+    ],
+    [
+      'FRODO_PINGONE_CLIENT_SECRET',
+      'the environment ID and the client ID that the caller set',
+    ],
+  ])(
+    '6: a PingOne platform connection of which %s gives one part is not written',
+    async (variable) => {
+      const first = newState();
+      first.setPingOneEnvironmentId('profile-pingone-env-id');
+      first.setPingOneClientId('profile-pingone-client-id');
+      first.setPingOneClientSecret('profile-pingone-client-secret');
+      await saveConnectionProfile({ host, state: first });
+      const profile = readProfile();
+
+      process.env[variable] = VARIABLES[variable];
+      const state = newState();
+      if (variable !== 'FRODO_PINGONE_ENV_ID') {
+        state.setPingOneEnvironmentId('typed-pingone-env-id');
+      }
+      if (variable !== 'FRODO_PINGONE_CLIENT_ID') {
+        state.setPingOneClientId('typed-pingone-client-id');
+      }
+      if (variable !== 'FRODO_PINGONE_CLIENT_SECRET') {
+        state.setPingOneClientSecret('typed-pingone-client-secret');
+      }
+      await saveConnectionProfile({ host, automatic: true, state });
+      expect(readProfile()).toEqual(profile);
+    }
+  );
+
+  test('7: the client ID of a browser login that the variable gave is not written', async () => {
     process.env.FRODO_LOGIN_CLIENT_ID = 'variable-client';
     const state = newState();
     state.setPreferredCredential('browser');
@@ -215,7 +270,7 @@ describe('what only an environment variable gives', () => {
     expect(readProfile().browserLoginClientId).toEqual('other-client');
   });
 
-  test('7: the Amster key of the variable is given and not put into the state', () => {
+  test('8: the Amster key of the variable is given and not put into the state', () => {
     process.env.FRODO_AMSTER_PRIVATE_KEY = amsterKey;
     const state = newState();
     expect(state.getAmsterPrivateKey()).toContain('PRIVATE KEY');
@@ -224,7 +279,7 @@ describe('what only an environment variable gives', () => {
     expect(state.getAmsterPrivateKey()).toBeUndefined();
   });
 
-  test('8: the Identity Governance status of the variable is not written', async () => {
+  test('9: the Identity Governance status of the variable is not written', async () => {
     process.env.FRODO_IGA = 'true';
     const state = newState();
     state.setDeploymentType('cloud');
