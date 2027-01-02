@@ -96,6 +96,8 @@ async function readLogged(
             lockoutRetryWithoutLock: _lockoutRetryWithoutLock,
             lockoutRetryWithoutLockDoubt: _lockoutRetryWithoutLockDoubt,
             lockoutRetryWithoutLockPath: _lockoutRetryWithoutLockPath,
+            lockoutRetryWithoutLockReachesLock:
+              _lockoutRetryWithoutLockReachesLock,
             lockoutRealmDiluted: _lockoutRealmDiluted,
             lockoutRealmDilutedDoubt: _lockoutRealmDilutedDoubt,
             lockoutRealmDilutedPath: _lockoutRealmDilutedPath,

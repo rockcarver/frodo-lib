@@ -172,13 +172,20 @@ export interface SessionGateNode {
    * Whether a Retry Limit Decision node saves its own count to an attribute of
    * the user ("Save Retry Limit to User" in the platform's own admin UI), so
    * that the count survives a fresh run of the journey; read from its own
-   * configuration. Absent when it was not read or is not literally `true` or
-   * `false`, which the analysis that reads it treats as not set (`false`):
-   * live research found that a journey whose failing path reaches a Retry
-   * Limit Decision node with this unset is not, in practice, bound by that
-   * node at all, since a requester who restarts the journey after every
-   * single failing attempt never reaches the node's own `Reject`. See
-   * `journey.lockout-not-enforced`.
+   * configuration (`securityOwnBoolean`, never coerced: a string `"true"` or a
+   * number reads the same as absent). Live research found that a journey
+   * whose failing path reaches a Retry Limit Decision node with this
+   * literally `false` is not, in practice, bound by that node at all, since a
+   * requester who restarts the journey after every single failing attempt
+   * never reaches the node's own `Reject`. See `journey.lockout-not-enforced`.
+   * A configuration that could not be read, or whose own value is not
+   * literally `true` or `false`, is read as neither set nor unset: the
+   * analysis that reads it (`./LockoutCoverage`) doubts the finding rather
+   * than calling it either a clean pass or a confident high (the same
+   * convention `./UngatedAction`'s own unread-node fix, lib#1564, already
+   * applies to this family): only a lock this analysis never saw reached at
+   * all, never an unreadable save setting on one it did reach, is shown as a
+   * confident `journey.lockout-not-enforced`.
    */
   incrementUserAttributeOnFailure?: boolean;
 }
@@ -218,6 +225,19 @@ export interface SessionGateLimits {
   maxWayWork: number;
   /** The most bytes of `path` and `otherPaths` of a record together, as JSON in UTF-8; another path that would pass them is counted and not listed. */
   maxPathBytes: number;
+  /**
+   * The most search states that `analyzeLockoutCoverage`'s own walk (every
+   * `searchFailingEdge` and `walkRetryLimitOutcome` call together, see
+   * `./LockoutCoverage`) may spend on one whole journey; once it is reached,
+   * whatever of that journey's walk has not yet run stops where it is and is
+   * reported as a doubt, the same way a single walk capped at `maxStates`
+   * already is. Bounds the journey as a whole, never only one sub-walk:
+   * memoizing `walkRetryLimitOutcome` per Retry Limit Decision node already
+   * keeps the ordinary case far under this, and this is the backstop for
+   * whatever memoizing does not reach (many credential nodes, each with many
+   * failing edges, each walking most of a large journey).
+   */
+  maxLockoutWalkStates: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -233,6 +253,7 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxWays: 1_000,
   maxWayWork: 200_000,
   maxPathBytes: 48 * 1024,
+  maxLockoutWalkStates: 500_000,
 });
 
 export interface SessionGateOptions {

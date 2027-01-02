@@ -431,7 +431,9 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
-  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'the lockout-coverage checks came after the table was written',

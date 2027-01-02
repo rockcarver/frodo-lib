@@ -360,6 +360,7 @@ describe('the journeys source', () => {
         'lockoutRetryWithoutLock',
         'lockoutRetryWithoutLockDoubt',
         'lockoutRetryWithoutLockPath',
+        'lockoutRetryWithoutLockReachesLock',
         'lockoutRealmDiluted',
         'lockoutRealmDilutedDoubt',
         'lockoutRealmDilutedPath',

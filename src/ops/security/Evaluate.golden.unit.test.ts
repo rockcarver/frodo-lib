@@ -60,6 +60,21 @@
  * longer claims to hold independently of the realm, only to reduce the
  * journey's dependence on it (two cases moved); no finding id or fingerprint
  * did.
+ *
+ * It moved an eleventh time, again never to turn a run green, when a second
+ * round of review found the three checks' own text still did not match live
+ * evidence. The unbounded-guessing check's own mitigation now also names the
+ * save-to-user setting the retry node needs, and the 20-simultaneous caveat
+ * (one case moved). The not-enforced check's own title, name and risk
+ * rationale now name both of its two shapes (no lock paired at all, or one
+ * paired but not effective because the save-to-user setting is off), and its
+ * own evidence gained a field that tells the two apart: the renamed case
+ * moved, and a new case for the second shape was added, neither changing the
+ * check's own id or fingerprint. The realm-fallback-diluted check's own
+ * explanation and risk rationale now distinguish a diluted threshold from no
+ * effective threshold at all, and its own mitigation's choice between them;
+ * its two finding cases moved. No finding id or fingerprint changed in any of
+ * this.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -1004,7 +1019,7 @@ const GOLDEN: Record<string, string> = {
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
   'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
-    '415143f8ecd4bdda4320',
+    '939408c04afb54752ac9',
   'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
@@ -1015,8 +1030,10 @@ const GOLDEN: Record<string, string> = {
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     '1e9c4cf383e8c3cd70fa',
-  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
-    '4e297a73b9c8fdd72490',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    '34efc600faa4ab929ba4',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
+    '8ea48cdb880de3ce8d14',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'fcf558dfc253bcba380c',
   "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
@@ -1028,9 +1045,9 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
   "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'c488d2df8f3f0dae0645',
+    'de86d6485b96af7c0856',
   'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
-    '71af1baaaf3d02b753da',
+    'c8b3e9c4681a07eecbc3',
   'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
     '88d0d15b3d3d8bf2fdc7',
   'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':

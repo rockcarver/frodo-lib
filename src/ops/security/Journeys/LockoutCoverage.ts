@@ -1,4 +1,8 @@
-import { boundedSecurityText } from '../Safety';
+import {
+  boundedSecurityText,
+  securityOwnBoolean,
+  securityOwnText,
+} from '../Safety';
 import {
   ACCOUNT_LOCKOUT_NODE_TYPE,
   createSecurityJourneyGraph,
@@ -15,7 +19,6 @@ import {
   type SessionGateSnapshot,
 } from './Analysis';
 import { classifyNodeType } from './NodeClassification';
-import { isUnlockAction } from './UngatedAction';
 
 /**
  * What the analysis found of one journey for the three lockout-coverage
@@ -54,6 +57,18 @@ export interface LockoutCoverageRecord {
   lockoutRetryWithoutLockDoubt: boolean;
   /** The path from the credential node's failing outcome to the Retry Limit Decision node; empty when nothing was found. */
   lockoutRetryWithoutLockPath: string[];
+  /**
+   * Which of the two shapes `lockoutRetryWithoutLock` names applies: `true`
+   * when the walk from the Retry Limit Decision node's own Reject-like
+   * outcome did reach an Account Lockout node configured to lock the account
+   * (the node IS paired with a lock; it is the node's own "Save Retry Limit
+   * to User" setting, read as literally `false`, that keeps that lock from
+   * being reached in practice), `false` when the walk never reached such a
+   * node at all (no lock is paired with it, whatever the save setting is).
+   * Meaningless, and left at its default, when `lockoutRetryWithoutLock` is
+   * false.
+   */
+  lockoutRetryWithoutLockReachesLock: boolean;
   /**
    * A Retry Limit Decision node bounds a failing path, and the walk from its
    * own Reject-like outcome reaches a top-level Failure (with or without an
@@ -164,6 +179,48 @@ function isLockedOutcome(
     .some((name) => name.includes('locked'));
 }
 
+/**
+ * Outcomes of a credential-check node, by the node's own type, that the
+ * platform's own documentation names as never having compared a credential
+ * against the store at all: the node reached a different decision first (the
+ * account's own state, or input that was never there to compare), so walking
+ * from such an outcome to look for an unbounded guessing loop would name a
+ * path that is not guessing, the same reasoning {@link isLockedOutcome} already
+ * applies to a `LOCKED` outcome. Listed per node type and matched by the
+ * node's own documented outcome name (case-insensitive, the same way
+ * {@link isLockedOutcome} and `isRetryOutcome` of {@link walkRetryLimitOutcome}
+ * match), never a blanket substring: a substring broad enough to catch these
+ * could just as easily swallow a real wrong-credential outcome that happens to
+ * share a word with one of them. Data, not exhaustive: a node type this table
+ * does not name keeps every one of its failing outcomes in the walk, exactly
+ * as before; conservative in the same direction as the rest of this module,
+ * since a name left out here is never fewer findings, only possibly one that a
+ * later pass could narrow.
+ */
+const NON_CREDENTIAL_OUTCOMES: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map([
+  // "the username or password isn't present in state, or the password is empty": no guess was made (Ping's own docs)
+  ['PassthroughAuthenticationNode', new Set(['missinginput'])],
+  // the account's own state stopped the node before it could compare anything; the node's documented `True` (pass)
+  // and `Password Expired`/`Cancelled` (condition) outcomes are handled elsewhere, see NodeClassification's own row
+  ['ADDecisionNode', new Set(['account disabled', 'account expired'])],
+]);
+
+/** Whether a credential node's own outcome means no credential was ever compared against the store: either the platform's own `LOCKED` outcome (see {@link isLockedOutcome}) or one of {@link NON_CREDENTIAL_OUTCOMES} for this node's own type. Walking from either to look for an unbounded guessing loop would name a path that never guessed anything. */
+function isNonGuessOutcome(
+  id: string,
+  outcome: string,
+  nodeType: string,
+  graph: SecurityJourneyGraph
+): boolean {
+  if (isLockedOutcome(id, outcome, graph)) return true;
+  const names = NON_CREDENTIAL_OUTCOMES.get(nodeType);
+  if (!names) return false;
+  return graph.outcomeNames(id, outcome).some((name) => names.has(name));
+}
+
 /** What a reachable node of {@link searchFailingEdge}'s walk was first reached by: for reconstructing the evidence path, never for anything that decides a finding. */
 interface Visit {
   parent: string | null;
@@ -187,18 +244,31 @@ interface FailingEdgeResult {
 
 /**
  * Walk forward from a failing edge of a credential node (never through an
- * edge that proves the requester), visiting every node this reaches at most
- * once (classifying a node, and so deciding whether the walk stops there,
- * never depends on how the walk reached it, so nothing is lost by not
- * revisiting one), and collecting every way the walk is bounded or is not:
+ * edge that proves the requester), classifying every node this reaches, and
+ * collecting every way the walk is bounded or is not. Doubt is path-dependent
+ * (a node reached by two different paths can carry a different doubt on
+ * each), so a node already visited is reopened, rather than left alone,
+ * whenever a new arrival carries a strictly less doubtful path than the one
+ * it was first reached by (never the reverse: an equally or more doubtful
+ * re-arrival changes nothing, and a node's own classification never depends
+ * on how the walk reached it beyond that). Reopening a node queues it again,
+ * so a clean arrival at a shared node propagates its lower doubt onward
+ * exactly as the first arrival would have; since doubt only ever moves from
+ * `true` to `false` for a given node, never back, this still visits every
+ * node at most twice and terminates:
  *
  * - A revisit of the credential node itself, by a path that passes no
- *   stopping node first, is a loop that nothing bounds: `loop`.
+ *   stopping node first, is a loop that nothing bounds: `loop`, kept to the
+ *   least doubtful arrival that reopening ever found for it, whichever of
+ *   the (at most two) times it closes is least doubtful.
  * - A Retry Limit Decision node bounds whatever loop its own `Retry`
  *   outcome would otherwise make, so the walk never follows past it; every
  *   one the walk reaches this way is collected in `retryLimits`, not only
  *   the first, since two branches of the same failing edge can each reach a
- *   different one (or one can loop while the other does not).
+ *   different one (or one can loop while the other does not) — and a node
+ *   that reopening revisits replaces its own entry in `retryLimits` with the
+ *   newly, less doubtful one, rather than adding a second entry for the same
+ *   node.
  * - An Account Lockout node that the analysis can read as a lock (not an
  *   unlock) bounds the walk the same way: the account is already locked
  *   before the loop could close, so the walk never follows past it either.
@@ -212,11 +282,14 @@ interface FailingEdgeResult {
  *   node has no lockout of its own at all, which is the separate, simpler
  *   gap that `journey.lockout-none` (not built here) would name.
  *
- * Bounded by `limits.maxStates`: once the walk would visit more nodes than
- * that, it stops there rather than growing without bound, and — since a
- * walk that stopped early cannot show there is no loop past where it
- * stopped — reports a doubt rather than nothing, unless a loop was already
- * found before it stopped.
+ * Bounded by `limits.maxStates` for this one walk, and by `budget.remaining`
+ * (decremented here, shared by every failing edge of every credential node of
+ * the same journey, see `analyzeLockoutCoverage`) for the journey as a whole:
+ * once either is reached, the walk stops growing rather than without bound,
+ * and — since a walk that stopped early cannot show there is no loop past
+ * where it stopped — reports a doubt rather than nothing, unless a loop was
+ * already found before it stopped. A budget already spent when this walk
+ * starts stops it immediately, on the same first state, with the same doubt.
  *
  * @internal
  */
@@ -230,7 +303,8 @@ function searchFailingEdge(
   limits: Pick<
     SessionGateLimits,
     'maxStates' | 'maxTextLength' | 'maxPathSteps'
-  >
+  >,
+  budget: { remaining: number }
 ): FailingEdgeResult {
   const retryLimits: FailingEdgeResult['retryLimits'] = [];
   if (startId === SUCCESS_NODE_ID || startId === FAILURE_NODE_ID)
@@ -273,35 +347,51 @@ function searchFailingEdge(
     let doubt = visit.doubt || members.some(rowIsDoubtful);
 
     if (reference.nodeType === RETRY_LIMIT_DECISION_NODE_TYPE) {
-      retryLimits.push({ id, reference, doubt, path: reconstruct(id) });
+      // a node reopened by a less doubtful arrival (see this function's own doc) replaces its own entry here,
+      // rather than adding a second one for the same node
+      const path = reconstruct(id);
+      const existingIndex = retryLimits.findIndex((entry) => entry.id === id);
+      if (existingIndex === -1)
+        retryLimits.push({ id, reference, doubt, path });
+      else retryLimits[existingIndex] = { id, reference, doubt, path };
       continue;
     }
 
     if (reference.nodeType === ACCOUNT_LOCKOUT_NODE_TYPE) {
       const config = graph.configs.get(id);
-      if (config === undefined)
-        // cannot tell whether this would have bounded the walk: the walk goes on (conservative for `loop`, never
-        // fewer findings), but nothing past it can be shown as definite
+      const lockAction = securityOwnText(config, 'lockAction');
+      if (config === undefined || lockAction === undefined)
+        // the node's own config, or its own lockAction, could not be read: cannot tell whether this would have
+        // bounded the walk, so the walk goes on (conservative for `loop`, never fewer findings), but nothing past
+        // it can be shown as definite
         doubt = true;
       // a lock the analysis could read as a lock bounds this branch: never walked past. An unlock does not bound
       // anything by itself
-      else if (!isUnlockAction(config)) continue;
+      else if (lockAction.trim().toLowerCase() !== 'unlock') continue;
     }
 
     for (const [outcome, target] of failingEdgesOf(id, graph, references)) {
       if (target === SUCCESS_NODE_ID || target === FAILURE_NODE_ID) continue;
-      // already reached, by this or an earlier branch: a node's own classification does not depend on how the walk
-      // got to it, so nothing is lost by not walking it a second time
-      if (visited.has(target)) continue;
-      if (visited.size >= limits.maxStates) {
+      const label = boundedStepLabel(reference, outcome, limits);
+      const existing = visited.get(target);
+      if (existing) {
+        // a node's own classification never depends on how the walk got to it, so there is nothing to gain by
+        // walking it again with an equally or a more doubtful arrival; but a strictly less doubtful arrival than
+        // the one already there can still change what the node itself (a loop that closes here, a Retry Limit
+        // Decision node found here) or anything past it reports, so it reopens the node instead of being dropped
+        // (see this function's own doc for why that still terminates)
+        if (existing.doubt && !doubt) {
+          visited.set(target, { parent: id, label, doubt });
+          queue.push(target);
+        }
+        continue;
+      }
+      if (visited.size >= limits.maxStates || budget.remaining <= 0) {
         capped = true;
         continue;
       }
-      visited.set(target, {
-        parent: id,
-        label: boundedStepLabel(reference, outcome, limits),
-        doubt,
-      });
+      budget.remaining -= 1;
+      visited.set(target, { parent: id, label, doubt });
       queue.push(target);
     }
   }
@@ -337,7 +427,13 @@ interface RetryLimitOutcomeWalk {
  * doubt. Bounded by a plain, global set of visited nodes: unlike
  * {@link searchFailingEdge}, a node reached twice by two different branches
  * here is not itself a finding, so there is nothing to lose by never
- * revisiting it.
+ * revisiting it. Also bounded by `limits.maxStates` for this one walk and by
+ * `budget.remaining` for the whole journey (see `analyzeLockoutCoverage`,
+ * which calls this once per distinct Retry Limit Decision node of a journey,
+ * however many failing edges reach it, and shares one budget across every
+ * such walk and every {@link searchFailingEdge} walk of the same journey):
+ * either reached stops the walk where it is, as a doubt, the same way a
+ * capped {@link searchFailingEdge} does.
  *
  * @internal
  */
@@ -346,7 +442,8 @@ function walkRetryLimitOutcome(
   reference: SessionGateNodeReference,
   graph: SecurityJourneyGraph,
   references: References,
-  limits: Pick<SessionGateLimits, 'maxStates'>
+  limits: Pick<SessionGateLimits, 'maxStates'>,
+  budget: { remaining: number }
 ): RetryLimitOutcomeWalk {
   const connections = reference.connections ?? {};
   const outcomes = Object.keys(connections).sort();
@@ -375,7 +472,7 @@ function walkRetryLimitOutcome(
       reachesFailure = true;
       continue;
     }
-    if (++states > limits.maxStates) {
+    if (++states > limits.maxStates || --budget.remaining < 0) {
       doubt = true;
       break;
     }
@@ -383,8 +480,11 @@ function walkRetryLimitOutcome(
     if (!nodeReference) continue;
     if (nodeReference.nodeType === ACCOUNT_LOCKOUT_NODE_TYPE) {
       const config = graph.configs.get(id);
-      if (config === undefined) doubt = true;
-      else if (!isUnlockAction(config)) reachesLock = true;
+      const lockAction = securityOwnText(config, 'lockAction');
+      // the node's own config, or its own lockAction, could not be read: never a definite lock, only a doubt (a
+      // node read but not provably a lock must not be counted the same as one confirmed to lock the account)
+      if (config === undefined || lockAction === undefined) doubt = true;
+      else if (lockAction.trim().toLowerCase() !== 'unlock') reachesLock = true;
     }
     const members = graph.membersOf(id, nodeReference);
     if (members.some(rowIsDoubtful)) doubt = true;
@@ -410,10 +510,20 @@ function walkRetryLimitOutcome(
  * counts). Pure, and shares its graph reading with
  * {@link analyzeSessionGates} through {@link createSecurityJourneyGraph}.
  *
- * Every credential node of the journey's own graph (the children of a page
- * included) is walked from each of its own failing outcomes, other than one
- * named like the platform's own `LOCKED` outcome (see `isLockedOutcome`): a
- * journey's record is the union of what every such walk found, never only
+ * Every credential node of the journey's own graph is walked from each of its
+ * own failing outcomes, other than one named like the platform's own
+ * `LOCKED` outcome (see `isLockedOutcome`). KNOWN GAP: `references` below is
+ * built only from the journey's own top-level `nodes`; a credential node
+ * nested inside a Page node's own `nodes` (a separate, nested object a page
+ * keeps for its own children, see `Analysis.ts`'s own `children = page?.nodes`)
+ * is never enumerated here, so a page's own children are not in fact walked,
+ * whatever this comment once claimed. Fixing that needs the page's own
+ * children merged into one flat id space before the walk, not only a change
+ * to the loop that starts it, since every walk below also has to cross into
+ * and out of a page by its own edges; left open rather than attempted under
+ * this pull request's own scope.
+ *
+ * A journey's record is the union of what every such walk found, never only
  * the first, since a single failing edge can branch into more than one of
  * the three shapes at once (a choice node ahead of it, for example, with one
  * branch that loops unbounded and another that reaches a Retry Limit
@@ -448,6 +558,7 @@ export function analyzeLockoutCoverage(
       lockoutRetryWithoutLock: false,
       lockoutRetryWithoutLockDoubt: false,
       lockoutRetryWithoutLockPath: [],
+      lockoutRetryWithoutLockReachesLock: false,
       lockoutRealmDiluted: false,
       lockoutRealmDilutedDoubt: false,
       lockoutRealmDilutedPath: [],
@@ -461,11 +572,42 @@ export function analyzeLockoutCoverage(
     if (!journey || references.size > limits.maxNodes) return record;
 
     let unbounded: { doubt: boolean; path: string[] } | undefined;
-    let retryWithoutLock: { doubt: boolean; path: string[] } | undefined;
+    let retryWithoutLock:
+      { doubt: boolean; path: string[]; reachesLock: boolean } | undefined;
     let realmDiluted:
       | { doubt: boolean; path: string[]; retryLimit: number | undefined }
       | undefined;
+    // the cost of this journey's own walk, shared by every failing edge of every credential node of it (every
+    // searchFailingEdge and walkRetryLimitOutcome call together): without a combined cap, a journey with several
+    // credential nodes and several failing edges each re-walking most of the journey is cubic in the journey's own
+    // size (measured: 180 nodes 0.6s, 360 nodes 10s, 720 nodes 93s). Memoizing walkRetryLimitOutcome per Retry Limit
+    // Decision node (below) already removes the repetition that drove that, leaving this budget as the backstop for
+    // whatever memoizing does not reach
+    const budget = { remaining: limits.maxLockoutWalkStates };
+    // walkRetryLimitOutcome's own result for a Retry Limit Decision node depends only on the node, the graph and the
+    // limits, never on which credential node or failing edge reached it, so the same node is walked at most once per
+    // journey here, however many failing edges (or however many times searchFailingEdge's own reopening) reach it
+    const retryWalks = new Map<string, RetryLimitOutcomeWalk>();
+    const walkRetryLimitOutcomeOnce = (
+      retry: FailingEdgeResult['retryLimits'][number]
+    ): RetryLimitOutcomeWalk => {
+      let walked = retryWalks.get(retry.id);
+      if (!walked) {
+        walked = walkRetryLimitOutcome(
+          retry.id,
+          retry.reference,
+          graph,
+          references,
+          limits,
+          budget
+        );
+        retryWalks.set(retry.id, walked);
+      }
+      return walked;
+    };
 
+    // KNOWN GAP (see this function's own doc above): references is the journey's own top-level nodes only, so a
+    // credential node nested inside a Page node's own children is never reached by this loop
     for (const creditId of [...references.keys()].sort()) {
       const creditReference = references.get(creditId);
       if (
@@ -482,8 +624,13 @@ export function analyzeLockoutCoverage(
         graph,
         references
       )) {
-        // the account is already locked on this outcome, not a wrong credential: never a guessing loop
-        if (isLockedOutcome(creditId, outcome, graph)) continue;
+        // the account is already locked on this outcome, or the node never compared a credential on it at all (an
+        // outcome of NON_CREDENTIAL_OUTCOMES for this node's own type): either way, never a wrong credential, never
+        // a guessing loop
+        if (
+          isNonGuessOutcome(creditId, outcome, creditReference.nodeType, graph)
+        )
+          continue;
         const label = boundedStepLabel(creditReference, outcome, limits);
         const found = searchFailingEdge(
           creditId,
@@ -492,31 +639,37 @@ export function analyzeLockoutCoverage(
           creditDoubt,
           graph,
           references,
-          limits
+          limits,
+          budget
         );
         if (found.loop) {
           if (!unbounded || (unbounded.doubt && !found.loop.doubt))
             unbounded = { doubt: found.loop.doubt, path: found.loop.path };
         }
         for (const retry of found.retryLimits) {
-          const walked = walkRetryLimitOutcome(
-            retry.id,
-            retry.reference,
-            graph,
-            references,
-            limits
-          );
+          const walked = walkRetryLimitOutcomeOnce(retry);
           const retryConfig = graph.configs.get(retry.id);
-          // a lock that the node's own configuration does not keep effective across a fresh run of the journey is
-          // not, in practice, reached by a requester who restarts after every single failing attempt: see
-          // journey.lockout-not-enforced's own explanation, and SessionGateNode's incrementUserAttributeOnFailure
-          const enforced =
-            walked.reachesLock &&
-            retryConfig?.incrementUserAttributeOnFailure === true;
-          const doubt = retry.doubt || walked.doubt;
+          // "Save Retry Limit to User": read strictly (`securityOwnBoolean`, never coerced). Only a literal `false`
+          // is a confident reason to call the lock past Reject unreached in practice (a requester who restarts the
+          // journey after every single failing attempt never reaches Reject at all, see
+          // journey.lockout-not-enforced's own explanation); a configuration that could not be read, or a value
+          // that is not literally `true` or `false`, is neither confidently on nor off and is a doubt instead of a
+          // false definite (the same convention lib#1564 already applies to an unread node elsewhere in this
+          // family, see SessionGateNode's own incrementUserAttributeOnFailure)
+          const saveFlag = securityOwnBoolean(
+            retryConfig,
+            'incrementUserAttributeOnFailure'
+          );
+          const enforced = walked.reachesLock && saveFlag === true;
+          const saveUnknown = walked.reachesLock && saveFlag === undefined;
+          const doubt = retry.doubt || walked.doubt || saveUnknown;
           if (!enforced) {
             if (!retryWithoutLock || (retryWithoutLock.doubt && !doubt))
-              retryWithoutLock = { doubt, path: retry.path };
+              retryWithoutLock = {
+                doubt,
+                path: retry.path,
+                reachesLock: walked.reachesLock,
+              };
           }
           if (walked.reachesFailure) {
             if (!realmDiluted || (realmDiluted.doubt && !doubt))
@@ -539,6 +692,7 @@ export function analyzeLockoutCoverage(
       record.lockoutRetryWithoutLock = true;
       record.lockoutRetryWithoutLockDoubt = retryWithoutLock.doubt;
       record.lockoutRetryWithoutLockPath = retryWithoutLock.path;
+      record.lockoutRetryWithoutLockReachesLock = retryWithoutLock.reachesLock;
     }
     if (realmDiluted) {
       record.lockoutRealmDiluted = true;

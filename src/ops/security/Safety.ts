@@ -113,6 +113,7 @@ export const SAFE_SECURITY_PATHS: Record<
     'lockoutRetryWithoutLock',
     'lockoutRetryWithoutLockDoubt',
     'lockoutRetryWithoutLockPath',
+    'lockoutRetryWithoutLockReachesLock',
     'lockoutRealmDiluted',
     'lockoutRealmDilutedDoubt',
     'lockoutRealmDilutedPath',
