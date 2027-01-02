@@ -849,47 +849,6 @@ export function createSecurityJourneyGraph(
     return members;
   };
 
-  /**
-   * The members of every node that a journey itself holds, the children of a
-   * page resolved, in no particular order: never a node of an inner journey
-   * that the journey evaluates, and never filtered by reachability, so that a
-   * node that `path` never visits still counts. Used only for the two flags
-   * below, which read a journey's own graph as a whole and not a walked path.
-   */
-  const ownMembers = (name: string): Member[] => {
-    const journey = journeys.get(name);
-    const members: Member[] = [];
-    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
-      members.push(...membersOf(id, reference));
-    return members;
-  };
-
-  /**
-   * The node types that check a password or another directory-held credential
-   * against a store: see `passwordGate`. Deliberately excludes
-   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
-   * non-interactive machine client, such as a web or J2EE policy agent or a
-   * service account), never a human at a browser, so a CAPTCHA or
-   * device-trust/risk-score signal has nothing to apply to; counting it here
-   * would flag agent-authentication journeys for a "missing anti-automation
-   * signal" that is not a meaningful or actionable finding.
-   */
-  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
-    'IdentityStoreDecisionNode',
-    'DataStoreDecisionNode',
-    'LdapDecisionNode',
-    'ADDecisionNode',
-    'PassthroughAuthenticationNode',
-  ]);
-
-  const passwordGate = (name: string): boolean =>
-    ownMembers(name).some((member) =>
-      PASSWORD_GATE_NODE_TYPES.has(member.type)
-    );
-
-  const antiAutomationSignal = (name: string): boolean =>
-    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
-
   const edgeClass = (
     id: string,
     reference: SessionGateNodeReference,
@@ -997,6 +956,47 @@ export function analyzeSessionGates(
   };
   const { journeys, configs, unreadable, membersOf, edgeClass } =
     createSecurityJourneyGraph(snapshot, classify, limits);
+
+  /**
+   * The members of every node that a journey itself holds, the children of a
+   * page resolved, in no particular order: never a node of an inner journey
+   * that the journey evaluates, and never filtered by reachability, so that a
+   * node that `path` never visits still counts. Used only for the two flags
+   * below, which read a journey's own graph as a whole and not a walked path.
+   */
+  const ownMembers = (name: string): Member[] => {
+    const journey = journeys.get(name);
+    const members: Member[] = [];
+    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
+      members.push(...membersOf(id, reference));
+    return members;
+  };
+
+  /**
+   * The node types that check a password or another directory-held credential
+   * against a store: see `passwordGate`. Deliberately excludes
+   * `AgentDataStoreDecisionNode`: it authenticates a PingAM agent (a
+   * non-interactive machine client, such as a web or J2EE policy agent or a
+   * service account), never a human at a browser, so a CAPTCHA or
+   * device-trust/risk-score signal has nothing to apply to; counting it here
+   * would flag agent-authentication journeys for a "missing anti-automation
+   * signal" that is not a meaningful or actionable finding.
+   */
+  const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+    'IdentityStoreDecisionNode',
+    'DataStoreDecisionNode',
+    'LdapDecisionNode',
+    'ADDecisionNode',
+    'PassthroughAuthenticationNode',
+  ]);
+
+  const passwordGate = (name: string): boolean =>
+    ownMembers(name).some((member) =>
+      PASSWORD_GATE_NODE_TYPES.has(member.type)
+    );
+
+  const antiAutomationSignal = (name: string): boolean =>
+    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
 
   /** A name, type or outcome of a path: masked first, then cut, so that a cut never exposes the start of a secret. */
   const text = (value: unknown): string =>
