@@ -13,14 +13,16 @@ import {
 import { findOtherWays, type WayMark, type WayStep } from './OtherWays';
 
 /** The id of the Success terminal of every journey. */
-const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
+export const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
 /** The id of the Failure terminal of every journey. */
-const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
-const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
+export const FAILURE_NODE_ID = 'e301438c-0bd0-429c-ab0c-66126501069a';
+/** The node types that the platform renders as one screen; their children decide what the page's own outcomes mean. */
+export const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
 /** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
 export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
-const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
+/** The node type that creates a new identity: the path that reaches it is registration, not a takeover of an existing one. */
+export const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
 const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
 /** The node type whose outcomes are the choices it offers, so that a renamed choice is another outcome id. */
 const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
@@ -28,6 +30,28 @@ const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
 export const IDENTIFY_USER_NODE_TYPE = 'IdentifyExistingUserNode';
 /** The node type that collects attributes from the requester. */
 export const ATTRIBUTE_COLLECTOR_NODE_TYPE = 'AttributeCollectorNode';
+/** The node type that locks or unlocks an account; its `lockAction` names which. */
+export const ACCOUNT_LOCKOUT_NODE_TYPE = 'AccountLockoutNode';
+/** The node type that patches an identity that was already found or named; its `ignoredFields` names what it never writes. */
+export const PATCH_OBJECT_NODE_TYPE = 'PatchObjectNode';
+/** The node type that collects and validates a new password; its `passwordAttribute` names the shared-state key it writes (default `password`). */
+export const VALIDATED_PASSWORD_NODE_TYPE = 'ValidatedPasswordNode';
+/** The node type that collects a password with no policy check, always into the shared-state key `password`. */
+export const PASSWORD_COLLECTOR_NODE_TYPE = 'PasswordCollectorNode';
+/** The node type that bounds a loop by a count; its own `retryLimit` names the count. Outcomes `Retry` and `Reject` (its default, not confirmed live by this analysis). Never itself a lock: see `journey.lockout-not-enforced`. */
+export const RETRY_LIMIT_DECISION_NODE_TYPE = 'RetryLimitDecisionNode';
+/**
+ * The node types that check a password or another directory-held credential
+ * against a store: whether guessing at a journey has a point at all. See
+ * `passwordGate` of {@link SessionGateRecord} and
+ * `src/ops/security/Journeys/LockoutCoverage.ts`, which both read this list.
+ */
+export const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
+  'IdentityStoreDecisionNode',
+  'DataStoreDecisionNode',
+  'LdapDecisionNode',
+  'ADDecisionNode',
+]);
 /**
  * The node types that may stand in front of an email link that is bound to the
  * subject by value: none of them changes the address that the link goes to, or
@@ -39,17 +63,17 @@ const LINK_KEEPING_NODE_TYPES: ReadonlySet<string> = new Set([
   IDENTIFY_USER_NODE_TYPE,
   ATTRIBUTE_COLLECTOR_NODE_TYPE,
   'EmailSuspendNode',
-  'ValidatedPasswordNode',
-  'PasswordCollectorNode',
+  VALIDATED_PASSWORD_NODE_TYPE,
+  PASSWORD_COLLECTOR_NODE_TYPE,
   'KbaCreateNode',
   'AcceptTermsAndConditionsNode',
   'TermsAndConditionsDecisionNode',
   'AccountActiveDecisionNode',
-  'AccountLockoutNode',
+  ACCOUNT_LOCKOUT_NODE_TYPE,
   'AttributePresentDecisionNode',
   'AttributeValueDecisionNode',
   'ProfileCompletenessDecisionNode',
-  'RetryLimitDecisionNode',
+  RETRY_LIMIT_DECISION_NODE_TYPE,
   'MessageNode',
   'product-CaptchaEnterpriseNode',
   'product-CaptchaNode',
@@ -128,6 +152,14 @@ export interface SessionGateNode {
   emailAttribute?: string;
   /** The attributes that an Attribute Collector collects; absent when the list cannot be read. */
   attributesToCollect?: string[];
+  /** What an Account Lockout node does to the account: `LOCK` or `UNLOCK`. */
+  lockAction?: string;
+  /** The identity attributes a Patch Object node never writes. */
+  ignoredFields?: string[];
+  /** The shared-state key a Validated Password node writes the password it collects to; `password` when the node does not say. */
+  passwordAttribute?: string;
+  /** The count a Retry Limit Decision node bounds its loop by, read from its own configuration; absent when it was not read or is not a finite number. */
+  retryLimit?: number;
 }
 
 /** Everything one analysis needs; the analysis never reads anything else. */
@@ -244,6 +276,33 @@ export interface SessionGateRecord {
   /** The number of nodes of the journey that the analysis treats as opaque. */
   opaqueNodes: number;
   /**
+   * A node of this journey's own graph, the children of a page included, is
+   * one of the gates that check a password or another directory-held
+   * credential (`IdentityStoreDecisionNode`, `DataStoreDecisionNode`,
+   * `LdapDecisionNode`, `ADDecisionNode`): whether guessing at this journey
+   * has a point at all. Read over every node that the journey itself holds,
+   * whatever its place in the graph and whether or not it lies on `path`;
+   * never over a node of an inner journey that this one evaluates, and never
+   * true of a node that the table cannot resolve to one of these four types,
+   * however it is written (a script, a remote call).
+   */
+  passwordGate: boolean;
+  /**
+   * A node of this journey's own graph, the children of a page included, is
+   * one that the table classifies `weak-signal`: a bot check (for example a
+   * CAPTCHA or reCAPTCHA node), a device-trust or device-context signal, or a
+   * risk or fraud score (for example a PingOne Protect or Autonomous Access
+   * node). None of them authenticates the requester, and this flag does not
+   * say that guessing is stopped: it says only that the journey's own graph
+   * has a node that could make an automated or scripted attempt harder or
+   * more visible. Read over every node that the journey itself holds,
+   * whatever its place in the graph and whether or not it lies on `path`; a
+   * script or a remote call that does the same thing is never counted,
+   * because the table cannot say what it does, and neither is a node of an
+   * inner journey that this one evaluates.
+   */
+  antiAutomationSignal: boolean;
+  /**
    * The wires that lie on a way from the entry to Success that no gate stops,
    * whatever the rating of the way, each as a digest, in order: a node, one of
    * its outcomes and the node that the outcome leads to (the choices of a
@@ -263,9 +322,32 @@ export interface SessionGateRecord {
   multipleWays?: boolean;
   /** A digest of each thing that was read of this journey and of those that it evaluates; the journeys source adds it. */
   read?: Record<string, string>;
+  /**
+   * Set by {@link analyzeLockoutUnlock} (in `./UngatedAction`) of the same
+   * snapshot, not by this analysis: an Account Lockout node configured to
+   * `UNLOCK` is reachable from the entry with nothing before it that proves a
+   * credential.
+   */
+  lockoutUnlockReachable?: boolean;
+  /** With `lockoutUnlockReachable`: the reachable path rests on a node that could not be read or classified. */
+  lockoutUnlockDoubt?: boolean;
+  /** With `lockoutUnlockReachable`: the path that shows it, as `path` above. */
+  lockoutUnlockPath?: string[];
+  /**
+   * Set by {@link analyzeAccountChangeUngated} (in `./UngatedAction`) of the
+   * same snapshot, not by this analysis: a Patch Object node that can write a
+   * password collected earlier on the same path, to an account the path did
+   * not just create, is reachable with nothing before it that proves a
+   * credential.
+   */
+  accountChangeUngated?: boolean;
+  /** With `accountChangeUngated`: the reachable path rests on a node that could not be read or classified. */
+  accountChangeDoubt?: boolean;
+  /** With `accountChangeUngated`: the path that shows it, as `path` above. */
+  accountChangePath?: string[];
 }
 
-type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
+export type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
 
 /** What a way to Success that no gate stops is counted as: the verdict that it gives, or a wrong wire. */
 type WayClass =
@@ -469,7 +551,12 @@ interface Step {
   inner?: Inner;
 }
 
-interface Member {
+/**
+ * The node, or one of the nodes of a container, that decides what a reference's
+ * edges mean, with the row of the table that classifies it. Shared by every
+ * analysis that walks the edges of a journey; see {@link createSecurityJourneyGraph}.
+ */
+export interface Member {
   id?: string;
   type: string;
   row: Readonly<NodeClassificationRow>;
@@ -592,74 +679,75 @@ export function securityJourneyCallers(
 }
 
 /**
- * Decide, for every journey of a realm, whether it can issue a session without
- * proving who the requester is. Pure: it reads the snapshot and the table of
- * node types, and nothing else. The question is answered by a search from the
- * entry node that does not follow the edge by which a gate is passed (an
- * outcome that the table names as a pass outcome). Every other edge is
- * followed, so a gate that is wired wrongly shows up as a path to Success. The
- * rule is: never fewer findings, but for the email links that are described
- * below. A node type without a row, a node that could
- * not be read, an inner journey that cannot be resolved and a journey that is
- * too large to follow are opaque, and an opaque node never counts as a gate. The
- * risk of a finding that depends on an opaque or unreadable node is review or
- * info, never critical: that is the price of not knowing.
+ * The graph primitives that every analysis of a journey's edges shares: the
+ * journeys and node configurations of a snapshot, by id, and the two
+ * functions that tell what a node reference's edges mean. `membersOf` is the
+ * node, or the nodes of a container (a Page), that decide that; `edgeClass`
+ * is what leaving a reference by one outcome is: `pass` (a gate's outcome that
+ * proves something about the requester, for example a verified credential),
+ * `cond` (the gate verified it but reports a condition, for example an
+ * expired password: still proven), `deny` (the gate's own outcome for
+ * "not proven") or `other` (neither: an ordinary step, or a node the table
+ * cannot read as a gate). Extracted from {@link analyzeSessionGates} so that a
+ * second analysis of the same snapshot (for example, one that asks whether a
+ * sensitive action is reachable before anything proves the requester, rather
+ * than whether Success is) reads edges exactly the same way, instead of a
+ * second, independently-maintained copy of this logic.
  *
- * An opaque node has a reason ({@link OpaqueReason}). A path that rests on a
- * node that the table lists as opaque on purpose (`custom`: a script, a remote
- * call) and whose outcomes look like a decision (some lead to Success, some do
- * not) is probably gated (info). A path that rests on a doubt (`unreadable`,
- * `unknown`, `unmatched`) is possible, which is review: the analysis cannot
- * tell what the node does, so it does not claim a custom gate that may not be
- * there. A doubt anywhere on the path wins over a custom gate, whether it is on
- * the same node, on another node of the path or inside an inner journey that
- * the path evaluates: a flag for the doubt is carried along the path next to
- * the one for a custom gate. A page that holds more children or outcomes than
- * the limits allow is a doubt too, and so is an inner journey that is not
- * there, too deep to follow or not analysed; a journey that evaluates itself is
- * not, because nothing is hidden in it.
- *
- * When a journey has several paths to Success, the record describes the worst
- * of them (the one that the checks rate highest), so that the order in which a
- * tenant lists the outcomes of a node never lowers a finding. It lists up to
- * four others as serious as that one beside it (`otherPaths`) and counts the
- * rest (`morePaths`, and `morePathsIsMinimum` where there may be still more);
- * nothing else of a record, no verdict and no rating, depends on them. Within one verdict that is the path of the highest rating; across
- * verdicts a path that reaches Success through the condition outcome of a gate
- * (medium) wins over a path that is only review, low or info, and loses to a
- * path that the checks rate medium or higher (and to a wrong wire, which is critical). A journey that
- * evaluates this one still reads its gating, not that finding. The outcomes of a node are followed in the order of
- * their names, so that of two paths of the same rating the record always shows
- * the same one, whatever the order in which the platform lists the outcomes.
- *
- * An Email Suspend node that does not look the account up is judged by what
- * its link is bound to. It is bound by value when the account was looked up by
- * the attribute that the node mails and nothing on the way can change that
- * address or choose another account. A bound link does not end a path as other
- * gates do, because a requester can pass it with an own mailbox: the path is
- * followed, and it is no finding unless an account is chosen after the link, or
- * the lookup before the link found no account and a node that cannot be judged
- * follows it. A link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
- * and a requester who chooses the account or the address keeps the finding
- * that the path has without the link. A journey with no such node, itself or
- * below it, is searched as if there were no such rules. A journey with one is
- * searched without the rules as well, and its record keeps the path and the
- * verdict found so where that path is still open under the rules and rated the
- * same, so that a finding that did not change keeps its evidence.
- *
- * @param snapshot - The journeys and the node configurations that were read.
- * @param options - The classification and limits to use; the defaults for a scan.
- * @returns One record per journey, sorted by name.
+ * @internal
  */
-export function analyzeSessionGates(
+export interface SecurityJourneyGraph {
+  /** The journeys of the snapshot, by name. */
+  journeys: ReadonlyMap<string, SessionGateJourney>;
+  /** The configuration of every node that could be read, by id. */
+  configs: ReadonlyMap<string, SessionGateNode>;
+  /** The ids of the nodes that could not be read. */
+  unreadable: ReadonlySet<string>;
+  /**
+   * The nodes of a node reference that decide what its edges mean: a container
+   * is its children. A gate counts as a gate only when one of its outcomes is a
+   * pass outcome of its type: if none is, the stored spelling of the outcomes
+   * is not the one of the table (or the configuration that names them was not
+   * read), so what the node decides is not known and it is opaque.
+   */
+  membersOf(id: string, reference: SessionGateNodeReference): Member[];
+  /** What leaving a node reference by one outcome is: see {@link SecurityJourneyGraph} above. */
+  edgeClass(
+    id: string,
+    reference: SessionGateNodeReference,
+    outcome: string
+  ): EdgeClass;
+  /**
+   * What an outcome of a node is called: its stored id and, when the node's
+   * configuration was read and names it, its display name, both in lower
+   * case, filtered to what is not empty. Lets an analysis match a specific
+   * outcome by name (for example Retry Limit Decision's `Reject`) the same
+   * way `edgeClass` matches a pass outcome, without reading a node's
+   * configuration a second way.
+   */
+  outcomeNames(id: string, outcome: string): string[];
+}
+
+/**
+ * Build the graph primitives of a snapshot once, for every analysis that
+ * walks its edges to share.
+ *
+ * @internal
+ * @param snapshot - The journeys and the node configurations that were read.
+ * @param classify - Classify a node type; the table of known types when left out.
+ * @param limits - The page limits to honour; the defaults for a scan when left out.
+ * @returns The graph primitives.
+ */
+export function createSecurityJourneyGraph(
   snapshot: SessionGateSnapshot,
-  options: SessionGateOptions = {}
-): SessionGateRecord[] {
-  const classify = options.classify ?? classifyNodeType;
-  const limits: SessionGateLimits = {
-    ...SESSION_GATE_LIMITS,
-    ...options.limits,
-  };
+  classify: (
+    nodeType: string
+  ) => Readonly<NodeClassificationRow> = classifyNodeType,
+  limits: Pick<
+    SessionGateLimits,
+    'maxPageChildren' | 'maxPageOutcomes'
+  > = SESSION_GATE_LIMITS
+): SecurityJourneyGraph {
   const journeys = new Map<string, SessionGateJourney>();
   for (const journey of snapshot.journeys ?? [])
     if (journey && typeof journey._id === 'string')
@@ -668,68 +756,6 @@ export function analyzeSessionGates(
   for (const node of snapshot.nodes ?? [])
     if (node && typeof node._id === 'string') configs.set(node._id, node);
   const unreadable = new Set(snapshot.unreadable ?? []);
-
-  /** A name, type or outcome of a path: masked first, then cut, so that a cut never exposes the start of a secret. */
-  const text = (value: unknown): string =>
-    boundedSecurityText(String(value ?? '')).slice(0, limits.maxTextLength);
-
-  /** A step of a path: the node that is left and the outcome that leaves it. */
-  const stepLabel = (
-    reference: SessionGateNodeReference,
-    outcome: string
-  ): string =>
-    `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`;
-
-  /** A path, bounded: a longer one is cut in the middle and says so. */
-  const cutPath = (labels: string[]): string[] => {
-    if (labels.length <= limits.maxPathSteps) return labels;
-    const tail = Math.floor((limits.maxPathSteps - 1) / 2);
-    const head = limits.maxPathSteps - 1 - tail;
-    return [
-      ...labels.slice(0, head),
-      `[${labels.length - head - tail} steps not shown]`,
-      ...labels.slice(labels.length - tail),
-    ];
-  };
-
-  const callers = securityJourneyCallers(journeys, configs);
-
-  // A journey is judged with the link rules. Where the link of an inner journey does not cover the journey that evaluates
-  // it, the inner journey is judged without them, which is how it was judged before there were any: no less, and no more
-  const ruled = new Map<string, Analysis>();
-  const unruled = new Map<string, Analysis>();
-  const analyze = (
-    name: unknown,
-    stack: string[],
-    rules: boolean = true
-  ): Analysis => {
-    const none: Analysis = {
-      verdict: 'UNRESOLVED',
-      shown: 'UNRESOLVED',
-      doubt: true,
-      identitySource: false,
-      createsAccount: false,
-      sessionBound: false,
-      denyReachesSuccess: false,
-      path: [],
-      opaqueNodes: 0,
-      proven: NOTHING,
-      retyped: NOTHING,
-      unheld: false,
-      unproven: NOTHING,
-    };
-    if (typeof name !== 'string') return none;
-    const memo = rules ? ruled : unruled;
-    if (memo.has(name)) return memo.get(name);
-    const journey = journeys.get(name);
-    if (!journey) return none;
-    // a journey that comes back to itself is not resolved, but nothing is hidden in it: it is no doubt
-    if (stack.includes(name)) return { ...none, doubt: false };
-    if (stack.length >= limits.maxNesting) return none;
-    const result = run(journey, [...stack, name], rules);
-    memo.set(name, result);
-    return result;
-  };
 
   // the display name of each outcome of a node, built once, so that a node with many outcomes costs no more than its size
   const outcomeNames = new WeakMap<SessionGateNode, Map<string, string>>();
@@ -774,13 +800,6 @@ export function analyzeSessionGates(
 
   // by reference, not by id: two journeys that name one id differently are two different nodes
   const memberCache = new WeakMap<object, Member[]>();
-  /**
-   * The nodes of a node reference that decide what its edges mean: a container
-   * is its children. A gate counts as a gate only when one of its outcomes is a
-   * pass outcome of its type: if none is, the stored spelling of the outcomes
-   * is not the one of the table (or the configuration that names them was not
-   * read), so what the node decides is not known and it is opaque.
-   */
   const membersOf = (
     id: string,
     reference: SessionGateNodeReference
@@ -876,6 +895,173 @@ export function analyzeSessionGates(
     }
     const [member] = membersOf(id, reference);
     return member ? (check(member, true) ?? 'other') : 'other';
+  };
+
+  return {
+    journeys,
+    configs,
+    unreadable,
+    membersOf,
+    edgeClass,
+    outcomeNames: namesOf,
+  };
+}
+
+/**
+ * Decide, for every journey of a realm, whether it can issue a session without
+ * proving who the requester is. Pure: it reads the snapshot and the table of
+ * node types, and nothing else. The question is answered by a search from the
+ * entry node that does not follow the edge by which a gate is passed (an
+ * outcome that the table names as a pass outcome). Every other edge is
+ * followed, so a gate that is wired wrongly shows up as a path to Success. The
+ * rule is: never fewer findings, but for the email links that are described
+ * below. A node type without a row, a node that could
+ * not be read, an inner journey that cannot be resolved and a journey that is
+ * too large to follow are opaque, and an opaque node never counts as a gate. The
+ * risk of a finding that depends on an opaque or unreadable node is review or
+ * info, never critical: that is the price of not knowing.
+ *
+ * An opaque node has a reason ({@link OpaqueReason}). A path that rests on a
+ * node that the table lists as opaque on purpose (`custom`: a script, a remote
+ * call) and whose outcomes look like a decision (some lead to Success, some do
+ * not) is probably gated (info). A path that rests on a doubt (`unreadable`,
+ * `unknown`, `unmatched`) is possible, which is review: the analysis cannot
+ * tell what the node does, so it does not claim a custom gate that may not be
+ * there. A doubt anywhere on the path wins over a custom gate, whether it is on
+ * the same node, on another node of the path or inside an inner journey that
+ * the path evaluates: a flag for the doubt is carried along the path next to
+ * the one for a custom gate. A page that holds more children or outcomes than
+ * the limits allow is a doubt too, and so is an inner journey that is not
+ * there, too deep to follow or not analysed; a journey that evaluates itself is
+ * not, because nothing is hidden in it.
+ *
+ * When a journey has several paths to Success, the record describes the worst
+ * of them (the one that the checks rate highest), so that the order in which a
+ * tenant lists the outcomes of a node never lowers a finding. It lists up to
+ * four others as serious as that one beside it (`otherPaths`) and counts the
+ * rest (`morePaths`, and `morePathsIsMinimum` where there may be still more);
+ * nothing else of a record, no verdict and no rating, depends on them. Within one verdict that is the path of the highest rating; across
+ * verdicts a path that reaches Success through the condition outcome of a gate
+ * (medium) wins over a path that is only review, low or info, and loses to a
+ * path that the checks rate medium or higher (and to a wrong wire, which is critical). A journey that
+ * evaluates this one still reads its gating, not that finding. The outcomes of a node are followed in the order of
+ * their names, so that of two paths of the same rating the record always shows
+ * the same one, whatever the order in which the platform lists the outcomes.
+ *
+ * An Email Suspend node that does not look the account up is judged by what
+ * its link is bound to. It is bound by value when the account was looked up by
+ * the attribute that the node mails and nothing on the way can change that
+ * address or choose another account. A bound link does not end a path as other
+ * gates do, because a requester can pass it with an own mailbox: the path is
+ * followed, and it is no finding unless an account is chosen after the link, or
+ * the lookup before the link found no account and a node that cannot be judged
+ * follows it. A link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
+ * and a requester who chooses the account or the address keeps the finding
+ * that the path has without the link. A journey with no such node, itself or
+ * below it, is searched as if there were no such rules. A journey with one is
+ * searched without the rules as well, and its record keeps the path and the
+ * verdict found so where that path is still open under the rules and rated the
+ * same, so that a finding that did not change keeps its evidence.
+ *
+ * @param snapshot - The journeys and the node configurations that were read.
+ * @param options - The classification and limits to use; the defaults for a scan.
+ * @returns One record per journey, sorted by name.
+ */
+export function analyzeSessionGates(
+  snapshot: SessionGateSnapshot,
+  options: SessionGateOptions = {}
+): SessionGateRecord[] {
+  const classify = options.classify ?? classifyNodeType;
+  const limits: SessionGateLimits = {
+    ...SESSION_GATE_LIMITS,
+    ...options.limits,
+  };
+  const { journeys, configs, unreadable, membersOf, edgeClass } =
+    createSecurityJourneyGraph(snapshot, classify, limits);
+
+  /**
+   * The members of every node that a journey itself holds, the children of a
+   * page resolved, in no particular order: never a node of an inner journey
+   * that the journey evaluates, and never filtered by reachability, so that a
+   * node that `path` never visits still counts. Used only for the two flags
+   * below, which read a journey's own graph as a whole and not a walked path.
+   */
+  const ownMembers = (name: string): Member[] => {
+    const journey = journeys.get(name);
+    const members: Member[] = [];
+    for (const [id, reference] of Object.entries(journey?.nodes ?? {}))
+      members.push(...membersOf(id, reference));
+    return members;
+  };
+
+  const passwordGate = (name: string): boolean =>
+    ownMembers(name).some((member) =>
+      PASSWORD_GATE_NODE_TYPES.has(member.type)
+    );
+
+  const antiAutomationSignal = (name: string): boolean =>
+    ownMembers(name).some((member) => member.row.nodeClass === 'weak-signal');
+
+  /** A name, type or outcome of a path: masked first, then cut, so that a cut never exposes the start of a secret. */
+  const text = (value: unknown): string =>
+    boundedSecurityText(String(value ?? '')).slice(0, limits.maxTextLength);
+
+  /** A step of a path: the node that is left and the outcome that leaves it. */
+  const stepLabel = (
+    reference: SessionGateNodeReference,
+    outcome: string
+  ): string =>
+    `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`;
+
+  /** A path, bounded: a longer one is cut in the middle and says so. */
+  const cutPath = (labels: string[]): string[] => {
+    if (labels.length <= limits.maxPathSteps) return labels;
+    const tail = Math.floor((limits.maxPathSteps - 1) / 2);
+    const head = limits.maxPathSteps - 1 - tail;
+    return [
+      ...labels.slice(0, head),
+      `[${labels.length - head - tail} steps not shown]`,
+      ...labels.slice(labels.length - tail),
+    ];
+  };
+
+  const callers = securityJourneyCallers(journeys, configs);
+
+  // A journey is judged with the link rules. Where the link of an inner journey does not cover the journey that evaluates
+  // it, the inner journey is judged without them, which is how it was judged before there were any: no less, and no more
+  const ruled = new Map<string, Analysis>();
+  const unruled = new Map<string, Analysis>();
+  const analyze = (
+    name: unknown,
+    stack: string[],
+    rules: boolean = true
+  ): Analysis => {
+    const none: Analysis = {
+      verdict: 'UNRESOLVED',
+      shown: 'UNRESOLVED',
+      doubt: true,
+      identitySource: false,
+      createsAccount: false,
+      sessionBound: false,
+      denyReachesSuccess: false,
+      path: [],
+      opaqueNodes: 0,
+      proven: NOTHING,
+      retyped: NOTHING,
+      unheld: false,
+      unproven: NOTHING,
+    };
+    if (typeof name !== 'string') return none;
+    const memo = rules ? ruled : unruled;
+    if (memo.has(name)) return memo.get(name);
+    const journey = journeys.get(name);
+    if (!journey) return none;
+    // a journey that comes back to itself is not resolved, but nothing is hidden in it: it is no doubt
+    if (stack.includes(name)) return { ...none, doubt: false };
+    if (stack.length >= limits.maxNesting) return none;
+    const result = run(journey, [...stack, name], rules);
+    memo.set(name, result);
+    return result;
   };
 
   /** The attribute whose address a node mails a link to, when it is an Email Suspend node that does not look the subject up. */
@@ -1965,6 +2151,8 @@ export function analyzeSessionGates(
       path: result.path,
       ...saidOfOthers(result.path, others),
       opaqueNodes: result.opaqueNodes,
+      passwordGate: passwordGate(name),
+      antiAutomationSignal: antiAutomationSignal(name),
       ...(wires ? saidOfWays(wires) : {}),
     };
   });

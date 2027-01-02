@@ -118,5 +118,21 @@
   "aic:saml2-signing-encryption": {
     "title": "Advanced Identity Cloud — Sign and encrypt SAML 2.0 messages",
     "url": "https://docs.pingidentity.com/pingoneaic/am-saml2/saml2-encryption.html"
+  },
+  "aic:integrations/pingone-protect": {
+    "title": "Advanced Identity Cloud — Use PingOne Protect for risk-based authentication and fraud detection",
+    "url": "https://docs.pingidentity.com/pingoneaic/integrations/pingone-protect.html"
+  },
+  "node:captcha": {
+    "title": "CAPTCHA node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/captcha.html"
+  },
+  "node:retry-limit-decision": {
+    "title": "Retry Limit Decision node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/retry-limit-decision.html"
+  },
+  "node:account-lockout": {
+    "title": "Account Lockout node",
+    "url": "https://docs.pingidentity.com/auth-node-ref/latest/account-lockout.html"
   }
 }

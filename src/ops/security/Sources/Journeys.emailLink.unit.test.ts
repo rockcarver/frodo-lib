@@ -106,7 +106,9 @@ describe('the last pass of the journeys source', () => {
       'matrix-main': 'GATED',
       'matrix-registration': 'GATED',
     });
-    expect(await journeyFindings(records)).toEqual({});
+    expect(await journeyFindings(records)).toEqual({
+      'matrix-login': ['journey.no-anti-automation-signal'],
+    });
     // after every other read that a verdict depends on, and before the reads that are made for a digest only: a limit
     // that stops after them gives the same verdicts
     const at = reads.findIndex((id) => ASKED.includes(id));
@@ -116,7 +118,10 @@ describe('the last pass of the journeys source', () => {
       { maxNodeReads: at + 2 }
     );
     expect(verdicts(stopped.records)).toEqual(verdicts(records));
-    expect(stopped.coverage.capReached).toBe(false);
+    // the verdicts stay the same, but the cap is reached now: the pass after this one, for the lockout and the
+    // ungated-action checks, still wants the password page and the patch object node of this realm, and this limit
+    // stops before it gets to them
+    expect(stopped.coverage.capReached).toBe(true);
     expect(coverage.nodeReads).toBe(reads.length);
     expect(coverage.capReached).toBe(false);
   });

@@ -43,7 +43,16 @@
  *
  * The digests of the lockout, PKCE and access token signature cases moved when
  * those checks were put on the list of writes: their confirmations, summaries
- * and scripts changed, and no finding id or fingerprint did.
+ * and scripts changed, and no finding id or fingerprint did. The table grew an
+ * eighth time, never on purpose to turn a run green, when the eleventh journey
+ * check of a password gate with no anti-automation signal was added: its seven
+ * fixtures are new cases, and no other case moved. It grew a ninth time, again
+ * never to turn a run green, when the lockout-coverage analysis of the journeys
+ * source (`./Journeys/LockoutCoverage`) added three more journey checks, of an
+ * unbounded failing credential path, of a Retry Limit Decision node with no
+ * Account Lockout node paired to it, and of such a node's own outcome still
+ * diluting a realm's lockout fallback: their nineteen fixtures together are new
+ * cases, and no other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -798,6 +807,38 @@ const GOLDEN: Record<string, string> = {
     'b3828905fd2fc9addd58',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'c67940aa7be7e745a075',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    '084bcbc3593c8b186f64',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    '084bcbc3593c8b186f64',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    '869d23604024f705d5ba',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'ae8e5d469c4462cff491',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    '76c609ee8dc07edd1a86',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    'df15c0a06bc0c4659953',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    'df15c0a06bc0c4659953',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'f090c15ea7d89ddf7cca',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'f090c15ea7d89ddf7cca',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',
@@ -955,6 +996,44 @@ const GOLDEN: Record<string, string> = {
   'secrets.mapping-secret-missing: an older secret is missing':
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
+  'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
+    '22061eef3449ed276508',
+  'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a disabled journey is not reported':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a fragment that is inner tree only is not reported by this check':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
+    '1e9c4cf383e8c3cd70fa',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
+    'a3f9f0a0876abdc90a67',
+  'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
+    'fcf558dfc253bcba380c',
+  "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a disabled journey is not reported':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a fragment that is inner tree only is not reported by this check':
+    'fcf558dfc253bcba380c',
+  'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
+    'fcf558dfc253bcba380c',
+  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
+    'c5179642a169678c351a',
+  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
+    '9d95d4e7e72ac3bd5859',
+  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
+    '88d0d15b3d3d8bf2fdc7',
+  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
+    '88d0d15b3d3d8bf2fdc7',
 };
 
 describe('what a scan produces does not change', () => {

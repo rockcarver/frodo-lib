@@ -259,6 +259,20 @@ const ADDED_LATER: Record<string, string> = {
     'the check of an email link that is not bound came after the table was written',
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'the check of an email link that is not bound came after the table was written',
+  'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a journey that is not gated is left to the other journey checks':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: an inner tree that is not directly callable is not reported on its own':
+    'the check of a password gate with no anti-automation signal came after the table was written',
+  'journey.no-anti-automation-signal: a disabled journey is not reported':
+    'the check of a password gate with no anti-automation signal came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: client-side tokens signed with RSA':
     'the post-quantum checks of OAuth 2.0 came after the table was written',
   'oauth2.access-token-signing-quantum-vulnerable: the flag as text':
@@ -387,6 +401,62 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a mapping to a missing secret came after the table was written',
   'secrets.mapping-secret-missing: every secret exists':
     'the check of a mapping to a missing secret came after the table was written',
+  'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: an unlock that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: the same shape that issues a session is reported the same way':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
+    'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a disabled journey is not reported':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a fragment that is inner tree only is not reported by this check':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
+    'the lockout-coverage checks came after the table was written',
+  "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a disabled journey is not reported':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a fragment that is inner tree only is not reported by this check':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
+    'the lockout-coverage checks came after the table was written',
+  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
+    'the lockout-coverage checks came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {
