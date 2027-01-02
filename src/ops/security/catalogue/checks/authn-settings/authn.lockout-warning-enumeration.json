@@ -4,7 +4,7 @@
   "title": "Account lockout warns before the limit, which can reveal whether a name is a real account",
   "name": "Lockout warning enables enumeration",
   "risk": "low",
-  "explanation": "When the realm's Warn User After N Attempts count is greater than 0, AM returns a distinct warning as a real account nears lockout. A name that is not a real account never reaches this warning, so comparing the responses for a guessed name can tell an attacker whether it is a real account, before any password is tried.",
+  "explanation": "When the realm's Warn User After N Attempts count is greater than 0, AM returns a distinct warning once a real account has made that many wrong guesses and is nearing lockout; live testing confirmed the warning appears only after that many wrong passwords, never before the first one. Whether a name that is not a real account ever reaches this warning was not confirmed live; if it does not, an attacker who is willing to spend that many guesses on a name can use the warning's presence or absence to learn whether it is a real account.",
   "riskRationale": "On its own this only helps enumerate account names, not sign in; it raises the value of any accompanying guessing attack by confirming ahead of time which names are worth attacking.",
   "applies": {
     "deployments": [

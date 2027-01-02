@@ -196,7 +196,7 @@ describe('the strategy of a bundled check', () => {
   it('changes with a row that is added to the list, and with nothing else', () => {
     const check = files.find((item) => item.id === 'authn.lockout-disabled');
     const mitigation = (check as SecurityCheck).mitigation[0];
-    // level 1 of this check now writes five properties: every row the list
+    // level 1 of this check now writes four properties: every row the list
     // already has for it, all needed together for the plan to read `assisted`
     const rowsForCheck = ALLOWED_SECURITY_WRITES.filter(
       (item) => item.check === 'authn.lockout-disabled'

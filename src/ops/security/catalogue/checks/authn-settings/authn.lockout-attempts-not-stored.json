@@ -3,12 +3,11 @@
   "family": "ATH",
   "title": "Account lockout is not storing invalid attempts in the data store",
   "name": "Lockout attempts not stored centrally",
-  "risk": "medium",
-  "explanation": "Lockout is enabled, but Store Invalid Attempts In Data Store is off. Confirmed inert for AIC journeys on this deployment type: toggling it produced byte-identical lockout behaviour in live testing on a Cloud development tenant (the same block point, the same stored counters, the same messages, switch on or off). It is still required for a classic AM deployment that still uses authentication modules or chains rather than journeys/trees, where this is documented as necessary, and it is free to turn on regardless of deployment type.",
-  "riskRationale": "On Advanced Identity Cloud this is best-practice hygiene rather than a live gap: journeys always persist lockout progress centrally whether or not this switch is set. On a classic or module deployment without it, lockout state can desynchronize per server.",
+  "risk": "low",
+  "explanation": "Lockout is enabled, but Store Invalid Attempts In Data Store is off. This setting is documented as necessary for a classic AM deployment that still uses authentication modules or chains rather than journeys/trees, where lockout state can otherwise desynchronize per server. Confirmed inert for AIC journeys on Cloud, where this check does not apply: toggling it produced byte-identical lockout behaviour in live testing on a Cloud development tenant (the same block point, the same stored counters, the same messages, switch on or off), so it is not reported there. It is free to turn on either way.",
+  "riskRationale": "A classic or module deployment without it can desynchronize lockout state per server; the exposure is a correctness gap under load, not a bypass of lockout itself, so a low rating with an easy, reversible fix fits it.",
   "applies": {
     "deployments": [
-      "cloud",
       "forgeops",
       "classic"
     ]

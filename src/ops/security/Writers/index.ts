@@ -233,19 +233,27 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     from: false,
     to: true,
   },
-  // the other properties that level 1 of `authn.lockout-disabled` writes, live-tested
-  // on a Cloud development tenant: the `from` of each
-  // row is the documented AM/Cloud out-of-the-box default (`loginFailureCount` 5,
-  // `loginFailureDuration` 300, both seen in a recorded classic realm export, alongside
-  // `lockoutDuration` 0 and `storeInvalidAttemptsInDataStore` true, which the script only
-  // asserts or conditionally sets, never unconditionally: a `set` step of a fixed value
-  // that the property already has would claim a write that changes nothing, and the one
-  // evidenced default of `lockoutDuration` is 0, its own target, so that property is
-  // asserted, never set. Levels 2 to 4 of this check only lower the count further and are
+  // the other properties that level 1 of `authn.lockout-disabled` opportunistically raises
+  // when the realm is still at the documented AM/Cloud out-of-the-box default:
+  // `loginFailureCount` 5 (to 10) and `storeInvalidAttemptsInDataStore` false (to true), both
+  // seen in a recorded classic realm export, and `loginFailureDuration` 300 (to 1440, the
+  // failure-counting window); the live testing behind this check used other window values to
+  // prove the caveats below, not a write from 300 to 1440 itself. Each `set` step below is
+  // guarded by a `when` that matches only the one evidenced `from` value its row gives: a
+  // realm that already has a different value for one of these three is left exactly as it is
+  // for that one, never overwritten with a value this check has no evidence for (see
+  // `authn.lockout-count-high`, `authn.lockout-window-short` and `authn.lockout-ineffective`,
+  // which check and fix a custom count or window on their own). A plan that is told `ready` and
+  // an `apply` that is then asked to write must agree (decision 0050): a `set` step that is not
+  // guarded this way would resolve to whatever the realm's real `from` is, which this allow-list
+  // could not list in advance for every realm, and the strategy shown at plan time does not see
+  // the real tenant to catch the mismatch first. The script makes no claim at all about
+  // `lockoutDuration`: it was seen at 0 on that tenant, already its own target, but other values
+  // are realistic on other realms, so the script neither sets nor asserts it, rather than assume
+  // every realm starts there. Levels 2 to 4 of this check only lower the count further and are
   // `manual`: a mitigation script may not repeat an identical write across two levels
-  // (decision 0030), and `loginFailureLockoutMode` and `storeInvalidAttemptsInDataStore`
-  // are the one value level 1 already gives them, at every level, so only level 1 carries
-  // them as a script.
+  // (decision 0030), and `loginFailureLockoutMode` is the one value every level needs alike, so
+  // only level 1 carries it as a script.
   {
     check: 'authn.lockout-disabled',
     path: 'accountlockout.loginFailureCount',

@@ -4,7 +4,7 @@
   "title": "Account lockout's failure-counting window is shorter than {policy.lockout.minFailureDurationMinutes} minutes",
   "name": "Lockout window too short",
   "risk": "medium",
-  "explanation": "Lockout is enabled and persistent, but the failure-counting window (the realm's Login Failure Duration, in minutes) is short enough that a patient attacker who paces wrong guesses further apart than the window never builds up enough failures to trigger the lock: the stored count resets whenever the window elapses since the last failure.",
+  "explanation": "Lockout is enabled and persistent, but the failure-counting window (the realm's Login Failure Duration, in minutes) is short enough that a patient attacker who paces wrong guesses further apart than the window never builds up enough failures to trigger the lock: the stored count resets whenever the window elapses since the last failure. A window of zero is not this check's concern: that disables lockout outright and is reported once, by authn.lockout-ineffective, not twice.",
   "riskRationale": "A short window does not disable lockout for a fast-guessing attacker, who still locks at the configured count; it opens a slow, low-and-slow guessing path around it for a patient one.",
   "applies": {
     "deployments": [
@@ -30,6 +30,11 @@
       {
         "path": "accountlockout.lockoutDuration",
         "op": "eq",
+        "value": 0
+      },
+      {
+        "path": "accountlockout.loginFailureDuration",
+        "op": "gt",
         "value": 0
       },
       {
@@ -101,6 +106,17 @@
           "loginFailureLockoutMode": true,
           "lockoutDuration": 0,
           "loginFailureDuration": 300
+        }
+      },
+      "expect": "none"
+    },
+    {
+      "name": "a window of 0 is authn.lockout-ineffective's finding, not this one",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "lockoutDuration": 0,
+          "loginFailureDuration": 0
         }
       },
       "expect": "none"

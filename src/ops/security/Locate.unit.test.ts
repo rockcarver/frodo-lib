@@ -450,12 +450,11 @@ describe('a finding whose subject is made from the realm', () => {
         'authn.lockout-count-high',
         'authn.lockout-window-short',
         'authn.lockout-warning-enumeration',
-        'authn.lockout-attempts-not-stored',
         'authn.lockout-custom-attribute-orphaned',
         'authn.tree-cookie-not-httponly',
         'authn.demo-key-alias',
       ],
-      pairs: 9,
+      pairs: 8,
     });
     expect(result.unsearched).toEqual([]);
   });

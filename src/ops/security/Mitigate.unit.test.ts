@@ -188,10 +188,13 @@ describe('every bundled check plans from its own fixtures', () => {
   const cases: [string, Fixture][] = [];
   // the mitigation of a finding that belongs to no realm is not offered, and a
   // journey check with levels also reads what names the journey: it is planned,
-  // at every level of every fixture, in the tests of the journey levels
+  // at every level of every fixture, in the tests of the journey levels.
+  // `authn.lockout-attempts-not-stored` does not apply to the `cloud` deployment
+  // that this suite's `state` uses, so it has its own test below, under `classic`.
   const inRealm = loaded.checks.filter(
     (check) =>
       check.component === 'am' &&
+      check.id !== 'authn.lockout-attempts-not-stored' &&
       !(check.read === 'journeys' && check.mitigation[0].strategy !== 'manual')
   );
   for (const check of inRealm)
@@ -269,6 +272,38 @@ describe('every bundled check plans from its own fixtures', () => {
           );
       }
     }
+  });
+
+  it('plans authn.lockout-attempts-not-stored on a classic deployment, where it applies', async () => {
+    const check = bundled('authn.lockout-attempts-not-stored');
+    const classicState = StateImpl({
+      deploymentType: 'classic',
+      host: 'https://example.invalid/am',
+      realm: 'alpha',
+    });
+    const data = {
+      accountlockout: {
+        loginFailureLockoutMode: true,
+        storeInvalidAttemptsInDataStore: false,
+      },
+    };
+    const readSource = readerOf({ [check.read]: data });
+    const { findings } = await scanSecurity({
+      state: classicState,
+      realm: 'alpha',
+      versions,
+      checks: [check.id],
+      readSource,
+    });
+    expect(findings).toHaveLength(1);
+    const [found] = await planMitigation({
+      state: classicState,
+      findings,
+      versions,
+      readSource,
+    });
+    expect(found.status).toBe('ready');
+    expect(found.writes.some((step) => step.writes)).toBe(true);
   });
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {

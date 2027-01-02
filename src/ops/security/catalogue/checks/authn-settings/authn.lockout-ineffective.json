@@ -4,7 +4,7 @@
   "title": "Account lockout is enabled but cannot actually lock anyone",
   "name": "Lockout silently ineffective",
   "risk": "high",
-  "explanation": "Login Failure Lockout Mode is on, but the failure count or the failure-counting window is zero or negative, which silently disables lockout with no error: AM accepts and stores a value that low unchanged, with no server-side bound on either property. A realm in this state looks configured, because the on/off switch reads on, but never actually locks anyone out.",
+  "explanation": "Login Failure Lockout Mode is on, but the failure count or the failure-counting window is zero, which silently disables lockout with no error: seen live, AM accepts and stores a value that low unchanged, with no server-side bound on either property, and the realm then never locks anyone out. A negative value is stored the same way, unbounded, and is flagged here defensively, though it was not separately confirmed live to disable lockout rather than, say, be read as zero. A realm in this state looks configured, because the on/off switch reads on.",
   "riskRationale": "This is worse than lockout being off and visibly so: an operator who checks only the on/off switch sees it on and believes accounts are protected, when none of them are.",
   "applies": {
     "deployments": [
@@ -146,6 +146,17 @@
         }
       },
       "expect": "none"
+    },
+    {
+      "name": "a negative count is flagged defensively",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": -1,
+          "loginFailureDuration": 300
+        }
+      },
+      "expect": "finding"
     }
   ],
   "requires": {

@@ -34,16 +34,13 @@
   },
   "evidence": [
     "accountlockout.loginFailureLockoutMode",
-    "accountlockout.loginFailureCount",
-    "accountlockout.lockoutDuration",
-    "accountlockout.storeInvalidAttemptsInDataStore",
-    "accountlockout.loginFailureDuration"
+    "accountlockout.loginFailureCount"
   ],
   "mitigation": [
     {
       "level": 1,
       "strategy": "assisted",
-      "summary": "Enable lockout: turn on Login Failure Lockout Mode, lock after 10 failed attempts, keep it persistent (duration 0, which the guide recommends; a positive duration of at least 15 minutes is the alternative), store invalid attempts centrally, and widen the failure-counting window to 1440 minutes so that old failures are not aged out before the count is reached.",
+      "summary": "Enable lockout: turn on Login Failure Lockout Mode. That is the one change this level guarantees. When the failure count, the failure-counting window and central storage of invalid attempts are still at the AM/Cloud out-of-the-box default (5, 300 minutes, off), this level also raises them to 10, 1440 minutes and on, the values the guide recommends; a realm already customized to a different count or window is left exactly as it is for those two properties, never overwritten with an unproven guess. Use authn.lockout-count-high, authn.lockout-window-short and authn.lockout-ineffective to check and fix a custom count or window on its own.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -81,6 +78,11 @@
         {
           "op": "set",
           "path": "accountlockout.loginFailureCount",
+          "when": {
+            "path": "accountlockout.loginFailureCount",
+            "op": "eq",
+            "value": 5
+          },
           "to": 10
         },
         {
@@ -88,14 +90,19 @@
           "path": "accountlockout.storeInvalidAttemptsInDataStore",
           "when": {
             "path": "accountlockout.storeInvalidAttemptsInDataStore",
-            "op": "ne",
-            "value": true
+            "op": "eq",
+            "value": false
           },
           "to": true
         },
         {
           "op": "set",
           "path": "accountlockout.loginFailureDuration",
+          "when": {
+            "path": "accountlockout.loginFailureDuration",
+            "op": "eq",
+            "value": 300
+          },
           "to": 1440
         },
         {
@@ -105,45 +112,13 @@
             "op": "eq",
             "value": true
           }
-        },
-        {
-          "op": "assert",
-          "that": {
-            "path": "accountlockout.loginFailureCount",
-            "op": "eq",
-            "value": 10
-          }
-        },
-        {
-          "op": "assert",
-          "that": {
-            "path": "accountlockout.lockoutDuration",
-            "op": "eq",
-            "value": 0
-          }
-        },
-        {
-          "op": "assert",
-          "that": {
-            "path": "accountlockout.storeInvalidAttemptsInDataStore",
-            "op": "eq",
-            "value": true
-          }
-        },
-        {
-          "op": "assert",
-          "that": {
-            "path": "accountlockout.loginFailureDuration",
-            "op": "eq",
-            "value": 1440
-          }
         }
       ]
     },
     {
       "level": 2,
       "strategy": "manual",
-      "summary": "Lower the threshold to 5 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. A stricter floor than level 1, for a realm that wants fewer free guesses. Not scripted: level 1 already sets Login Failure Lockout Mode, the persistent duration, central storage and the wide window to the one value each of them ever needs, and a mitigation script may not repeat an identical write across two levels, so this level is a manual change of the count alone (set it with level 1 applied, or set every value by hand).",
+      "summary": "Lower the threshold to 5 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. A stricter floor than level 1, for a realm that wants fewer free guesses. Not scripted: decision 0030 forbids two levels making the same write, and turning lockout on is the one value every level needs alike, so only level 1 can script it. Make this change by hand: if level 1's script was applied, revert it first and set every value, count included, by hand; applying one level on top of another is not the flow this engine uses for changing level.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -151,7 +126,7 @@
         },
         {
           "kind": "confirm",
-          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+          "message": "This is a manual change: the library makes no write and no revert for it. Undoing it again, by hand, turns lockout off (or back to whatever it was). With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
         },
         {
           "kind": "confirm",
@@ -176,7 +151,7 @@
     {
       "level": 3,
       "strategy": "manual",
-      "summary": "Lower the threshold to 3 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. Stricter still than level 2, for a realm that wants very few free guesses. Not scripted, for the same reason as level 2: this is a manual change of the count alone once the other values are set.",
+      "summary": "Lower the threshold to 3 failed attempts, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. Stricter still than level 2, for a realm that wants very few free guesses. Not scripted, for the same reason as level 2: revert level 1's script first if it was applied, then set every value, count included, by hand.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -184,7 +159,7 @@
         },
         {
           "kind": "confirm",
-          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+          "message": "This is a manual change: the library makes no write and no revert for it. Undoing it again, by hand, turns lockout off (or back to whatever it was). With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
         },
         {
           "kind": "confirm",
@@ -210,7 +185,7 @@
       "level": 4,
       "hardStop": true,
       "strategy": "manual",
-      "summary": "Lock after exactly 1 failed attempt, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. The strictest setting this check offers, as the hard stop: the fewest free guesses at the cost of the most accidental lockouts. Not scripted, for the same reason as levels 2 and 3.",
+      "summary": "Lock after exactly 1 failed attempt, persistently (duration 0), storing invalid attempts centrally with the failure-counting window widened to 1440 minutes. The strictest setting this check offers, as the hard stop: the fewest free guesses (one per account, not zero) at the cost of the most accidental lockouts. Not scripted, for the same reason as levels 2 and 3.",
       "preconditions": [
         {
           "kind": "confirm",
@@ -218,7 +193,7 @@
         },
         {
           "kind": "confirm",
-          "message": "A revert turns lockout off again. With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
+          "message": "This is a manual change: the library makes no write and no revert for it. Undoing it again, by hand, turns lockout off (or back to whatever it was). With persistent lockout (lockout duration 0), accounts that were locked in the meantime stay inactive until an administrator reactivates each of them; with a lockout duration, they unlock when it ends."
         },
         {
           "kind": "confirm",
@@ -268,6 +243,20 @@
         }
       },
       "expect": "none"
+    },
+    {
+      "name": "lockout off is still a finding with a customized count and window",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": false,
+          "loginFailureCount": 3,
+          "lockoutDuration": 15,
+          "storeInvalidAttemptsInDataStore": true,
+          "loginFailureDuration": 60
+        }
+      },
+      "expect": "finding",
+      "expectTo": true
     }
   ],
   "requires": {
