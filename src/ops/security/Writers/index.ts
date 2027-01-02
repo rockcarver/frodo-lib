@@ -218,13 +218,14 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
     from: false,
     to: true,
   },
-  // level 1 (inner tree only) and the hard stop (disable) of the three journey checks, each shown on a Cloud tenant only
+  // level 1 (inner tree only), level 2 (no session) and the hard stop (disable) of the three journey checks, each shown on a Cloud tenant only
   ...[
     'journey.session-not-gated',
     'journey.gate-outcome-reaches-success',
     'journey.session-not-gated-no-subject',
   ].flatMap((check) => [
     { check, path: 'innerTreeOnly', from: false, to: true },
+    { check, path: 'noSession', from: false, to: true },
     { check, path: 'enabled', from: true, to: false },
   ]),
   {

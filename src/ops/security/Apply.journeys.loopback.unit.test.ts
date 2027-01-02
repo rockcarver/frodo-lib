@@ -70,13 +70,14 @@ const ROWS = [
 ].flatMap(writeRows);
 const listed: SecurityWriteInternals = { allowed: ROWS };
 
-/** The rows of the library for the journey checks: level 1 and the hard stop, each shown on a Cloud tenant only. */
+/** The rows of the library for the journey checks: level 1, level 2 and the hard stop, each shown on a Cloud tenant only. */
 const SHOWN = [
   'journey.session-not-gated',
   'journey.gate-outcome-reaches-success',
   'journey.session-not-gated-no-subject',
 ].flatMap((check) => [
   { check, path: 'innerTreeOnly', from: false, to: true },
+  { check, path: 'noSession', from: false, to: true },
   { check, path: 'enabled', from: true, to: false },
 ]);
 
@@ -162,7 +163,7 @@ async function applied(
 const stored = (name = 'alpha-login'): Tree => made.trees.get(name)!;
 
 describe('the list of the library', () => {
-  it('names level 1 and the hard stop of the three journey checks, for a Cloud tenant only, and level 2 of none', () => {
+  it('names level 1, level 2 and the hard stop of the three journey checks, for a Cloud tenant only', () => {
     expect(ALLOWED_SECURITY_WRITES).toEqual([
       {
         check: 'authn.tree-cookie-not-httponly',
@@ -213,7 +214,7 @@ describe('the list of the library', () => {
     ]);
   });
 
-  it.each(LEVELS.filter(([level]) => level !== 2))(
+  it.each(LEVELS)(
     'writes level %s of a journey finding',
     async (level, path, _from, to) => {
       const setup = await prepared(level);
@@ -223,10 +224,12 @@ describe('the list of the library', () => {
     }
   );
 
-  it('refuses level 2 of a journey finding, which it has not shown, with no request at all', async () => {
+  it('refuses a level whose property has no row, with no request at all', async () => {
     const setup = await prepared(2);
     expect(setup.plan.status).toBe('ready');
-    const { result, seen, saved } = await applied(setup, 2, {});
+    const { result, seen, saved } = await applied(setup, 2, {
+      allowed: ROWS.filter((row) => row.path !== 'noSession'),
+    });
     expect(result).toMatchObject({
       status: 'refused',
       reason: NOT_SHOWN_LEVEL,
@@ -518,7 +521,7 @@ describe('the level that is asked for', () => {
     expect(setup.plan.level).toBe(1);
     expect(setup.plan.levels).toEqual([
       { level: 1, strategy: 'assisted' },
-      { level: 2, strategy: 'manual' },
+      { level: 2, strategy: 'assisted' },
       { level: 3, hardStop: true, strategy: 'assisted' },
     ]);
     const { result } = await applied(setup);

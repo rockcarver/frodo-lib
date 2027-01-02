@@ -35,7 +35,7 @@ const state = StateImpl({
 const CHECK = 'authn.tree-cookie-not-httponly';
 const PATH = 'trees.authenticationTreeCookieHttpOnly';
 
-/** The whole list: the cookie flag, level 1 and the hard stop of the three journey checks, lockout, PKCE and the access token signatures. */
+/** The whole list: the cookie flag, level 1, level 2 and the hard stop of the three journey checks, lockout, PKCE and the access token signatures. */
 const LIST = [
   { check: CHECK, path: PATH, from: false, to: true },
   ...[
@@ -44,6 +44,7 @@ const LIST = [
     'journey.session-not-gated-no-subject',
   ].flatMap((check) => [
     { check, path: 'innerTreeOnly', from: false, to: true },
+    { check, path: 'noSession', from: false, to: true },
     { check, path: 'enabled', from: true, to: false },
   ]),
   {
@@ -109,7 +110,7 @@ const problem = (
 ) => securityWritesProblem({ check, origin, writes });
 
 describe('the list of writes', () => {
-  it('has the rows that have been reviewed, and no level 2', () => {
+  it('has the rows that have been reviewed', () => {
     expect(ALLOWED_SECURITY_WRITES).toEqual(LIST);
   });
 
@@ -282,10 +283,10 @@ describe('a level of a check that is on the list', () => {
     ['a property with a row', ['innerTreeOnly'], null],
     ['two properties with rows', ['innerTreeOnly', 'enabled'], null],
     ['no write at all, as a level done by hand has', [], null],
-    ['a property with no row', ['noSession'], NOT_SHOWN_LEVEL],
+    ['a property with no row', ['description'], NOT_SHOWN_LEVEL],
     [
       'a property with a row and one with none',
-      ['enabled', 'noSession'],
+      ['enabled', 'description'],
       NOT_SHOWN_LEVEL,
     ],
     ['a step that names no property', [undefined], NOT_SHOWN_LEVEL],
@@ -298,8 +299,8 @@ describe('a level of a check that is on the list', () => {
     expect(
       securityLevelProblem({
         check,
-        paths: ['noSession'],
-        allowed: [{ check, path: 'noSession', from: false, to: true }],
+        paths: ['description'],
+        allowed: [{ check, path: 'description', from: 'a', to: 'b' }],
       })
     ).toBeNull();
   });

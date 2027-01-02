@@ -45,6 +45,10 @@
  * those checks were put on the list of writes: their confirmations, summaries
  * and scripts changed, and no finding id or fingerprint did.
  *
+ * It changed once more on purpose, when level 2 (no session) of the journey
+ * checks was put on the list of writes: the level became assisted and its
+ * confirmation says what was seen, and the same five cases moved.
+ *
  * It changed once more, on purpose, when `authn.lockout-disabled` gained three
  * more levels (lowering the count further, the strictest as the hard stop):
  * the one case of that check with a finding moved, and
@@ -803,20 +807,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '254ac76615536dc0bf60',
   'password.no-dictionary: no validator list': '74b1c3619bab4013f743',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'c6f44afd7d304e0f7bad',
+    '44c8edbbab549bd84598',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '31b4065687ce28b5f688',
+    '90d80ea3f01b3cbc0e0e',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'c9c612e6831c2f7b680a',
+    'e2d99d7fbd128a669273',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    'b71dc0495210433e83ec',
+    '78fe863cd3ba5687233c',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'bb3d3e960eb619b48a86',
+    '5df888ab2ec246898cb2',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
