@@ -40,6 +40,7 @@ const journeyRecord = (id: string, lockout: Record<string, unknown> = {}) => ({
   innerJourneys: [],
   innerJourneysUnread: false,
   nodesUnread: false,
+  wiringUnread: false,
   ...lockout,
 });
 
@@ -321,29 +322,30 @@ describe('resolveDefaultJourneys: inner journeys', () => {
   });
 
   it.each([
-    ['of the journey itself', { nodesUnread: true }, {}],
-    ['of an inner journey', {}, { nodesUnread: true }],
-    ['that the record does not tell of', { nodesUnread: undefined }, {}],
-  ])(
-    'is unread, not clean, with a node %s not read',
-    async (_n, root, inner) => {
-      const result = await resolveDefaultJourneys(
-        {
-          state,
-          authnSettings: { core: { orgConfig: 'Login' } },
-          oauth2Provider: null,
-        },
-        {
-          readJourneys: jest.fn(async () => [
-            journeyRecord('Login', { innerJourneys: ['A'], ...root }),
-            journeyRecord('A', inner),
-          ]),
-        }
-      );
-      expect(result.unread).toContain('`Login`');
-      expect(result.findings[0].unprotected).toBe(false);
-    }
-  );
+    ['a node not read', { nodesUnread: true }, {}],
+    ['a node of an inner journey not read', {}, { nodesUnread: true }],
+    ['nothing told of its nodes', { nodesUnread: undefined }, {}],
+    ['wiring that cannot be read', { wiringUnread: true }, {}],
+    ['wiring of an inner journey unread', {}, { wiringUnread: true }],
+    ['nothing told of its wiring', { wiringUnread: undefined }, {}],
+    ['an inner journey that cannot be told', { innerJourneysUnread: true }, {}],
+  ])('is unread, not clean, with %s', async (_n, root, inner) => {
+    const result = await resolveDefaultJourneys(
+      {
+        state,
+        authnSettings: { core: { orgConfig: 'Login' } },
+        oauth2Provider: null,
+      },
+      {
+        readJourneys: jest.fn(async () => [
+          journeyRecord('Login', { innerJourneys: ['A'], ...root }),
+          journeyRecord('A', inner),
+        ]),
+      }
+    );
+    expect(result.unread).toContain('`Login`');
+    expect(result.findings[0].unprotected).toBe(false);
+  });
 
   it('does not let a doubt of the journey itself hide a loop of an inner one', async () => {
     const finding = await resolveWith(

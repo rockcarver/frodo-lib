@@ -118,6 +118,7 @@ type LockoutRecord = SessionGateRecord &
     innerJourneys?: string[];
     innerJourneysUnread?: boolean;
     nodesUnread?: boolean;
+    wiringUnread?: boolean;
   };
 
 /** True when a request can run the journey by its name; the journey checks of the two gaps ask the same. */
@@ -160,13 +161,16 @@ function innerRecordsOf(
   return queue.slice(1);
 }
 
-/** True when a node of the journey, or of one that it evaluates, is not known to have been read. */
-const hasUnreadNodes = (
+/** True when the journey, or one that it evaluates, is not known to have been read in full: its wiring, its nodes, and which journeys it evaluates. */
+const isReadInPart = (
   record: LockoutRecord,
   byId: ReadonlyMap<string, LockoutRecord>
 ): boolean =>
   [record, ...innerRecordsOf(record, byId)].some(
-    (journey) => journey.nodesUnread !== false
+    (journey) =>
+      journey.wiringUnread !== false ||
+      journey.nodesUnread !== false ||
+      journey.innerJourneysUnread !== false
   );
 
 /** The gap that a journey shows for sure, and where; `undefined` when none is shown. */
@@ -360,9 +364,9 @@ export async function resolveDefaultJourneys(
     }
     const finding = findingFromRecord(candidate, record, byId);
     resolution.findings.push(finding);
-    // a gap cannot be ruled out on a node that was never read
-    if (!finding.unprotected && isDoor(record) && hasUnreadNodes(record, byId))
-      resolution.unread ??= `Not every node of the journey \`${candidate.journeyId}\`, or of one it evaluates, could be read`;
+    // a gap cannot be ruled out in what was never read
+    if (!finding.unprotected && isDoor(record) && isReadInPart(record, byId))
+      resolution.unread ??= `The journey \`${candidate.journeyId}\`, or one it evaluates, could not be read in full`;
   }
   return resolution;
 }

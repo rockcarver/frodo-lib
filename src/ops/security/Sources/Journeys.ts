@@ -45,6 +45,7 @@ import {
 import type { SecurityScope } from '../SecurityTypes';
 import { securityReadFailure } from './Cause';
 import {
+  hasUnreadWiring,
   journeyCallees,
   nodesOfClosure,
   reachedInnerJourneys,
@@ -141,7 +142,9 @@ function toJourney(tree: unknown): SessionGateJourney | undefined {
         return [
           id,
           {
-            nodeType: String(ref.nodeType),
+            // an object here is junk, and converting one to text can throw
+            nodeType:
+              typeof ref.nodeType === 'object' ? '' : String(ref.nodeType),
             displayName:
               typeof ref.displayName === 'string' ? ref.displayName : undefined,
             connections: Object.fromEntries(
@@ -858,7 +861,7 @@ export async function readJourneysSecuritySourceWithCoverage(
     state: State;
     maxNodeReads?: number;
     scope?: SecurityScope;
-    /** With a scope that names subjects: also answer the records of the journeys that they evaluate as inner journeys, and say in each record which those are (see {@link reachedInnerJourneys}) and, in `nodesUnread`, whether a node of the journey was not read. */
+    /** With a scope that names subjects: also answer the records of the journeys that they evaluate as inner journeys, and say in each record which those are (see {@link reachedInnerJourneys}), in `nodesUnread` whether a node of the journey was not read, and in `wiringUnread` whether its wiring cannot be read (see {@link hasUnreadWiring}). */
     innerJourneys?: boolean;
   },
   readers: SecurityJourneyReaders = {
@@ -1187,12 +1190,17 @@ async function readRecords(
     : all;
   if (innerJourneys) {
     const byName = new Map(journeys.map((journey) => [journey._id, journey]));
+    // the analysis reads a copy that drops what it cannot use: what was dropped is told of the answer itself
+    const answers = new Map(
+      (trees as unknown[]).map((tree) => [securityOwnMember(tree, '_id'), tree])
+    );
     for (const record of records) {
       const journey = byName.get(record._id);
       Object.assign(record, reachedInnerJourneys(journey, known, byName), {
         nodesUnread: Object.keys(journey?.nodes ?? {}).some(
           (id) => unreadable.has(id) || extraUnread.has(id)
         ),
+        wiringUnread: hasUnreadWiring(answers.get(record._id)),
       });
     }
   }

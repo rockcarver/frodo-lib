@@ -1447,3 +1447,47 @@ describe('analyzeLockoutCoverage: journey.lockout-not-enforced', () => {
     expect(findings['retry-gap']).toContain('journey.lockout-not-enforced');
   });
 });
+
+describe('analyzeLockoutCoverage: where the walks start', () => {
+  const looping = (entryNodeId: string, nodes = {}) =>
+    analyzeLockoutCoverage(
+      snapshot(
+        [
+          journey('start', entryNodeId, {
+            gate: identityStoreGate(SUCCESS, 'gate'),
+            ...nodes,
+          }),
+        ],
+        [config('gate', IDENTITY_STORE_OUTCOMES)]
+      )
+    )[0];
+
+  it.each([
+    ['no entry node', undefined],
+    ['an entry node that it does not hold', 'gone'],
+    ['an entry node named like a property of every object', 'constructor'],
+  ])('doubts, and finds nothing of, a journey with %s', (_n, entry) => {
+    expect(looping(entry)).toMatchObject({
+      lockoutUnbounded: false,
+      lockoutUnboundedDoubt: true,
+      lockoutRetryWithoutLock: false,
+      lockoutRetryWithoutLockDoubt: true,
+    });
+  });
+
+  it.each([
+    ['a journey wired straight to Success', SUCCESS, {}],
+    [
+      'a credential node that no wire from the entry leads to',
+      'message',
+      { message: ref('MessageNode', { outcome: FAILURE }) },
+    ],
+  ])('finds nothing, and doubts nothing, in %s', (_n, entry, nodes) => {
+    expect(looping(entry, nodes)).toMatchObject({
+      lockoutUnbounded: false,
+      lockoutUnboundedDoubt: false,
+      lockoutRetryWithoutLock: false,
+      lockoutRetryWithoutLockDoubt: false,
+    });
+  });
+});

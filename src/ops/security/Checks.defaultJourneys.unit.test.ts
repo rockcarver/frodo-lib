@@ -3,8 +3,9 @@
  *
  *        npm run test:only Checks.defaultJourneys.unit
  *
- * `authn.default-journey-unprotected` and `oauth2.password-grant-door`, from the
- * requests to the findings: the real sources and the real journey analysis
+ * `authn.default-journey-unprotected` and `oauth2.password-grant-door`, and what
+ * they share with `journey.lockout-unbounded-guessing` and
+ * `journey.lockout-not-enforced`, from the requests to the findings: the real sources and the real journey analysis
  * against a tenant in the process that holds settings, clients and journeys. No
  * recording and no tenant, and every name is made up.
  */
@@ -91,6 +92,63 @@ const innerLoop = (): SessionGateSnapshot =>
     ]
   );
 
+/**
+ * A password journey whose wrong password is counted by a Retry Limit Decision
+ * node, which ends at an Account Lockout node or at Failure.
+ */
+function retryJourney(name: string, end: 'lock' | 'fail'): SessionGateSnapshot {
+  const base = passwordJourney(name, FAILURE);
+  const nodes = {
+    ...base.nodes,
+    [`${name}-g`]: ref('IdentityStoreDecisionNode', {
+      ...base.nodes[`${name}-g`].connections,
+      FALSE: `${name}-r`,
+    }),
+    [`${name}-r`]: ref('RetryLimitDecisionNode', {
+      Retry: `${name}-p`,
+      Reject: end === 'lock' ? `${name}-l` : FAILURE,
+    }),
+    ...(end === 'lock'
+      ? { [`${name}-l`]: ref('AccountLockoutNode', { outcome: FAILURE }) }
+      : {}),
+  };
+  return snapshot(
+    [{ ...base, nodes }],
+    [
+      ...passwordNodes(name),
+      config(`${name}-r`, ['Retry', 'Reject'], {
+        incrementUserAttributeOnFailure: true,
+      }),
+      ...(end === 'lock'
+        ? [config(`${name}-l`, ['outcome'], { lockAction: 'LOCK' })]
+        : []),
+    ]
+  );
+}
+
+/** The first journey of `base`, with the nodes of `stray`, which no wire of it leads to. */
+const withStray = (
+  base: SessionGateSnapshot,
+  stray: SessionGateSnapshot
+): SessionGateSnapshot =>
+  snapshot(
+    [
+      {
+        ...base.journeys[0],
+        nodes: { ...base.journeys[0].nodes, ...stray.journeys[0].nodes },
+      },
+      ...base.journeys.slice(1),
+    ],
+    [...base.nodes, ...stray.nodes]
+  );
+
+/** `Login` evaluates `Inner`, whatever `Inner` is. */
+const around = (inner: SessionGateSnapshot): SessionGateSnapshot =>
+  snapshot(
+    [innerLoop().journeys[0], { ...inner.journeys[0], innerTreeOnly: true }],
+    [config('outer', ['true', 'false'], { tree: 'Inner' }), ...inner.nodes]
+  );
+
 const client = (id: string, grants: string[]) => ({
   _id: id,
   advancedOAuth2ClientConfig: { grantTypes: grants },
@@ -106,6 +164,8 @@ interface Realm {
   clients?: unknown[];
   /** a node that no read answers */
   nodeFails?: string;
+  /** what the tenant answers for a journey, in place of the journey */
+  answers?: (tree: any) => unknown;
 }
 
 function tenantOf({
@@ -115,6 +175,7 @@ function tenantOf({
   grant = '[Empty]',
   clients = [client('c1', ['password'])],
   nodeFails,
+  answers = (tree) => tree,
 }: Realm = {}) {
   const types = new Map<string, string>();
   for (const tree of journeys.journeys)
@@ -147,7 +208,7 @@ function tenantOf({
     [`GET ${CLIENTS}*`]: { data: { result: clients } as never },
     [`GET ${TREES}?_queryFilter=true`]: journeysFail
       ? no(journeysFail)
-      : { data: { result: journeys.journeys } as never },
+      : { data: { result: journeys.journeys.map(answers) } as never },
     [`POST ${NODES}?_action=nextdescendents`]: {
       data: { result: nodes } as never,
     },
@@ -304,6 +365,170 @@ describe('the default journeys and the password-grant door, in a scan', () => {
       realm: 'alpha',
     });
     expect(found.findings.map((finding) => finding.check)).toEqual([DOOR]);
+  });
+});
+
+const UNBOUNDED = 'journey.lockout-unbounded-guessing';
+const NOT_ENFORCED = 'journey.lockout-not-enforced';
+const LOCKOUT_CHECKS = [DEFAULT, DOOR, UNBOUNDED, NOT_ENFORCED];
+
+describe('only what the wires from the entry node lead to counts', () => {
+  const scan = (journeys: SessionGateSnapshot) =>
+    run({ journeys }, LOCKOUT_CHECKS);
+
+  it.each([
+    [
+      'a loop that no wire leads to, beside a path that ends at Failure',
+      withStray(clean(), loop('Stray')),
+    ],
+    [
+      'a Retry Limit without a lock that no wire leads to, beside one with a lock',
+      withStray(retryJourney('Login', 'lock'), retryJourney('Stray', 'fail')),
+    ],
+    [
+      'a loop that no wire of an inner journey leads to',
+      around(withStray(clean('Inner'), loop('Stray'))),
+    ],
+  ])('finds nothing in %s', async (_n, journeys) => {
+    const result = await scan(journeys);
+    expect(result.found).toEqual([]);
+    expect(result.unread).toEqual([]);
+    expect(result.evaluatedChecks.sort()).toEqual([...LOCKOUT_CHECKS].sort());
+  });
+
+  it.each([
+    ['a loop', loop(), UNBOUNDED],
+    [
+      'a Retry Limit without a lock',
+      retryJourney('Login', 'fail'),
+      NOT_ENFORCED,
+    ],
+  ])('still finds %s that the entry leads to', async (_n, journeys, check) => {
+    const result = await scan(journeys);
+    expect(result.found).toEqual([DEFAULT, check, DOOR].sort());
+  });
+
+  it.each([
+    [
+      'an inner journey evaluator',
+      ref('InnerTreeEvaluatorNode', { true: 'Login-u', false: FAILURE }),
+      config('before', ['true', 'false'], { tree: 'Other' }),
+    ],
+    [
+      'a page',
+      ref('PageNode', { outcome: 'Login-u' }),
+      config('before', ['outcome'], { nodes: [] }),
+    ],
+  ])('still finds a loop behind %s', async (_n, node, held) => {
+    const looping = loop();
+    const result = await scan(
+      snapshot(
+        [
+          {
+            ...looping.journeys[0],
+            entryNodeId: 'before',
+            nodes: { ...looping.journeys[0].nodes, before: node },
+          },
+          ...clean('Other').journeys,
+        ],
+        [...looping.nodes, ...clean('Other').nodes, held]
+      )
+    );
+    expect(
+      result.findings
+        .filter((finding) => finding.check === UNBOUNDED)
+        .map((finding) => finding.subject.id)
+    ).toEqual(['Login']);
+    expect(result.found).toContain(DEFAULT);
+  });
+});
+
+describe('a journey whose wiring cannot be read', () => {
+  const login = (change: (tree: any) => unknown) => (tree: any) =>
+    tree._id === 'Login' ? change(tree) : tree;
+  const node = (change: (node: any) => unknown) =>
+    login((tree) => ({
+      ...tree,
+      nodes: { ...tree.nodes, 'Login-g': change(tree.nodes['Login-g']) },
+    }));
+
+  it.each([
+    ['no nodes', login(({ nodes, ...tree }) => tree)],
+    ['nodes that are a text', login((tree) => ({ ...tree, nodes: 'junk' }))],
+    ['nodes that are a list', login((tree) => ({ ...tree, nodes: [] }))],
+    ['a node that is a number', node(() => 7)],
+    ['a node with no type', node(({ nodeType, ...rest }) => rest)],
+    [
+      'a node type that cannot be a text',
+      node((held) => ({ ...held, nodeType: { toString: 1 } })),
+    ],
+    [
+      'connections that are a text',
+      node((held) => ({ ...held, connections: 'x' })),
+    ],
+    [
+      'a connection that is a number',
+      node((held) => ({ ...held, connections: { TRUE: 7 } })),
+    ],
+    [
+      'a connection to a node that is not there',
+      node((held) => ({ ...held, connections: { TRUE: 'gone' } })),
+    ],
+    ['no entry node', login(({ entryNodeId, ...tree }) => tree)],
+    [
+      'an entry node that it does not hold',
+      login((tree) => ({ ...tree, entryNodeId: 'gone' })),
+    ],
+    [
+      'an entry node named like a property of every object',
+      login((tree) => ({ ...tree, entryNodeId: 'constructor' })),
+    ],
+  ])('makes both checks unreadable, never passed: %s', async (_n, answers) => {
+    const result = await run({ answers });
+    expect(result.unread).toEqual([DEFAULT, DOOR]);
+    expect(result.found).toEqual([]);
+    expect(result.evaluatedChecks).toEqual([]);
+  });
+
+  it('still runs the journey checks beside a node type that cannot be a text', async () => {
+    const result = await run(
+      {
+        answers: node((held) => ({ ...held, nodeType: { toString: 1 } })),
+      },
+      LOCKOUT_CHECKS
+    );
+    expect(result.evaluatedChecks.sort()).toEqual(
+      [UNBOUNDED, NOT_ENFORCED].sort()
+    );
+  });
+
+  it('does the same for an inner journey', async () => {
+    const result = await run({
+      journeys: around(clean('Inner')),
+      answers: (tree) =>
+        tree._id === 'Inner' ? { ...tree, entryNodeId: 'gone' } : tree,
+    });
+    expect(result.unread).toEqual([DEFAULT, DOOR]);
+  });
+
+  it('keeps a finding that the rest of the journey shows', async () => {
+    const result = await run({
+      journeys: loop(),
+      answers: login((tree) => ({
+        ...tree,
+        nodes: { ...tree.nodes, stray: 7 },
+      })),
+    });
+    expect(result.found).toEqual([DEFAULT, DOOR]);
+    expect(result.unread).toEqual([]);
+  });
+
+  it('reads a journey that is wired straight to Success as read, and clean', async () => {
+    const result = await run({
+      answers: login((tree) => ({ ...tree, entryNodeId: SUCCESS, nodes: {} })),
+    });
+    expect(result.found).toEqual([]);
+    expect(result.unread).toEqual([]);
   });
 });
 

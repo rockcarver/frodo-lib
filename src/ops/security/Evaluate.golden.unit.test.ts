@@ -1113,7 +1113,7 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
   "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
-    'add8510d4db3676d4220',
+    '6968c78383443e92bd5f',
   'authn.default-journey-unprotected: no named journey with either gap is clean':
     '9ff87adb4c81b1c5eddc',
   'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
@@ -1121,7 +1121,7 @@ const GOLDEN: Record<string, string> = {
   'authn.default-journey-unprotected: none of the three settings naming a journey is clean, with nothing to assess':
     '9ff87adb4c81b1c5eddc',
   'oauth2.password-grant-door: a password-grant client behind an unprotected journey is a finding':
-    'f1e59fb999632294941e',
+    'cb747ecbb78a6b99324b',
   'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
     '5bc282b3249b464ef90b',
   'oauth2.password-grant-door: a client without the password grant is not a finding, whatever journey is behind the grant':
