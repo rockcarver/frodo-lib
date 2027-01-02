@@ -45,12 +45,20 @@ export const RETRY_LIMIT_DECISION_NODE_TYPE = 'RetryLimitDecisionNode';
  * against a store: whether guessing at a journey has a point at all. See
  * `passwordGate` of {@link SessionGateRecord} and
  * `src/ops/security/Journeys/LockoutCoverage.ts`, which both read this list.
+ * Deliberately excludes `AgentDataStoreDecisionNode`: it authenticates a
+ * PingAM agent (a non-interactive machine client, such as a web or J2EE
+ * policy agent or a service account), never a human at a browser, so a
+ * CAPTCHA or device-trust/risk-score signal has nothing to apply to, and
+ * guessing at it has a different shape than guessing a person's password;
+ * counting it here would flag agent-authentication journeys for findings that
+ * are not a meaningful or actionable match for them.
  */
 export const PASSWORD_GATE_NODE_TYPES: ReadonlySet<string> = new Set([
   'IdentityStoreDecisionNode',
   'DataStoreDecisionNode',
   'LdapDecisionNode',
   'ADDecisionNode',
+  'PassthroughAuthenticationNode',
 ]);
 /**
  * The node types that may stand in front of an email link that is bound to the

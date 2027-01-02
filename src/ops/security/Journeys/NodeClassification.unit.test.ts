@@ -69,8 +69,8 @@ describe('the node classification table', () => {
       counts[row.nodeClass] = (counts[row.nodeClass] ?? 0) + 1;
     expect(counts).toEqual({
       gate: 36,
-      neutral: 115,
-      'weak-signal': 40,
+      neutral: 117,
+      'weak-signal': 38,
       proofing: 11,
       aggravator: 4,
       opaque: 25,
