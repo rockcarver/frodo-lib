@@ -174,7 +174,14 @@ describe('a scan that names no component', () => {
       realms: ['/alpha'],
       components: ['am', 'idm', 'cloud'],
     });
-    expect(tenant.count('GET', '/realm-config/authentication')).toBe(1);
+    // once for the authn-settings source itself, and once more because the
+    // OAuth2-client check of a password-grant door behind an unprotected
+    // journey (oauth2.password-grant-door) resolves the realm's
+    // authn-settings again of its own accord, the same way the OAuth2
+    // provider's own cross-check of oauth2-clients (hasClientSideTokenOverride
+    // in Sources/OAuth2Provider.ts) rereads a source rather than caching it
+    // across sources
+    expect(tenant.count('GET', '/realm-config/authentication')).toBe(2);
     expect(idmRequests()).toHaveLength(1);
     expect(idmRequests()[0]).toMatchObject({
       method: 'GET',

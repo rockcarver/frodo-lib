@@ -448,8 +448,9 @@ describe('a finding whose subject is made from the realm', () => {
         'authn.lockout-disabled',
         'authn.tree-cookie-not-httponly',
         'authn.demo-key-alias',
+        'authn.default-journey-unprotected',
       ],
-      pairs: 3,
+      pairs: 4,
     });
     expect(result.unsearched).toEqual([]);
   });

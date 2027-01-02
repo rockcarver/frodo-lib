@@ -19,7 +19,11 @@ const readIdmAccess = jest.fn(async ({ state }) => [
 ]);
 
 jest.unstable_mockModule('./AuthenticationSettings', () => ({
+  // DefaultJourneys.ts (imported transitively through this module's own
+  // wrapper) statically imports the plain reader too, so the mock must
+  // answer both names, even though this file exercises only the wrapper.
   readAuthenticationSecuritySource: readAuthentication,
+  readAuthenticationSecuritySourceWithDefaultJourney: readAuthentication,
 }));
 jest.unstable_mockModule('./SessionService', () => ({
   readSessionSecuritySource: readSession,
@@ -28,7 +32,7 @@ jest.unstable_mockModule('./OAuth2Provider', () => ({
   readProviderSecuritySource: readProvider,
 }));
 jest.unstable_mockModule('./OAuth2Clients', () => ({
-  readClientsSecuritySource: readClients,
+  readClientsSecuritySourceWithDefaultJourney: readClients,
 }));
 jest.unstable_mockModule('./PasswordPolicy', () => ({
   readPasswordSecuritySource: readPassword,

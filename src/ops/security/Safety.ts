@@ -47,6 +47,17 @@ export const SAFE_SECURITY_PATHS: Record<
     'accountlockout.loginFailureCount',
     'trees.authenticationTreeCookieHttpOnly',
     'security.keyAlias',
+    // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the realm's
+    // core.orgConfig, core.adminAuthModule and the OAuth2 provider's
+    // passwordGrantAuthService: the worst named candidate, flattened to scalars
+    'defaultJourneyUnprotected',
+    'defaultJourneyDoubt',
+    'defaultJourneySource',
+    'defaultJourneyId',
+    'defaultJourneyPath',
+    'defaultJourneyDiluted',
+    'defaultJourneyDilutedRetryLimit',
+    'defaultJourneyNotAssessed',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
   'oauth2-provider': new Set([
@@ -72,6 +83,17 @@ export const SAFE_SECURITY_PATHS: Record<
     'signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat',
     'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
     'signEncOAuth2ClientConfig.userinfoResponseFormat',
+    // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the
+    // realm's OAuth2 provider passwordGrantAuthService, the same for every
+    // client of the realm
+    'passwordGrantJourneyNamed',
+    'passwordGrantJourneyId',
+    'passwordGrantJourneyNotAssessed',
+    'passwordGrantJourneyUnprotected',
+    'passwordGrantJourneyDoubt',
+    'passwordGrantJourneyDiluted',
+    'passwordGrantJourneyDilutedRetryLimit',
+    'passwordGrantJourneyPath',
   ]),
   'password-policy': new Set([
     'minPasswordLength',

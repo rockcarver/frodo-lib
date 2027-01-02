@@ -1,0 +1,120 @@
+{
+  "id": "authn.default-journey-unprotected",
+  "family": "ATH",
+  "title": "The realm's default sign-in journey has no lockout protection of its own",
+  "name": "Default, admin, or ROPC journey with no lockout coverage",
+  "risk": "high",
+  "explanation": "The realm's `core.orgConfig` (the default sign-in journey), `core.adminAuthModule` (the admin sign-in journey) and the OAuth2 provider's `advancedOAuth2Config.passwordGrantAuthService` (the journey a resource-owner-password-credentials token request validates against, unless the caller overrides it some other way — see `oauth2.password-grant-door` for that) each resolve to a journey by name. This check reuses the same lockout-coverage analysis as `journey.lockout-unbounded-guessing` and `journey.lockout-not-enforced`: it fires when at least one of those named journeys has no protection of its own against a guessed credential, either because a failing path loops with nothing that ever counts it, or because a Retry Limit Decision node bounds the loop but no Account Lockout node of the journey's own follows it. A name that the journeys source cannot read as a journey (a classic authentication chain such as `ldapService`, or a name the realm does not list) is reported separately, as not assessed, never as a finding either way: frodo does not assess classic chains. A journey that dilutes a realm's own fallback counter (a Retry Limit Decision node whose own outcome still reaches a top-level Failure) but is not otherwise unprotected does not, by itself, make this check fire: see `journey.lockout-realm-fallback-diluted`, which reports that on its own terms.",
+  "riskRationale": "These three settings name the journeys most sign-in traffic, and every resource-owner-password-credentials request, actually goes through; a gap in any of them is not a corner case. Rated a fixed high here, one level below the critical that `journey.lockout-unbounded-guessing` itself carries when that is the reused condition (an unbounded loop), because this is a realm-level roll-up that names no node or path of its own: read the named journey's own finding, `journey.lockout-unbounded-guessing` or `journey.lockout-not-enforced`, for the fuller severity and detail of the specific gap.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": ["aic:plan-security#account-lockout"],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "path": "defaultJourneyUnprotected",
+    "op": "eq",
+    "value": true
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "defaultJourneySource",
+    "defaultJourneyId",
+    "defaultJourneyPath",
+    "defaultJourneyDiluted",
+    "defaultJourneyDilutedRetryLimit",
+    "defaultJourneyNotAssessed"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Open the named journey (`defaultJourneySource`/`defaultJourneyId` in the evidence above) and either add a Retry Limit Decision node paired with an Account Lockout node configured to lock the account on its failing credential-check path, or point the realm setting (`core.orgConfig`, `core.adminAuthModule`, or the OAuth2 provider's `passwordGrantAuthService`) at a journey that already has that protection. No live test has shown a safe automated rewrite of a journey's own wiring, so this is a judgement call for the journey's owner.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["aic:journeys", "node:retry-limit-decision", "node:account-lockout", "am:security/account-lockout"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "the realm's default journey resolving to an unprotected journey is a finding",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "Login", "adminAuthModule": "Login"},
+        "defaultJourneyUnprotected": true,
+        "defaultJourneySource": "orgConfig",
+        "defaultJourneyId": "Login",
+        "defaultJourneyPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"],
+        "defaultJourneyDiluted": false,
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "every named journey protected is clean",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "Login", "adminAuthModule": "Login"},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneySource": "orgConfig",
+        "defaultJourneyId": "Login",
+        "defaultJourneyPath": [],
+        "defaultJourneyDiluted": false,
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "none"
+    },
+    {
+      "name": "a diluted-but-not-unprotected default journey is clean here: journey.lockout-realm-fallback-diluted reports that on its own",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "Login"},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneySource": "orgConfig",
+        "defaultJourneyId": "Login",
+        "defaultJourneyPath": ["RetryLimitDecisionNode[RetryLimitDecisionNode]Reject"],
+        "defaultJourneyDiluted": true,
+        "defaultJourneyDilutedRetryLimit": 3,
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "none"
+    },
+    {
+      "name": "a classic authentication chain named by core.orgConfig is not assessed, never a finding",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "ldapService"},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneySource": null,
+        "defaultJourneyId": null,
+        "defaultJourneyPath": [],
+        "defaultJourneyDiluted": false,
+        "defaultJourneyNotAssessed": ["orgConfig:ldapService"]
+      },
+      "expect": "none"
+    },
+    {
+      "name": "none of the three settings naming a journey is clean, with nothing to assess",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneyPath": [],
+        "defaultJourneyDiluted": false,
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "none"
+    }
+  ]
+}

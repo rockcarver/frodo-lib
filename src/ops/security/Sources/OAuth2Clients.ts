@@ -7,6 +7,7 @@ import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import type { readOAuth2Clients } from '../../OAuth2ClientOps';
 import { securityReadFailure } from './Cause';
+import { resolveDefaultJourneys } from './DefaultJourneys';
 import { securityNotApplicable } from './NotApplicable';
 
 const DEFAULT_SECURITY_PAGE_SIZE = 100;
@@ -121,4 +122,127 @@ export async function readClientsSecuritySource(
     }
   }
   return readOAuth2ClientPages({ pageSize, pageCookie, state });
+}
+
+/**
+ * What {@link readClientsSecuritySourceWithDefaultJourney} adds to every
+ * client, flattened to scalars and arrays of scalars (never a nested object)
+ * because evidence keeps only those ({@link safeSecurityEvidenceValue} in
+ * `../Safety`). `passwordGrantJourneyNamed` is false when the realm's OAuth2
+ * provider names no password-grant journey at all (nothing to assess);
+ * `passwordGrantJourneyNotAssessed` is true when it names one the journeys
+ * source cannot read as a journey (a classic auth chain, or a name the realm
+ * does not list).
+ */
+interface PasswordGrantJourneyFields {
+  passwordGrantJourneyNamed: boolean;
+  passwordGrantJourneyId?: string;
+  passwordGrantJourneyNotAssessed: boolean;
+  passwordGrantJourneyUnprotected: boolean;
+  passwordGrantJourneyDoubt: boolean;
+  passwordGrantJourneyDiluted: boolean;
+  passwordGrantJourneyDilutedRetryLimit?: number;
+  passwordGrantJourneyPath: string[];
+}
+
+const NOT_NAMED: PasswordGrantJourneyFields = {
+  passwordGrantJourneyNamed: false,
+  passwordGrantJourneyNotAssessed: false,
+  passwordGrantJourneyUnprotected: false,
+  passwordGrantJourneyDoubt: false,
+  passwordGrantJourneyDiluted: false,
+  passwordGrantJourneyPath: [],
+};
+
+/**
+ * The one set of `passwordGrantJourney*` fields that every client of the
+ * realm shares: the `passwordGrantAuthService` candidate of
+ * {@link resolveDefaultJourneys}, computed once per read, never per client
+ * (resolving it is realm-wide, not per-client). A failure of that resolution
+ * never fails this read: it answers {@link NOT_NAMED}, same as a realm that
+ * names no password-grant journey at all.
+ */
+async function passwordGrantJourneyFields(
+  state: State
+): Promise<PasswordGrantJourneyFields> {
+  try {
+    const resolution = await resolveDefaultJourneys({ state });
+    const finding = resolution.findings.find(
+      (entry) => entry.source === 'passwordGrantAuthService'
+    );
+    if (finding)
+      return {
+        passwordGrantJourneyNamed: true,
+        passwordGrantJourneyId: finding.journeyId,
+        passwordGrantJourneyNotAssessed: false,
+        passwordGrantJourneyUnprotected: finding.unprotected,
+        passwordGrantJourneyDoubt: finding.doubt,
+        passwordGrantJourneyDiluted: finding.diluted,
+        passwordGrantJourneyDilutedRetryLimit: finding.dilutedRetryLimit,
+        passwordGrantJourneyPath: finding.path,
+      };
+    const notAssessed = resolution.notAssessed.find(
+      (entry) => entry.source === 'passwordGrantAuthService'
+    );
+    if (notAssessed)
+      return {
+        ...NOT_NAMED,
+        passwordGrantJourneyNamed: true,
+        passwordGrantJourneyId: notAssessed.journeyId,
+        passwordGrantJourneyNotAssessed: true,
+      };
+    return NOT_NAMED;
+  } catch {
+    return NOT_NAMED;
+  }
+}
+
+/** One client, with the `passwordGrantJourney*` fields added. */
+function withPasswordGrantJourneyOne<T extends object>(
+  client: T,
+  fields: PasswordGrantJourneyFields
+): T & PasswordGrantJourneyFields {
+  return { ...client, ...fields };
+}
+
+/** A generator of pages of clients, with the `passwordGrantJourney*` fields added to every client of every page. */
+async function* withPasswordGrantJourneyPages<T extends object>(
+  pages: AsyncGenerator<T[], void, void>,
+  fields: PasswordGrantJourneyFields
+): AsyncGenerator<(T & PasswordGrantJourneyFields)[], void, void> {
+  for await (const page of pages)
+    yield page.map((client) => withPasswordGrantJourneyOne(client, fields));
+}
+
+/**
+ * Read the realm OAuth2-client security source (see
+ * {@link readClientsSecuritySource}), with the `passwordGrantJourney*` fields
+ * added to every client: see {@link PasswordGrantJourneyFields}. Used by
+ * `oauth2.password-grant-door`, on top of the existing
+ * `advancedOAuth2ClientConfig.grantTypes` that `oauth2.client.password-grant`
+ * alone already reads.
+ *
+ * Only the catalogue's source dispatcher (`Sources/index.ts`, and so a scan,
+ * a mitigation plan and `find`) reads through this function. There is no
+ * writer of `oauth2-clients` (`Writers/index.ts` has none), so there is no
+ * write-back path to protect here, unlike the authn-settings source.
+ *
+ * @param options - The page size, the resuming cookie, and the state.
+ * @param reader - The existing reader, for tests and for a baseline; left out for a scan.
+ * @returns The clients, with the `passwordGrantJourney*` fields added to each.
+ */
+export async function readClientsSecuritySourceWithDefaultJourney(
+  options: { pageSize?: number; pageCookie?: string; state: State },
+  reader?: typeof readOAuth2Clients
+): Promise<unknown> {
+  const fields = await passwordGrantJourneyFields(options.state);
+  const clients = await readClientsSecuritySource(options, reader);
+  if (Array.isArray(clients))
+    return clients.map((client) =>
+      withPasswordGrantJourneyOne(client as object, fields)
+    );
+  return withPasswordGrantJourneyPages(
+    clients as AsyncGenerator<object[], void, void>,
+    fields
+  );
 }

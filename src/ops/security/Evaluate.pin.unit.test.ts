@@ -457,6 +457,26 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
+  "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'authn.default-journey-unprotected: every named journey protected is clean':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'authn.default-journey-unprotected: a diluted-but-not-unprotected default journey is clean here: journey.lockout-realm-fallback-diluted reports that on its own':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'authn.default-journey-unprotected: none of the three settings naming a journey is clean, with nothing to assess':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'oauth2.password-grant-door: a password-grant client behind an unprotected journey is a finding':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'oauth2.password-grant-door: a client without the password grant is clean regardless of the journey behind it':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'oauth2.password-grant-door: a classic chain behind the password grant is not assessed, never a finding':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
+  'oauth2.password-grant-door: a realm that names no password-grant journey at all is clean':
+    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {

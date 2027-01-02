@@ -52,7 +52,12 @@
  * unbounded failing credential path, of a Retry Limit Decision node with no
  * Account Lockout node paired to it, and of such a node's own outcome still
  * diluting a realm's lockout fallback: their nineteen fixtures together are new
- * cases, and no other case moved.
+ * cases, and no other case moved. It grew a tenth time, again never to turn a
+ * run green, when `authn.default-journey-unprotected` and
+ * `oauth2.password-grant-door` reused that same lockout-coverage analysis of
+ * the journey named by a realm's `core.orgConfig`, `core.adminAuthModule` and
+ * the OAuth2 provider's `passwordGrantAuthService`: their ten fixtures together
+ * are new cases, and no other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -1034,6 +1039,26 @@ const GOLDEN: Record<string, string> = {
     '88d0d15b3d3d8bf2fdc7',
   'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
     '88d0d15b3d3d8bf2fdc7',
+  "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
+    '3aac4b1c6357b2a96f57',
+  'authn.default-journey-unprotected: every named journey protected is clean':
+    '9ff87adb4c81b1c5eddc',
+  'authn.default-journey-unprotected: a diluted-but-not-unprotected default journey is clean here: journey.lockout-realm-fallback-diluted reports that on its own':
+    '9ff87adb4c81b1c5eddc',
+  'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
+    '9ff87adb4c81b1c5eddc',
+  'authn.default-journey-unprotected: none of the three settings naming a journey is clean, with nothing to assess':
+    '9ff87adb4c81b1c5eddc',
+  'oauth2.password-grant-door: a password-grant client behind an unprotected journey is a finding':
+    '1cfdde7065253453c285',
+  'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a client without the password grant is clean regardless of the journey behind it':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a classic chain behind the password grant is not assessed, never a finding':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a realm that names no password-grant journey at all is clean':
+    '5bc282b3249b464ef90b',
 };
 
 describe('what a scan produces does not change', () => {

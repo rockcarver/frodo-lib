@@ -3,6 +3,10 @@ import type { readAuthenticationSettings } from '../../AuthenticationSettingsOps
 import { readAuthenticationSettings as readSettings } from '../../AuthenticationSettingsOps';
 import { FrodoError } from '../../FrodoError';
 import { securityReadFailure } from './Cause';
+import {
+  resolveDefaultJourneys,
+  worstDefaultJourneyFinding,
+} from './DefaultJourneys';
 import { securityNotApplicable } from './NotApplicable';
 import { hasSecuritySection } from './Shape';
 
@@ -46,4 +50,55 @@ export async function readAuthenticationSecuritySource(
       )
     );
   }
+}
+
+/**
+ * Read the realm authentication-settings security source, with the flat
+ * `defaultJourney*` members added that `authn.default-journey-unprotected`
+ * reads: the resolution of {@link resolveDefaultJourneys} over this same
+ * realm's `core.orgConfig`, `core.adminAuthModule` and (read again, since
+ * this source does not otherwise read it) the OAuth2 provider's
+ * `advancedOAuth2Config.passwordGrantAuthService`, flattened to scalars and
+ * arrays of scalars (never a nested object) because evidence keeps only
+ * those ({@link worstDefaultJourneyFinding}). `defaultJourneyUnprotected` is
+ * true when any named candidate is unprotected; the other `defaultJourney*`
+ * members describe the one candidate {@link worstDefaultJourneyFinding}
+ * picks, to show as evidence, never a second, independent claim.
+ *
+ * This is never the function the writer of this source calls:
+ * `Writers/AuthenticationSettings.ts` reads and sends back the plain
+ * authentication settings, `readAuthenticationSecuritySource`, so that a
+ * computed member added here is never part of what the library sends to a
+ * tenant. Only the catalogue's source dispatcher (`Sources/index.ts`, and so
+ * a scan, a mitigation plan and `find`) reads through this function.
+ *
+ * @param options - The state.
+ * @returns The authentication settings, with the `defaultJourney*` members added.
+ */
+export async function readAuthenticationSecuritySourceWithDefaultJourney({
+  state,
+}: {
+  state: State;
+}): Promise<unknown> {
+  const settings = await readAuthenticationSecuritySource({ state });
+  const resolution = await resolveDefaultJourneys({
+    state,
+    authnSettings: settings,
+  });
+  const worst = worstDefaultJourneyFinding(resolution.findings);
+  return {
+    ...(settings as object),
+    defaultJourneyUnprotected: resolution.findings.some(
+      (finding) => finding.unprotected
+    ),
+    defaultJourneyDoubt: resolution.findings.some((finding) => finding.doubt),
+    defaultJourneySource: worst?.source,
+    defaultJourneyId: worst?.journeyId,
+    defaultJourneyPath: worst?.path ?? [],
+    defaultJourneyDiluted: worst?.diluted ?? false,
+    defaultJourneyDilutedRetryLimit: worst?.dilutedRetryLimit,
+    defaultJourneyNotAssessed: resolution.notAssessed.map(
+      (entry) => `${entry.source}:${entry.journeyId}`
+    ),
+  };
 }
