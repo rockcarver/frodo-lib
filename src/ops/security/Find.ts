@@ -51,7 +51,10 @@ import {
   type JourneysReadCoverage,
   type SecurityJourneyReaders,
 } from './Sources/Journeys';
-import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
+import {
+  readOAuth2ClientPages,
+  withPasswordGrantJourney,
+} from './Sources/OAuth2Clients';
 
 /*
  * Find a finding by its id: the finding that a full scan of the realm prints
@@ -494,7 +497,7 @@ export async function findSecurityFinding(
         if (listed) return listed;
         const kept = run === undefined ? undefined : hold?.clients.get(run);
         if (name === 'oauth2-clients' && scopeAsked.subjects && kept)
-          return keptPages(kept);
+          return withPasswordGrantJourney(keptPages(kept), view);
         return (base as SecuritySourceReader)(name, scopeAsked);
       };
 

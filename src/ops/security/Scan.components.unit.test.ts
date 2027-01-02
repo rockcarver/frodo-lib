@@ -174,7 +174,13 @@ describe('a scan that names no component', () => {
       realms: ['/alpha'],
       components: ['am', 'idm', 'cloud'],
     });
-    expect(tenant.count('GET', '/realm-config/authentication')).toBe(1);
+    // the settings are read once; the default-journey part of that source also
+    // lists the journeys, under a path that starts the same way
+    expect(
+      tenant.requests.filter((request) =>
+        request.path.endsWith('/realm-config/authentication')
+      )
+    ).toHaveLength(1);
     expect(idmRequests()).toHaveLength(1);
     expect(idmRequests()[0]).toMatchObject({
       method: 'GET',

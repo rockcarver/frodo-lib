@@ -85,6 +85,8 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'ops/security/Evaluate.ts': { 'oauth2-jwks': 1 },
   'ops/security/Find.ts': { 'oauth2-jwks': 1 },
   'ops/security/Sources/index.ts': { 'oauth2-jwks': 1 },
+  // the grant type of a client: which clients the source says more about
+  'ops/security/Sources/OAuth2Clients.ts': { password: 1 },
   'ops/security/Sources/SecretLabels.ts': {
     '/^am\\.authentication\\.nodes\\.persistentcookie\\..+\\.signing$/': 1,
     '/^am\\.applications\\.oauth2\\.client\\..+\\.id\\.token\\.enc\\.public\\.key$/': 1,

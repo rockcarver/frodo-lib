@@ -130,6 +130,20 @@ export class SecurityShapeError extends Error {
 }
 
 /**
+ * The member under which a source says what of its answer it could not read:
+ * the paths, and why. A check that reads one of them is reported as
+ * unreadable, never as run without a finding; a check that reads none of them,
+ * and a predicate that is not reached, are not touched.
+ */
+export const SECURITY_UNREAD: unique symbol = Symbol('securityUnread');
+
+/** What the member {@link SECURITY_UNREAD} of a source's answer holds. */
+export interface SecurityUnread {
+  paths: readonly string[];
+  reason: string;
+}
+
+/**
  * A source is not offered by this deployment (for example the OAuth2 clients
  * of the root realm of a Cloud tenant). It is neither a failed read nor an
  * empty list: the scan lists the source and its checks as not applicable.
@@ -418,6 +432,11 @@ function testPredicate(
   if (predicate.any)
     return predicate.any.some((item) => testPredicate(item, data, scope));
   if (predicate.not) return !testPredicate(predicate.not, data, scope);
+  const unread = (data as { [SECURITY_UNREAD]?: SecurityUnread } | null)?.[
+    SECURITY_UNREAD
+  ];
+  if (unread?.paths.includes(predicate.path ?? '.'))
+    throw new SecurityShapeError(unread.reason);
   const actual = securityGet(data, predicate.path ?? '.');
   const expected = resolve(predicate.value, scope);
   switch (predicate.op) {

@@ -6,7 +6,7 @@
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 52,
+  "checks": 54,
   "files": {
     "catalogue.json": "8a971ead1ba7d2891b8a56637f02e926f62cee3db54d03945d0b2c301dad6f42",
     "checks/authn-settings/authn.lockout-disabled.json": "9dfba0ce4de15107b97889e616dfe45a73aab7628b2feeeb9b596e1a1a4f8b13",
@@ -16,6 +16,7 @@
     "checks/authn-settings/authn.lockout-warning-enumeration.json": "4d65f91e2542297c8233eff38c476c570de03737588a00c0ce58408b6fc9e73e",
     "checks/authn-settings/authn.lockout-attempts-not-stored.json": "0c27db7f78523779cba767c7fd390aeec0bb74bd32dfb3da545127d6f1bad33d",
     "checks/authn-settings/authn.lockout-custom-attribute-orphaned.json": "2b048ecde71a5bd9dc197a9426714efee8e0a5e524532822920603717248f04e",
+    "checks/authn-settings/authn.default-journey-unprotected.json": "42320abdc8fd46bcba9edcd2b96f14bc3561d70f731455365fbe54b2f74f1f5e",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
     "checks/session-service/session.idle-timeout-long.json": "f7cdbcf57c70cec06387782308f68f7c5021803e727ce4a0a6c62e770a8e4c15",
@@ -25,6 +26,7 @@
     "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "b66b496b4f22062dd87734c2240f468266c601d00e2dd9dbe771664fecaab642",
     "checks/oauth2-clients/oauth2.client.implicit-grant.json": "a532cfba7cf097fd02af8655dd649d0016af13a4b844a152a5ded40c5c452430",
     "checks/oauth2-clients/oauth2.client.password-grant.json": "28d497261c9f299899f0d2ef48392bf0332861eb5dc8f19775d2cfa1fb15d08a",
+    "checks/oauth2-clients/oauth2.password-grant-door.json": "3477a241e7c84e816b0bb357987f49ccb6193f2d2c846d988e4c4f377695bd43",
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
@@ -136,6 +138,11 @@
       "version": "2027.01.02",
       "note": "adds the journey checks of a failing credential-check path that loops with nothing that ever counts it, and of a Retry Limit Decision node with no Account Lockout node effectively paired to it (52 checks)",
       "checks": 52
+    },
+    {
+      "version": "2027.01.02",
+      "note": "adds the authentication-settings check of a default, admin or password-grant journey with a gap in its own lockout, and the OAuth2-client check of a password-grant client behind such a journey (54 checks)",
+      "checks": 54
     }
   ]
 }

@@ -1,0 +1,100 @@
+{
+  "id": "authn.default-journey-unprotected",
+  "family": "ATH",
+  "title": "A default, admin or password-grant journey of the realm has a gap in its own lockout of wrong passwords",
+  "name": "Default, admin or password-grant journey with a lockout gap",
+  "risk": "high",
+  "explanation": "Three realm settings can name a journey: `core.orgConfig` (the journey of a sign-in that names none), `core.adminAuthModule` (the administrators' sign-in) and the OAuth2 provider's `advancedOAuth2Config.passwordGrantAuthService` (the password grant). This check fires when a named journey has one of two gaps that `journey.lockout-unbounded-guessing` and `journey.lockout-not-enforced` describe: a failed credential check loops back with nothing that ever counts it, or a Retry Limit Decision node bounds the loop but nothing past it locks the account in practice (no Account Lockout node configured to lock is reached, or the Retry Limit Decision node does not save its count to the user). A loop of the first kind inside an inner journey that the named journey evaluates counts too; no other gap of an inner journey is judged. No finding does not show that a named journey is protected. A journey whose wrong password simply ends at Failure has no lockout of its own and is not reported here: it rests on the realm's lockout setting (see `authn.lockout-disabled`). A credential node inside a Page node is not checked. A journey that is disabled, inner tree only or transactional only, or whose gap rests on a node or an inner journey that could not be judged, is not reported. A name that is no journey, such as the classic chain `ldapService`, is not assessed; `defaultJourneyNotAssessed` lists it only when another setting makes a finding. When a setting or the journeys cannot be read, or a named journey, or one it evaluates, cannot be read in full, and no finding can be made, the scan lists this check as unreadable.",
+  "riskRationale": "These settings name the journeys that are used when nobody chooses one, and the one that administrators use, so a gap in one of them can be reached without knowing any journey name. Rated a fixed high, below the critical of `journey.lockout-unbounded-guessing`, because this is a roll-up at the level of the realm: the finding of the journey itself, where the journey checks report one, has the full severity and detail.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": ["aic:plan-security#account-lockout"],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "path": "defaultJourneyUnprotected",
+    "op": "eq",
+    "value": true
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "defaultJourneySource",
+    "defaultJourneyId",
+    "defaultJourneyInnerId",
+    "defaultJourneyPath",
+    "defaultJourneyNotAssessed"
+  ],
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Open the journey of the evidence (`defaultJourneyId`, or `defaultJourneyInnerId` when the gap is in an inner journey) and pair a Retry Limit Decision node on the failing path with an Account Lockout node configured to lock the account, and set the Retry Limit Decision node to save its count to the user (live, without that setting a requester who restarted the journey after each attempt was never blocked), or point the setting (`core.orgConfig`, `core.adminAuthModule`, or the OAuth2 provider's `passwordGrantAuthService`) at a journey without such a gap. This does not bound simultaneous guesses. No live test has shown a safe automated rewrite of a journey's wiring, so this is a judgement call for the journey's owner.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "docs": ["aic:journeys", "node:retry-limit-decision", "node:account-lockout", "am:security/account-lockout"]
+      },
+      "script": []
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "the realm's default journey resolving to an unprotected journey is a finding",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "Login", "adminAuthModule": "Login"},
+        "defaultJourneyUnprotected": true,
+        "defaultJourneySource": "orgConfig",
+        "defaultJourneyId": "Login",
+        "defaultJourneyPath": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"],
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "no named journey with either gap is clean",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "Login", "adminAuthModule": "Login"},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneySource": "orgConfig",
+        "defaultJourneyId": "Login",
+        "defaultJourneyPath": [],
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "none"
+    },
+    {
+      "name": "a classic authentication chain named by core.orgConfig is not assessed, never a finding",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {"orgConfig": "ldapService"},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneySource": null,
+        "defaultJourneyId": null,
+        "defaultJourneyPath": [],
+        "defaultJourneyNotAssessed": ["orgConfig:ldapService"]
+      },
+      "expect": "none"
+    },
+    {
+      "name": "none of the three settings naming a journey is clean, with nothing to assess",
+      "data": {
+        "accountlockout": {"loginFailureLockoutMode": true, "loginFailureCount": 5},
+        "core": {},
+        "defaultJourneyUnprotected": false,
+        "defaultJourneyPath": [],
+        "defaultJourneyNotAssessed": []
+      },
+      "expect": "none"
+    }
+  ]
+}

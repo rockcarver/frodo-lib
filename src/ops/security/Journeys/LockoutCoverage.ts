@@ -1,6 +1,7 @@
 import {
   boundedSecurityText,
   securityOwnBoolean,
+  securityOwnMember,
   securityOwnText,
 } from '../Safety';
 import {
@@ -13,6 +14,7 @@ import {
   SUCCESS_NODE_ID,
   type Member,
   type SecurityJourneyGraph,
+  type SessionGateJourney,
   type SessionGateLimits,
   type SessionGateNodeReference,
   type SessionGateOptions,
@@ -37,7 +39,7 @@ export interface LockoutCoverageRecord {
    * wrong attempts. See `journey.lockout-unbounded-guessing`.
    */
   lockoutUnbounded: boolean;
-  /** The loop rests on a node the analysis could not read or classify, an inner journey it cannot see into, or a search that the realm's own size cut short: not shown as definite. */
+  /** The loop rests on a node the analysis could not read or classify, an inner journey it cannot see into, or a search that the realm's own size cut short, or the journey has no entry node that it holds, so that nothing of it was walked: not shown as definite. */
   lockoutUnboundedDoubt: boolean;
   /** The path from the credential node's failing outcome to the node it revisits; empty when nothing was found. */
   lockoutUnboundedPath: string[];
@@ -535,6 +537,30 @@ function walkRetryLimitOutcome(
 }
 
 /**
+ * The nodes that the wires from the entry node of a journey lead to, by every
+ * outcome, sorted: none where the entry is a terminal, and `undefined` where
+ * the journey has no entry node that it holds.
+ */
+function reachedFromEntry(
+  journey: SessionGateJourney,
+  references: References
+): string[] | undefined {
+  const entry = securityOwnText(journey, 'entryNodeId');
+  if (entry === SUCCESS_NODE_ID || entry === FAILURE_NODE_ID) return [];
+  if (entry === undefined || !references.has(entry)) return undefined;
+  const reached = new Set([entry]);
+  // a Set is walked in the order of insertion, the members added on the way included
+  for (const id of reached) {
+    const connections = securityOwnMember(references.get(id), 'connections');
+    if (connections === null || typeof connections !== 'object') continue;
+    for (const target of Object.values(connections))
+      if (typeof target === 'string' && references.has(target))
+        reached.add(target);
+  }
+  return [...reached].sort();
+}
+
+/**
  * Decide, for every journey of a realm, whether a failing outcome of one of
  * its own credential-check nodes (never an inner journey's) loops with
  * nothing that bounds it, and whether a Retry Limit Decision node that does
@@ -543,11 +569,14 @@ function walkRetryLimitOutcome(
  * fresh run. Pure, and shares its graph reading with
  * {@link analyzeSessionGates} through {@link createSecurityJourneyGraph}.
  *
- * Every credential node of the journey's own graph is walked from each of its
- * own failing outcomes, other than one that never means the credential was
- * wrong (see `isNonGuessOutcome`). Where a walk is cut short by a limit, or a
- * journey is larger than `limits.maxNodes`, every finding that was not made is
- * marked a doubt. KNOWN GAP: `references` below is
+ * Every credential node that the wires from the entry node lead to is walked
+ * from each of its own failing outcomes, other than one that never means the
+ * credential was wrong (see `isNonGuessOutcome`). A node that no wire from the
+ * entry leads to is never run, so nothing is started from it. Where a journey
+ * has no entry node that it holds, nothing is walked and both findings are a
+ * doubt; so is every finding that was not made where a walk is cut short by a
+ * limit, or where a journey is larger than `limits.maxNodes`. KNOWN GAP:
+ * `references` below is
  * built only from the journey's own top-level `nodes`; a credential node
  * nested inside a Page node's own `nodes` (a separate, nested object a page
  * keeps for its own children, see `Analysis.ts`'s own `children = page?.nodes`)
@@ -607,6 +636,12 @@ export function analyzeLockoutCoverage(
       record.lockoutRetryWithoutLockDoubt = true;
       return record;
     }
+    const reached = reachedFromEntry(journey, references);
+    if (!reached) {
+      record.lockoutUnboundedDoubt = true;
+      record.lockoutRetryWithoutLockDoubt = true;
+      return record;
+    }
 
     let unbounded: { doubt: boolean; path: string[] } | undefined;
     let retryWithoutLock:
@@ -654,7 +689,7 @@ export function analyzeLockoutCoverage(
 
     // KNOWN GAP (see this function's own doc above): references is the journey's own top-level nodes only, so a
     // credential node nested inside a Page node's own children is never reached by this loop
-    for (const creditId of [...references.keys()].sort()) {
+    for (const creditId of reached) {
       const creditReference = references.get(creditId);
       if (
         !creditReference ||

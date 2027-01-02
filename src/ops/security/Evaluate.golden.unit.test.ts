@@ -94,6 +94,13 @@
  * with no effective lock paired to it: their fixtures are new cases, and no
  * other case moved. Review of that branch, before any release of it, reworded
  * the two checks' texts more than once; no finding id or fingerprint changed.
+ *
+ * The table gained new rows, never to turn a run green, when
+ * `authn.default-journey-unprotected` and `oauth2.password-grant-door`
+ * reused that same lockout-coverage analysis for the journeys that a
+ * realm's `core.orgConfig`, `core.adminAuthModule` and the OAuth2 provider's
+ * `passwordGrantAuthService` name: their fixtures are new cases, and no
+ * other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -1105,6 +1112,24 @@ const GOLDEN: Record<string, string> = {
     'fcf558dfc253bcba380c',
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
+  "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
+    '6968c78383443e92bd5f',
+  'authn.default-journey-unprotected: no named journey with either gap is clean':
+    '9ff87adb4c81b1c5eddc',
+  'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
+    '9ff87adb4c81b1c5eddc',
+  'authn.default-journey-unprotected: none of the three settings naming a journey is clean, with nothing to assess':
+    '9ff87adb4c81b1c5eddc',
+  'oauth2.password-grant-door: a password-grant client behind an unprotected journey is a finding':
+    'cb747ecbb78a6b99324b',
+  'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a client without the password grant is not a finding, whatever journey is behind the grant':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a classic chain behind the password grant is not assessed, never a finding':
+    '5bc282b3249b464ef90b',
+  'oauth2.password-grant-door: a realm whose password-grant journey cannot be named, as one without an OAuth2 provider, is no finding':
+    '5bc282b3249b464ef90b',
 };
 
 describe('what a scan produces does not change', () => {

@@ -53,6 +53,16 @@ export const SAFE_SECURITY_PATHS: Record<
     'accountlockout.lockoutAttributeValue',
     'trees.authenticationTreeCookieHttpOnly',
     'security.keyAlias',
+    // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the realm's
+    // core.orgConfig, core.adminAuthModule and the OAuth2 provider's
+    // passwordGrantAuthService: the worst named candidate, flattened to scalars
+    'defaultJourneyUnprotected',
+    'defaultJourneyDoubt',
+    'defaultJourneySource',
+    'defaultJourneyId',
+    'defaultJourneyInnerId',
+    'defaultJourneyPath',
+    'defaultJourneyNotAssessed',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
   'oauth2-provider': new Set([
@@ -78,6 +88,17 @@ export const SAFE_SECURITY_PATHS: Record<
     'signEncOAuth2ClientConfig.tokenIntrospectionResponseFormat',
     'signEncOAuth2ClientConfig.userinfoEncryptedResponseAlg',
     'signEncOAuth2ClientConfig.userinfoResponseFormat',
+    // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the
+    // journey that the realm's password grant takes, the same for every client
+    // of the realm that has the grant
+    'passwordGrantJourneyNamed',
+    'passwordGrantJourneySource',
+    'passwordGrantJourneyId',
+    'passwordGrantJourneyInnerId',
+    'passwordGrantJourneyNotAssessed',
+    'passwordGrantJourneyUnprotected',
+    'passwordGrantJourneyDoubt',
+    'passwordGrantJourneyPath',
   ]),
   'password-policy': new Set([
     'minPasswordLength',

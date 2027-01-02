@@ -1,4 +1,5 @@
 import type { SecurityCheck } from '../../SecurityTypes';
+import authnDefaultJourneyUnprotected from './authn-settings/authn.default-journey-unprotected.json' with { type: 'json' };
 import authnDemoKeyAlias from './authn-settings/authn.demo-key-alias.json' with { type: 'json' };
 import authnLockoutAttemptsNotStored from './authn-settings/authn.lockout-attempts-not-stored.json' with { type: 'json' };
 import authnLockoutCountHigh from './authn-settings/authn.lockout-count-high.json' with { type: 'json' };
@@ -35,6 +36,7 @@ import oauth2ClientImplicitGrant from './oauth2-clients/oauth2.client.implicit-g
 import oauth2ClientInsecureRedirect from './oauth2-clients/oauth2.client.insecure-redirect.json' with { type: 'json' };
 import oauth2ClientJwksUriNotHttps from './oauth2-clients/oauth2.client.jwks-uri-not-https.json' with { type: 'json' };
 import oauth2ClientPasswordGrant from './oauth2-clients/oauth2.client.password-grant.json' with { type: 'json' };
+import oauth2PasswordGrantDoor from './oauth2-clients/oauth2.password-grant-door.json' with { type: 'json' };
 import oauth2JwksEncryptionKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-encryption-key-quantum-vulnerable.json' with { type: 'json' };
 import oauth2JwksRsaKeyShort from './oauth2-jwks/oauth2.jwks-rsa-key-short.json' with { type: 'json' };
 import oauth2JwksSigningKeyQuantumVulnerable from './oauth2-jwks/oauth2.jwks-signing-key-quantum-vulnerable.json' with { type: 'json' };
@@ -63,6 +65,7 @@ export const BUILTIN_SECURITY_CHECKS = [
   authnLockoutCustomAttributeOrphaned,
   authnTreeCookieNotHttponly,
   authnDemoKeyAlias,
+  authnDefaultJourneyUnprotected,
   sessionIdleTimeoutLong,
   sessionMaxTimeLong,
   oauth2PkceNotEnforced,
@@ -70,6 +73,7 @@ export const BUILTIN_SECURITY_CHECKS = [
   oauth2ClientInsecureRedirect,
   oauth2ClientImplicitGrant,
   oauth2ClientPasswordGrant,
+  oauth2PasswordGrantDoor,
   passwordMinLength,
   passwordNoRepeatedCharacters,
   passwordNoDictionary,

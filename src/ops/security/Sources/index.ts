@@ -5,14 +5,14 @@ import type {
   SecuritySourceName,
   SecuritySourceReader,
 } from '../SecurityTypes';
-import { readAuthenticationSecuritySource } from './AuthenticationSettings';
+import { readAuthenticationSecuritySourceWithDefaultJourney } from './AuthenticationSettings';
 import { readEnvCertificatesSecuritySource } from './EnvCertificates';
 import { readIdmAccessSecuritySource } from './IdmAccess';
 import {
   readJourneysSecuritySource,
   type JourneysReadCoverage,
 } from './Journeys';
-import { readClientsSecuritySource } from './OAuth2Clients';
+import { readClientsSecuritySourceWithDefaultJourney } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
 import { readPublishedKeysSecuritySource } from './PublishedKeys';
@@ -69,13 +69,17 @@ export function createSecuritySourceReader({
       throw new FrodoError(SECURITY_SOURCE_NEEDS_REALM);
     switch (source) {
       case 'authn-settings':
-        return readAuthenticationSecuritySource({ state: realmState });
+        return readAuthenticationSecuritySourceWithDefaultJourney({
+          state: realmState,
+        });
       case 'session-service':
         return readSessionSecuritySource({ state: realmState });
       case 'oauth2-provider':
         return readProviderSecuritySource({ state: realmState });
       case 'oauth2-clients':
-        return readClientsSecuritySource({ state: realmState });
+        return readClientsSecuritySourceWithDefaultJourney({
+          state: realmState,
+        });
       case 'password-policy':
         return readPasswordSecuritySource({ realm, state: realmState });
       case 'journeys':

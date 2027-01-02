@@ -1,9 +1,12 @@
 import {
+  FAILURE_NODE_ID,
   INNER_TREE_NODE_TYPE,
   SESSION_GATE_LIMITS,
+  SUCCESS_NODE_ID,
   type SessionGateJourney,
   type SessionGateNode,
 } from '../Journeys/Analysis';
+import { securityOwnMember, securityOwnText } from '../Safety';
 
 /** What a scoped read of the journeys needs to know about the journeys that a scope names. */
 export interface JourneyScope {
@@ -39,6 +42,77 @@ export function journeyCallees(
     if (typeof tree === 'string' && byName.has(tree)) callees.add(tree);
   }
   return [...callees];
+}
+
+const isMap = (value: unknown): value is object =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Whether the wiring of a journey, as the tenant answered it, cannot be read:
+ * `nodes` is no object; a node is no object, has no `nodeType` text, or has
+ * `connections` that are no object; or the entry, or a connection, leads
+ * neither to a node of the journey nor to a terminal. Only what the answer
+ * holds itself is read.
+ *
+ * @internal
+ */
+export function hasUnreadWiring(tree: unknown): boolean {
+  const nodes = securityOwnMember(tree, 'nodes');
+  if (!isMap(nodes)) return true;
+  const leadsNowhere = (holder: unknown, member: string): boolean => {
+    const target = securityOwnText(holder, member);
+    return (
+      target === undefined ||
+      (target !== SUCCESS_NODE_ID &&
+        target !== FAILURE_NODE_ID &&
+        !Object.hasOwn(nodes, target))
+    );
+  };
+  if (leadsNowhere(tree, 'entryNodeId')) return true;
+  return Object.keys(nodes).some((id) => {
+    const node = securityOwnMember(nodes, id);
+    const connections = securityOwnMember(node, 'connections');
+    return (
+      securityOwnText(node, 'nodeType') === undefined ||
+      !isMap(connections) ||
+      Object.keys(connections).some((outcome) =>
+        leadsNowhere(connections, outcome)
+      )
+    );
+  });
+}
+
+/**
+ * The journeys that a journey evaluates as inner journeys through a node that
+ * the wires from its entry lead to, and whether that cannot be told: the
+ * journey has no entry node, or such a node names no journey of the realm (its
+ * configuration could not be read, for example).
+ *
+ * @internal
+ */
+export function reachedInnerJourneys(
+  journey: SessionGateJourney,
+  known: Map<string, SessionGateNode>,
+  byName: Map<string, SessionGateJourney>
+): { innerJourneys: string[]; innerJourneysUnread: boolean } {
+  const nodes = journey.nodes ?? {};
+  const names = new Set<string>();
+  let unread = journey.entryNodeId === undefined;
+  const seen = new Set<string>();
+  const queue = unread ? [] : [journey.entryNodeId];
+  for (let at = 0; at < queue.length; at++) {
+    const id = queue[at];
+    if (seen.has(id) || !Object.hasOwn(nodes, id)) continue;
+    seen.add(id);
+    if (nodes[id].nodeType === INNER_TREE_NODE_TYPE) {
+      const tree = known.get(id)?.tree;
+      if (typeof tree === 'string' && byName.has(tree)) names.add(tree);
+      else unread = true;
+    }
+    for (const target of Object.values(nodes[id].connections ?? {}))
+      queue.push(target);
+  }
+  return { innerJourneys: [...names], innerJourneysUnread: unread };
 }
 
 /**
