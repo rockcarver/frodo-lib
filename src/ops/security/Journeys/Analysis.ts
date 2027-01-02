@@ -23,7 +23,8 @@ export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
 /** The node type that creates a new identity: the path that reaches it is registration, not a takeover of an existing one. */
 export const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
-const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
+/** The node type that reads the existing session: a journey that has one on a path is session-bound (step-up). */
+export const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
 /** The node type whose outcomes are the choices it offers, so that a renamed choice is another outcome id. */
 const CHOICE_COLLECTOR_NODE_TYPE = 'ChoiceCollectorNode';
 /** The node type that finds the account by an attribute of what the requester gave. */
@@ -302,6 +303,14 @@ export interface SessionGateRecord {
   accountChangeDoubt?: boolean;
   /** With `accountChangeUngated`: the path that shows it, as `path` above. */
   accountChangePath?: string[];
+  /**
+   * With `accountChangeUngated`: the reachable path starts from a Session
+   * Data node that reads an existing session. Named apart from `sessionBound`
+   * above (a different path, the one to Success that this analysis itself
+   * reports) so that merging the two analyses' records never has one
+   * silently overwrite the other.
+   */
+  accountChangeSessionBound?: boolean;
 }
 
 export type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';

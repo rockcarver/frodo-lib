@@ -351,6 +351,7 @@ describe('the journeys source', () => {
         'accountChangeUngated',
         'accountChangeDoubt',
         'accountChangePath',
+        'accountChangeSessionBound',
       ].sort()
     );
   });

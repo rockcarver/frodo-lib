@@ -89,6 +89,7 @@ async function readLogged(
             accountChangeUngated: _accountChangeUngated,
             accountChangeDoubt: _accountChangeDoubt,
             accountChangePath: _accountChangePath,
+            accountChangeSessionBound: _accountChangeSessionBound,
             ...record
           }) => record
         ),

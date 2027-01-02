@@ -39,7 +39,14 @@
  * `guarded` was named `assisted`: the cases that have a finding with such a
  * plan moved, and the table of before held for every case with the old word
  * put back (one of them also for the word "cautious" in the reason of its
- * risk).
+ * risk). It changed an eighth time on purpose, when a session-bound account
+ * change became its own check, `journey.account-change-ungated-session-bound`,
+ * at `review` rather than `critical`: the two cases of
+ * `journey.account-change-ungated` that have a finding moved, because its
+ * `name` and `explanation` were reworded to say so, a third case (no finding,
+ * the session-bound path now belongs to the other check) was added for it, and
+ * every case of the new check was added; the pin test again shows that no id,
+ * fingerprint or identity moved for a case that already existed.
  *
  * The digests of the lockout, PKCE and access token signature cases moved when
  * those checks were put on the list of writes: their confirmations, summaries
@@ -807,15 +814,25 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
     '084bcbc3593c8b186f64',
   'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
-    '869d23604024f705d5ba',
+    '197faa8cfc8cc5b60361',
   'journey.account-change-ungated: the same shape that issues a session is reported the same way':
-    'ae8e5d469c4462cff491',
+    'b0d9de9d457850435c47',
   'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
     '76c609ee8dc07edd1a86',
   'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
     '76c609ee8dc07edd1a86',
   'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
     '76c609ee8dc07edd1a86',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'a5bfe901cbceced9dcd6',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    '1e58732974655bfeeb8b',
   'authn.demo-key-alias: the demo key alias is a finding':
     'dcd6bd8bbf03b3ed4a28',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',

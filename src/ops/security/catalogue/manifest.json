@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2027.01.01",
+  "version": "2027.01.02",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 42,
+  "checks": 43,
   "files": {
-    "catalogue.json": "bf36c6246e26fd7efbda3372b69b3f878cc922e7eafbf85ceb8366a9ef3ff0a5",
+    "catalogue.json": "8a971ead1ba7d2891b8a56637f02e926f62cee3db54d03945d0b2c301dad6f42",
     "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
@@ -33,7 +33,8 @@
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "checks/journeys/journey.lockout-unlock-unconditional.json": "b849da9eaf46c787e46d41555504988b623969dd626ff9ec57705a976abe8c03",
-    "checks/journeys/journey.account-change-ungated.json": "f6965e26c643dcd30609e80d5268270b4ee28eeb9ee215523bfa1bc6e2c174df",
+    "checks/journeys/journey.account-change-ungated.json": "fb076a675377c597d5b69020595cad4b86c16667463b0af52b56c790675e8f30",
+    "checks/journeys/journey.account-change-ungated-session-bound.json": "006b2bdf3c62c4162c9b541eb6ca685322c56b9fa1cdc5072b1bb2a41b011589",
     "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
     "guides.json": "f1380b2f2873cc16886786a44987907a30b2a5d892e0a31b4ed9222fb38c4a9b",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
@@ -101,6 +102,11 @@
       "version": "2027.01.01",
       "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, and of an ungated account change (including a journey that issues no session) (42 checks)",
       "checks": 42
+    },
+    {
+      "version": "2027.01.02",
+      "note": "fixes the two journey checks added in 2027.01.01: an inner journey's own gating is now read instead of ignored, an unread Patch Object or Validated Password node is a missed finding rather than an assumed one, and a doubtful path no longer hides a definite one found elsewhere; splits journey.account-change-ungated so that a session-bound path is its own check, journey.account-change-ungated-session-bound, at review rather than critical (43 checks)",
+      "checks": 43
     }
   ]
 }

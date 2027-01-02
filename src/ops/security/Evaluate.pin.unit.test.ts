@@ -405,6 +405,16 @@ const ADDED_LATER: Record<string, string> = {
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
   'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'the check of a session-bound account change came after the table was written',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    'the check of a session-bound account change came after the table was written',
 };
 
 describe('what names a finding does not depend on its mitigation', () => {
