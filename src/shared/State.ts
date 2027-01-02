@@ -518,12 +518,17 @@ export type State = {
    * [core 0019](../../decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md).
    */
   setPingOneEnvironmentId(environmentId: string): void;
+  /**
+   * @experimental The environment ID of the PingOne platform connection, see `setPingOneEnvironmentId`.
+   */
   getPingOneEnvironmentId(): string;
   /** @experimental The region of the PingOne platform connection (for example `NA`, `EU`, `CA`, `AP`). */
   setPingOneRegion(region: string): void;
+  /** @experimental The region of the PingOne platform connection, see `setPingOneRegion`. */
   getPingOneRegion(): string;
   /** @experimental The client ID of the PingOne worker application that authenticates the platform connection. */
   setPingOneClientId(clientId: string): void;
+  /** @experimental The client ID of the PingOne worker application, see `setPingOneClientId`. */
   getPingOneClientId(): string;
   /**
    * @experimental The client secret of the PingOne worker application. Stored encrypted in a connection profile,
@@ -531,6 +536,9 @@ export type State = {
    * `ConnectionProfileOps.ts`.
    */
   setPingOneClientSecret(secret: string): void;
+  /**
+   * @experimental The client secret of the PingOne worker application, see `setPingOneClientSecret`.
+   */
   getPingOneClientSecret(): string;
   setAmVersion(version: string): void;
   getAmVersion(): string;
@@ -1709,11 +1717,15 @@ export interface StateInterface {
   // log api settings
   logApiKey?: string;
   logApiSecret?: string;
-  // PingOne platform connection settings (experimental — the Protect/Verify/Authorize platform reached through a
-  // PingOne worker application, not the existing Cloud-hosted AM tenant deployment type)
+  // PingOne platform connection settings — the Protect/Verify/Authorize platform reached through a PingOne worker
+  // application, not the existing Cloud-hosted AM tenant deployment type
+  /** @experimental */
   pingOneEnvironmentId?: string;
+  /** @experimental */
   pingOneRegion?: string;
+  /** @experimental */
   pingOneClientId?: string;
+  /** @experimental */
   pingOneClientSecret?: string;
   // versions
   amVersion?: string;

@@ -379,7 +379,7 @@ releases missed):
   `${NAME}` whose name is one of `FRODO_SA_JWK`, `FRODO_PASSWORD`,
   `FRODO_NEW_PASSWORD`, `FRODO_AMSTER_PRIVATE_KEY`, `FRODO_AMSTER_PASSPHRASE`,
   `FRODO_MASTER_KEY`, `FRODO_LOG_KEY`, `FRODO_LOG_SECRET`,
-  `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
+  `FRODO_PINGONE_CLIENT_SECRET`, `FRODO_AUTHENTICATION_HEADER_OVERRIDES`,
   `FRODO_CONFIGURATION_HEADER_OVERRIDES`, `FRODO_MCP_AUTH_TOKEN` or
   `FRODO_CI_PAT` now has no value, and the push fails and names it. The same
   holds for the variable that the value of a secret is looked up in on import.

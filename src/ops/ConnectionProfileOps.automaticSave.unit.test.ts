@@ -220,21 +220,26 @@ describe('what only an environment variable gives', () => {
   test.each([
     [
       'FRODO_PINGONE_ENV_ID',
-      'the client ID and the secret that the caller set',
+      'the region, the client ID and the secret that the caller set',
+    ],
+    [
+      'FRODO_PINGONE_REGION',
+      'the environment ID, the client ID and the secret that the caller set',
     ],
     [
       'FRODO_PINGONE_CLIENT_ID',
-      'the environment ID and the secret that the caller set',
+      'the environment ID, the region and the secret that the caller set',
     ],
     [
       'FRODO_PINGONE_CLIENT_SECRET',
-      'the environment ID and the client ID that the caller set',
+      'the environment ID, the region and the client ID that the caller set',
     ],
   ])(
     '6: a PingOne platform connection of which %s gives one part is not written',
     async (variable) => {
       const first = newState();
       first.setPingOneEnvironmentId('profile-pingone-env-id');
+      first.setPingOneRegion('NA');
       first.setPingOneClientId('profile-pingone-client-id');
       first.setPingOneClientSecret('profile-pingone-client-secret');
       await saveConnectionProfile({ host, state: first });
@@ -244,6 +249,9 @@ describe('what only an environment variable gives', () => {
       const state = newState();
       if (variable !== 'FRODO_PINGONE_ENV_ID') {
         state.setPingOneEnvironmentId('typed-pingone-env-id');
+      }
+      if (variable !== 'FRODO_PINGONE_REGION') {
+        state.setPingOneRegion('EU');
       }
       if (variable !== 'FRODO_PINGONE_CLIENT_ID') {
         state.setPingOneClientId('typed-pingone-client-id');
@@ -255,6 +263,26 @@ describe('what only an environment variable gives', () => {
       expect(readProfile()).toEqual(profile);
     }
   );
+
+  test('6b: an explicit region next to an environment ID that only the variable gives is not written either, and the saved region, environment, client ID and secret are all kept as they were (N3)', async () => {
+    const first = newState();
+    first.setPingOneEnvironmentId('profile-pingone-env-id');
+    first.setPingOneRegion('NA');
+    first.setPingOneClientId('profile-pingone-client-id');
+    first.setPingOneClientSecret('profile-pingone-client-secret');
+    await saveConnectionProfile({ host, state: first });
+    const profile = readProfile();
+
+    process.env.FRODO_PINGONE_ENV_ID = VARIABLES.FRODO_PINGONE_ENV_ID;
+    const state = newState();
+    // the caller set a new region, without touching the environment ID, the client ID or the secret this run
+    state.setPingOneRegion('EU');
+    await saveConnectionProfile({ host, automatic: true, state });
+
+    // nothing of the PingOne connection changed: the region is not paired with the environment ID of the variable
+    expect(readProfile()).toEqual(profile);
+    expect(readProfile().pingOneRegion).toEqual('NA');
+  });
 
   test('7: the client ID of a browser login that the variable gave is not written', async () => {
     process.env.FRODO_LOGIN_CLIENT_ID = 'variable-client';
