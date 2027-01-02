@@ -446,11 +446,16 @@ describe('a finding whose subject is made from the realm', () => {
       realms: ['/alpha'],
       checks: [
         'authn.lockout-disabled',
+        'authn.lockout-ineffective',
+        'authn.lockout-count-high',
+        'authn.lockout-window-short',
+        'authn.lockout-warning-enumeration',
+        'authn.lockout-custom-attribute-orphaned',
         'authn.tree-cookie-not-httponly',
         'authn.demo-key-alias',
         'authn.default-journey-unprotected',
       ],
-      pairs: 4,
+      pairs: 9,
     });
     expect(result.unsearched).toEqual([]);
   });

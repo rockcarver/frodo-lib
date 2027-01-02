@@ -401,6 +401,38 @@ const ADDED_LATER: Record<string, string> = {
     'the check of a mapping to a missing secret came after the table was written',
   'secrets.mapping-secret-missing: every secret exists':
     'the check of a mapping to a missing secret came after the table was written',
+  'authn.lockout-ineffective: a count of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a window of 0 disables lockout silently':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-ineffective: a positive count and window are clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 50 exceeds the policy ceiling':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-count-high: count 10 is at the ceiling, not over it':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 10 minute window is shorter than the policy minimum':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-window-short: a 300 minute window is not short':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count above 0 is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-warning-enumeration: a warning count of 0 is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage off is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-attempts-not-stored: storage on is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: both set is a finding':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-custom-attribute-orphaned: neither set is clean':
+    'the six new account-lockout realm checks came after the table was written',
+  'authn.lockout-disabled: lockout off is still a finding with a customized count and window':
+    'this inline fixture came after the table was written',
+  "authn.lockout-window-short: a window of 0 is authn.lockout-ineffective's finding, not this one":
+    'this inline fixture came after the table was written',
+  'authn.lockout-ineffective: a negative count is flagged defensively':
+    'this inline fixture came after the table was written',
   'journey.lockout-unlock-unconditional: an unconditional unlock reachable with no credential proven first is a finding':
     'the checks of an unconditional account unlock and an ungated account change came after the table was written',
   'journey.lockout-unlock-unconditional: an unlock that rests on a node the table cannot classify is a doubt, never a critical finding':
@@ -431,7 +463,9 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
-  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    'the lockout-coverage checks came after the table was written',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'the lockout-coverage checks came after the table was written',
@@ -443,25 +477,19 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
-  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
-    'the lockout-coverage checks came after the table was written',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'the check of a session-bound account change came after the table was written',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    'the check of a session-bound account change came after the table was written',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    'the check of a session-bound account change came after the table was written',
   "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
   'authn.default-journey-unprotected: every named journey protected is clean':
-    'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
-  'authn.default-journey-unprotected: a diluted-but-not-unprotected default journey is clean here: journey.lockout-realm-fallback-diluted reports that on its own':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',
   'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
     'the checks of a realm default journey and a password-grant door reusing the lockout-coverage analysis came after the table was written',

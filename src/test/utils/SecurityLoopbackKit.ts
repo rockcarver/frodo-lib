@@ -108,7 +108,13 @@ export const authenticationSettings = (
     keyAlias: 'alias-one',
     sharedSecret: { $string: '&{am.authentication.shared.secret}' },
   },
-  accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  accountlockout: {
+    loginFailureLockoutMode: false,
+    loginFailureCount: 5,
+    lockoutDuration: 0,
+    storeInvalidAttemptsInDataStore: true,
+    loginFailureDuration: 300,
+  },
   postauthprocess: { loginSuccessUrl: ['/console'] },
 });
 

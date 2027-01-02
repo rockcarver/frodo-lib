@@ -5,7 +5,7 @@
  *
  * `resolveDefaultJourneys`: which settings name a candidate "default journey",
  * how a candidate's already-computed lockout-coverage flags turn into
- * `unprotected`/`doubt`/`diluted`, and that a read that fails never throws.
+ * `unprotected`/`doubt`, and that a read that fails never throws.
  * No recording, no tenant.
  */
 import { jest } from '@jest/globals';
@@ -140,7 +140,6 @@ describe('resolveDefaultJourneys: reading the lockout-coverage flags of a resolv
       journeyId: 'Login',
       unprotected: true,
       doubt: false,
-      diluted: false,
       path: ['A[Foo]false'],
     });
   });
@@ -167,51 +166,23 @@ describe('resolveDefaultJourneys: reading the lockout-coverage flags of a resolv
     });
   });
 
-  it('is never unprotected from dilution alone: a Retry Limit node that still reaches Failure is a softer finding', async () => {
-    const finding = await resolveOne({
-      lockoutRealmDiluted: true,
-      lockoutRealmDilutedDoubt: false,
-      lockoutRealmDilutedPath: ['Retry[RetryLimitDecisionNode]Reject'],
-      lockoutRetryLimit: 3,
-    });
-    expect(finding).toMatchObject({
-      unprotected: false,
-      doubt: false,
-      diluted: true,
-      dilutedRetryLimit: 3,
-      path: ['Retry[RetryLimitDecisionNode]Reject'],
-    });
-  });
-
-  it('stays diluted, never unprotected, even where the journey also locks the account itself (Retry+LOCK, still dilutes the realm counter)', async () => {
-    const finding = await resolveOne({
-      lockoutRetryWithoutLock: false,
-      lockoutRealmDiluted: true,
-      lockoutRealmDilutedDoubt: false,
-      lockoutRealmDilutedPath: ['Retry[RetryLimitDecisionNode]Reject'],
-      lockoutRetryLimit: 5,
-    });
-    expect(finding).toMatchObject({ unprotected: false, diluted: true });
-  });
-
-  it('is clean (not unprotected, not diluted) when every failing path is realm-covered with no dilution', async () => {
+  it('is clean when no lockout-coverage flag fires', async () => {
     const finding = await resolveOne({});
     expect(finding).toMatchObject({
       unprotected: false,
       doubt: false,
-      diluted: false,
       path: [],
     });
   });
 
-  it('prefers the unbounded path over a diluted path when both are present', async () => {
+  it('prefers the unbounded path over the retry-without-lock path when both are definite', async () => {
     const finding = await resolveOne({
       lockoutUnbounded: true,
       lockoutUnboundedDoubt: false,
       lockoutUnboundedPath: ['unbounded-path'],
-      lockoutRealmDiluted: true,
-      lockoutRealmDilutedDoubt: false,
-      lockoutRealmDilutedPath: ['diluted-path'],
+      lockoutRetryWithoutLock: true,
+      lockoutRetryWithoutLockDoubt: false,
+      lockoutRetryWithoutLockPath: ['retry-path'],
     });
     expect(finding.path).toEqual(['unbounded-path']);
   });

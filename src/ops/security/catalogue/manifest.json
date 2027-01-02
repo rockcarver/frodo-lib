@@ -1,16 +1,22 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2027.01.01",
+  "version": "2027.01.02",
   "minimumVersions": {
     "lib": "5.0.0-98",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 48,
+  "checks": 54,
   "files": {
-    "catalogue.json": "bf36c6246e26fd7efbda3372b69b3f878cc922e7eafbf85ceb8366a9ef3ff0a5",
-    "checks/authn-settings/authn.lockout-disabled.json": "24491a66784858f55f394ee74b328816fcf5202eb710595029dc3aacc487e417",
-    "checks/authn-settings/authn.default-journey-unprotected.json": "73e5cc60956ef96788f45d05ae1ceb8600f26e617e3e66fde95349501823c64a",
+    "catalogue.json": "8a971ead1ba7d2891b8a56637f02e926f62cee3db54d03945d0b2c301dad6f42",
+    "checks/authn-settings/authn.lockout-disabled.json": "9dfba0ce4de15107b97889e616dfe45a73aab7628b2feeeb9b596e1a1a4f8b13",
+    "checks/authn-settings/authn.lockout-ineffective.json": "51fec0c3ec3fb429ebf9dd15210f8ead543b2a84e5991eb62db9faede28461e6",
+    "checks/authn-settings/authn.lockout-count-high.json": "98bfc14b4876cc4ddc5c58db62521113ffa812c6b77efc833ecb979998fbdbd2",
+    "checks/authn-settings/authn.lockout-window-short.json": "88abec4f666ce32ba43869523368ab2d7a49538f378a92e0ac1ac8e84c8d8e44",
+    "checks/authn-settings/authn.lockout-warning-enumeration.json": "4d65f91e2542297c8233eff38c476c570de03737588a00c0ce58408b6fc9e73e",
+    "checks/authn-settings/authn.lockout-attempts-not-stored.json": "0c27db7f78523779cba767c7fd390aeec0bb74bd32dfb3da545127d6f1bad33d",
+    "checks/authn-settings/authn.lockout-custom-attribute-orphaned.json": "2b048ecde71a5bd9dc197a9426714efee8e0a5e524532822920603717248f04e",
+    "checks/authn-settings/authn.default-journey-unprotected.json": "48a8f463f56fe0fce7aa06e630b2312b292a2ffcf8619edfbb73ec749c704ae5",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "39bca739baa1824165a598696d9b9723f53fd7ea9bf694726410d566a1a0f735",
     "checks/authn-settings/authn.demo-key-alias.json": "c8dba9eee78de9e428228d226bb91318386cbc8c23a52aef59641521cd39a7fe",
     "checks/session-service/session.idle-timeout-long.json": "f7cdbcf57c70cec06387782308f68f7c5021803e727ce4a0a6c62e770a8e4c15",
@@ -20,13 +26,13 @@
     "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "b66b496b4f22062dd87734c2240f468266c601d00e2dd9dbe771664fecaab642",
     "checks/oauth2-clients/oauth2.client.implicit-grant.json": "a532cfba7cf097fd02af8655dd649d0016af13a4b844a152a5ded40c5c452430",
     "checks/oauth2-clients/oauth2.client.password-grant.json": "28d497261c9f299899f0d2ef48392bf0332861eb5dc8f19775d2cfa1fb15d08a",
-    "checks/oauth2-clients/oauth2.password-grant-door.json": "d31ef3360bf6d552481f47a74942c38dc2d3b7f9f9f3094d69fde8a2982f92d1",
+    "checks/oauth2-clients/oauth2.password-grant-door.json": "a89503966625d1fae098bc6e65f91eadda682e61a037df87efe905d4f6cf171b",
     "checks/password-policy/password.min-length.json": "25f40d96b480c8ff4c557a8c1451efce600715cac7c10f4b1ef3c324e225a2fd",
     "checks/password-policy/password.no-repeated-characters.json": "de9d8e5b23c8214e3748f81cb5136ac3e63a58fbd500ade1de16024f285c18e5",
     "checks/password-policy/password.no-dictionary.json": "0ff77b5f4244e2bd68f924a3d700653cbf7670e78a2a3fad1cb2c76048fb4814",
-    "checks/journeys/journey.gate-outcome-reaches-success.json": "1e84d82d7a95a4cb9cdbe919fd7f3fb768dca2f828231f6c6d4bc52d3e08a499",
-    "checks/journeys/journey.session-not-gated.json": "9d0afe24d3ee5650e3466232ca41c80de6df3cde3e122f105385c1a26691bc56",
-    "checks/journeys/journey.session-not-gated-no-subject.json": "42bc82560886aeb187f58c90ecb3b1a4a4b78ea8f9509e69936521e0d22cec5a",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "61978cb642a11b4ac3e09412166c617c58b4804cd604e4a067aee5219d635252",
+    "checks/journeys/journey.session-not-gated.json": "e911f3f6b5a3358d49fc8b0330cf9bea6ffd4b9894dd723f750d8a8d2e82d89c",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "8651d4c70a0cfa6e2149835148143bde5135b0aee7dca2e7d047fca07aae90ff",
     "checks/journeys/journey.inner-journey-directly-callable.json": "2dddc12d44d45564420b2d13d6e3943e48c5f77262a210735414b5463ec25a11",
     "checks/journeys/journey.open-registration-session.json": "8e5ed951c6d3531107b032ee117bef266fd540b20ba7961c76dda29d12359bad",
     "checks/journeys/journey.session-bound-ungated.json": "1dd800be095f421a358bf457b6fdea676d829f54796b5ad7ce6b7c7ced90064b",
@@ -35,12 +41,12 @@
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
     "checks/journeys/journey.lockout-unlock-unconditional.json": "b849da9eaf46c787e46d41555504988b623969dd626ff9ec57705a976abe8c03",
-    "checks/journeys/journey.account-change-ungated.json": "f6965e26c643dcd30609e80d5268270b4ee28eeb9ee215523bfa1bc6e2c174df",
-    "checks/journeys/journey.no-anti-automation-signal.json": "788c1789e8cdf988a5f44e889ce421a9d98e87b010f733300d3366a218609e83",
-    "checks/journeys/journey.lockout-unbounded-guessing.json": "8e1fb45dc054121e2190338395c19ef7734999a38b85ff3a654ec8b8a00832ea",
-    "checks/journeys/journey.lockout-not-enforced.json": "2c689ae040679d925bca57269d1452ad41cabcffac3007931f4cd43a64737456",
-    "checks/journeys/journey.lockout-realm-fallback-diluted.json": "18d8d573d70eed4957364a35e8b739f889c2246679de745bc84486d4dab1afac",
-    "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
+    "checks/journeys/journey.account-change-ungated.json": "fb076a675377c597d5b69020595cad4b86c16667463b0af52b56c790675e8f30",
+    "checks/journeys/journey.account-change-ungated-session-bound.json": "006b2bdf3c62c4162c9b541eb6ca685322c56b9fa1cdc5072b1bb2a41b011589",
+    "checks/journeys/journey.no-anti-automation-signal.json": "821746c941b4b570ee7ce52d7b8c8180bf1a02ebe2aa1305f3c00d4bd37afced",
+    "checks/journeys/journey.lockout-unbounded-guessing.json": "89d8a72767587b7cba60bf2ee3e61164b7f6d9a7a14b14945ded473fcd4e7e4c",
+    "checks/journeys/journey.lockout-not-enforced.json": "42b64f27afcdb6561708dd70897c058d025247d6f4b1ed8c9d67077f2c9ed47e",
+    "policy.defaults.json": "18fabe06d315324e8eee28147ea27d5d445025fe70fe33f1aa1bc8f55577253a",
     "guides.json": "6f0ae55994c015b4cd512cdb5b30e1b6198e334306b658b5699ca4068f305a33",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",
     "checks/oauth2-clients/oauth2.client.idtoken-signing-quantum-vulnerable.json": "c0bf972996c32c04015559d938985f127f4865aa109961d1b2754268463e73c3",
@@ -105,13 +111,38 @@
     },
     {
       "version": "2027.01.01",
-      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, of an ungated account change (including a journey that issues no session), of a password check with no anti-automation signal anywhere in its graph (a bot check, a device signal or a risk score), of a failing credential-check path that loops with nothing that ever counts it, of a Retry Limit Decision node with no Account Lockout node paired to it, and of a Retry Limit Decision node whose own outcome still reaches a top-level Failure, diluting whatever a realm's own lockout setting counts for it (46 checks)",
-      "checks": 46
+      "note": "level 2 (no session) of the journey checks can be applied on a Cloud tenant, and its text says what was seen there (40 checks)",
+      "checks": 40
     },
     {
       "version": "2027.01.01",
-      "note": "adds the authentication-settings check of a realm's default, admin or resource-owner-password-credentials journey that resolves to a journey with no lockout protection of its own, and the OAuth2-client check of a password-grant client behind such a journey (48 checks)",
-      "checks": 48
+      "note": "adds the journey check of a password check with no anti-automation signal anywhere in its graph: a bot check, a device signal or a risk score (41 checks)",
+      "checks": 41
+    },
+    {
+      "version": "2027.01.01",
+      "note": "adds the journey checks of an unconditional account unlock reachable before a credential check, and of an ungated account change (including a journey that issues no session) (43 checks)",
+      "checks": 43
+    },
+    {
+      "version": "2027.01.02",
+      "note": "fixes the two journey checks added in 2027.01.01: an inner journey's own gating is now read instead of ignored, an unread Patch Object or Validated Password node is a missed finding rather than an assumed one, and a doubtful path no longer hides a definite one found elsewhere; splits journey.account-change-ungated so that a session-bound path is its own check, journey.account-change-ungated-session-bound, at review rather than critical (44 checks)",
+      "checks": 44
+    },
+    {
+      "version": "2027.01.02",
+      "note": "account lockout's mitigation is a full level table (10, 5, 3, a hard stop of 1), worded for non-retroactivity and a concurrent-burst caveat seen on a Cloud tenant; adds six realm checks: lockout silently ineffective, its count too high, its window too short, its warning enabling enumeration, its attempts not stored centrally, and an orphaned custom lockout attribute pair (50 checks)",
+      "checks": 50
+    },
+    {
+      "version": "2027.01.02",
+      "note": "adds the journey checks of a failing credential-check path that loops with nothing that ever counts it, and of a Retry Limit Decision node with no Account Lockout node effectively paired to it (52 checks)",
+      "checks": 52
+    },
+    {
+      "version": "2027.01.02",
+      "note": "adds the authentication-settings check of a default, admin or password-grant journey with a gap in its own lockout, and the OAuth2-client check of a password-grant client behind such a journey (54 checks)",
+      "checks": 54
     }
   ]
 }

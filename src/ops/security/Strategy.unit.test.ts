@@ -36,9 +36,11 @@ const WHERE =
 
 /** Levels of bundled checks that have a script and that the library does not write, on any type of deployment. */
 const SCRIPT_AND_NOT_WRITTEN = [
-  'journey.gate-outcome-reaches-success 2',
-  'journey.session-not-gated 2',
-  'journey.session-not-gated-no-subject 2',
+  'authn.lockout-attempts-not-stored 1',
+  'authn.lockout-count-high 1',
+  'authn.lockout-ineffective 1',
+  'authn.lockout-warning-enumeration 1',
+  'authn.lockout-window-short 1',
   'oauth2.client.implicit-grant 1',
   'oauth2.client.password-grant 1',
   'password.min-length 1',
@@ -191,16 +193,16 @@ describe('the strategy of a bundled check', () => {
   it('changes with a row that is added to the list, and with nothing else', () => {
     const check = files.find((item) => item.id === 'authn.lockout-disabled');
     const mitigation = (check as SecurityCheck).mitigation[0];
-    const row = {
-      check: 'authn.lockout-disabled',
-      path: 'accountlockout.loginFailureLockoutMode',
-      from: false,
-      to: true,
-    };
+    // level 1 of this check now writes four properties: every row the list
+    // already has for it, all needed together for the plan to read `assisted`
+    const rowsForCheck = ALLOWED_SECURITY_WRITES.filter(
+      (item) => item.check === 'authn.lockout-disabled'
+    );
+    const row = rowsForCheck[0];
     const without = ALLOWED_SECURITY_WRITES.filter(
       (item) => item.check !== row.check
     );
-    const allowed = [...without, row];
+    const allowed = [...without, ...rowsForCheck];
     const asked = { check: check as SecurityCheck, mitigation };
     expect(securityStrategyOf({ ...asked, allowed: without })).toBe('manual');
     expect(securityStrategyOf({ ...asked, allowed })).toBe('assisted');

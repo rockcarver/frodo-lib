@@ -45,6 +45,12 @@ export const SAFE_SECURITY_PATHS: Record<
   'authn-settings': new Set([
     'accountlockout.loginFailureLockoutMode',
     'accountlockout.loginFailureCount',
+    'accountlockout.loginFailureDuration',
+    'accountlockout.lockoutDuration',
+    'accountlockout.storeInvalidAttemptsInDataStore',
+    'accountlockout.lockoutWarnUserCount',
+    'accountlockout.lockoutAttributeName',
+    'accountlockout.lockoutAttributeValue',
     'trees.authenticationTreeCookieHttpOnly',
     'security.keyAlias',
     // derived by resolveDefaultJourneys (./Sources/DefaultJourneys) of the realm's
@@ -55,8 +61,6 @@ export const SAFE_SECURITY_PATHS: Record<
     'defaultJourneySource',
     'defaultJourneyId',
     'defaultJourneyPath',
-    'defaultJourneyDiluted',
-    'defaultJourneyDilutedRetryLimit',
     'defaultJourneyNotAssessed',
   ]),
   'session-service': new Set(['maxIdleTime', 'maxSessionTime']),
@@ -91,8 +95,6 @@ export const SAFE_SECURITY_PATHS: Record<
     'passwordGrantJourneyNotAssessed',
     'passwordGrantJourneyUnprotected',
     'passwordGrantJourneyDoubt',
-    'passwordGrantJourneyDiluted',
-    'passwordGrantJourneyDilutedRetryLimit',
     'passwordGrantJourneyPath',
   ]),
   'password-policy': new Set([
@@ -126,6 +128,7 @@ export const SAFE_SECURITY_PATHS: Record<
     'accountChangeUngated',
     'accountChangeDoubt',
     'accountChangePath',
+    'accountChangeSessionBound',
     'passwordGate',
     'antiAutomationSignal',
     // derived by analyzeLockoutCoverage of the same snapshot (./Journeys/LockoutCoverage)
@@ -135,10 +138,7 @@ export const SAFE_SECURITY_PATHS: Record<
     'lockoutRetryWithoutLock',
     'lockoutRetryWithoutLockDoubt',
     'lockoutRetryWithoutLockPath',
-    'lockoutRealmDiluted',
-    'lockoutRealmDilutedDoubt',
-    'lockoutRealmDilutedPath',
-    'lockoutRetryLimit',
+    'lockoutRetryWithoutLockReachesLock',
   ]),
   // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
   'idm-access': new Set([
@@ -250,6 +250,30 @@ export function securityOwnNumber(
     return typeof number === 'number' && Number.isFinite(number)
       ? number
       : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The boolean that an object holds itself as data, read the way
+ * {@link securityOwnMember} reads. Anything else is `undefined`: no such
+ * member, one that is not literally `true` or `false`, and a value that
+ * throws when it is asked (a revoked proxy). Never coerced: a string `"true"`
+ * or a number `1` reads as `undefined`, not as `true`.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The boolean, or `undefined`.
+ */
+export function securityOwnBoolean(
+  value: unknown,
+  member: string
+): boolean | undefined {
+  try {
+    const flag = securityOwnMember(value, member);
+    return typeof flag === 'boolean' ? flag : undefined;
   } catch {
     return undefined;
   }

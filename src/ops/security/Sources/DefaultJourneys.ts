@@ -28,9 +28,8 @@ interface NamedCandidate {
  * What is known of one candidate default journey once the journeys source has
  * answered for it.
  *
- * `unprotected` and `diluted` are a deliberate reading of the lockout-coverage
- * flags (`LockoutCoverageRecord`), not a mechanical default; see the field
- * doc of each for the reasoning, which a maintainer may override.
+ * `unprotected` and `doubt` are read from the lockout-coverage flags
+ * (`LockoutCoverageRecord`); see the field doc of each.
  */
 export interface DefaultJourneyFinding {
   /** Where the candidate's name was read from. */
@@ -42,24 +41,11 @@ export interface DefaultJourneyFinding {
    * this door: a failing path either loops with nothing that ever counts it
    * (`lockoutUnbounded`), or is bounded by a Retry Limit Decision node that no
    * Account Lockout node of the journey's own follows (`lockoutRetryWithoutLock`).
-   * Never set from `lockoutRealmDiluted` alone: that flag says a realm's own
-   * fallback counter sees this journey's failures at a weaker rate than its
-   * configured count implies, which is a real gap, but not the same claim as
-   * "nothing protects this door" — `journey.lockout-realm-fallback-diluted`
-   * itself is rated medium, not critical, for exactly that reason, and the
-   * flag can be set even where the journey's own Account Lockout node already
-   * locks the account (a Retry Limit node on the path still dilutes what a
-   * realm counts, independent of the journey's own lock). `diluted` below
-   * carries that information separately.
    */
   unprotected: boolean;
   /** `unprotected` rests on a node the lockout-coverage analysis could not read or classify, so it is not shown as definite. */
   doubt: boolean;
-  /** The journey's own Retry Limit Decision node dilutes whatever a realm's own fallback counter sees for it, whether or not `unprotected` is also true. */
-  diluted: boolean;
-  /** With `diluted`, when it could be read: the node's own `retryLimit`. */
-  dilutedRetryLimit?: number;
-  /** The path that shows `unprotected`, or, absent that, the one that shows `diluted`. Empty when neither was found. */
+  /** The path that shows `unprotected`; empty when none was found. */
   path: string[];
 }
 
@@ -84,8 +70,8 @@ export interface DefaultJourneyResolution {
 /**
  * The one finding to show as evidence when a realm names more than one
  * candidate: the worst, in the fixed order `unprotected` (confident), doubt,
- * diluted, then the first of whatever is left (a clean candidate, so a path
- * and a journey id are still there to show). `undefined` when `findings` is
+ * then the first of whatever is left (a clean candidate, so a journey id is
+ * still there to show). `undefined` when `findings` is
  * empty. Evidence holds scalars and arrays of scalars only
  * ({@link safeSecurityEvidenceValue} in `../Safety`), never a plain object or
  * an array of them, so a caller that attaches this to a record for a check to
@@ -101,7 +87,6 @@ export function worstDefaultJourneyFinding(
   return (
     findings.find((finding) => finding.unprotected) ??
     findings.find((finding) => finding.doubt) ??
-    findings.find((finding) => finding.diluted) ??
     findings[0]
   );
 }
@@ -129,25 +114,18 @@ function findingFromRecord(
   const unboundedDoubt = record.lockoutUnboundedDoubt === true;
   const retryFires = record.lockoutRetryWithoutLock === true;
   const retryDoubt = record.lockoutRetryWithoutLockDoubt === true;
-  const dilutedFires = record.lockoutRealmDiluted === true;
-  const dilutedDoubt = record.lockoutRealmDilutedDoubt === true;
   const unboundedConfident = unboundedFires && !unboundedDoubt;
   const retryConfident = retryFires && !retryDoubt;
-  const diluted = dilutedFires && !dilutedDoubt;
   const path = unboundedConfident
     ? (record.lockoutUnboundedPath ?? [])
     : retryConfident
       ? (record.lockoutRetryWithoutLockPath ?? [])
-      : diluted
-        ? (record.lockoutRealmDilutedPath ?? [])
-        : [];
+      : [];
   return {
     source: candidate.source,
     journeyId: candidate.journeyId,
     unprotected: unboundedConfident || retryConfident,
     doubt: (unboundedFires && unboundedDoubt) || (retryFires && retryDoubt),
-    diluted,
-    dilutedRetryLimit: diluted ? record.lockoutRetryLimit : undefined,
     path,
   };
 }

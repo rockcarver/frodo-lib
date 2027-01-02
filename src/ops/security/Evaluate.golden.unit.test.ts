@@ -43,21 +43,64 @@
  *
  * The digests of the lockout, PKCE and access token signature cases moved when
  * those checks were put on the list of writes: their confirmations, summaries
- * and scripts changed, and no finding id or fingerprint did. The table grew an
- * eighth time, never on purpose to turn a run green, when the eleventh journey
- * check of a password gate with no anti-automation signal was added: its seven
- * fixtures are new cases, and no other case moved. It grew a ninth time, again
- * never to turn a run green, when the lockout-coverage analysis of the journeys
- * source (`./Journeys/LockoutCoverage`) added three more journey checks, of an
- * unbounded failing credential path, of a Retry Limit Decision node with no
- * Account Lockout node paired to it, and of such a node's own outcome still
- * diluting a realm's lockout fallback: their nineteen fixtures together are new
- * cases, and no other case moved. It grew a tenth time, again never to turn a
- * run green, when `authn.default-journey-unprotected` and
- * `oauth2.password-grant-door` reused that same lockout-coverage analysis of
- * the journey named by a realm's `core.orgConfig`, `core.adminAuthModule` and
- * the OAuth2 provider's `passwordGrantAuthService`: their ten fixtures together
- * are new cases, and no other case moved.
+ * and scripts changed, and no finding id or fingerprint did.
+ *
+ * It changed once more on purpose, when level 2 (no session) of the journey
+ * checks was put on the list of writes: the level became assisted and its
+ * confirmation says what was seen, and the same five cases moved. The table
+ * grew an eighth time, never on purpose to turn a run green, when the
+ * eleventh journey check of a password gate with no anti-automation signal
+ * was added: its seven fixtures are new cases, and no other case moved. It
+ * changed a ninth time on purpose, when that check's `explanation` was
+ * reworded to stop overstating what the analysis actually established (that
+ * Success is reached only through the password gate; that no signal node is
+ * anywhere in the graph, even where a node could not be read): the two cases
+ * of that check that have a finding moved, because a finding copies
+ * `explanation`, and no other case did. It changed a tenth time on purpose,
+ * when a session-bound account change became its own check,
+ * `journey.account-change-ungated-session-bound`, at `review` rather than
+ * `critical`: the two cases of `journey.account-change-ungated` that have a
+ * finding moved, because its `name` and `explanation` were reworded to say
+ * so, a third case (no finding, the session-bound path now belongs to the
+ * other check) was added for it, and every case of the new check was added;
+ * the pin test again shows that no id, fingerprint or identity moved for a
+ * case that already existed.
+ *
+ * It changed once more, on purpose, when `authn.lockout-disabled` gained three
+ * more levels (lowering the count further, the strictest as the hard stop):
+ * the one case of that check with a finding moved, and
+ * `Evaluate.pin.unit.test.ts` again shows that no id, fingerprint or identity
+ * did. Its evidence did not change: the count and window that level 1 also
+ * raises are read from the same two evidence paths the check always had, each
+ * guarded so the write only fires, and is only claimed, on the one documented
+ * AM/Cloud default value a row of the allow-list lists as `from`.
+ *
+ * The table gained thirteen new rows, not moved ones, when six more
+ * account-lockout realm checks were added (`authn.lockout-ineffective`,
+ * `authn.lockout-count-high`, `authn.lockout-window-short`,
+ * `authn.lockout-warning-enumeration`, `authn.lockout-attempts-not-stored`,
+ * `authn.lockout-custom-attribute-orphaned`): every other digest in the table
+ * stayed as it was.
+ *
+ * The table gained one more new row, not a moved one, when a second inline
+ * fixture of `authn.lockout-disabled` (a customized count and window) proved
+ * that level 1 leaves them alone instead of refusing: every other digest
+ * stayed as it was.
+ *
+ * It grew once more, on a separate branch merged in alongside all of the
+ * above, never to turn a run green, when the lockout-coverage analysis of the
+ * journeys source (`./Journeys/LockoutCoverage`) added two more journey checks,
+ * of an unbounded failing credential path and of a Retry Limit Decision node
+ * with no effective lock paired to it: their fixtures are new cases, and no
+ * other case moved. Review of that branch, before any release of it, reworded
+ * the two checks' texts more than once; no finding id or fingerprint changed.
+ *
+ * The table gained new rows, never to turn a run green, when
+ * `authn.default-journey-unprotected` and `oauth2.password-grant-door`
+ * reused that same lockout-coverage analysis for the journeys that a
+ * realm's `core.orgConfig`, `core.adminAuthModule` and the OAuth2 provider's
+ * `passwordGrantAuthService` name: their fixtures are new cases, and no
+ * other case moved.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -702,8 +745,40 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': '997336f7c54fabb20ac0',
+  'authn.lockout-disabled: lockout off is a finding': 'b10c62fdba40d7574a6f',
+  'authn.lockout-disabled: lockout off is still a finding with a customized count and window':
+    '15b1979d5a947d5ed893',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
+  'authn.lockout-ineffective: a count of 0 disables lockout silently':
+    'c9aa880275a83979316e',
+  'authn.lockout-ineffective: a window of 0 disables lockout silently':
+    '4ed5d72e3e051a6cb6ad',
+  'authn.lockout-ineffective: a negative count is flagged defensively':
+    '269daf55ef448c144d47',
+  'authn.lockout-ineffective: a positive count and window are clean':
+    '4ebf1e753dd9405d0650',
+  'authn.lockout-count-high: count 50 exceeds the policy ceiling':
+    '134e390ca748dc923931',
+  'authn.lockout-count-high: count 10 is at the ceiling, not over it':
+    'c857ea97478dbaa4c2ec',
+  'authn.lockout-window-short: a 10 minute window is shorter than the policy minimum':
+    'd68f5a2f65c8cea3a203',
+  'authn.lockout-window-short: a 300 minute window is not short':
+    'fd777f24414d71f4725c',
+  "authn.lockout-window-short: a window of 0 is authn.lockout-ineffective's finding, not this one":
+    'fd777f24414d71f4725c',
+  'authn.lockout-warning-enumeration: a warning count above 0 is a finding':
+    '9756687b34e43b0931ec',
+  'authn.lockout-warning-enumeration: a warning count of 0 is clean':
+    '41f35f2fc3f017f6b913',
+  'authn.lockout-attempts-not-stored: storage off is a finding':
+    'c76fb82d4a2fd353a6ff',
+  'authn.lockout-attempts-not-stored: storage on is clean':
+    '6f19afe24ed80932dd58',
+  'authn.lockout-custom-attribute-orphaned: both set is a finding':
+    'eb9cfe175d76339abba9',
+  'authn.lockout-custom-attribute-orphaned: neither set is clean':
+    '170951a956c25afd3fe0',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
     '125972fcda15f04e25e5',
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':
@@ -764,20 +839,20 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '254ac76615536dc0bf60',
   'password.no-dictionary: no validator list': '74b1c3619bab4013f743',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    'c6f44afd7d304e0f7bad',
+    '44c8edbbab549bd84598',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success in a journey that another journey calls is a finding':
-    '31b4065687ce28b5f688',
+    '90d80ea3f01b3cbc0e0e',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'c9c612e6831c2f7b680a',
+    'e2d99d7fbd128a669273',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    'b71dc0495210433e83ec',
+    '78fe863cd3ba5687233c',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'bb3d3e960eb619b48a86',
+    '5df888ab2ec246898cb2',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
@@ -821,19 +896,29 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-unlock-unconditional: a fragment that is inner tree only is not reported by this check':
     '084bcbc3593c8b186f64',
   'journey.account-change-ungated: a noSession journey that patches a password it just collected is a finding':
-    '869d23604024f705d5ba',
+    '197faa8cfc8cc5b60361',
   'journey.account-change-ungated: the same shape that issues a session is reported the same way':
-    'ae8e5d469c4462cff491',
+    'b0d9de9d457850435c47',
   'journey.account-change-ungated: a path that rests on a node the table cannot classify is a doubt, never a critical finding':
     '76c609ee8dc07edd1a86',
   'journey.account-change-ungated: a patch that only runs after the credential gate is clean':
     '76c609ee8dc07edd1a86',
   'journey.account-change-ungated: a fragment that is inner tree only is not reported by this check':
     '76c609ee8dc07edd1a86',
+  "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
+    '76c609ee8dc07edd1a86',
+  'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':
+    'a5bfe901cbceced9dcd6',
+  "journey.account-change-ungated-session-bound: the fully-unauthenticated shape, with no prior session, is not this check's finding: journey.account-change-ungated reports it instead, at critical":
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a session-bound path that rests on a node the table cannot classify is a doubt, never a finding':
+    '1e58732974655bfeeb8b',
+  'journey.account-change-ungated-session-bound: a fragment that is inner tree only is not reported by this check':
+    '1e58732974655bfeeb8b',
   'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
-    'df15c0a06bc0c4659953',
+    '4d942df06bf29b13fbd2',
   'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
-    'df15c0a06bc0c4659953',
+    '4d942df06bf29b13fbd2',
   "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
     'f090c15ea7d89ddf7cca',
   'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':
@@ -1002,7 +1087,7 @@ const GOLDEN: Record<string, string> = {
     '23634cbfadb1ba56af33',
   'secrets.mapping-secret-missing: every secret exists': 'bbc13b36f274c4f839d9',
   'journey.lockout-unbounded-guessing: a credential check whose failing outcome loops back with no Retry Limit node anywhere is a finding':
-    '22061eef3449ed276508',
+    '52cc51702d3c052ec834',
   'journey.lockout-unbounded-guessing: a loop that closes only through a node the table cannot classify is a doubt, never a critical finding':
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-unbounded-guessing: a credential check with no loop at all is clean':
@@ -1013,8 +1098,10 @@ const GOLDEN: Record<string, string> = {
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     '1e9c4cf383e8c3cd70fa',
-  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding':
-    'a3f9f0a0876abdc90a67',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
+    'ebe0a843e978b08a0193',
+  'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
+    'cc458e3c4605dd59b2ce',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'fcf558dfc253bcba380c',
   "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
@@ -1025,32 +1112,16 @@ const GOLDEN: Record<string, string> = {
     'fcf558dfc253bcba380c',
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
-  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'c5179642a169678c351a',
-  'journey.lockout-realm-fallback-diluted: the same shape is still a finding even where the journey also locks the account itself: the realm dilution does not depend on that':
-    '9d95d4e7e72ac3bd5859',
-  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
-    '88d0d15b3d3d8bf2fdc7',
   "authn.default-journey-unprotected: the realm's default journey resolving to an unprotected journey is a finding":
-    '3aac4b1c6357b2a96f57',
+    '2d41e4787f0814ddf75d',
   'authn.default-journey-unprotected: every named journey protected is clean':
-    '9ff87adb4c81b1c5eddc',
-  'authn.default-journey-unprotected: a diluted-but-not-unprotected default journey is clean here: journey.lockout-realm-fallback-diluted reports that on its own':
     '9ff87adb4c81b1c5eddc',
   'authn.default-journey-unprotected: a classic authentication chain named by core.orgConfig is not assessed, never a finding':
     '9ff87adb4c81b1c5eddc',
   'authn.default-journey-unprotected: none of the three settings naming a journey is clean, with nothing to assess':
     '9ff87adb4c81b1c5eddc',
   'oauth2.password-grant-door: a password-grant client behind an unprotected journey is a finding':
-    '1cfdde7065253453c285',
+    '7f7ca77816aceeb1b567',
   'oauth2.password-grant-door: a password-grant client behind a protected journey is clean':
     '5bc282b3249b464ef90b',
   'oauth2.password-grant-door: a client without the password grant is clean regardless of the journey behind it':

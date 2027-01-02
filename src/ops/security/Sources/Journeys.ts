@@ -36,6 +36,7 @@ import {
   securityReadMap,
 } from '../ReadHash';
 import {
+  securityOwnBoolean,
   securityOwnMember,
   securityOwnNumber,
   securityOwnText,
@@ -185,6 +186,10 @@ function toNode(node: unknown): SessionGateNode | undefined {
     ignoredFields: securityOwnTexts(config, 'ignoredFields'),
     passwordAttribute: securityOwnText(config, 'passwordAttribute'),
     retryLimit: securityOwnNumber(config, 'retryLimit'),
+    incrementUserAttributeOnFailure: securityOwnBoolean(
+      config,
+      'incrementUserAttributeOnFailure'
+    ),
   };
 }
 
@@ -197,7 +202,8 @@ const isGate = (nodeType: string): boolean =>
  * these is a page, an inner evaluator or a gate), but that the ungated-action
  * and the lockout-coverage analyses do: an Account Lockout node's
  * `lockAction`, a Patch Object node's `ignoredFields`, a Validated Password
- * node's `passwordAttribute`, and a Retry Limit Decision node's `retryLimit`.
+ * node's `passwordAttribute`, and a Retry Limit Decision node's `retryLimit`
+ * and `incrementUserAttributeOnFailure`.
  * A Password Collector node needs no configuration of its own (it always
  * writes the shared-state key `password`), so it is not in this list.
  * Purely additive: on a realm small enough for the one bulk read to list

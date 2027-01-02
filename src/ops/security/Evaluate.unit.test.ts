@@ -67,23 +67,24 @@ describe('bundled security catalogue', () => {
           )?.to;
           expect(JSON.stringify(actual)).toBe(JSON.stringify(fixture.expectTo));
         }
-        if (check.mitigation[0].strategy !== 'manual') {
-          for (const finding of findings) {
-            // every level that the finding lists, since a level that does not apply is not one of them
-            for (const { level } of finding.mitigation) {
-              const simulated = await simulateSecurityMitigation({
-                check,
-                finding,
-                level,
-                data: fixture.data,
-                policy,
-                deployment: check.applies.deployments[0],
-                params: { [check.id]: fixture.params ?? {} },
-              });
-              expect(simulated.assertsOk).toBe(true);
-              expect(simulated.remaining).toBe(0);
-              expect(simulated.ok).toBe(true);
-            }
+        for (const finding of findings) {
+          // every level that the finding lists and that has a script, since a
+          // level without one (manual, by hand) writes nothing to simulate,
+          // and a level that does not apply is not one of them either
+          for (const plan of finding.mitigation) {
+            if (plan.strategy === 'manual') continue;
+            const simulated = await simulateSecurityMitigation({
+              check,
+              finding,
+              level: plan.level,
+              data: fixture.data,
+              policy,
+              deployment: check.applies.deployments[0],
+              params: { [check.id]: fixture.params ?? {} },
+            });
+            expect(simulated.assertsOk).toBe(true);
+            expect(simulated.remaining).toBe(0);
+            expect(simulated.ok).toBe(true);
           }
         }
       });

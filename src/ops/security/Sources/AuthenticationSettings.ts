@@ -95,8 +95,6 @@ export async function readAuthenticationSecuritySourceWithDefaultJourney({
     defaultJourneySource: worst?.source,
     defaultJourneyId: worst?.journeyId,
     defaultJourneyPath: worst?.path ?? [],
-    defaultJourneyDiluted: worst?.diluted ?? false,
-    defaultJourneyDilutedRetryLimit: worst?.dilutedRetryLimit,
     defaultJourneyNotAssessed: resolution.notAssessed.map(
       (entry) => `${entry.source}:${entry.journeyId}`
     ),

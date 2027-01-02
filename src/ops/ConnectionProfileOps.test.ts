@@ -488,6 +488,42 @@ describe('ConnectionProfileOps', () => {
       expect(state.getLogApiKey()).toBeFalsy();
       expect(state.getLogApiSecret()).toBeFalsy();
     });
+
+    test('3: Populates PingOne platform connection fields on state from a saved profile', async () => {
+      const host = exampleHost;
+      const pingOneEnvironmentId = 'example-pingone-env-id';
+      const pingOneRegion = 'NA';
+      const pingOneClientId = 'example-pingone-client-id';
+      const pingOneClientSecret = 'example-pingone-client-secret';
+
+      state.setConnectionProfilesPath(connectionProfilePath3);
+      state.setHost(host);
+      state.setDeploymentType(Constants.CLOUD_DEPLOYMENT_TYPE_KEY);
+      state.setUsername(exampleUsername);
+      state.setPassword(examplePassword);
+      state.setPingOneEnvironmentId(pingOneEnvironmentId);
+      state.setPingOneRegion(pingOneRegion);
+      state.setPingOneClientId(pingOneClientId);
+      state.setPingOneClientSecret(pingOneClientSecret);
+      await ConnectionProfileOps.saveConnectionProfile({ host, state });
+
+      // simulate a fresh session: clear everything loadConnectionProfileByHost is responsible for repopulating
+      state.setPingOneEnvironmentId(null);
+      state.setPingOneRegion(null);
+      state.setPingOneClientId(null);
+      state.setPingOneClientSecret(null);
+      delete process.env.FRODO_PINGONE_ENV_ID;
+      delete process.env.FRODO_PINGONE_REGION;
+      delete process.env.FRODO_PINGONE_CLIENT_ID;
+      delete process.env.FRODO_PINGONE_CLIENT_SECRET;
+
+      await ConnectionProfileOps.loadConnectionProfileByHost({ host, state });
+
+      expect(state.getPingOneEnvironmentId()).toEqual(pingOneEnvironmentId);
+      expect(state.getPingOneRegion()).toEqual(pingOneRegion);
+      expect(state.getPingOneClientId()).toEqual(pingOneClientId);
+      expect(state.getPingOneClientSecret()).toEqual(pingOneClientSecret);
+    });
   });
 
   describe('setConnectionProfileAlias()', () => {

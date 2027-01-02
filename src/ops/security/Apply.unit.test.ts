@@ -80,7 +80,13 @@ const settings = () => ({
     keyAlias: 'alias-one',
     sharedSecret: { $string: '&{am.authentication.shared.secret}' },
   },
-  accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  accountlockout: {
+    loginFailureLockoutMode: false,
+    loginFailureCount: 5,
+    lockoutDuration: 0,
+    storeInvalidAttemptsInDataStore: true,
+    loginFailureDuration: 300,
+  },
 });
 
 /** A writer in memory that keeps one object and logs every call. */
@@ -1004,19 +1010,42 @@ describe('the list of writes, as the call is given it', () => {
     }
   );
 
-  it('writes the one row that is given, and for the check of that row', async () => {
+  it('writes the rows that are given, and for the check of those rows', async () => {
     const data = settings();
     const { call } = await setup([LOCKOUT], { data });
     const { writer } = memoryWriter(data);
     const [result] = await call({
       readEnvInfo: open,
       writerFor: () => writer,
+      // level 1 of this check writes four properties, whatever the data: every
+      // row it needs, given directly instead of the full ALLOWED_SECURITY_WRITES.
+      // (storage is already `true` on this fixture, so its conditional set makes
+      // no write this time, but the row is still needed: a row proves a path that
+      // the level's script can write, not one that this run's plan does write.)
       allowed: [
         {
           check: LOCKOUT,
           path: 'accountlockout.loginFailureLockoutMode',
           from: false,
           to: true,
+        },
+        {
+          check: LOCKOUT,
+          path: 'accountlockout.loginFailureCount',
+          from: 5,
+          to: 10,
+        },
+        {
+          check: LOCKOUT,
+          path: 'accountlockout.storeInvalidAttemptsInDataStore',
+          from: false,
+          to: true,
+        },
+        {
+          check: LOCKOUT,
+          path: 'accountlockout.loginFailureDuration',
+          from: 300,
+          to: 1440,
         },
       ],
     });

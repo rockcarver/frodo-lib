@@ -140,8 +140,6 @@ interface PasswordGrantJourneyFields {
   passwordGrantJourneyNotAssessed: boolean;
   passwordGrantJourneyUnprotected: boolean;
   passwordGrantJourneyDoubt: boolean;
-  passwordGrantJourneyDiluted: boolean;
-  passwordGrantJourneyDilutedRetryLimit?: number;
   passwordGrantJourneyPath: string[];
 }
 
@@ -150,7 +148,6 @@ const NOT_NAMED: PasswordGrantJourneyFields = {
   passwordGrantJourneyNotAssessed: false,
   passwordGrantJourneyUnprotected: false,
   passwordGrantJourneyDoubt: false,
-  passwordGrantJourneyDiluted: false,
   passwordGrantJourneyPath: [],
 };
 
@@ -177,8 +174,6 @@ async function passwordGrantJourneyFields(
         passwordGrantJourneyNotAssessed: false,
         passwordGrantJourneyUnprotected: finding.unprotected,
         passwordGrantJourneyDoubt: finding.doubt,
-        passwordGrantJourneyDiluted: finding.diluted,
-        passwordGrantJourneyDilutedRetryLimit: finding.dilutedRetryLimit,
         passwordGrantJourneyPath: finding.path,
       };
     const notAssessed = resolution.notAssessed.find(

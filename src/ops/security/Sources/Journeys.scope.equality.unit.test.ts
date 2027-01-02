@@ -99,7 +99,7 @@ async function compareAll(world: JourneysWorld) {
     expect(scoped.records).toEqual(
       full.records.filter((record) => record._id === name)
     );
-    // the findings of the eleven checks: id, fingerprint, risk, evidence, title and plans, all of them
+    // the findings of the fourteen checks: id, fingerprint, risk, evidence, title and plans, all of them
     const findings = await findingsOf(scoped.records);
     expect(findings).toEqual(
       fullFindings.filter((finding) => finding.subject.id === name)
@@ -122,7 +122,7 @@ async function compareAll(world: JourneysWorld) {
 describe('the scoped read of the journeys source equals the full read', () => {
   describe.each(RECORDED_CORPORA)('over $name', (corpus) => {
     // the node reads were not recorded: as recorded, each one fails, which is how the corpus is read today
-    it('as recorded, for every journey: the record and the finding of each of the eleven checks', async () => {
+    it('as recorded, for every journey: the record and the finding of each of the fourteen checks', async () => {
       const world = recordedWorld(corpus);
       const { fullFindings, counts } = await compareAll(world);
       expect(fullFindings.length).toBeGreaterThanOrEqual(0);
