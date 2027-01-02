@@ -362,9 +362,6 @@ describe('the journeys source', () => {
         'lockoutRetryWithoutLockDoubt',
         'lockoutRetryWithoutLockPath',
         'lockoutRetryWithoutLockReachesLock',
-        'lockoutRealmDiluted',
-        'lockoutRealmDilutedDoubt',
-        'lockoutRealmDilutedPath',
       ].sort()
     );
   });

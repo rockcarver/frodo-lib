@@ -477,20 +477,6 @@ const ADDED_LATER: Record<string, string> = {
     'the lockout-coverage checks came after the table was written',
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'the lockout-coverage checks came after the table was written',
-  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a journey that locks the account itself is not reported: its record carries no dilution':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
-    'the lockout-coverage checks came after the table was written',
-  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
-    'the lockout-coverage checks came after the table was written',
   "journey.account-change-ungated: a path that starts from a Session Data node is not this check's finding: journey.account-change-ungated-session-bound reports it instead, at review":
     'the check of a session-bound account change came after the table was written',
   'journey.account-change-ungated-session-bound: a session-bound path that patches a password it just collected is a review finding':

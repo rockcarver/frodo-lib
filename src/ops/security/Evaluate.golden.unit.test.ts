@@ -89,42 +89,11 @@
  *
  * It grew once more, on a separate branch merged in alongside all of the
  * above, never to turn a run green, when the lockout-coverage analysis of the
- * journeys source (`./Journeys/LockoutCoverage`) added three more journey
- * checks, of an unbounded failing credential path, of a Retry Limit Decision
- * node with no Account Lockout node paired to it, and of such a node's own
- * outcome still diluting a realm's lockout fallback: their nineteen fixtures
- * together are new cases, and no other case moved. Four of those nineteen
- * cases moved again, without becoming new cases, when review corrected the
- * three checks' own text: internal research labels were removed from the
- * explanation of the unbounded-guessing check (one case moved) and of the
- * not-enforced check (one case moved), and the realm-fallback-diluted check's
- * own mitigation no longer claims to hold independently of the realm, only to
- * reduce the journey's dependence on it (two cases moved); no finding id or
- * fingerprint did.
- *
- * It moved once more again, still never to turn a run green, when a second
- * round of review found the three checks' own text still did not match live
- * evidence. The unbounded-guessing check's own mitigation now also names the
- * save-to-user setting the retry node needs, and the 20-simultaneous caveat
- * (one case moved). The not-enforced check's own title, name and risk
- * rationale now name both of its two shapes (no lock paired at all, or one
- * paired but not effective because the save-to-user setting is off), and its
- * own evidence gained a field that tells the two apart: the renamed case
- * moved, and a new case for the second shape was added, neither changing the
- * check's own id or fingerprint. The realm-fallback-diluted check's own
- * explanation and risk rationale now distinguish a diluted threshold from no
- * effective threshold at all, and its own mitigation's choice between them;
- * its two finding cases moved. No finding id or fingerprint changed in any of
- * this.
- *
- * And once more, for the same reason, when a third round of review and the
- * maintainer's decision followed it: the realm-fallback-diluted check now
- * reports only a journey with no lock of its own (its title, name, explanation,
- * rationale and mitigation were rewritten to match, its case of a journey that
- * locks the account became a clean one), the not-enforced check's rationale and
- * mitigation no longer offer a realm's setting as a substitute, and the
- * unbounded-guessing check's explanation and mitigation no longer claim more
- * than the code and the live tests show. No finding id or fingerprint changed.
+ * journeys source (`./Journeys/LockoutCoverage`) added two more journey checks,
+ * of an unbounded failing credential path and of a Retry Limit Decision node
+ * with no effective lock paired to it: their fixtures are new cases, and no
+ * other case moved. Review of that branch, before any release of it, reworded
+ * the two checks' texts more than once; no finding id or fingerprint changed.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -1123,9 +1092,9 @@ const GOLDEN: Record<string, string> = {
   'journey.lockout-unbounded-guessing: a transactional-only journey is not reported: its failures do not count':
     '1e9c4cf383e8c3cd70fa',
   'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome never reaches an Account Lockout node is a finding (case: no lock paired at all)':
-    '1f388ff3d031cc215d8a',
+    'd1ec19efc4f4b3e406fa',
   'journey.lockout-not-enforced: a Retry Limit Decision node whose own outcome does reach an Account Lockout node configured to lock is still a finding when the save-to-user setting is off (case: a lock is paired, but not effective in practice)':
-    '33397ca574b2cc4f0abb',
+    'edfb1fbaf5647f6f252e',
   'journey.lockout-not-enforced: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a high finding':
     'fcf558dfc253bcba380c',
   "journey.lockout-not-enforced: the Retry Limit Decision node's own outcome reaches an Account Lockout node configured to lock: clean":
@@ -1136,20 +1105,6 @@ const GOLDEN: Record<string, string> = {
     'fcf558dfc253bcba380c',
   'journey.lockout-not-enforced: a transactional-only journey is not reported: its failures do not count':
     'fcf558dfc253bcba380c',
-  "journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome still reaches Failure, with no lock of the journey's own, is a finding that names the dilution factor":
-    'e537fb39e1ad3af91b90',
-  'journey.lockout-realm-fallback-diluted: a journey that locks the account itself is not reported: its record carries no dilution':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a path that rests on a node the table cannot classify, or whose own outcomes cannot be told apart, is a doubt, never a medium finding':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a Retry Limit Decision node whose own outcome never reaches a top-level Failure is clean':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a disabled journey is not reported':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a fragment that is inner tree only is not reported by this check':
-    '88d0d15b3d3d8bf2fdc7',
-  'journey.lockout-realm-fallback-diluted: a transactional-only journey is not reported: its failures do not count':
-    '88d0d15b3d3d8bf2fdc7',
 };
 
 describe('what a scan produces does not change', () => {

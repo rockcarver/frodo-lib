@@ -21,10 +21,10 @@ import {
 import { classifyNodeType } from './NodeClassification';
 
 /**
- * What the analysis found of one journey for the three lockout-coverage
- * checks: `journey.lockout-unbounded-guessing`, `journey.lockout-not-enforced`
- * and `journey.lockout-realm-fallback-diluted`. All three read the same walk
- * of a journey's own credential-check nodes, never an inner journey's.
+ * What the analysis found of one journey for the two lockout-coverage checks:
+ * `journey.lockout-unbounded-guessing` and `journey.lockout-not-enforced`.
+ * Both read the same walk of a journey's own credential-check nodes, never an
+ * inner journey's.
  */
 export interface LockoutCoverageRecord {
   _id: string;
@@ -70,31 +70,6 @@ export interface LockoutCoverageRecord {
    * false.
    */
   lockoutRetryWithoutLockReachesLock: boolean;
-  /**
-   * A Retry Limit Decision node bounds a failing path, and the walk from its
-   * own Reject-like outcome reaches a top-level Failure and no Account Lockout
-   * node that locks the account: a realm's own failure counter, if one counts
-   * this journey's failures at all, advances once for the whole run that
-   * reaches this node's Reject, never once per wrong credential, so whatever
-   * threshold the realm is configured with is diluted by the node's own
-   * `retryLimit` plus one. Never set where a lock is confirmed (live, the
-   * realm's counter then stayed at 0); a lock that cannot be confirmed makes
-   * it a doubt. See `journey.lockout-realm-fallback-diluted`.
-   */
-  lockoutRealmDiluted: boolean;
-  /** As the other `*Doubt` flags: the walk rests on a node the analysis could not read, classify or tell the node's own outcomes apart on, or an inner journey it cannot see into. */
-  lockoutRealmDilutedDoubt: boolean;
-  /** The path from the credential node's failing outcome to the top-level Failure; empty when nothing was found. */
-  lockoutRealmDilutedPath: string[];
-  /**
-   * The Retry Limit Decision node's own `retryLimit`, read from its
-   * configuration, when `lockoutRealmDiluted` is true and it could be read:
-   * the journey's effective realm-backed threshold, where a realm counts
-   * this journey's failures at all, is the realm's own configured count times
-   * this number plus one. Absent when `lockoutRealmDiluted` is false or the
-   * node's configuration could not be read.
-   */
-  lockoutRetryLimit?: number;
 }
 
 /** A reference to a node, by id, as a journey's own graph holds it: never an inner journey's. */
@@ -455,7 +430,6 @@ function searchFailingEdge(
 /** What {@link walkRetryLimitOutcome} found of the walk past a Retry Limit Decision node's own Reject-like outcome. */
 interface RetryLimitOutcomeWalk {
   reachesLock: boolean;
-  reachesFailure: boolean;
   doubt: boolean;
   /** Whether `limits.maxStates` or the journey's own walk budget stopped the walk before it had seen everything. */
   cutShort: boolean;
@@ -464,7 +438,7 @@ interface RetryLimitOutcomeWalk {
 /**
  * Walk forward from a Retry Limit Decision node's own outcome (or outcomes)
  * that are not its documented `Retry` outcome, looking for an Account Lockout
- * node configured to lock the account, and for the top-level Failure node.
+ * node configured to lock the account.
  * Never an edge that proves the requester, and never into an inner journey's
  * own nodes (an Inner Tree Evaluator node reached by the walk is a doubt, see
  * `rowIsDoubtful`, and the walk still follows its own outcomes within this
@@ -474,9 +448,7 @@ interface RetryLimitOutcomeWalk {
  * followed: bounding that loop is exactly what finding this node already
  * established) and `Reject` (the loop's bound is reached); a node whose
  * outcomes cannot be told apart by name walks from every outcome that is not
- * named `Retry`, which is conservative for `reachesLock` and `reachesFailure`
- * (an extra branch can only add a finding, never remove one) and is marked a
- * doubt. A credential node that the walk reaches is not left by an outcome
+ * named `Retry`, and is marked a doubt. A credential node that the walk reaches is not left by an outcome
  * that never means a wrong credential (see {@link isNonGuessOutcome}): a
  * requester who is guessing is never on it. Bounded by a plain, global set of
  * visited nodes: unlike
@@ -512,11 +484,10 @@ function walkRetryLimitOutcome(
     .filter((target): target is string => typeof target === 'string');
 
   let reachesLock = false;
-  let reachesFailure = false;
   // confident only when exactly one outcome is named `Retry` (or a name that contains it) and at least one other,
   // differently-named outcome remains as the Reject candidate; anything else (no outcome named `Retry` at all, more
-  // than one that is, or no other outcome beside it) is walked conservatively (an extra branch can only add a
-  // finding, never remove one) but marked a doubt, never shown as definite
+  // than one that is, or no other outcome beside it) is walked from every candidate but marked a doubt, never shown
+  // as definite
   let doubt = !(retryNamed.length === 1 && candidates.length >= 1);
   const seen = new Set<string>([retryId, ...starting]);
   const queue: string[] = [...starting];
@@ -524,11 +495,7 @@ function walkRetryLimitOutcome(
   let cutShort = false;
   while (queue.length) {
     const id = queue.shift() as string;
-    if (id === SUCCESS_NODE_ID) continue;
-    if (id === FAILURE_NODE_ID) {
-      reachesFailure = true;
-      continue;
-    }
+    if (id === SUCCESS_NODE_ID || id === FAILURE_NODE_ID) continue;
     if (++states > limits.maxStates) {
       cutShort = true;
       break;
@@ -564,18 +531,16 @@ function walkRetryLimitOutcome(
       queue.push(target);
     }
   }
-  return { reachesLock, reachesFailure, doubt: doubt || cutShort, cutShort };
+  return { reachesLock, doubt: doubt || cutShort, cutShort };
 }
 
 /**
  * Decide, for every journey of a realm, whether a failing outcome of one of
  * its own credential-check nodes (never an inner journey's) loops with
- * nothing that bounds it, whether a Retry Limit Decision node that does
+ * nothing that bounds it, and whether a Retry Limit Decision node that does
  * bound such a loop is ever paired with an Account Lockout node of the
  * journey's own that the node's own configuration keeps effective across a
- * fresh run, and whether such a node's own loop still reaches a top-level
- * Failure (the shape that dilutes whatever a realm's own lockout setting
- * counts). Pure, and shares its graph reading with
+ * fresh run. Pure, and shares its graph reading with
  * {@link analyzeSessionGates} through {@link createSecurityJourneyGraph}.
  *
  * Every credential node of the journey's own graph is walked from each of its
@@ -595,7 +560,7 @@ function walkRetryLimitOutcome(
  *
  * A journey's record is the union of what every such walk found, never only
  * the first, since a single failing edge can branch into more than one of
- * the three shapes at once (a choice node ahead of it, for example, with one
+ * these shapes at once (a choice node ahead of it, for example, with one
  * branch that loops unbounded and another that reaches a Retry Limit
  * Decision node). Never follows an inner journey: a journey that only ever
  * loops back to a wrapping Inner Tree Evaluator node, rather than to one of
@@ -629,9 +594,6 @@ export function analyzeLockoutCoverage(
       lockoutRetryWithoutLockDoubt: false,
       lockoutRetryWithoutLockPath: [],
       lockoutRetryWithoutLockReachesLock: false,
-      lockoutRealmDiluted: false,
-      lockoutRealmDilutedDoubt: false,
-      lockoutRealmDilutedPath: [],
     };
     const journey = graph.journeys.get(name);
     const references: References = new Map(
@@ -643,16 +605,12 @@ export function analyzeLockoutCoverage(
     if (references.size > limits.maxNodes) {
       record.lockoutUnboundedDoubt = true;
       record.lockoutRetryWithoutLockDoubt = true;
-      record.lockoutRealmDilutedDoubt = true;
       return record;
     }
 
     let unbounded: { doubt: boolean; path: string[] } | undefined;
     let retryWithoutLock:
       { doubt: boolean; path: string[]; reachesLock: boolean } | undefined;
-    let realmDiluted:
-      | { doubt: boolean; path: string[]; retryLimit: number | undefined }
-      | undefined;
     // the cost of this journey's own walk, shared by every failing edge of every credential node of it (every
     // searchFailingEdge and walkRetryLimitOutcome call together): without a combined cap, a journey with several
     // credential nodes and several failing edges each re-walking most of the journey is cubic in the journey's own
@@ -764,17 +722,6 @@ export function analyzeLockoutCoverage(
                 reachesLock: walked.reachesLock,
               };
           }
-          // dilution is reported only for a node with no lock past it: live, the realm's counter stayed at 0 where the
-          // journey locked the account itself, whatever the node's save setting. A lock that cannot be confirmed (an
-          // unread node or lockAction) does not set `reachesLock`, and has already made `walked.doubt` true
-          if (walked.reachesFailure && !walked.reachesLock) {
-            if (!realmDiluted || (realmDiluted.doubt && !doubt))
-              realmDiluted = {
-                doubt,
-                path: retry.path,
-                retryLimit: retryConfig?.retryLimit,
-              };
-          }
         }
       }
     }
@@ -790,18 +737,10 @@ export function analyzeLockoutCoverage(
       record.lockoutRetryWithoutLockPath = retryWithoutLock.path;
       record.lockoutRetryWithoutLockReachesLock = retryWithoutLock.reachesLock;
     }
-    if (realmDiluted) {
-      record.lockoutRealmDiluted = true;
-      record.lockoutRealmDilutedDoubt = realmDiluted.doubt;
-      record.lockoutRealmDilutedPath = realmDiluted.path;
-      if (realmDiluted.retryLimit !== undefined)
-        record.lockoutRetryLimit = realmDiluted.retryLimit;
-    }
     if (cutShort) {
       if (!record.lockoutUnbounded) record.lockoutUnboundedDoubt = true;
       if (!record.lockoutRetryWithoutLock)
         record.lockoutRetryWithoutLockDoubt = true;
-      if (!record.lockoutRealmDiluted) record.lockoutRealmDilutedDoubt = true;
     }
     return record;
   });

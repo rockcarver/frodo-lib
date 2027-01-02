@@ -99,10 +99,6 @@ async function readLogged(
             lockoutRetryWithoutLockPath: _lockoutRetryWithoutLockPath,
             lockoutRetryWithoutLockReachesLock:
               _lockoutRetryWithoutLockReachesLock,
-            lockoutRealmDiluted: _lockoutRealmDiluted,
-            lockoutRealmDilutedDoubt: _lockoutRealmDilutedDoubt,
-            lockoutRealmDilutedPath: _lockoutRealmDilutedPath,
-            lockoutRetryLimit: _lockoutRetryLimit,
             ...record
           }) => record
         ),

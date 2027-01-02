@@ -182,7 +182,7 @@ describe('the recorded journeys of the library', () => {
       FrodoTestJourney6: ['journey.session-gate-unverifiable'],
       FrodoTestJourney7: ['journey.session-gate-unverifiable'],
       // Login has the textbook Identity Store Decision -> Retry Limit -> (Reject) Account Lockout pattern: it locks
-      // the account itself, so journey.lockout-realm-fallback-diluted does not report it
+      // the account itself, so neither lockout-coverage check reports it
       Login: ['journey.no-anti-automation-signal'],
       OrphanedTest: ['journey.gate-condition-reaches-success'],
       ProgressiveProfile: ['journey.inner-journey-directly-callable'],
