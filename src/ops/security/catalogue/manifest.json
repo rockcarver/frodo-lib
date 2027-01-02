@@ -32,7 +32,7 @@
     "checks/journeys/journey.session-gate-unverifiable.json": "59ad0f2e05a4a26c13e939f6e905f929726faced26c7b517c5df9a36145707cd",
     "checks/journeys/journey.custom-gate-undeclared.json": "0c20af4c1916f896cca6921943e761ff07805d938cdc39a207c2208defada029",
     "checks/journeys/journey.email-link-not-bound.json": "c60a521eb46e0261fcfa72f80c41c4c0f3a0244b7698afe9e7b7a9ea13f28db3",
-    "checks/journeys/journey.no-anti-automation-signal.json": "788c1789e8cdf988a5f44e889ce421a9d98e87b010f733300d3366a218609e83",
+    "checks/journeys/journey.no-anti-automation-signal.json": "821746c941b4b570ee7ce52d7b8c8180bf1a02ebe2aa1305f3c00d4bd37afced",
     "policy.defaults.json": "08a29be9208256b760ebf17f4f69e51ebfc8ac464789e45a5ffee6db21dcff40",
     "guides.json": "053339b23d8280a7e2126d229023dac2a7a6d117ca16e6f0f39c1331cfa9cc1c",
     "checks/oauth2-provider/oauth2.access-token-signing-quantum-vulnerable.json": "73f52b86cf0d27567652341dd78b469b2db169b74a7d21901266b2bf470a60cf",

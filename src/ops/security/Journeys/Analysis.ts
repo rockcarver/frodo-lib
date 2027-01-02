@@ -247,12 +247,13 @@ export interface SessionGateRecord {
    * A node of this journey's own graph, the children of a page included, is
    * one of the gates that check a password or another directory-held
    * credential (`IdentityStoreDecisionNode`, `DataStoreDecisionNode`,
-   * `LdapDecisionNode`, `ADDecisionNode`): whether guessing at this journey
-   * has a point at all. Read over every node that the journey itself holds,
-   * whatever its place in the graph and whether or not it lies on `path`;
-   * never over a node of an inner journey that this one evaluates, and never
-   * true of a node that the table cannot resolve to one of these four types,
-   * however it is written (a script, a remote call).
+   * `LdapDecisionNode`, `ADDecisionNode`, `PassthroughAuthenticationNode`):
+   * whether guessing at this journey has a point at all. Read over every node
+   * that the journey itself holds, whatever its place in the graph and
+   * whether or not it lies on `path`; never over a node of an inner journey
+   * that this one evaluates, and never true of a node that the table cannot
+   * resolve to one of these five types, however it is written (a script, a
+   * remote call).
    */
   passwordGate: boolean;
   /**

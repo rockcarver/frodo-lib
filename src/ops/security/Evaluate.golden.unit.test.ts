@@ -46,7 +46,13 @@
  * and scripts changed, and no finding id or fingerprint did. The table grew an
  * eighth time, never on purpose to turn a run green, when the eleventh journey
  * check of a password gate with no anti-automation signal was added: its seven
- * fixtures are new cases, and no other case moved.
+ * fixtures are new cases, and no other case moved. It changed a ninth time on
+ * purpose, when that check's `explanation` was reworded to stop overstating
+ * what the analysis actually established (that Success is reached only
+ * through the password gate; that no signal node is anywhere in the graph,
+ * even where a node could not be read): the two cases of that check that have
+ * a finding moved, because a finding copies `explanation`, and no other case
+ * did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -802,9 +808,9 @@ const GOLDEN: Record<string, string> = {
   'journey.email-link-not-bound: a journey whose link is bound is clean':
     'fa19117623917db832b7',
   'journey.no-anti-automation-signal: a gated password login with no anti-automation signal is a finding':
-    'df15c0a06bc0c4659953',
+    '4d942df06bf29b13fbd2',
   'journey.no-anti-automation-signal: no session is issued, but the password can still be sprayed: still a finding':
-    'df15c0a06bc0c4659953',
+    '4d942df06bf29b13fbd2',
   "journey.no-anti-automation-signal: a CAPTCHA or other weak-signal node in the journey's own graph clears the finding":
     'f090c15ea7d89ddf7cca',
   'journey.no-anti-automation-signal: a gate that is not one of the password node types (for example WebAuthn) is not reported':

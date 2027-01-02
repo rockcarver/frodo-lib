@@ -46,7 +46,8 @@ const record = (
   callers: 0,
   path: [],
   opaqueNodes: 0,
-  // neither true by default, so that a fixture of the other ten checks never trips the eleventh by accident
+  // passwordGate false and antiAutomationSignal true by default, so that a fixture of the
+  // other ten checks never trips the eleventh (passwordGate true, antiAutomationSignal false) by accident
   passwordGate: false,
   antiAutomationSignal: true,
   ...fields,
